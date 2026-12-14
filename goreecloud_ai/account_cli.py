@@ -21,11 +21,13 @@ def main(argv):
     chat.add_argument("--id", required=True)
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
     chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicit conversation in the model request")
-    for action in ("history-create", "history-list", "history-show"):
+    for action in ("history-create", "history-list", "history-show", "history-fork", "history-export"):
         h = sub.add_parser(action)
         h.add_argument("--id", required=True)
-        if action == "history-show":
+        if action in ("history-show", "history-fork", "history-export"):
             h.add_argument("--conversation", required=True)
+        if action == "history-fork":
+            h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
     a = p.parse_args(argv)
     try:
         if a.action == "chat" and a.resume and not a.conversation:
@@ -45,6 +47,10 @@ def main(argv):
             elif a.action == "history-list":
                 for identifier, revision in history.list(a.id):
                     print(f"{identifier}\t{revision}")
+            elif a.action == "history-fork":
+                print(history.fork(a.id, a.conversation, a.through))
+            elif a.action == "history-export":
+                print(history.export(a.id, a.conversation))
             else:
                 import json
                 revision, turns = history.read(a.id, a.conversation)

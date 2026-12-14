@@ -9,3 +9,5 @@
 - Owner-local opt-in conversation history with separate account namespaces and optimistic revision checks. Single-turn model requests remain unchanged.
 
 - Added explicit opt-in bounded multi-turn conversational context for the selected owner-local conversation. Legacy unsaved and save-only requests retain single-turn behavior.
+
+- Added explicit conversation forking with lineage and independent continuation, plus bounded versioned JSON export.

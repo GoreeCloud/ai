@@ -1,6 +1,7 @@
 """Opt-in owner-local conversation history; not authenticated tenant storage."""
 from contextlib import contextmanager
 import os
+import json
 import re
 import sqlite3
 import stat
@@ -8,6 +9,10 @@ import uuid
 
 from .accounts import AccountStore, AccountError
 from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES
+
+MAX_PORTABLE_TURNS = 100
+MAX_PORTABLE_TEXT_BYTES = 4 * 1024 * 1024
+MAX_EXPORT_BYTES = 16 * 1024 * 1024
 
 class HistoryError(RuntimeError):
     pass
@@ -33,6 +38,7 @@ class HistoryStore:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("CREATE TABLE IF NOT EXISTS conversations (account TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(account,id))")
             db.execute("CREATE TABLE IF NOT EXISTS turns (account TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, prompt TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY(account,id,seq), FOREIGN KEY(account,id) REFERENCES conversations(account,id))")
+            db.execute("CREATE TABLE IF NOT EXISTS branches (account TEXT NOT NULL, child TEXT NOT NULL, parent TEXT NOT NULL, through_seq INTEGER NOT NULL, PRIMARY KEY(account,child), FOREIGN KEY(account,child) REFERENCES conversations(account,id), FOREIGN KEY(account,parent) REFERENCES conversations(account,id))")
             with db:
                 yield db
         except (OSError, sqlite3.Error):
@@ -90,3 +96,50 @@ class HistoryStore:
             if updated.rowcount != 1:
                 raise HistoryError("Conversation unavailable or changed; no turn saved")
             db.execute("INSERT INTO turns(account,id,seq,prompt,answer) VALUES (?,?,?,?,?)", (account,identifier,expected_revision+1,prompt,answer))
+
+    @staticmethod
+    def _prefix(db, account, identifier, through):
+        if type(through) is not int or not 0 <= through <= MAX_PORTABLE_TURNS:
+            raise HistoryError("Conversation prefix exceeds development turn limit")
+        row = db.execute("SELECT revision FROM conversations WHERE account=? AND id=?", (account,identifier)).fetchone()
+        if row is None or through > row[0]:
+            raise HistoryError("Conversation or requested prefix unavailable for selected account")
+        count, low, high, size = db.execute(
+            "SELECT COUNT(*), MIN(seq), MAX(seq), COALESCE(SUM(length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))),0) FROM turns WHERE account=? AND id=? AND seq<=?",
+            (account,identifier,through)).fetchone()
+        if count != through or (through and (low != 1 or high != through)):
+            raise HistoryError("Conversation prefix is incomplete")
+        if size > MAX_PORTABLE_TEXT_BYTES:
+            raise HistoryError("Conversation prefix exceeds development byte limit")
+
+    def fork(self, account_id, conversation_id, through):
+        """Create an independent same-account branch, copying a complete prefix atomically."""
+        account, identifier = self._account(account_id), self._id(conversation_id)
+        child = uuid.uuid4().hex
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._prefix(db, account, identifier, through)
+            db.execute("INSERT INTO conversations(account,id,revision) VALUES (?,?,?)", (account,child,through))
+            db.execute("INSERT INTO turns(account,id,seq,prompt,answer) SELECT account,?,seq,prompt,answer FROM turns WHERE account=? AND id=? AND seq<=?", (child,account,identifier,through))
+            db.execute("INSERT INTO branches(account,child,parent,through_seq) VALUES (?,?,?,?)", (account,child,identifier,through))
+        return child
+
+    def export(self, account_id, conversation_id):
+        """Return a complete bounded versioned JSON snapshot; never include profile settings."""
+        account, identifier = self._account(account_id), self._id(conversation_id)
+        with self._db() as db:
+            db.execute("BEGIN")
+            row = db.execute("SELECT revision FROM conversations WHERE account=? AND id=?", (account,identifier)).fetchone()
+            if row is None:
+                raise HistoryError("Conversation unavailable for selected account")
+            revision = row[0]
+            self._prefix(db, account, identifier, revision)
+            lineage = db.execute("SELECT parent,through_seq FROM branches WHERE account=? AND child=?", (account,identifier)).fetchone()
+            turns = db.execute("SELECT prompt,answer FROM turns WHERE account=? AND id=? ORDER BY seq", (account,identifier)).fetchall()
+            record = {"format":"goreecloud-ai-conversation","version":1,"conversation_id":identifier,"revision":revision,
+                      "branch":None if lineage is None else {"parent_id":lineage[0],"through_turn":lineage[1]},
+                      "turns":[{"user":prompt,"assistant":answer} for prompt,answer in turns]}
+            encoded = json.dumps(record, ensure_ascii=True, separators=(",",":"))
+            if len(encoded) > MAX_EXPORT_BYTES:
+                raise HistoryError("Conversation export exceeds development output limit")
+            return encoded

@@ -10,6 +10,8 @@ Status: development; product intent is active, feature implementation is increme
 - Owner-local named account registry with distinct model and endpoint settings, explicit account selection, per-account token lookup and private configuration files. Authenticated sessions and production tenant separation are planned.
 - Opt-in local conversation creation, listing, viewing and saving successful turns, with explicit account-scoped queries and revision checks. Explicit resume replays a bounded recent suffix of that conversation to the configured loopback model. No encryption or real multiuser storage qualification yet.
 
+- Conversation Continuum development slice: atomic same-profile forking at a complete-turn boundary with parent lineage, independent continuation and explicit bounded complete JSON export. No import/restore or authenticated sharing yet.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|
