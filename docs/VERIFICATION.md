@@ -6,3 +6,5 @@ Dependency/advisory assessment, lockfiles, reproducible CI, performance, indepen
 
 ## Account context development
 2026-12-14: first negative permission fixture unexpectedly passed creation because the shell umask 077 converted its requested mode 0755 to 0700. Corrected fixture to explicitly chmod 0755; no permission check bypass or production change. Re-run: 73 tests passed. Verified multiple named profiles, independent endpoint/model, explicit account token selection, no fallback, duplicate rejection, symlink and permission denial, identity mismatch, and CLI creation/list. No actual authenticated session or production account data established.
+
+Local account transport fixture: two ephemeral loopback model servers exercised real HTTP request routing, separate prompts/models/tokens, missing-token rejection without a request, and incorrect-token rejection without fallback. 74 tests passed. Synthetic server responses only; not a real inference engine or authenticated multiuser isolation.
