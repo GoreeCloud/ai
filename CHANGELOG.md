@@ -47,3 +47,5 @@
 - Added revision-checked prompt organization and local search; added atomic import of minimized chat copies into independent conversations.
 
 - Added owner-local project creation, listing, rename, revision-checked snapshot attachment and item inspection/removal.
+
+- Added revision-checked project instructions and explicit bounded project context in unsaved chat.

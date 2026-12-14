@@ -251,3 +251,26 @@ def test_default_model_provenance_saved(tmp_path,monkeypatch):
         h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
         assert _run_saved(args)==0
         assert h.read_records("personal",i)[1][0]["model_provenance"]=={"requested_model":"local","model_alias":"default"}
+
+def test_project_chat_copy_stream_over_loopback(tmp_path,monkeypatch):
+    from goreecloud_ai.projects import ProjectStore
+    with server(event({"content":"Answer"})+FINISH+DONE) as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        h.append("personal",i,0,"Selected question","Selected answer")
+        h.append("personal",i,1,"Unrelated question","Unrelated answer")
+        p=ProjectStore(h.accounts)
+        project=p.create("personal","Research")
+        item=p.copy_chat("personal",project,0,i,2,[1],"Reference")
+        p.set_instructions("personal",project,1,"Use simple language.")
+        args=["--state-dir",str(h.accounts.root),"chat","--id","personal","--stream","--project-context",project,"2","--project-item",item,"--project-instructions"]
+        assert _run_saved(args)==0
+        assert len(observed)==1
+        _,token,request=observed[0]
+        assert token=="Bearer fixture"
+        assert request["stream"] is True and len(request["messages"])==1
+        message=request["messages"][0]
+        assert message["role"]=="user"
+        data=json.loads(message["content"].split("\n",1)[1])
+        assert data["project_context"]["instructions"]=="Use simple language."
+        assert data["project_context"]["references"]==[{"kind":"chat","copy":{"format":"goreecloud-ai-chat-copy","version":1,"turns":[{"user":"Selected question","assistant":"Selected answer"}]}}]
+        assert h.read("personal",i)[0]==2
