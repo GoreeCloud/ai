@@ -72,3 +72,5 @@ The development CacheRouter offers default-off, explicitly volatile and explicit
 The development VectorSimilarity library integrates the admitted dense codec with a real numeric cosine-similarity workload, default-off caching and explicit volatile cache reuse. See [cache and memory](docs/CACHE-MEMORY.md) and [GGML qualification evidence](docs/GGML-QUALIFICATION.md). GGML is not yet admitted as an imported engine.
 
 For development-only text streaming, the account chat command supports `--stream` (optionally `--private`). This requires a compatible local model endpoint; explicit --conversation and optional --resume support completed-turn persistence; saved-memory selection is incompatible with streaming. Private mode remains unsaved. See [streaming boundaries](docs/STREAMING.md). A partial stream is not a successful completion.
+
+- Added profile-scoped model aliases with explicit unsaved selection, declared streaming support and no fallback. See [model catalog](docs/MODELS.md).

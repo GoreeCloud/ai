@@ -64,3 +64,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Persistent streaming
 208 local tests passed (8 new): exact turn persistence, save-only versus resume, incomplete stream rejection, concurrent revision conflict, cross-account and privacy rejection before transport, and bounded context replay. Synthetic loopback fixtures only.
+
+## Model catalog
+218 local tests passed (10 new): scope, reopen, invalid metadata, capacity, duplicate rejection, removal, explicit model and profile credential routing, streaming eligibility, private request and unavailable alias rejection. Synthetic transport only. No new dependency or native engine admission.

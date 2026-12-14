@@ -6,6 +6,7 @@ import sys
 from .accounts import Account, AccountStore, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError
+from .models import ModelCatalog
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
 def main(argv):
@@ -20,11 +21,20 @@ def main(argv):
     sub.add_parser("list")
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
+    chat.add_argument("--model-alias", help="Select a registered alternative model for an unsaved request")
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
     chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicit conversation in the model request")
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
+    for action in ("model-add","model-list","model-remove"):
+        m=sub.add_parser(action)
+        m.add_argument("--id",required=True)
+        if action!="model-list":
+            m.add_argument("--alias",required=True)
+        if action=="model-add":
+            m.add_argument("--model",required=True)
+            m.add_argument("--streaming",action="store_true",help="Operator declares streaming support")
     for action in ("history-create", "history-list", "history-show", "history-fork", "history-export"):
         h = sub.add_parser(action)
         h.add_argument("--id", required=True)
@@ -63,6 +73,8 @@ def main(argv):
             raise HistoryError("Private or memory-assisted requests cannot use saved conversation history")
         if a.action == "chat" and a.stream and a.use_memory:
             raise HistoryError("Streaming does not yet support saved memory selection")
+        if a.action=="chat" and a.model_alias not in (None,"default") and a.conversation:
+            raise HistoryError("Alternate model selection requires an unsaved request")
         store = AccountStore(a.state_dir)
         if a.action == "create":
             account = Account(a.id, a.name, a.endpoint, a.model)
@@ -71,6 +83,15 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("model-"):
+            catalog=ModelCatalog(store)
+            if a.action=="model-add":
+                catalog.add(a.id,a.alias,a.model,streaming=a.streaming)
+            elif a.action=="model-list":
+                import json
+                print(json.dumps(catalog.list(a.id),ensure_ascii=True))
+            else:
+                catalog.remove(a.id,a.alias)
         elif a.action.startswith("memory-"):
             memory = MemoryStore(store)
             if a.action in ("memory-add", "memory-edit", "memory-search"):
@@ -134,6 +155,7 @@ def main(argv):
                 print(json.dumps({"revision": revision, "turns": turns}, ensure_ascii=True))
         else:
             account = store.get(a.id)
+            model = account.model if a.model_alias in (None,"default") else ModelCatalog(store).resolve(a.id,a.model_alias,streaming=a.stream)
             gateway = account.gateway(os.environ)
             raw = sys.stdin.buffer.read(MAX_PROMPT_BYTES + 1)
             if len(raw) > MAX_PROMPT_BYTES:
@@ -145,7 +167,7 @@ def main(argv):
             if a.stream:
                 from contextlib import closing
                 fragments = []
-                stream = gateway.stream_chat_with_history(account.model,prompt,turns) if a.resume else gateway.stream_chat(account.model,prompt)
+                stream = gateway.stream_chat_with_history(model,prompt,turns) if a.resume else gateway.stream_chat(model,prompt)
                 with closing(stream) as chunks:
                     for chunk in chunks:
                         if history is not None:
@@ -161,9 +183,9 @@ def main(argv):
                 except ValueError:
                     raise HistoryError("Invalid memory revision") from None
                 records = MemoryStore(store).select_context(a.id,selections)
-                answer = gateway.chat(account.model,build_context_prompt(prompt,records))
+                answer = gateway.chat(model,build_context_prompt(prompt,records))
             else:
-                answer = gateway.chat_with_history(account.model, prompt, turns) if a.resume else gateway.chat(account.model, prompt)
+                answer = gateway.chat_with_history(model, prompt, turns) if a.resume else gateway.chat(model, prompt)
             if history is not None:
                 history.append(a.id, a.conversation, revision, prompt, answer)
             print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in answer))
