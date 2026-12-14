@@ -21,3 +21,5 @@ The history-import-copy command accepts the minimized version 1 chat copy via bo
 Private profile-scoped project CRUD (create/list/read/rename) and snapshot attachment/removal. Tests exercise profile and project scope, independent snapshots, source and destination revision checks, selected content, capacity rollback and no model transport. No service, live grant or authenticated collaboration.
 
 Project instructions and explicit selected project context are implemented for owner-local unsaved complete and streaming requests. No implicit personal context, saved conversation integration, authenticated collaborators or live sharing. See PROJECTS.md.
+
+Project conversations now have separate local persistence and explicit context selection; no authenticated sharing or invitations.

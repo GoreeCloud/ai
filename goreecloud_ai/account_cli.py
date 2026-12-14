@@ -9,6 +9,7 @@ from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, build_project_prompt
+from .project_chats import ProjectChats
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
 def main(argv):
@@ -25,13 +26,22 @@ def main(argv):
     chat.add_argument("--id", required=True)
     chat.add_argument("--model-alias", help="Select a registered alternative model for this request")
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
-    chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicit conversation in the model request")
+    chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicitly selected personal or project conversation")
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
-    chat.add_argument("--project-context",nargs=2,metavar=("ID","REVISION"),help="Explicit reviewed project context; unsaved requests only")
+    chat.add_argument("--project-context",nargs=2,metavar=("ID","REVISION"),help="Explicit reviewed project context; optional dedicated project conversation")
+    chat.add_argument("--project-conversation",help="Save completed turns to an explicit project conversation")
     chat.add_argument("--project-item",action="append",default=[],help="Select an immutable project item")
     chat.add_argument("--project-instructions",action="store_true",help="Include reviewed project instructions")
+    for action in ("project-chat-create","project-chat-list","project-chat-show"):
+        q=sub.add_parser(action)
+        q.add_argument("--id",required=True)
+        q.add_argument("--project",required=True)
+        if action=="project-chat-create":
+            q.add_argument("--revision",type=int,required=True)
+        if action=="project-chat-show":
+            q.add_argument("--project-conversation",required=True)
     for action in ("project-create","project-list","project-show","project-rename","project-copy-prompt","project-copy-chat","project-item-show","project-item-remove","project-instructions-show","project-instructions-set","project-instructions-clear"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
@@ -113,17 +123,17 @@ def main(argv):
             m.add_argument("--include-expired", action="store_true")
     a = p.parse_args(argv)
     try:
-        if a.action == "chat" and a.resume and not a.conversation:
+        if a.action == "chat" and a.resume and not (a.conversation or a.project_conversation):
             raise HistoryError("Resume requires an explicit conversation ID")
         if a.action == "chat" and ((a.private and (a.conversation or a.resume or a.use_memory)) or (a.use_memory and (a.conversation or a.resume))):
             raise HistoryError("Private or memory-assisted requests cannot use saved conversation history")
         if a.action == "chat" and a.stream and a.use_memory:
             raise HistoryError("Streaming does not yet support saved memory selection")
         if a.action=="chat":
-            if (a.project_item or a.project_instructions) and not a.project_context:
+            if (a.project_item or a.project_instructions or a.project_conversation) and not a.project_context:
                 raise HistoryError("Project selections require explicit project context")
-            if a.project_context and (a.private or a.conversation or a.resume or a.use_memory):
-                raise HistoryError("Project context requires an unsaved non-private request without personal memory")
+            if a.project_context and (a.private or a.conversation or a.use_memory or (a.resume and not a.project_conversation)):
+                raise HistoryError("Project context cannot use private mode, personal history or personal memory")
         store = AccountStore(a.state_dir)
         if a.action == "create":
             account = Account(a.id, a.name, a.endpoint, a.model)
@@ -135,7 +145,14 @@ def main(argv):
         elif a.action.startswith("project-"):
             import json
             projects=ProjectStore(store)
-            if a.action=="project-create":
+            if a.action=="project-chat-create":
+                print(ProjectChats(store).create_chat(a.id,a.project,a.revision))
+            elif a.action=="project-chat-list":
+                print(json.dumps(ProjectChats(store).list_chats(a.id,a.project),ensure_ascii=True))
+            elif a.action=="project-chat-show":
+                revision,records=ProjectChats(store).read_chat(a.id,a.project,a.project_conversation)
+                print(json.dumps({"revision":revision,"turns":records},ensure_ascii=True))
+            elif a.action=="project-create":
                 print(projects.create(a.id,a.name))
             elif a.action=="project-list":
                 print(json.dumps(projects.list(a.id),ensure_ascii=True))
@@ -276,29 +293,41 @@ def main(argv):
             history = HistoryStore(store) if a.conversation else None
             if history is not None:
                 revision, turns = history.read(a.id, a.conversation, limit=MAX_CONTEXT_TURNS if a.resume else 0)
+            project_chats = ProjectChats(store) if a.project_conversation else None
+            if project_chats is not None:
+                project,rev=a.project_context
+                chat_revision,records=project_chats.read_chat(a.id,project,a.project_conversation,limit=MAX_CONTEXT_TURNS if a.resume else 0)
+                turns=[(r["user"],r["assistant"]) for r in records]
             raw = sys.stdin.buffer.read(MAX_PROMPT_BYTES + 1)
             if len(raw) > MAX_PROMPT_BYTES:
                 raise GatewayError("Prompt exceeds size limit")
-            prompt = raw.decode("utf-8")
+            prompt = original_prompt = raw.decode("utf-8")
             if a.project_context:
                 project,rev=a.project_context
                 try:
                     project_revision=int(rev)
                 except ValueError:
                     raise HistoryError("Invalid project revision") from None
-                context=ProjectStore(store).select_context(a.id,project,project_revision,a.project_item,include_instructions=a.project_instructions)
-                prompt=build_project_prompt(prompt,context)
+                if a.project_item or a.project_instructions or project_chats is None:
+                    context=ProjectStore(store).select_context(a.id,project,project_revision,a.project_item,include_instructions=a.project_instructions)
+                    prompt=build_project_prompt(prompt,context)
+                elif ProjectStore(store).read(a.id,project)["revision"]!=project_revision:
+                    raise HistoryError("Project changed; review current revision")
+            def save_project(answer):
+                project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,requested_model=model,model_alias=a.model_alias or "default")
             if a.stream:
                 from contextlib import closing
                 fragments = []
                 stream = gateway.stream_chat_with_history(model,prompt,turns) if a.resume else gateway.stream_chat(model,prompt)
                 with closing(stream) as chunks:
                     for chunk in chunks:
-                        if history is not None:
+                        if history is not None or project_chats is not None:
                             fragments.append(chunk)
                         print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in chunk),end="",flush=True)
                 if history is not None:
                     history.append(a.id,a.conversation,revision,prompt,"".join(fragments),requested_model=model,model_alias=a.model_alias or "default")
+                if project_chats is not None:
+                    save_project("".join(fragments))
                 print()
                 return 0
             if a.use_memory:
@@ -312,6 +341,8 @@ def main(argv):
                 answer = gateway.chat_with_history(model, prompt, turns) if a.resume else gateway.chat(model, prompt)
             if history is not None:
                 history.append(a.id, a.conversation, revision, prompt, answer, requested_model=model, model_alias=a.model_alias or "default")
+            if project_chats is not None:
+                save_project(answer)
             print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in answer))
         return 0
     except (AccountError, GatewayError, HistoryError, UnicodeError) as exc:

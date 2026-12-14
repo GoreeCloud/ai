@@ -82,3 +82,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Project instructions and explicit context
 293 local regression tests passed (12 new), including legacy defaults, scoped revision checks, instruction bounds, explicit snapshot selection, excluded personal data, privacy-mode conflicts, combined prompt limits, complete and streaming gateway routing, and a real synthetic loopback HTTP stream verifying user-role payload and selected profile credential. No automatic persistence or production provider. Upstream digests, Actionlint and diff checks passed.
+
+## Persistent project conversations
+304 local tests passed (11 new), including separate project/history scope, completed streaming and complete-response persistence, explicit model/context metadata, project-only resume over synthetic loopback HTTP, stale project/chat revision rejection, incomplete streams and capacity rollback. Initial capacity test exposed a fixed default read limit; corrected to follow the active ceiling and reran the full suite. Upstream digests, Actionlint and diff passed. No authenticated membership, native provider, production migration or deployment.
