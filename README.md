@@ -38,3 +38,7 @@ python3 -m goreecloud_ai accounts --state-dir "$HOME/.gcai-accounts" list
 ```
 
 Use the selected account's own protected environment token (e.g. GCAI_ACCOUNT_TOKEN_GOREECLOUD), then use the accounts chat subcommand with its explicit ID. No global token fallback. See docs/ACCOUNTS.md. The legacy unscoped CLI remains development-only.
+
+## Continuous validation
+
+The review workflow uses pinned GitHub Actions, a read-only repository token, and hash-pinned test dependencies for Linux x86_64 CPython 3.12. Test pins reproduce the initial baseline, not a dependency security certification. Run the tests in an isolated environment. Other platforms and runtime dependencies require separate qualification.
