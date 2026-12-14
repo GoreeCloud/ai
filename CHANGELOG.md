@@ -45,3 +45,5 @@
 - Added private-by-profile prompt library foundation and explicit minimized chat-copy exports. Live sharing and collaborative membership remain unimplemented.
 
 - Added revision-checked prompt organization and local search; added atomic import of minimized chat copies into independent conversations.
+
+- Added owner-local project creation, listing, rename, revision-checked snapshot attachment and item inspection/removal.

@@ -8,6 +8,7 @@ from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .prompts import PromptLibrary, MAX_COPY_BYTES
+from .projects import ProjectStore
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
 def main(argv):
@@ -28,6 +29,24 @@ def main(argv):
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
+    for action in ("project-create","project-list","project-show","project-rename","project-copy-prompt","project-copy-chat","project-item-show","project-item-remove"):
+        q=sub.add_parser(action)
+        q.add_argument("--id",required=True)
+        if action not in ("project-create","project-list"):
+            q.add_argument("--project",required=True)
+        if action in ("project-create","project-rename","project-copy-chat"):
+            q.add_argument("--name",required=True)
+        if action in ("project-rename","project-copy-prompt","project-copy-chat","project-item-remove"):
+            q.add_argument("--revision",type=int,required=True)
+        if action in ("project-copy-prompt","project-copy-chat"):
+            q.add_argument("--source-revision",type=int,required=True)
+        if action=="project-copy-prompt":
+            q.add_argument("--prompt-id",required=True)
+        if action=="project-copy-chat":
+            q.add_argument("--conversation",required=True)
+            q.add_argument("--turn",type=int,action="append",required=True)
+        if action in ("project-item-show","project-item-remove"):
+            q.add_argument("--item",required=True)
     for action in ("prompt-add","prompt-list","prompt-show","prompt-edit","prompt-remove","prompt-export","prompt-import","prompt-organize","prompt-browse"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
@@ -105,6 +124,25 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("project-"):
+            import json
+            projects=ProjectStore(store)
+            if a.action=="project-create":
+                print(projects.create(a.id,a.name))
+            elif a.action=="project-list":
+                print(json.dumps(projects.list(a.id),ensure_ascii=True))
+            elif a.action=="project-show":
+                print(json.dumps(projects.read(a.id,a.project),ensure_ascii=True))
+            elif a.action=="project-rename":
+                projects.rename(a.id,a.project,a.revision,a.name)
+            elif a.action=="project-copy-prompt":
+                print(projects.copy_prompt(a.id,a.project,a.revision,a.prompt_id,a.source_revision))
+            elif a.action=="project-copy-chat":
+                print(projects.copy_chat(a.id,a.project,a.revision,a.conversation,a.source_revision,a.turn,a.name))
+            elif a.action=="project-item-show":
+                print(json.dumps(projects.read_item(a.id,a.project,a.item),ensure_ascii=True))
+            else:
+                projects.remove_item(a.id,a.project,a.revision,a.item)
         elif a.action.startswith("prompt-"):
             import json
             library=PromptLibrary(store)

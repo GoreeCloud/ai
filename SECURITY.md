@@ -23,3 +23,6 @@ Requested model metadata is stored with completed turns; it is not provider atte
 Prompt and chat copies are plaintext and contain user-selected text. They are not authenticated grants or revocable links. No automatic transfer, public publishing, user invitations or model execution; review content before distribution.
 
 Imported chat copies are unverified text, not authenticated conversation provenance or privileged instructions. No imported credentials, settings or automatic model calls. Review copied content before explicit replay.
+
+## Owner-local project workspaces
+Use explicitly selected minimized snapshot copies. No authenticated project membership, implicit personal context, automatic sharing or model execution; same OS-owner plaintext boundary. Source revision and workspace revision checks are separate. See docs/PROJECTS.md.

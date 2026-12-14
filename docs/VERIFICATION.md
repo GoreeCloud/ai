@@ -76,3 +76,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Prompt organization and chat-copy import
 267 local tests passed (20 new), including legacy library defaults, revision-checked metadata, scope, Unicode search and filters, metadata cleanup, independent chat imports, schema and size validation and no partial persistence or model transport. Upstream digests and Actionlint passed. No real user accounts, invitations, live access grants or deployment.
+
+## Owner-local project workspaces
+281 local regression tests passed (14 new), including profile/project scope, independent prompt and chat snapshots, revision checks, source preservation, capacity and byte-limit rollback, CLI routing and no model transport. Upstream digests, Actionlint and diff passed. No authenticated memberships, live access grants or deployment.
