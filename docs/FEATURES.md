@@ -62,3 +62,5 @@ Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must 
 - Prompt library CRUD and portable prompt copies; revision-checked selected-turn chat snapshot. See docs/SHARING-AND-PROMPTS.md.
 
 - Prompt collections, tags, favorites and filtered local search; validated independent chat-copy import. No live access grants.
+
+- Private profile project workspaces with explicitly selected prompt and chat copies; no membership or live sharing.

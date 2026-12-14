@@ -80,3 +80,5 @@ Use `history-show --include-models` or `history-export --include-models` with th
 - Added owner-local prompt library and portable prompt/selected-turn chat copies; authenticated sharing and project collaboration remain planned. See docs/SHARING-AND-PROMPTS.md.
 
 Prompt Library organization now includes collection labels, tags, favorites and literal local search. Reviewed chat copies can be imported into independent conversations. See [sharing and prompts](docs/SHARING-AND-PROMPTS.md).
+
+- Added private owner-local project workspaces and explicit immutable prompt/chat snapshots; authenticated collaboration remains planned. See [project workspaces](docs/PROJECTS.md).
