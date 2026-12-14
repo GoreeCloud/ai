@@ -16,6 +16,8 @@ Status: development; product intent is active, feature implementation is increme
 
 - Explicit memory review: category filtering, literal case-insensitive search, revision-checked edits, optional expiration and additive metadata migration. Expired entries excluded from normal retrieval; explicit review and logical removal remain available.
 
+- Memory portability: explicit bounded same-profile active-memory JSON export and atomic validated restore without overwrite; cache per-category occupancy and targeted revision/category invalidation.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|

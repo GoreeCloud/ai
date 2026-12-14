@@ -1,4 +1,5 @@
 """Explicit owner-local saved memory. No implicit collection or model replay."""
+import json
 import time
 import uuid
 from datetime import datetime, timezone
@@ -7,6 +8,7 @@ from .history import HistoryStore, HistoryError
 KINDS = frozenset(("preference", "instruction", "semantic", "episodic", "procedural"))
 MAX_MEMORY_BYTES = 4096
 MAX_RETENTION_DAYS = 3650
+MAX_SNAPSHOT_BYTES = 3 * 1024 * 1024
 
 class MemoryStore:
     def __init__(self, accounts, *, clock=time.time):
@@ -114,3 +116,70 @@ class MemoryStore:
             self._table(db)
             if db.execute("DELETE FROM saved_memory WHERE account=? AND id=?", (account,identifier)).rowcount != 1:
                 raise HistoryError("Memory unavailable for selected account")
+
+    def export(self, account):
+        """Explicit snapshot of active entries; includes no account settings."""
+        account = self.history._account(account)
+        records = self.list(account)
+        data = json.dumps({"format":"goreecloud-ai-memory","version":1,"account":account,"entries":records},
+                          ensure_ascii=True,separators=(",",":"))
+        if len(data) > MAX_SNAPSHOT_BYTES:
+            raise HistoryError("Memory snapshot exceeds size limit")
+        return data
+
+    def restore(self, account, raw):
+        """Restore a same-profile snapshot atomically; never overwrite existing IDs."""
+        account = self.history._account(account)
+        if type(raw) is not bytes or len(raw) > MAX_SNAPSHOT_BYTES:
+            raise HistoryError("Invalid memory snapshot size")
+        def unique(pairs):
+            obj = {}
+            for key,value in pairs:
+                if key in obj:
+                    raise ValueError("duplicate")
+                obj[key] = value
+            return obj
+        try:
+            data = json.loads(raw.decode("utf-8"),object_pairs_hook=unique)
+            if type(data) is not dict or set(data) != {"format","version","account","entries"} or data["format"] != "goreecloud-ai-memory" or type(data["version"]) is not int or data["version"] != 1 or data["account"] != account:
+                raise ValueError("format or scope")
+            entries = data["entries"]
+            if type(entries) is not list or not 1 <= len(entries) <= 100:
+                raise ValueError("entry count")
+            now = int(self.clock())
+            rows, seen = [], set()
+            def stamp(value):
+                if type(value) is not str or len(value)>40:
+                    raise ValueError("timestamp")
+                dt = datetime.fromisoformat(value)
+                if dt.utcoffset() is None or dt.utcoffset().total_seconds()!=0:
+                    raise ValueError("timestamp")
+                return dt.timestamp()
+            for entry in entries:
+                if type(entry) is not dict or set(entry) != {"id","kind","content","created","source","revision","updated","expires","expired"}:
+                    raise ValueError("entry")
+                identifier = self.history._id(entry["id"])
+                if identifier in seen or entry["source"] != "explicit-user-entry" or entry["expired"] is not False:
+                    raise ValueError("entry")
+                seen.add(identifier)
+                self._validate(entry["kind"],entry["content"])
+                created, updated = stamp(entry["created"]), stamp(entry["updated"])
+                revision = entry["revision"]
+                if type(revision) is not int or not 0 <= revision < 2**31 or not 0 <= created <= updated < now+1:
+                    raise ValueError("metadata")
+                expiry = None if entry["expires"] is None else stamp(entry["expires"])
+                if expiry is not None and (expiry != int(expiry) or not now < expiry <= updated + MAX_RETENTION_DAYS*86400):
+                    raise ValueError("expiry")
+                rows.append((account,identifier,entry["kind"],entry["content"],entry["created"],revision,entry["updated"],expiry))
+        except (ValueError,TypeError,OverflowError,OSError,UnicodeError,RecursionError):
+            raise HistoryError("Invalid, expired or wrong-profile memory snapshot") from None
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._table(db)
+            if db.execute("SELECT COUNT(*) FROM saved_memory WHERE account=?", (account,)).fetchone()[0]+len(rows)>100:
+                raise HistoryError("Memory capacity reached; nothing restored")
+            for row in rows:
+                if db.execute("SELECT 1 FROM saved_memory WHERE account=? AND id=?",row[:2]).fetchone():
+                    raise HistoryError("Existing memory ID; nothing restored")
+            db.executemany("INSERT INTO saved_memory (account,id,kind,content,created,revision,updated,expires) VALUES (?,?,?,?,?,?,?,?)",rows)
+        return len(rows)

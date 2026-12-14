@@ -28,3 +28,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Memory review and retention
 2026-12-14: 119 local synthetic tests passed (9 new). Tests cover legacy schema migration, preserved creation metadata, expiry boundary, category and Unicode search, stale and cross-profile edits, retention preservation/clearing, invalid retention, and CLI routing. No new dependency or upstream import. Host-clock expiry, no automatic physical purge, no live model retrieval or production data; production migration/recovery remains unqualified.
+
+## Memory portability and cache controls
+2026-12-14: 130 local synthetic tests passed (11 new). Tests verify metadata-preserving recovery, rejection of conflicting IDs, wrong profile labels, expired snapshots, duplicate fields/IDs, invalid revisions/source/timestamps, no partial restoration, scoped cache counts, expiration and targeted invalidation, and CLI routing. No live data, signed backup, authenticated provenance, physical erasure, new dependency, model use or production deployment.

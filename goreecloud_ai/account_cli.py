@@ -6,7 +6,7 @@ import sys
 from .accounts import Account, AccountStore, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError
-from .memory import MemoryStore, KINDS as MEMORY_KINDS
+from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES
 
 def main(argv):
     p = argparse.ArgumentParser(prog="goreecloud_ai accounts", description="Owner-local profiles; not authenticated user sessions")
@@ -29,7 +29,7 @@ def main(argv):
             h.add_argument("--conversation", required=True)
         if action == "history-fork":
             h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
-    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search"):
+    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore"):
         m = sub.add_parser(action)
         m.add_argument("--id", required=True)
         if action in ("memory-add","memory-edit","memory-search","memory-list"):
@@ -72,6 +72,11 @@ def main(argv):
                 else:
                     import json
                     print(json.dumps(memory.search(a.id, content, kind=a.kind), ensure_ascii=True))
+            elif a.action == "memory-export":
+                print(memory.export(a.id))
+            elif a.action == "memory-restore":
+                raw = sys.stdin.buffer.read(MAX_SNAPSHOT_BYTES+1)
+                print(memory.restore(a.id,raw))
             elif a.action == "memory-list":
                 import json
                 print(json.dumps(memory.list(a.id, kind=a.kind, include_expired=a.include_expired), ensure_ascii=True))
