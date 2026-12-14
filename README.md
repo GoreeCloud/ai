@@ -73,4 +73,6 @@ The development VectorSimilarity library integrates the admitted dense codec wit
 
 For development-only text streaming, the account chat command supports `--stream` (optionally `--private`). This requires a compatible local model endpoint; explicit --conversation and optional --resume support completed-turn persistence; saved-memory selection is incompatible with streaming. Private mode remains unsaved. See [streaming boundaries](docs/STREAMING.md). A partial stream is not a successful completion.
 
-- Added profile-scoped model aliases with explicit unsaved selection, declared streaming support and no fallback. See [model catalog](docs/MODELS.md).
+- Added profile-scoped model aliases with explicit saved or unsaved selection, declared streaming support and no fallback. See [model catalog](docs/MODELS.md).
+
+Use `history-show --include-models` or `history-export --include-models` with the existing account/conversation arguments to inspect requested model metadata. The latter explicitly selects the version 2 format; default export remains version 1.

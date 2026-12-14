@@ -39,6 +39,7 @@ class HistoryStore:
             db.execute("CREATE TABLE IF NOT EXISTS conversations (account TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(account,id))")
             db.execute("CREATE TABLE IF NOT EXISTS turns (account TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, prompt TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY(account,id,seq), FOREIGN KEY(account,id) REFERENCES conversations(account,id))")
             db.execute("CREATE TABLE IF NOT EXISTS branches (account TEXT NOT NULL, child TEXT NOT NULL, parent TEXT NOT NULL, through_seq INTEGER NOT NULL, PRIMARY KEY(account,child), FOREIGN KEY(account,child) REFERENCES conversations(account,id), FOREIGN KEY(account,parent) REFERENCES conversations(account,id))")
+            db.execute("CREATE TABLE IF NOT EXISTS turn_models (account TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, requested_model TEXT NOT NULL, model_alias TEXT NOT NULL, PRIMARY KEY(account,id,seq), FOREIGN KEY(account,id,seq) REFERENCES turns(account,id,seq))")
             with db:
                 yield db
         except (OSError, sqlite3.Error):
@@ -81,21 +82,54 @@ class HistoryStore:
             turns = db.execute("SELECT prompt,answer FROM turns WHERE account=? AND id=? ORDER BY seq DESC LIMIT ?", (account,identifier,limit)).fetchall()
             return row[0], list(reversed(turns))
 
-    def append(self, account_id, conversation_id, expected_revision, prompt, answer):
+    @staticmethod
+    def _provenance(model, alias):
+        if model is None and alias is None:
+            return None
+        if (not isinstance(model,str) or not 1<=len(model)<=256
+                or not model.isprintable() or model!=model.strip()
+                or not isinstance(alias,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",alias,re.ASCII)):
+            raise HistoryError("Invalid requested model provenance")
+        try:
+            model.encode("utf-8")
+        except UnicodeError:
+            raise HistoryError("Invalid requested model encoding") from None
+        return {"requested_model":model,"model_alias":alias}
+
+    @classmethod
+    def _records(cls, db, account, identifier, limit):
+        rows=db.execute("SELECT t.seq,t.prompt,t.answer,m.requested_model,m.model_alias FROM turns t LEFT JOIN turn_models m ON (t.account=m.account AND t.id=m.id AND t.seq=m.seq) WHERE t.account=? AND t.id=? ORDER BY t.seq DESC LIMIT ?",(account,identifier,limit)).fetchall()
+        return [{"sequence":seq,"user":prompt,"assistant":answer,"model_provenance":cls._provenance(model,alias)} for seq,prompt,answer,model,alias in reversed(rows)]
+
+    def read_records(self, account_id, conversation_id, limit=100):
+        if type(limit) is not int or not 0<=limit<=100:
+            raise HistoryError("Invalid history limit")
+        account,identifier=self._account(account_id),self._id(conversation_id)
+        with self._db() as db:
+            db.execute("BEGIN")
+            row=db.execute("SELECT revision FROM conversations WHERE account=? AND id=?",(account,identifier)).fetchone()
+            if row is None:
+                raise HistoryError("Conversation unavailable for selected account")
+            return row[0],self._records(db,account,identifier,limit)
+
+    def append(self, account_id, conversation_id, expected_revision, prompt, answer, *, requested_model=None, model_alias=None):
         account, identifier = self._account(account_id), self._id(conversation_id)
-        if type(expected_revision) is not int or expected_revision < 0:
+        if type(expected_revision) is not int or not 0<=expected_revision<2**63-1:
             raise HistoryError("Invalid conversation revision")
         try:
             if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES or not isinstance(answer, str) or len(answer.encode("utf-8")) > MAX_RESPONSE_BYTES:
                 raise HistoryError("Invalid conversation turn")
         except UnicodeError:
             raise HistoryError("Invalid conversation encoding") from None
+        provenance=self._provenance(requested_model,model_alias)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             updated = db.execute("UPDATE conversations SET revision=revision+1 WHERE account=? AND id=? AND revision=?", (account,identifier,expected_revision))
             if updated.rowcount != 1:
                 raise HistoryError("Conversation unavailable or changed; no turn saved")
             db.execute("INSERT INTO turns(account,id,seq,prompt,answer) VALUES (?,?,?,?,?)", (account,identifier,expected_revision+1,prompt,answer))
+            if provenance is not None:
+                db.execute("INSERT INTO turn_models VALUES (?,?,?,?,?)",(account,identifier,expected_revision+1,requested_model,model_alias))
 
     @staticmethod
     def _prefix(db, account, identifier, through):
@@ -121,10 +155,11 @@ class HistoryStore:
             self._prefix(db, account, identifier, through)
             db.execute("INSERT INTO conversations(account,id,revision) VALUES (?,?,?)", (account,child,through))
             db.execute("INSERT INTO turns(account,id,seq,prompt,answer) SELECT account,?,seq,prompt,answer FROM turns WHERE account=? AND id=? AND seq<=?", (child,account,identifier,through))
+            db.execute("INSERT INTO turn_models(account,id,seq,requested_model,model_alias) SELECT account,?,seq,requested_model,model_alias FROM turn_models WHERE account=? AND id=? AND seq<=?",(child,account,identifier,through))
             db.execute("INSERT INTO branches(account,child,parent,through_seq) VALUES (?,?,?,?)", (account,child,identifier,through))
         return child
 
-    def export(self, account_id, conversation_id):
+    def export(self, account_id, conversation_id, *, include_models=False):
         """Return a complete bounded versioned JSON snapshot; never include profile settings."""
         account, identifier = self._account(account_id), self._id(conversation_id)
         with self._db() as db:
@@ -139,6 +174,9 @@ class HistoryStore:
             record = {"format":"goreecloud-ai-conversation","version":1,"conversation_id":identifier,"revision":revision,
                       "branch":None if lineage is None else {"parent_id":lineage[0],"through_turn":lineage[1]},
                       "turns":[{"user":prompt,"assistant":answer} for prompt,answer in turns]}
+            if include_models:
+                record["version"]=2
+                record["turns"]=self._records(db,account,identifier,MAX_PORTABLE_TURNS)
             encoded = json.dumps(record, ensure_ascii=True, separators=(",",":"))
             if len(encoded) > MAX_EXPORT_BYTES:
                 raise HistoryError("Conversation export exceeds development output limit")

@@ -21,7 +21,7 @@ def main(argv):
     sub.add_parser("list")
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
-    chat.add_argument("--model-alias", help="Select a registered alternative model for an unsaved request")
+    chat.add_argument("--model-alias", help="Select a registered alternative model for this request")
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
     chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicit conversation in the model request")
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
@@ -40,6 +40,8 @@ def main(argv):
         h.add_argument("--id", required=True)
         if action in ("history-show", "history-fork", "history-export"):
             h.add_argument("--conversation", required=True)
+        if action in ("history-show","history-export"):
+            h.add_argument("--include-models",action="store_true",help="Include recorded requested model metadata")
         if action == "history-fork":
             h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
     for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore", "memory-policy", "memory-policy-set", "memory-recommend", "memory-duplicates", "memory-consolidation-review"):
@@ -73,8 +75,6 @@ def main(argv):
             raise HistoryError("Private or memory-assisted requests cannot use saved conversation history")
         if a.action == "chat" and a.stream and a.use_memory:
             raise HistoryError("Streaming does not yet support saved memory selection")
-        if a.action=="chat" and a.model_alias not in (None,"default") and a.conversation:
-            raise HistoryError("Alternate model selection requires an unsaved request")
         store = AccountStore(a.state_dir)
         if a.action == "create":
             account = Account(a.id, a.name, a.endpoint, a.model)
@@ -148,22 +148,22 @@ def main(argv):
             elif a.action == "history-fork":
                 print(history.fork(a.id, a.conversation, a.through))
             elif a.action == "history-export":
-                print(history.export(a.id, a.conversation))
+                print(history.export(a.id, a.conversation, include_models=a.include_models))
             else:
                 import json
-                revision, turns = history.read(a.id, a.conversation)
+                revision, turns = history.read_records(a.id,a.conversation) if a.include_models else history.read(a.id,a.conversation)
                 print(json.dumps({"revision": revision, "turns": turns}, ensure_ascii=True))
         else:
             account = store.get(a.id)
             model = account.model if a.model_alias in (None,"default") else ModelCatalog(store).resolve(a.id,a.model_alias,streaming=a.stream)
             gateway = account.gateway(os.environ)
+            history = HistoryStore(store) if a.conversation else None
+            if history is not None:
+                revision, turns = history.read(a.id, a.conversation, limit=MAX_CONTEXT_TURNS if a.resume else 0)
             raw = sys.stdin.buffer.read(MAX_PROMPT_BYTES + 1)
             if len(raw) > MAX_PROMPT_BYTES:
                 raise GatewayError("Prompt exceeds size limit")
             prompt = raw.decode("utf-8")
-            history = HistoryStore(store) if a.conversation else None
-            if history is not None:
-                revision, turns = history.read(a.id, a.conversation, limit=MAX_CONTEXT_TURNS if a.resume else 0)
             if a.stream:
                 from contextlib import closing
                 fragments = []
@@ -174,7 +174,7 @@ def main(argv):
                             fragments.append(chunk)
                         print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in chunk),end="",flush=True)
                 if history is not None:
-                    history.append(a.id,a.conversation,revision,prompt,"".join(fragments))
+                    history.append(a.id,a.conversation,revision,prompt,"".join(fragments),requested_model=model,model_alias=a.model_alias or "default")
                 print()
                 return 0
             if a.use_memory:
@@ -187,7 +187,7 @@ def main(argv):
             else:
                 answer = gateway.chat_with_history(model, prompt, turns) if a.resume else gateway.chat(model, prompt)
             if history is not None:
-                history.append(a.id, a.conversation, revision, prompt, answer)
+                history.append(a.id, a.conversation, revision, prompt, answer, requested_model=model, model_alias=a.model_alias or "default")
             print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in answer))
         return 0
     except (AccountError, GatewayError, HistoryError, UnicodeError) as exc:
