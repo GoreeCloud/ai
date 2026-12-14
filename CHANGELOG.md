@@ -29,3 +29,5 @@
 - Added validated cosine-similarity workload with default-off and optional volatile cache use; recorded isolated GGML CPU candidate qualification.
 
 - Verified isolated CPU text generation using digest-matched candidate weights; added original fixed-prompt qualification harness. No native engine admission or product integration yet.
+
+- Recorded reduced native-source inventory, numerical test results and independent build/generation evidence; admission remains open.

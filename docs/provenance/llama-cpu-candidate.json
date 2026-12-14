@@ -1,0 +1,2871 @@
+{
+  "upstream": "https://github.com/ggml-org/llama.cpp",
+  "commit": "1579b02545274244eb159d204218d8dfab37baf0",
+  "scope": "observed CPU build inputs plus configure closure follow-up; not admitted",
+  "files": [
+    {
+      "path": "CMakeLists.txt",
+      "sha256": "aae3b95b577e752b3c870d912af86af7e7db90d00c318fafd1ae7397dd82fdd1",
+      "bytes": 11160,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+      "bytes": 1078,
+      "basis": [
+        "test-or-notice"
+      ]
+    },
+    {
+      "path": "cmake/build-info.cmake",
+      "sha256": "d5cb300d2a3665eac85370617853a143a4f4a7884977f83d0635b18699f93eee",
+      "bytes": 1319,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "cmake/common.cmake",
+      "sha256": "3f81f000e986f9bd2c05d97dfb6a5d3748f6a873e67ffaf8ee260ed44260e459",
+      "bytes": 2089,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "cmake/git-vars.cmake",
+      "sha256": "411507be4e991f2afc0007905a95bbf848176a282189d0e27d7df1d48974290d",
+      "bytes": 717,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "cmake/license.cmake",
+      "sha256": "083515dff8a9b8696e348c7c616934e53941a7db30e1b3f092576632e9a2d1d4",
+      "bytes": 1445,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "cmake/llama-config.cmake.in",
+      "sha256": "6a9d5df19143efe938bcd4fb5ff5a73cf6dcc81e26bbf132d9f6aca21b888b43",
+      "bytes": 1022,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "cmake/llama.pc.in",
+      "sha256": "738a35bfe973f9c5c990e67f92b20bc438a4c2a93bde5a9e45536c0d269006ef",
+      "bytes": 303,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "cmake/win-app.cmake",
+      "sha256": "24976d1211ade4717efcce31b4b92afe2aa0270759eb05d820b33cf6431cabad",
+      "bytes": 2540,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "ggml/CMakeLists.txt",
+      "sha256": "5ebf57639f30e81256b9cc3ff795872ff8f9e935a9d3e060094b2f13acc769e4",
+      "bytes": 22324,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "ggml/cmake/common.cmake",
+      "sha256": "f4d28f9aa50c19c1f2d3839cffe8a75eba6fdd9e1622da9d939dcde909888361",
+      "bytes": 5690,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "ggml/cmake/ggml-config.cmake.in",
+      "sha256": "021c2a163b30e5c4b2130540fbd76f9f0d6a61b756ccc33c2ed9a48936181264",
+      "bytes": 8018,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "ggml/include/ggml-alloc.h",
+      "sha256": "d114067f9099c4a0e2bbc0625c676d4894d9cf0ea27168ee072c7de0e71bb51d",
+      "bytes": 3689,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/include/ggml-backend.h",
+      "sha256": "31879e16308b7894f2156d34d0fb4fbf62e919c11799ebe656e5f9b2d2415052",
+      "bytes": 29832,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/include/ggml-cpp.h",
+      "sha256": "bc15ba002c68685df23faae42df0d2b3d58032011f88b649021ab92485862c72",
+      "bytes": 1652,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/include/ggml-cpu.h",
+      "sha256": "316279e004cdeb8e6ef78599acb602bf79a8abdf897fed9fd1914808c1518c6e",
+      "bytes": 7753,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/include/ggml-opt.h",
+      "sha256": "3586de1bc8a934b5c72339e2b6937b0641e8f149b512231e666f67de0736eea2",
+      "bytes": 14040,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/include/ggml.h",
+      "sha256": "b9d78326a718c78caadb2d64663026853f3995587bbce6faf1a35baf1057cbc1",
+      "bytes": 114152,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/include/gguf.h",
+      "sha256": "108cb431b4e2c04e1ff1f1f21a8588a019da7d1f24ceca610d0d1ff0e24769fa",
+      "bytes": 11428,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/CMakeLists.txt",
+      "sha256": "60ab4946e57a46c121522dcd2cd5800217448fac5594d0ee0c1f045e0c307157",
+      "bytes": 27642,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-alloc.c",
+      "sha256": "d38c47d172c39f985fb4f4b0f5d12778294101db60da727fba4df11421aa3da0",
+      "bytes": 45003,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-backend-dl.cpp",
+      "sha256": "acd76df8b83bcdef6807bc7b0520f57b379d61b4ff1027c04aa4d140d16ad07f",
+      "bytes": 1051,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-backend-dl.h",
+      "sha256": "225bd83a197c4e8b5f985717176824d1144e2b74a79f04838f51b84115c14dc5",
+      "bytes": 791,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-backend-impl.h",
+      "sha256": "559808cf0ebe3a29ad5e08c9dac6ea458d90261cc4bb9f02294fa7071c61648f",
+      "bytes": 17111,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-backend-meta.cpp",
+      "sha256": "2cc03ebdfba0e3b72457ce52e6e199c029d9fa8d619a6e6a7617b534cfa8056c",
+      "bytes": 131215,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-backend-reg.cpp",
+      "sha256": "178dda1c2ba2e951e9d5dc2744a6e7df78150be0121627473c98c65e9694b7e2",
+      "bytes": 18456,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-backend.cpp",
+      "sha256": "c158479655cc2d45fa98abcef77114c369955e1425a03463fec6d673ded172a0",
+      "bytes": 122206,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-common.h",
+      "sha256": "0061131b615c5721fc88a78feeb22c1f8c450f1c2646a317d80796a653bf595c",
+      "bytes": 135161,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/CMakeLists.txt",
+      "sha256": "0cee175f3611148aa3e146790015fa9392873e2b4367d0394d7f8efeac6ddfe4",
+      "bytes": 33164,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/amx/amx.cpp",
+      "sha256": "9328de88301063f0f6c3616e0d6a6084621ef474a94513b247ba939b989bec8f",
+      "bytes": 8509,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/amx/amx.h",
+      "sha256": "9d098ceee6a8114d4a660ff269064a27aa25b8a4f205d1e6984d17bec5104f0d",
+      "bytes": 202,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/amx/common.h",
+      "sha256": "c694f6bb066a820b717f986914b0d112dca0d8d3a1e239e958fce30c864751c3",
+      "bytes": 2675,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/amx/mmq.cpp",
+      "sha256": "0f95c80e0300eca3b3a3df07272042fee708425e19cd5f2c4cba7b253b26d226",
+      "bytes": 108216,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/amx/mmq.h",
+      "sha256": "bd33d0713b12daf9eedea1619dd715619baaa36b98c44ec754d532909d80933a",
+      "bytes": 397,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/arch-fallback.h",
+      "sha256": "92bb73c53e12b10a19facaea987335802dbf9333ec3e8cc7f9cf900c58475afb",
+      "bytes": 23135,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/arch/x86/quants.c",
+      "sha256": "1fcccdd16e4b3a3244e078796aebcd4022380022032c8c2f1ce156e5fa31582c",
+      "bytes": 201108,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/arch/x86/repack.cpp",
+      "sha256": "c69735f83caf854172cac78eed2cbc022ef81c077e5f6aca55a49d3404a02331",
+      "bytes": 665038,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/binary-ops.cpp",
+      "sha256": "2df261aadce36a20f5e3bf6961d4ca27b8c2d461afc41488361ee6ad09c1730d",
+      "bytes": 6709,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/binary-ops.h",
+      "sha256": "5915519c4e2227db28239b2a5d3b8a5f9022730cc0ddb7880b24748ee78cd1f9",
+      "bytes": 518,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/common.h",
+      "sha256": "930571eeed494c868a3b8feee79d6364278f22ac27d2586c9278663c393d5c21",
+      "bytes": 2742,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/ggml-cpu-impl.h",
+      "sha256": "eb686732b5a50618c52679fc61651b3f6291b823a9f9cfa736ae290ba05c733e",
+      "bytes": 14621,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/ggml-cpu.c",
+      "sha256": "5e39049e8f0c104f274f0a85ca8d5eab04f0ebc5afebfff3f28ccb5b711de8ed",
+      "bytes": 139451,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/ggml-cpu.cpp",
+      "sha256": "90fe2ce64db8ef614e86f92f997e21e46c681151916ed5195db7da8a4b3ec62f",
+      "bytes": 29841,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/hbm.cpp",
+      "sha256": "e5cf5c8327f99ccb58461d8416e27bc38da01d9bd450e48f3df69bd34a81a47c",
+      "bytes": 2156,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/hbm.h",
+      "sha256": "340c84ac6a1c83d2218a15d6d71c1efb6ba1a5517162c2fde4baa0a9204af26b",
+      "bytes": 155,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/ops.cpp",
+      "sha256": "7df8c8fe58afd7344a20c83a77e911afb9b81ffd1bcb028ba2f68d0867c30d03",
+      "bytes": 442323,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/ops.h",
+      "sha256": "4d59072371cfb04fe4d4081add65ec65c33677a9046000e47cea2f71a5083de5",
+      "bytes": 10346,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/quants.c",
+      "sha256": "6447ac34938660c396c63ea06e840f3ee714d606c36e1674fd09c9e56c3f9945",
+      "bytes": 46998,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/quants.h",
+      "sha256": "ec1212bb61b1dafca4f9f4375577fd5f2a9db3dab509cc60dde51cb50c29b680",
+      "bytes": 11122,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/repack.cpp",
+      "sha256": "0f3ebd3f672661c9ac2d46653e8ecb3493dbd4ab5748f7c339159b4a0cf82233",
+      "bytes": 214675,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/repack.h",
+      "sha256": "d392cb13586c8c9177f6a0f75a75936882d09b9a70e6d989cedb3dd79f3c752a",
+      "bytes": 21341,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/simd-gemm.h",
+      "sha256": "28750362e3aeb0e3d41263525fb5133dfa5f8d098d3a91b1ad6bf2dad7724e0f",
+      "bytes": 8793,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/simd-mappings.h",
+      "sha256": "5b1106263759a83e779185b72567d629cb690eb0ccdb0040d635b156a605d465",
+      "bytes": 57838,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/tiled/tiled-kernel.cpp",
+      "sha256": "1d311e25a1da81029ff3644505e1c63b5f65711ad44edb10ac20d1349f8ba5f1",
+      "bytes": 36765,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/tiled/tiled-kernel.h",
+      "sha256": "0d729f5a6b4cd1584bd181fbc882e39f64fd41bf66ac1a9c009025d2b09ff23e",
+      "bytes": 9547,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/tiled/tiled.cpp",
+      "sha256": "7e1a239f54f1081226049c18cce6e7f4bb5610b74641cb3978ea84c0fd3182bb",
+      "bytes": 58043,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/tiled/tiled.h",
+      "sha256": "684aaa5320e20eadfc799c8ce04c52bf7c0d32b323f395de59ce469bda254a72",
+      "bytes": 1387,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/traits.cpp",
+      "sha256": "a85bd3ff50c91cb67d14221988544664dfe5975db0811b330dc4a2f385239de4",
+      "bytes": 1231,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/traits.h",
+      "sha256": "26e1b41879091a663325848aa82a4023b459fd1e688b3b0e2a9bde3e72a3a764",
+      "bytes": 1157,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/unary-ops.cpp",
+      "sha256": "57a73a81b91473945040054a03bd921f1f77656d217e205cf8fd7f1e0acae7ad",
+      "bytes": 11550,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/unary-ops.h",
+      "sha256": "280b7979055079d43bdde7790a7290bf04f75640481c59abc2364c46d6ac6d8e",
+      "bytes": 2442,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/vec.cpp",
+      "sha256": "2422d2ab0ce6f9c1b78f478656bc1a2864d1374f8a339de127584c7349a4a869",
+      "bytes": 32937,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-cpu/vec.h",
+      "sha256": "438716d27a30d8229ce6107ee0bd25741ed146fb4b7fdb8cf9e29cac03b3212a",
+      "bytes": 75124,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-impl.h",
+      "sha256": "dd1a14239cc07eadf5b32af66fc1c294831033d42507a80c5aae18279e39f51b",
+      "bytes": 29542,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-opt.cpp",
+      "sha256": "e35fd27856e37f3611d3bc6f17ee963be51bfe92bec96fad0a9fa2c7ebbe9c46",
+      "bytes": 42081,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-quants.c",
+      "sha256": "1665bffa9c0ef0e692f8799523a729879960a6aa07adaa32f9efb41f7076a3da",
+      "bytes": 234619,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-quants.h",
+      "sha256": "d8ed2c13734cbbc5016011611b6acf14905a54a7d1a3b2c6c3389164dc068418",
+      "bytes": 10185,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-threading.cpp",
+      "sha256": "13a18d885393722b7c9f42d4cf8575a4d41699926d656f78a867fa4fac9dad20",
+      "bytes": 250,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-threading.h",
+      "sha256": "9652729043ed91482392c1aa08af5d813190d0ace2e7982d2539d28240ab8d8b",
+      "bytes": 198,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml-version.h.in",
+      "sha256": "b7653a79f78ea69f92ca4439326a9ebf728bf142475f4362e089937db3e786a0",
+      "bytes": 246,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml.c",
+      "sha256": "f3d767cfef2d77d1a0a9805fcf016cb0e67b16be6042876abb3fa2eadd3dcf19",
+      "bytes": 272177,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/ggml.cpp",
+      "sha256": "64e6b5c8d716ae8697e45481a7153540be01f721be2dc7e753aa47b36a69c753",
+      "bytes": 738,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "ggml/src/gguf.cpp",
+      "sha256": "318d8b4dd9ddb9907ea56673e11cfebbfb893e686c77ff3170f374643c54c5cc",
+      "bytes": 60219,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "include/llama.h",
+      "sha256": "c959c06ffe64453f92101420bcd152dae5874a7751232b84679bb637322580a0",
+      "bytes": 91980,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "licenses/LICENSE-jsonhpp",
+      "sha256": "c0d068392ea65358b798b8c165103560f06e9e3b38c4ab4e2d8810a7b931af86",
+      "bytes": 1075,
+      "basis": [
+        "test-or-notice"
+      ]
+    },
+    {
+      "path": "src/CMakeLists.txt",
+      "sha256": "3ad358fcd78137c551bdcd0b79698881d1515026ff2585693e898e3b85b3bec3",
+      "bytes": 2060,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "src/llama-adapter.cpp",
+      "sha256": "1b8c87dabcdfdb1f8f663ac8802e943c581e984259a0154506c068902d544498",
+      "bytes": 19497,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-adapter.h",
+      "sha256": "b63d8654358d6141fac1f45b1b56247d7c8360e609a55323d30e7dcb6a6ffc00",
+      "bytes": 2240,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-arch.cpp",
+      "sha256": "2447b4d21c11e7f379d3d53c4042f105f9f066ab219fa9e89295e622682f347b",
+      "bytes": 121402,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-arch.h",
+      "sha256": "88988e043dffd8516dc72644e244e0092f1cdb5ded38b354f4d5bcb8dbcfe8eb",
+      "bytes": 33093,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-batch.cpp",
+      "sha256": "199f823dcfc4f8270ccb4c185025c2447e0878f2e8b86039386284a7c3d42745",
+      "bytes": 54708,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-batch.h",
+      "sha256": "ffc099dde67a858def83a5f496b8f4ed71cc79aa3269d3299d084831b6de2ebd",
+      "bytes": 13649,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-chat.cpp",
+      "sha256": "0029616465e6d641c1e75a0e0e6e132f3ea6177593735d7f16c89e7edfbbe9a8",
+      "bytes": 41872,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-chat.h",
+      "sha256": "15d7f3257e01e3f095d79350f969658abfb0f0305a4f9bc734ebfafb067ed80c",
+      "bytes": 2275,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-context.cpp",
+      "sha256": "abeac5da4223eb54242bf4025499782f23a17b61d3dd224cdc418bee53f5d725",
+      "bytes": 190326,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-context.h",
+      "sha256": "488d128e6a9a033baa7b26191bfe141c3942cb0771c47b459e0969153aa78a03",
+      "bytes": 18484,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-cparams.cpp",
+      "sha256": "95ab4b7b72851eb381a3d2ff2e9f18731103ba5f9f5f216882a034319e709297",
+      "bytes": 100,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-cparams.h",
+      "sha256": "7237fd37e847ab13e2af62736c5c38f22049795f0d3f19818e925d8c6d91e352",
+      "bytes": 2865,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-ext.h",
+      "sha256": "35862bf4def020182e40ba5c0a8e783c80b036ee1ce2dc1214c74b837c5434e4",
+      "bytes": 7523,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-grammar.cpp",
+      "sha256": "b7eb1fb31daa6efb06535d49999f5bcf1543d85f7a982825bea3bf0fc0058bd7",
+      "bytes": 71122,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-grammar.h",
+      "sha256": "464cb901893cbee6e0fec1aa35a997c7cd6bdfd72ea680a771a19e18964ae54e",
+      "bytes": 8013,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-graph.cpp",
+      "sha256": "6ba334466877545bb99fa90a60205afbc4f32ad91e860f258f121258111e7ebd",
+      "bytes": 183604,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-graph.h",
+      "sha256": "2efb4db838ec8d2aca540e4773442c3e9bc9467280509794dab2fc75409900f1",
+      "bytes": 59088,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-hparams.cpp",
+      "sha256": "3a43ddd1103479f2f1f06a3c53a0725183f97dfbbae75e4ad563bb7824a245f5",
+      "bytes": 10009,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-hparams.h",
+      "sha256": "d18e3a47a09e9ec3080a7f66508ba927b2451e7a8e07389d719c6403cd367419",
+      "bytes": 23150,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-impl.cpp",
+      "sha256": "4dfe550b2e60e378edc50fe8c558469a65f4b4e4d2226f14e5854c84d046a487",
+      "bytes": 7313,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-impl.h",
+      "sha256": "0ec91d06c40696ab53356e81a00096944b5298d692a029afea2a47da8aab5d3d",
+      "bytes": 3319,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-io.cpp",
+      "sha256": "4ed1a8b75a4e82dd765f7b6ca8970bb8a2ae371c56c833af0355231072e70045",
+      "bytes": 447,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-io.h",
+      "sha256": "cc5bd88ceeb9c859384d1cece26fce2ed73bcf16eb6a5fa4b571dfa2c06613fe",
+      "bytes": 934,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-dsa-iswa.cpp",
+      "sha256": "da2799f61f8cc833cab9204fc49a3de8bbfc0836d3883b4dafb578577d918523",
+      "bytes": 10567,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-dsa-iswa.h",
+      "sha256": "6f5413a7e59cad008ed5c0ff6a0ade147a6c0cae2e493ae8df16df3d1e4abb93",
+      "bytes": 4191,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-dsa.cpp",
+      "sha256": "74cb4289970ba84042bcecf30fa061543c14aa1efddb711c4883d00076754762",
+      "bytes": 9112,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-dsa.h",
+      "sha256": "0631bfdc695979b4a6ef85b497447b5cb92f29cd3f96781f18fb81242c21d55a",
+      "bytes": 4274,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-dsv4.cpp",
+      "sha256": "c217da3cbe2aeb0d2375edbb0d292549b9f63eeb7ad76b93f3152143a096e707",
+      "bytes": 85537,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-dsv4.h",
+      "sha256": "1e50d85aa4320043aa279a642512ef7d0117b5566d57570b0fa4212c816e29f8",
+      "bytes": 15609,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-iswa.cpp",
+      "sha256": "84647a88416c852ba1f97c82468e32c5a324dda1094eaec2ed5f18bd85fc7e43",
+      "bytes": 11374,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-iswa.h",
+      "sha256": "f4ed81bf78c32348e52694955dae61f01af709f7f89b86e5c6bc8009216e943e",
+      "bytes": 4846,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-msa.cpp",
+      "sha256": "b6f6c5c6dd7ae32ae26fbfb2620077d8ad63bc6f3fc10a8a09bc911919b3ebe5",
+      "bytes": 12495,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache-msa.h",
+      "sha256": "4e9f154384dc5b5c5ec4b5f07571f5146af21782473b78c4941b543072389c2d",
+      "bytes": 5625,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache.cpp",
+      "sha256": "1292a850e943ed13c74e98f98591148c899be2cfce5c9563aacd3ac312997c57",
+      "bytes": 112107,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cache.h",
+      "sha256": "1d60441d7bac31fd26dd5f9521152f133c9d5d4c1fe28b0292f1b360a74c162a",
+      "bytes": 18827,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-kv-cells.h",
+      "sha256": "9e09c6686c476946319ea43f458b3a8355a7e9d1b67d1389ecf510c3b81d0bfc",
+      "bytes": 18782,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory-hybrid-idx.cpp",
+      "sha256": "63b37b894ec173e64b53b49a1d8e70dd777aa35ca5de381da392c249c8fcccab",
+      "bytes": 40644,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory-hybrid-idx.h",
+      "sha256": "8e097d3222698fa545e36599af95bc2c1e196bef9e58fbd0e3396c4d393e14b4",
+      "bytes": 9665,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory-hybrid-iswa.cpp",
+      "sha256": "28a9c20027ec37a5197db7d09c4dae2cf592ca44ba3a299e37244540fdd22872",
+      "bytes": 10206,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory-hybrid-iswa.h",
+      "sha256": "44fe284e1e1ca6d36893d2ea498ba60afd5cac2b6076cffbf57cccd63f5abad6",
+      "bytes": 4569,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory-hybrid.cpp",
+      "sha256": "4fffe696d7a1474542073229bb0679636baea76e5f155a369517491b93ca6c96",
+      "bytes": 9644,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory-hybrid.h",
+      "sha256": "8f47166b5df060e2763294ed21cb9c2e4d29034c0e11d912499191bcafdf415b",
+      "bytes": 4424,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory-recurrent.cpp",
+      "sha256": "1d09ad79b257cd8e3f4de9fc82d518fa45181aca68b55900f3124dc0499f5611",
+      "bytes": 53160,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory-recurrent.h",
+      "sha256": "8b06c6d9e37b4d8ad0cfeac346b39e948dc253cb60167b2988106947eb9ef1b4",
+      "bytes": 7704,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory.cpp",
+      "sha256": "e6d1397c55be1517fdddaa13ea6d8661b8b8c3393a74f50967ecf1517eceef33",
+      "bytes": 4507,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-memory.h",
+      "sha256": "d6c1e4cab3d916fd0ddbabdb950117b74284c88f370a868fc6eef5f7bbb48126",
+      "bytes": 6149,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-mmap.cpp",
+      "sha256": "8e88f95e3955c84e9cb84075ecd09f1d84efda546280e4e17ce8a74f16b83c33",
+      "bytes": 38841,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-mmap.h",
+      "sha256": "0419f2291875603c5960098049660b5b50e1d3e29e61121a67ec53ae0eca70d3",
+      "bytes": 2189,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-model-loader.cpp",
+      "sha256": "12278e676df787401f9bb32d68b1e643128eb0c1e0ffc8c631d7264d2fb1d166",
+      "bytes": 93512,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-model-loader.h",
+      "sha256": "a53de8a85c41dd3a2122e55ebaca1423b01d0570ab0c3a43498bdbe24a06d4f0",
+      "bytes": 10147,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-model-saver.cpp",
+      "sha256": "f35758a0ab8ff66d4a5332925ce80d8e60d125cbe7f5d50798cac572438850a8",
+      "bytes": 34421,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-model-saver.h",
+      "sha256": "0a8977dc84dd684ca000f964b6f5ef603d08d18aea0fbd952f949f957c3161e7",
+      "bytes": 1124,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-model.cpp",
+      "sha256": "ce1c0d2e26052582f0a2ef0a2cdbe7f9e5a5397b46ff3ace5ae2da681ab56547",
+      "bytes": 204949,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-model.h",
+      "sha256": "8a0ce8f8b0f57c81de904360fb725a58894e349a5a30a1a35c24fe5644b19783",
+      "bytes": 47681,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-moe-cache.cpp",
+      "sha256": "374684593d574c3c69672e26cc161388f918cd81e03b53879201e5ead5694570",
+      "bytes": 49469,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-moe-cache.h",
+      "sha256": "447df3ef13dce4b999d5db920d6fedbe044d2f916043f5aae54d99ef2243aca7",
+      "bytes": 4100,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-quant.cpp",
+      "sha256": "da780254f8578bb7720ae28849270e0ad9015f59afa843924b71501bcd043d94",
+      "bytes": 180162,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-quant.h",
+      "sha256": "b3adf106d95b8934f690943f2921308b90be5b766c4c8ba250c792de56400201",
+      "bytes": 13,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-sampler.cpp",
+      "sha256": "4ebee0f29e27d356433811f6724959d4d96b89d968f6e38faa3747972bab00d2",
+      "bytes": 151447,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-sampler.h",
+      "sha256": "d39c6bfd6c966acde7bfaeb55f08c176b3d9078bc5e8e8de2eee504fc66c258b",
+      "bytes": 982,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-version.h.in",
+      "sha256": "80db9c43e37fed5e57362ef196270e37d6ecf3e968e166ec0c0d166a2bfa48a3",
+      "bytes": 99,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "src/llama-vocab.cpp",
+      "sha256": "b8478124a209cf71671ad067ac297935ac13baecdfece64755025e7b5f2760b3",
+      "bytes": 206271,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama-vocab.h",
+      "sha256": "23a3ae5dda94b75f18a013171d0949a0a27fc04101d37bed6bf479c4af878178",
+      "bytes": 8272,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/llama.cpp",
+      "sha256": "b848662663738a41888acbf803a7c6aac641ead31070b44d9ee6d7cc9c73b597",
+      "bytes": 21849,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/afmoe.cpp",
+      "sha256": "b0fd93e6c4def5b9af279714befedf3d7f4273e78c0e7211f59ab1af95021d32",
+      "bytes": 11256,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/apertus.cpp",
+      "sha256": "1ea0fc09ad3f084a88228ae27745e614ed78a3cfc355abc28130a4e3283849d6",
+      "bytes": 7267,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/arcee.cpp",
+      "sha256": "83e45abd779cf6e99b11e89aecef31dd7193d32279639238a9de62eeb28a907d",
+      "bytes": 4737,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/arctic.cpp",
+      "sha256": "5cf376a87b1808ba2e069bdc28f1025309c6d64d4a4a3470fa867735a5e7e0d5",
+      "bytes": 5846,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/arwkv7.cpp",
+      "sha256": "9235bcea21d7fee8e3fe89632a9e3c57820d1f4be20817d343c2abc0344edfad",
+      "bytes": 9206,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/baichuan.cpp",
+      "sha256": "5eb03b3cc936a11d447666dc547dc572bc69676f8e98a8245642caa1b43545e8",
+      "bytes": 4524,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/bailingmoe.cpp",
+      "sha256": "43f1780fc1ce18c91e55abdcb913207adfce314c914291fe42cf15fd35341e19",
+      "bytes": 6230,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/bailingmoe2.cpp",
+      "sha256": "79913c684e613d2659d5a8179613c4ef0d0866864d82627e0ac1a90f431e6383",
+      "bytes": 9243,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/bailingmoe3.cpp",
+      "sha256": "71e125ac29004cf7b99ddbc7fe6c2cf1079f0ad4c87e9ed4f67e595863f8000d",
+      "bytes": 28032,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/beam.cpp",
+      "sha256": "0541c7ac59fe57c720ff936d0e3e8c7964a8b80c0dfc5d1be6b5b772b30cf0e3",
+      "bytes": 11001,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/bert.cpp",
+      "sha256": "6d2897b1bc8e4f71d753d3cd63bb064aaf0f681224e47a29dba051376864c203",
+      "bytes": 9363,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/bitnet.cpp",
+      "sha256": "99d3077b7e953477eff06be133c9583e1b93daf99b504d1a4ad62fcd6397a804",
+      "bytes": 5161,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/bloom.cpp",
+      "sha256": "5545f41f83f3ba8b5e1ec1a18d9a8decbb96658b91c1071f50af88d0f197224f",
+      "bytes": 5351,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/chameleon.cpp",
+      "sha256": "af612c40d68cbe7d05fded042f5078739818941402fbf6dc5bbe6c276f581075",
+      "bytes": 7015,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/chatglm.cpp",
+      "sha256": "420b4cad4ecdb9e9e7c5f7c2f7be2cd95a609189aa60ba5a219f28327cc0d7f0",
+      "bytes": 4771,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/clef-omni.cpp",
+      "sha256": "15804811a27cf38b835decbeac4d60b6a8c7f0203f07db4a2ee5a4c0100ba67b",
+      "bytes": 3429,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/clef.cpp",
+      "sha256": "ef98a019011163dea39537e864fa432d0839df1292a8cb91cdaeee10f1c1b052",
+      "bytes": 32486,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/clip.cpp",
+      "sha256": "0a18b7328df20e13d7d076f7b18460f5a3fea1d881876e98c8ef4fa73f61a188",
+      "bytes": 627,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/clover-moe.cpp",
+      "sha256": "398ebc0e38ab99acfa09b02da1a7f33924e3fb6cd1a90b09e960781d8bebbb0a",
+      "bytes": 17535,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/codeshell.cpp",
+      "sha256": "5f40fdd26fede4f027ee9828fbc620ebf075342aac557dd4fb78e9d62f21de9b",
+      "bytes": 4918,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/cogvlm.cpp",
+      "sha256": "964bf29d7b0eee8e7968fcc6641211a4f857f9eab11d1b2037455f172b2f52fe",
+      "bytes": 6557,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/cohere2.cpp",
+      "sha256": "ca092ac74125dfdde658e8ad4ecf3b8f7f390c6a5d4bbbc7a650d2754c956678",
+      "bytes": 5048,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/cohere2moe.cpp",
+      "sha256": "6d08e972c3345322417c017ee64729a0f1f37c65bdc6192ca0708c56287039d7",
+      "bytes": 17394,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/command-r.cpp",
+      "sha256": "4ac8d08967e443fd50c79ff5901ba846a9af9e9db9ce23e02991032faed5d331",
+      "bytes": 4899,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/dbrx.cpp",
+      "sha256": "5aa9486b397d685b210009f08f4d82f0b4a84b9c3593651eafba75ca6e3df7fb",
+      "bytes": 4743,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/deci.cpp",
+      "sha256": "bd3ffd70ea388f1fe256446fc27c7339e8fa177ceeef44f69bee4eba0d31f32d",
+      "bytes": 7313,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/deepseek.cpp",
+      "sha256": "7e8d05d0e334cc0f6dbc1e53f0e33d6ef610324db98ed946ab66af0523f4b9cb",
+      "bytes": 7390,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/deepseek2.cpp",
+      "sha256": "55ee7efa4bcbe958079c5aa00a2957adbe0502ffab710c6a3b3def05fbf93893",
+      "bytes": 30497,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/deepseek2ocr.cpp",
+      "sha256": "b32964e36d9d2456de26077a02a0030490ea8ac291478609e3b8ba6b63bf0f98",
+      "bytes": 4475,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/deepseek32.cpp",
+      "sha256": "cae35ad91524abf633d9951ad6a5017f6e3f766d6f2a22586173045b7711c8eb",
+      "bytes": 31163,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/deepseek4.cpp",
+      "sha256": "6679ebe9c76e4b38cc33de81abab10c9bc0f6d0462ba125cbb7a046df23341bd",
+      "bytes": 63538,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/deepseek41.cpp",
+      "sha256": "920cb274a9957be489558072c7c47cab3dd44c6926f532201097a95fe4192722",
+      "bytes": 51436,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/delta-net-base.cpp",
+      "sha256": "7e870cb233ea776adbdcd34b90a67767675ef104bca8686ddd1e94de084f73de",
+      "bytes": 14100,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/dflash.cpp",
+      "sha256": "9f26474dd5b04cd12e235372c151f75bc791e55044d01dd2a580833f1bd890a0",
+      "bytes": 28675,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/dflash2.cpp",
+      "sha256": "cafb4ca08efef19c2dd24d40aeb2387f327962b998420bc590d0f0b8f0db451e",
+      "bytes": 11167,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/domyn-edge.cpp",
+      "sha256": "01adefdbb31caf464c4a99de8e325fac8f5dc91a59132e7ec3ae54b05b43c65e",
+      "bytes": 6806,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/dots1.cpp",
+      "sha256": "2f43e1f0e69dd5812eaf050e44896d0943960735919bfaca9bc295bf438f5678",
+      "bytes": 7839,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/dots3note.cpp",
+      "sha256": "978f1ac67716bd5c3ba8825cee9d0cf22a0c9a64f3a490797aae724accc2aa83",
+      "bytes": 21798,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/dream.cpp",
+      "sha256": "161635e87efb31f62d989dc7c2533221177f85d51f8d934b4acacbf5a2042b26",
+      "bytes": 4524,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/dspark.cpp",
+      "sha256": "ce7648ad8d3adc44c5967df25dbd2c20e52af6f1a99e497b37b7ff3aee27e26c",
+      "bytes": 47381,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/eagle3.cpp",
+      "sha256": "b7d553c5de3df32d222aededdd49e9feb301b649a495e7d8e0a6c6c1504c5d85",
+      "bytes": 13322,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/ergo.cpp",
+      "sha256": "9a0d70adf43c8a7f4380a153bb36b3c34c630286f490cac8b678cc85409171d6",
+      "bytes": 8599,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/ernie4-5-moe.cpp",
+      "sha256": "ac90d20b4abc145601110c4fa8d0075f80f64f3b9a58d543d29424779474bc10",
+      "bytes": 4646,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/ernie4-5.cpp",
+      "sha256": "b6c069bfdabc1322153c3f1f3ced2b4e7c8f9a53ac8a8c9a2934d36046f2bbeb",
+      "bytes": 6533,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/eurobert.cpp",
+      "sha256": "10d9a52956f340bbb88203d6cffd7eceb5db145117bb8caab8eb5db56d608df4",
+      "bytes": 3658,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/exaone-moe.cpp",
+      "sha256": "b1a9143b88d3fb0fbd634249e617a6f82e9b50c6a3dcc83e39963a3add4913a4",
+      "bytes": 10648,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/exaone.cpp",
+      "sha256": "5798b275d3084858b15b248e147a9f1ccab8519bfa14853d2783f40d3d3f99e2",
+      "bytes": 4515,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/exaone4.cpp",
+      "sha256": "cce874c7869f437365c35ccd616be594c7205f0549fdcdfa2feb1509db61327f",
+      "bytes": 7291,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/falcon-h1.cpp",
+      "sha256": "678ba6eeb2ff766fefe81a10d4bfab1977051131cbbc90ff3377b5fb40c792dd",
+      "bytes": 8785,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/falcon.cpp",
+      "sha256": "10ce7e5054389a85e02e4010a04dfbf73fed0ce568ab074402a13a92dff9a639",
+      "bytes": 5082,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/flint.cpp",
+      "sha256": "4e8e0c2e6c158c9944beada3b540d0551202dbb2b6c52cc50c79dd5d2035751e",
+      "bytes": 8352,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gemma-embedding.cpp",
+      "sha256": "4624f6d137635e410b7a798f4cea7c6044167eb85af1a46a1fdca4be4a198625",
+      "bytes": 6735,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gemma-embedding2.cpp",
+      "sha256": "2e9ee20f383566b187d755f1b6379cc47a812e2a3560e74fa53cd87255e85ab4",
+      "bytes": 10066,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gemma.cpp",
+      "sha256": "70fa7762d2eea02a6fedcd68ab673fca1e15c52d5f199aaf6ec356fb78dab6a4",
+      "bytes": 4375,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gemma2.cpp",
+      "sha256": "1ff7c6c13738b588504657850480520f7a5b0225349431df83cef717f031ca8c",
+      "bytes": 6076,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gemma3.cpp",
+      "sha256": "2e287ebf5102bb4cb425d767a89af307661b19fddcea293b1405f99210821343",
+      "bytes": 7757,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gemma3n.cpp",
+      "sha256": "0eebe8fdc7f81f19f71d4581c9278b5989c71d70ed181a93ee022ebb4defe44f",
+      "bytes": 23413,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gemma4-assistant.cpp",
+      "sha256": "61def783cfb8198a7951ff6eb7c0dbd353564e3feb889895d69fabd0121b8c96",
+      "bytes": 8140,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gemma4.cpp",
+      "sha256": "8f996d2d14be15a6c0e04347e576e0b2e29ae5a8f495e1d197dd89e4398c664f",
+      "bytes": 30289,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/glm-dsa.cpp",
+      "sha256": "0e6ec5c480f0be2a19aa02989edaf7969392d16da81fd0c5f5887c15aa8faa4a",
+      "bytes": 33086,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/glm4-moe.cpp",
+      "sha256": "d474dc1fd2776b06b6a20141231538bfd44a633fa7ab5580ffe79f1f61067454",
+      "bytes": 17109,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/glm4.cpp",
+      "sha256": "68b3dfe07124ef47f56f0bf9790a8bb82a8784a956e30076208b48e1c55a9482",
+      "bytes": 6799,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/glm5-next.cpp",
+      "sha256": "2701da4dece5750c6aa6cf4e8e2fd6860145b760408386bcf74342d3c5414f7d",
+      "bytes": 50109,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gpt2.cpp",
+      "sha256": "ecee8fe211d7dbbb3a69f57d306a5a38398f13336dbf754d0109f9eaaf2fa630",
+      "bytes": 5399,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/gptneox.cpp",
+      "sha256": "45a0160a8b801aaf5b99c4c1924f1b5a2320c6c6f4258d71ea7397903b76dd7f",
+      "bytes": 7416,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/granite-hybrid.cpp",
+      "sha256": "1d28608687a6f2e08f867f8f10004957d8be7dc50bc489792ae051ebb9892452",
+      "bytes": 12888,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/granite-moe.cpp",
+      "sha256": "f5ed1ce3fc6366d36004ac09c9d833575b0e0fb012ffb064f1642d9b3d243005",
+      "bytes": 4588,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/granite-swa.cpp",
+      "sha256": "ec4d46a03703882a13095927009b194d28116ed11a1a81dc7e690a9158921fa1",
+      "bytes": 12134,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/granite-switch.cpp",
+      "sha256": "a12490847f3f28c91adc358623b92b7919a046ed935fdd4310f9c46aa83f4e26",
+      "bytes": 18317,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/granite.cpp",
+      "sha256": "6a45e9793a16a5cc8002b06d7cbcc7e6250feea29bb611c686dd97dc99f70d9c",
+      "bytes": 11876,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/grok.cpp",
+      "sha256": "c3dfd51ed2d51fd684363eb604e5fde644814b3f4fb1933608a554b1ec21d345",
+      "bytes": 8215,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/grovemoe.cpp",
+      "sha256": "3ce70dbf0524fe465fd2b79fd8e8d2a40d70d1acdcb598a5a9d2a4a053aa0527",
+      "bytes": 7575,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/hrm-text.cpp",
+      "sha256": "c9e074a6bb47b204435a020975012ac9738f8a03b1db6421869fef18200fb097",
+      "bytes": 8536,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/hunyuan-dense.cpp",
+      "sha256": "3f34845155ab849427251fd7499e3e5a585c885dc14ae458ffb7579445d4f2a8",
+      "bytes": 416,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/hunyuan-moe.cpp",
+      "sha256": "a0d5ccf440fcc9875fb3b8162d16528f2159f271884669d07acacae87637353c",
+      "bytes": 6820,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/hunyuan-vl.cpp",
+      "sha256": "ba2e375d092bd63d310abb91415bac4fb133cb2ed7920f2ed0c22e50aa8de2d2",
+      "bytes": 5733,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/hy-v3.cpp",
+      "sha256": "3b793c162110554f6cc5de3ffae99ed9ee45aa0937965dd9c797b887257a2ae0",
+      "bytes": 16067,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/hy-v4-flash.cpp",
+      "sha256": "83ae18c7100f025c59ca327dab3c361577c452e3454d8734cec301ee46072bfb",
+      "bytes": 53531,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/hy-v4.cpp",
+      "sha256": "c0719263506bdf4c5660495695e7e704a6a056e41a292abf6509a61c69a8de59",
+      "bytes": 27511,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/inkling2-loop.cpp",
+      "sha256": "b5983c6ef955b54d35187933fb0295988997385a12d608c762eb67d06b473772",
+      "bytes": 5769,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/inkling2.cpp",
+      "sha256": "6a3c4e1dee8c82426f0f4ef6d5bb3ed84e23e84d638451eb1ec9dd5e798627bd",
+      "bytes": 23176,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/internlm2.cpp",
+      "sha256": "cdd9c9fb6bbff65bd717206e5831515abb9b27e88e462be3b60e1be5fdb5ae9b",
+      "bytes": 4339,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/jais.cpp",
+      "sha256": "d1470c4984cb31fe689abd125fa95b720e62edef145626735381b1a4581015b0",
+      "bytes": 4868,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/jais2.cpp",
+      "sha256": "80da43b0947248cdf2e779f2c6a1e4ec292609f1110fb49b19437bc6b12d5598",
+      "bytes": 5450,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/jamba.cpp",
+      "sha256": "7e48125673386174e466f9c108778c1a4acb6694c93dceff764d374e8c58a5d4",
+      "bytes": 7714,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/jina-bert-v2.cpp",
+      "sha256": "42e157c48f79b23867f3df94bf96ed126e13774bee9ae5a8478b5c3c8b4d0bf8",
+      "bytes": 3638,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/jina-bert-v3.cpp",
+      "sha256": "6753e0cbab9bae754a8ad4e15e26a05deeb42f202d75617d60f0a36c11886808",
+      "bytes": 2293,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/k2-horizon.cpp",
+      "sha256": "b5fcda5a9d5acd7cf838ffb4ba8fb23383f454ca14ceaf302cd046065d39fd22",
+      "bytes": 16179,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/kimi-k3.cpp",
+      "sha256": "94b411532a34b6f301e68aa4c2a8173ce81342d03a5f858776189ea8d41fbf5e",
+      "bytes": 27584,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/kimi-k31.cpp",
+      "sha256": "e6d38081fc86c4358b47a985efb4db2cdcf2c46161faa07e0d45b5c0ada62d40",
+      "bytes": 33797,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/kimi-linear.cpp",
+      "sha256": "e8130e7e01fd388114b7cae9599bb47208b2df4b689103141c7943b37cf7d204",
+      "bytes": 30980,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/kokoro.cpp",
+      "sha256": "baba60b333d0e81ea4d736937f432721669c374cdd52a79fde20c94a239abc19",
+      "bytes": 5896,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/kolibri1.cpp",
+      "sha256": "42c2293154e2040413ad2b2bc88000933868c2e10973d34164d6921b9ce7d2e9",
+      "bytes": 7705,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/laguna.cpp",
+      "sha256": "c0b0d05d6322878dd66f0b5233badd702f5785ef08e8f2bf687184a412853a50",
+      "bytes": 16013,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/lfm-base.cpp",
+      "sha256": "506c0e629827f0206adf65fa33224b96694dc040b63a09c337c9cfe1b09f8d55",
+      "bytes": 5534,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/lfm2.cpp",
+      "sha256": "7b466b9ddf80b647b63e0be31c043cf904a9b095c0ed829ed5a5e2a752343103",
+      "bytes": 22227,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/lfm2moe.cpp",
+      "sha256": "914c165f9b64eb278333ad50799628cd7d85abd9020183a6d9295b66c5e040b0",
+      "bytes": 4471,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/lfm3.cpp",
+      "sha256": "fcdce884b23783ef81d9612c90b0f499f9ddff1e4cff440467c5a97b3c47b4a3",
+      "bytes": 9179,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/lilicorr.cpp",
+      "sha256": "fe6b89d6082ccabd6f3401f84c65a480d24d747cb9a8ee62c329b4bc15d6154f",
+      "bytes": 18470,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/limite.cpp",
+      "sha256": "92d1058333fd1de878f56ef141266682d071a426dfe7d6141d9f6761a2df854f",
+      "bytes": 11289,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/llada-moe.cpp",
+      "sha256": "53190bfd9f5c7c9ede71d90aaeafee4f1421ec69a67bfa72bef64cb928a3850b",
+      "bytes": 5477,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/llada.cpp",
+      "sha256": "5a9b55b2a7df0cf0f999ae187b740862f793bc33eeef79bd9591394468a9356e",
+      "bytes": 5565,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/llama-embed.cpp",
+      "sha256": "3605d1c2fe10d5e6402271d991109a2669dc83b6656fcbaca8a13050e7b2a0b9",
+      "bytes": 192,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/llama.cpp",
+      "sha256": "55915a644b48b06654ca809e7e7da1bdf014db2aafd1c40d58b525bd86742b32",
+      "bytes": 9581,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/llama4.cpp",
+      "sha256": "861e81e0298f736ec5f23ce28483897bb8891760cd559a9ade181c2ab82edf12",
+      "bytes": 10453,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/maincoder.cpp",
+      "sha256": "042d6ffbaf1b9d6899d579cc0904dcf37b3a7eddbd7a4346f8c8a2e958364fb5",
+      "bytes": 5126,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/maion-coder.cpp",
+      "sha256": "fc096b720b5e9b9bcefbfbab78b7d98073e0f555408069866bee3d7758981091",
+      "bytes": 7479,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mamba-base.cpp",
+      "sha256": "e3f4d7b84279856a14c6ae85cc69620d488e7e7f65111cef1429053ff14cc621",
+      "bytes": 14577,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mamba.cpp",
+      "sha256": "1005c79b7cac2775ffc576f80e21eb021e592b98b13be39ce8c905c1ab8df7ef",
+      "bytes": 4813,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mamba2.cpp",
+      "sha256": "4ac22f361f6efe6ed174f3c199750230a274774a597353e843b69d82a4fee41b",
+      "bytes": 3510,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/maple.cpp",
+      "sha256": "9b55e92da838244cafa885093da7fd87b6bd1079d72a96f7ebf28fcfca5e84d3",
+      "bytes": 5669,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mellum.cpp",
+      "sha256": "db1b4548e9bcefc48b01948616d4587715a483e3ccef9ae0b3276f6dbb2070ed",
+      "bytes": 13400,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/metis16.cpp",
+      "sha256": "e579d3e269f1d068278c74d338a82e5b252b3e2a7833f96b49c376ebbc93d528",
+      "bytes": 23562,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mimo2.cpp",
+      "sha256": "a965c3168409c3295866b37d284af8f52f810faba3c7958a3efb09fbc015569e",
+      "bytes": 15780,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/minicpm.cpp",
+      "sha256": "e0f24a522c501fc5872312173342ab6bee1e73a65d9f2858aba5461b33dc357a",
+      "bytes": 4730,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/minicpm3.cpp",
+      "sha256": "acba7d2e59d3a84fa93f45789f2b0f7e06ae03a6ab091e2ef2773fede3b51e8d",
+      "bytes": 10203,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/minicpm5-moe.cpp",
+      "sha256": "bd38e09c10863307ba4cc4a2daee5e85eaab7df56ee0c517d469f8c1b2a3ca58",
+      "bytes": 8931,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/minimax-01.cpp",
+      "sha256": "484dea5856844891a989661381a21fdf6d6a3abba910f69972dc7fb237dc9557",
+      "bytes": 19150,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/minimax-m2.cpp",
+      "sha256": "a14bffa566d5ff9f061aad525587a014226355fdf39fde48f2bb1b321054f9bc",
+      "bytes": 5887,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/minimax-m3.cpp",
+      "sha256": "74f6bb80b348d6e581e1a32b04b35f8c18e857cfa3cb5b372835b547a703b9ef",
+      "bytes": 32032,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mistral-large4.cpp",
+      "sha256": "c0307009119ab8f985283da51fae78449e43929444f45267089c49b3dea4be5e",
+      "bytes": 21863,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mistral3.cpp",
+      "sha256": "9b6822641acbb8b905b09ab6974439c3cbdf90331304c94605d51861ca4715d5",
+      "bytes": 11217,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mistral4.cpp",
+      "sha256": "397bad4de75823ed52ea68d294840f17814d4fcd658511d891e1548c762d3ecd",
+      "bytes": 183,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/models.h",
+      "sha256": "ea6990cd02150c7698656cd5c1497de405aa8a233f63ac42f651ab2e651560bd",
+      "bytes": 151201,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/modern-bert.cpp",
+      "sha256": "1cdc797b0439f18a48d7bde48bfe74a8a50f16e927ac99f9f99be88b90eb666d",
+      "bytes": 11747,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/moshi.cpp",
+      "sha256": "8848a3d4e62457a99547ef25df9b87b86fe3413e42f8714eb940ca983edef475",
+      "bytes": 5163,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/mpt.cpp",
+      "sha256": "ff0bc5bdd8a8f8b2c244f86475156c9938d7b47311ff2f0db0ab6d552848d8e2",
+      "bytes": 6859,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/muse-glimmer.cpp",
+      "sha256": "25c12dbb160fa820dbad69a3d43197d4eb211a8ededdead67000ccc9726d95e0",
+      "bytes": 7747,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/muse-spark.cpp",
+      "sha256": "c60d7d702650a877e6ed14df2f24a6ffbf76513b4012459604e5fc2adb8afbe8",
+      "bytes": 10400,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/nanbeige.cpp",
+      "sha256": "aaed1484c9c948bc9d05728a0b01d5e882c0f5f8936796ee7a54944ced084ad4",
+      "bytes": 6415,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/nemotron-h-moe.cpp",
+      "sha256": "9894bf94786dfc411788658c7e906b382e3fbee9c967f4cfe2e3aa30c115c79e",
+      "bytes": 5533,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/nemotron-h.cpp",
+      "sha256": "2547360b941f74785b013252d22773fb454d5959642a1640e1cf1dc4eb34fb2b",
+      "bytes": 16872,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/nemotron.cpp",
+      "sha256": "c970998b68f5295a45a3d2c64dd2e99d6bbc0d21823e8c64e0b33643a6f03aa5",
+      "bytes": 5088,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/neo-bert.cpp",
+      "sha256": "ee8aa448bb63fb4a83ecb68aef19877f24aefaf5df0c4f5de423660d4ac6cf1b",
+      "bytes": 4221,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/nomic-bert-moe.cpp",
+      "sha256": "6e3c55ec5cc2cde5cd318e09bff301a0c8a6a6e7dde96068be2494d82a506640",
+      "bytes": 2874,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/nomic-bert.cpp",
+      "sha256": "91f1fdab4506c19551cc551026e34447b16c411dd8ef50f8aa09263443af9332",
+      "bytes": 2382,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/olmo.cpp",
+      "sha256": "979dbe26539412dd396b9c4bae64796b1b337b741fb93e53fb163042a7b2538f",
+      "bytes": 4203,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/olmo2.cpp",
+      "sha256": "de75f8209ab84a089ad533b8301f22fe4f328741af78f154acb08822d0aa2b32",
+      "bytes": 7576,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/olmoe.cpp",
+      "sha256": "0b045f1c6ba2521559592ded75ef6606d57d6dbf917fe3d1789a1cc25b7ce4c4",
+      "bytes": 5661,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/openai-moe.cpp",
+      "sha256": "5340b9e39c0b996636fd4d266b6ecac21cc51513b01963e49c682bd321e10468",
+      "bytes": 6138,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/openelm.cpp",
+      "sha256": "39e27ecfa98cb7f296de49d0ab7e13abb513c382eefb5ae95f0347b430af47b2",
+      "bytes": 5815,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/orion.cpp",
+      "sha256": "f3b957dcb7574b56e24860f1d49bd3244771c0d38046fb4b27779bee0a7c941e",
+      "bytes": 4461,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/paddleocr.cpp",
+      "sha256": "8122fde628fc5bb4db313345896e84f6c8c00daa0c7085944b2ab13187287e0c",
+      "bytes": 2825,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/pangu-embed.cpp",
+      "sha256": "4ba41abb084e1b616d8f09f9ecfcb88dc9582ff247581b3f23e0988198f9726b",
+      "bytes": 5644,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/phi2.cpp",
+      "sha256": "9326bce1494b9450f217e7edba8499469fd0dfb9d916f1a7d06a302edf160e5a",
+      "bytes": 4911,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/phi3.cpp",
+      "sha256": "73b5b3ab75e79ecb2f565074dd79c96f2606d7adc251d737e882d84e874cbfa3",
+      "bytes": 6698,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/phimoe.cpp",
+      "sha256": "9d3763fa5a9c7d37c3a494d2a35833a363f24c3ea9914e9656c928d2deb0686b",
+      "bytes": 2750,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/plamo.cpp",
+      "sha256": "a428bc3c990bfb9e4db59e7c7cdf1c9a23a1e243d67f93d299053c265a764b2e",
+      "bytes": 4023,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/plamo2.cpp",
+      "sha256": "41e6c041f7a9ef3260f90a08fa816f824f679fe96fe8ef8cb1bf19fd94726222",
+      "bytes": 19134,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/plamo3.cpp",
+      "sha256": "38ba11456407ff10b96968358f79838e1e57a3a57989be389def383a7281ac1f",
+      "bytes": 7076,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/plm.cpp",
+      "sha256": "fa2bfe0bf727e5d1be8bdeb56477153acd0510e94e284e7f59e497b5df100d8c",
+      "bytes": 8092,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/pockettts.cpp",
+      "sha256": "84325431944261ad9053b1021569a432f4c0447df91ea69fedd9be96a3a9c3e6",
+      "bytes": 4652,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen.cpp",
+      "sha256": "70c98b44c446b100cd1182805fcfa1e0b69656dbb76b4b30c42497972ed584da",
+      "bytes": 4306,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen2.cpp",
+      "sha256": "4954499bb803866b51e00335abc89440b79638d0e5b197b349132176c94f3135",
+      "bytes": 5010,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen2moe.cpp",
+      "sha256": "54db4e4420c6afb9999b446a92388eda171332f0d6bb79588a68680f2f18c1c7",
+      "bytes": 6804,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen2vl.cpp",
+      "sha256": "e7b01336ae8520e332b7bf170c1b6b38237af5a39acc9b25f88fe3b0641e71ff",
+      "bytes": 4392,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen3.cpp",
+      "sha256": "6fe6bfe827e6793a917a13bb6b5f95fe0f8624d398e00ce74295914beda1155d",
+      "bytes": 5704,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen35.cpp",
+      "sha256": "cfaf9fccb8bbf5d6e02601295ff61adaa36e85200319f82281b766033f2de16c",
+      "bytes": 28648,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen35moe.cpp",
+      "sha256": "9059d2967b249ae185c3132eff533f4e359079feed5b88169b41b2977c7aa32d",
+      "bytes": 30019,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen3moe.cpp",
+      "sha256": "42c7cb7f78a063b1fb2cb1f81a9142a173fa1ef9a58eb2e82988dae3a0d54c0c",
+      "bytes": 5934,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen3next.cpp",
+      "sha256": "c97d33b4848dc8f0d3e8aaa654d3c7f5b45253566415ba447bcc2c5a9de72b2a",
+      "bytes": 35246,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen3tts.cpp",
+      "sha256": "d6d6522b315a156e4f1a5ff8b9a97416485c8782eed3b29c7c5c85a990167183",
+      "bytes": 102,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen3vl.cpp",
+      "sha256": "3e5c7a7d6081dbf4acd099feeebcbe2774aa0f507761f51456685b667602cf05",
+      "bytes": 7159,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen3vlmoe.cpp",
+      "sha256": "657ffaf0fb0fc7a3df6b06f0af10315b7ae957fe634398bacf77b6176ea2520b",
+      "bytes": 6518,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/qwen4exp.cpp",
+      "sha256": "8b6400ba9ceea98338c6d567d5ae2c18aa6882e1c3ee540cde639bfb1edf174c",
+      "bytes": 72477,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/raon1-mini.cpp",
+      "sha256": "a08a275c2ddd1733feb20f174e2015c051d55e9d1e1753e02693e48e7a9e2021",
+      "bytes": 26336,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/refact.cpp",
+      "sha256": "f1e7a9f710feced10a3724c1909e161d9ff280787f2f083b63ecc70160a7a43b",
+      "bytes": 6414,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/ricursive.cpp",
+      "sha256": "bc3fe2410059ad95ac91fe6bace1592f163d01ba6fc1a4a51adfd0b020ad8c41",
+      "bytes": 10640,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/rnd1.cpp",
+      "sha256": "886984c3d304dd3f14a6cd93462109ffe2c513559dfd11a0bc1c5a37864def29",
+      "bytes": 6025,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/rwkv6-base.cpp",
+      "sha256": "be7959597c05e26268e35028000e2877786c536130392d556b961669bd0b3e3f",
+      "bytes": 7999,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/rwkv6.cpp",
+      "sha256": "181ff6799bfab4981a6a80fd6aa6b4bffeea4bc3296d18ff9d796d7b4be75d92",
+      "bytes": 9843,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/rwkv6qwen2.cpp",
+      "sha256": "cac468b03a562c36de2faf7f4fe5b346c9e42a36f177d1164502afd0d89ecc2b",
+      "bytes": 7575,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/rwkv7-base.cpp",
+      "sha256": "9f5604d11e4323e9ca6320177aef9216ef182a6653c96dcc55209cfacd259169",
+      "bytes": 6828,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/rwkv7.cpp",
+      "sha256": "bf49a3dbb901b7503d2d8229271568113d52705fd64a317b7ef0140491909b82",
+      "bytes": 10461,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/seed-oss.cpp",
+      "sha256": "de76bf6b50294b7072440279c49be0838fbc2d16cfd7c9334b7e2e396f5598f9",
+      "bytes": 4781,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/sensenova-u1.cpp",
+      "sha256": "57f4bf94896b20d6a800c282f9c81ac8a3d709d83d4e8571bb54ca1a198954d0",
+      "bytes": 7354,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/smallthinker.cpp",
+      "sha256": "9813a501ddcbd3957b9913f81a7c5c9ff38cb1e0f54090a5cced1ce3c12a1f93",
+      "bytes": 6892,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/smollm3.cpp",
+      "sha256": "235f30e2ba6a946ecb40be01a262b269cdd7361cbf4b7af40f08b454f9196dff",
+      "bytes": 4909,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/spark2-5.cpp",
+      "sha256": "a0989fa60dcb2681392e3bf302e7a81432245c282a86b631c4d63513ead2dac4",
+      "bytes": 5580,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/stablelm.cpp",
+      "sha256": "e25c44124dff4a74b85e6fba01857dfcf27297ae2677e4124293f9364cf0f911",
+      "bytes": 5853,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/starcoder.cpp",
+      "sha256": "cc5172220cc550009f2fe2f056e6af25a7ec37a1e7110fd852a82ffd514f1540",
+      "bytes": 5204,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/starcoder2.cpp",
+      "sha256": "7838896b11f4ef1806569f70ece194c84f79abc7ff03e3b8c3ab87d068abc432",
+      "bytes": 5195,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/step35.cpp",
+      "sha256": "14f529c6bd0f01203173c8e0beda503be8db9443bf4251a8f9ff52ca85cac51b",
+      "bytes": 25145,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/t5.cpp",
+      "sha256": "e310ea5e084af328880151f52842c570c2702cca157d3673cb3c5c6c1f24a8f1",
+      "bytes": 14810,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/t5encoder.cpp",
+      "sha256": "2cb29ffebf3ef235db074a956caf87cfb1904637aba6169f5d8603bde5993b99",
+      "bytes": 2285,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/talkie.cpp",
+      "sha256": "ceabcff1fb9e76311129ca95c8f9beea9b2205fbc5cb85bfb2073f3288928373",
+      "bytes": 4747,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/tiny-voca.cpp",
+      "sha256": "d2c94b2496606b13fd07baabfc42c3830316dce3c18072c834b9858e4096930a",
+      "bytes": 7309,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/vllm-decision2.cpp",
+      "sha256": "b8125aeb39bcb73ec93f041c00edec664c1bb6b84bf668b7214bd2f1428014dd",
+      "bytes": 8918,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/wavtokenizer-dec.cpp",
+      "sha256": "45d55af1ec4765a4429d60d890c3273f846a7fa16228da794b6947ab8a2a6426",
+      "bytes": 10442,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/xing4-0.cpp",
+      "sha256": "3101cc316b07607dea42fa4bafb17e3551e04d388207024081ae76562a3d48d0",
+      "bytes": 34210,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/xverse.cpp",
+      "sha256": "7c8bb2d53bb2a2e5f48f64e4af52070ea55b7dc0eb91f2f450250847af7d65b7",
+      "bytes": 4207,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/zaya1.cpp",
+      "sha256": "cb59aab18f1030b5be06fd1b37842cb8fc6f75fcddc4b0773e818edfa52fa03b",
+      "bytes": 17298,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/models/zonos3.cpp",
+      "sha256": "57c37f3be1e7906459f1f00983d86268a7e2fd98f3a30336dc9e92c887deb676",
+      "bytes": 15936,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/unicode-data.cpp",
+      "sha256": "83e7563f59fd92b6a08e09bff60dca3a4909e291a23ad88e06e867990c04e7ee",
+      "bytes": 312815,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/unicode-data.h",
+      "sha256": "370697e8379a9712acd423759c076972fa5f3ec690133a9c295cd87f39c63fd1",
+      "bytes": 895,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/unicode.cpp",
+      "sha256": "010905b38314d2b14d2708cf295902363fc4668be8d05dc11dcd99e48ca19b74",
+      "bytes": 72475,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "src/unicode.h",
+      "sha256": "6ab1443893fc6fda3bf6728e45abc75c710eeaaefd1b0fc5bd9ea45e6f95e36e",
+      "bytes": 4197,
+      "basis": [
+        "compiler"
+      ]
+    },
+    {
+      "path": "tests/test-col2im-1d.cpp",
+      "sha256": "8b0b9fec8a5f7177722060fccfa67ddcd4b1073c833e1511bc4106b03f6c8323",
+      "bytes": 6706,
+      "basis": [
+        "test-or-notice"
+      ]
+    },
+    {
+      "path": "tests/test-quantize-fns.cpp",
+      "sha256": "7d9ff36c4f59f874516864a9f02e69c628ee712ccbdf876057d14016ef84b72d",
+      "bytes": 19312,
+      "basis": [
+        "test-or-notice"
+      ]
+    },
+    {
+      "path": "tests/test-rope.cpp",
+      "sha256": "73cc230a78f38427bed1eaefef679e11a6cc6b61a6aead30942b44f4daa28b7f",
+      "bytes": 12104,
+      "basis": [
+        "test-or-notice"
+      ]
+    },
+    {
+      "path": "vendor/CMakeLists.txt",
+      "sha256": "97242b05cf7d56231b05afa991036260025b9d6fe4f003dbc997dd7f5d2be06b",
+      "bytes": 265,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "vendor/hash/CMakeLists.txt",
+      "sha256": "80d1dd6d096d84375b94290ce75e447a8ba5ce2d6664e4cc3104eb1f0ff02919",
+      "bytes": 1010,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "vendor/hash/hash.cpp",
+      "sha256": "e83a5d7a877b804ab1ef28329de138a85fd7e6fb0a80d0f360bb08ddc43239d2",
+      "bytes": 735,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/hash.h",
+      "sha256": "bd54a088b66cc6fe9450b9a985e51abee92cfdc8c75beddb872960c2c1902351",
+      "bytes": 355,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/rotate-bits/LICENSE.md",
+      "sha256": "ca0b44aec101afb6b46f4c39b23369fa06a64fb9c0add37c2689d702156fee55",
+      "bytes": 1088,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/rotate-bits/rotate-bits.h",
+      "sha256": "4a100f5e9b6bdc3e780bec38caeaec7f0edc87cf06b69b5bc1f87c2c867bdf23",
+      "bytes": 1017,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/sha1/sha1.c",
+      "sha256": "6de78afb7c2e54ccbd742c0307015db4dceaa64d85533709f99de05074d639e4",
+      "bytes": 7676,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/sha1/sha1.h",
+      "sha256": "aded220220587c5a409dfa04f4bc2e760bd5bc81ac74af830aceb5bde7bc43e6",
+      "bytes": 689,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/sha256/LICENSE",
+      "sha256": "b81d0022ca6367918c67b57e9647d3513ee58809fd4b0ef0b3492f1356bced25",
+      "bytes": 41,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/sha256/sha256.c",
+      "sha256": "ba7a8ea69ad125385db28ef17e77be4a09dfdc30bb9532c30b259baaf670129c",
+      "bytes": 5282,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/sha256/sha256.h",
+      "sha256": "6086b0330eafe9ddef74072738290bc268b2dcccae16bc6d6cde84dc7585ca07",
+      "bytes": 549,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/xxhash/LICENSE",
+      "sha256": "6ffedbc0f7878612d2b23589f1ff2ab15633e1df7963a5d9fc750ec5500c7e7a",
+      "bytes": 1389,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/xxhash/xxhash.c",
+      "sha256": "5c3591fe6e6c86a619eb26760e9520e37a6fd5152882ab5ad93f912e2a855966",
+      "bytes": 1855,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/hash/xxhash/xxhash.h",
+      "sha256": "1d5a18c925f71a9c2d8424742df47492f846f9890e3e8c55d201e4729d9e3d6d",
+      "bytes": 264750,
+      "basis": [
+        "configure-closure-followup"
+      ]
+    },
+    {
+      "path": "vendor/miniaudio/CMakeLists.txt",
+      "sha256": "9a3543fefb18a888e3da5ef0d4d50a0cb966e6805b3be6dfbfe807bf481ea1ad",
+      "bytes": 245,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "vendor/nlohmann/CMakeLists.txt",
+      "sha256": "1b8d383ce777413f3659548cd51b48af094b39134622ed08bbc474c406b621ce",
+      "bytes": 237,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "vendor/sheredom/CMakeLists.txt",
+      "sha256": "a3fa72186159c3fe9760756f58563e4c7d653e5dc9f188be3e1ca254174ca34c",
+      "bytes": 241,
+      "basis": [
+        "configure"
+      ]
+    },
+    {
+      "path": "vendor/stb/CMakeLists.txt",
+      "sha256": "02786b5b71407d289165dc70e23c710e40fe2f7c98fb0900ed0940ac51938c54",
+      "bytes": 333,
+      "basis": [
+        "configure"
+      ]
+    }
+  ]
+}

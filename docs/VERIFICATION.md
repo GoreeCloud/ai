@@ -52,3 +52,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Native generation qualification
 2026-12-14: model artifact retrieval succeeded on normal DNS retry and matched published size/SHA256. Native isolated fixed-prompt generation passed twice, 18 prompt tokens, 8 output tokens, EOG observed; 0.192 and 0.217 seconds excluding model loading. Original harness and provenance in docs/GGML-QUALIFICATION.md. Existing 181-test Python baseline remains separate from native smoke evidence. No service, new dependency, engine import, release or deployment.
+
+## Reduced-source qualification
+2026-12-14: 358-file candidate inventory, isolated configure and independent native build completed (80 steps); fixed-prompt generation passed with matching token/byte counts. Three of four binary hashes differ; reproducibility unverified. Selected upstream numerical tests passed against original libraries, quantization on diagnostic rerun after nonzero first invocation. Existing local 181 Python regression tests and vendor digests passed. See docs/NATIVE-IMPORT-BOUNDARY.md. Admission remains blocked on advisory applicability, licensing closure, reproducible build and expanded tests.
