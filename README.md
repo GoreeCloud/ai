@@ -52,3 +52,7 @@ Storage is a private-per-OS-user SQLite database in the explicit profile directo
 ### Conversation branching and portable export (development)
 
 Use `history-fork --id personal --conversation <id> --through 2` to copy the first two complete turns into a new conversation within the selected account, preserving the original and recording its lineage. Use `--through 0` for an empty branch. Use `history-export --id personal --conversation <id>` to emit a complete version-1 JSON conversation snapshot to standard output. Exports include message content and conversation/parent IDs, not account settings or provider credentials. Treat output as sensitive; do not send it to logs or public files. Both operations are bounded to 100 complete turns and 4 MiB of UTF-8 text; JSON output is capped at 16 MiB. Oversized operations fail rather than silently truncating. Import, restore, graphical branching and authenticated sharing are not implemented. Use synthetic data only.
+
+### Cache and saved memory (development)
+
+See [cache and memory](docs/CACHE-MEMORY.md). The internal cache is not yet wired into inference or retrieval. Explicit saved memory is managed through the account CLI: pipe synthetic text to `memory-add --id personal --kind preference`, use `memory-list --id personal` to inspect entries and `memory-remove --id personal --memory <id>` to logically remove one. No automatic capture or context injection. Plaintext, owner-local development storage only; do not enter protected data.

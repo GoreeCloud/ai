@@ -6,6 +6,7 @@ import sys
 from .accounts import Account, AccountStore, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError
+from .memory import MemoryStore, KINDS as MEMORY_KINDS
 
 def main(argv):
     p = argparse.ArgumentParser(prog="goreecloud_ai accounts", description="Owner-local profiles; not authenticated user sessions")
@@ -28,6 +29,13 @@ def main(argv):
             h.add_argument("--conversation", required=True)
         if action == "history-fork":
             h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
+    for action in ("memory-add", "memory-list", "memory-remove"):
+        m = sub.add_parser(action)
+        m.add_argument("--id", required=True)
+        if action == "memory-add":
+            m.add_argument("--kind", choices=sorted(MEMORY_KINDS), required=True)
+        if action == "memory-remove":
+            m.add_argument("--memory", required=True)
     a = p.parse_args(argv)
     try:
         if a.action == "chat" and a.resume and not a.conversation:
@@ -40,6 +48,18 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("memory-"):
+            memory = MemoryStore(store)
+            if a.action == "memory-add":
+                raw = sys.stdin.buffer.read(4097)
+                if len(raw) > 4096:
+                    raise HistoryError("Memory exceeds development size limit")
+                print(memory.add(a.id, a.kind, raw.decode("utf-8")))
+            elif a.action == "memory-list":
+                import json
+                print(json.dumps(memory.list(a.id), ensure_ascii=True))
+            else:
+                memory.remove(a.id, a.memory)
         elif a.action.startswith("history-"):
             history = HistoryStore(store)
             if a.action == "history-create":

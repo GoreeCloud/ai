@@ -12,3 +12,5 @@ No dates or releases promised. Phase gates require evidence.
 No live predecessor cutover. Model access and weights licensed separately. Imported code and new features require dependency, license, provenance and test records.
 
 - High priority account foundation: local profile registry first; qualified Identity sessions, independent tenant data stores and scoped account switcher before multiuser release. See docs/ACCOUNTS.md.
+
+- High priority: built-in cache and memory layers, permission-aware invalidation, local engine KV/prefix integration, reviewed durable memory, original controls and production privacy qualification. See docs/CACHE-MEMORY.md.

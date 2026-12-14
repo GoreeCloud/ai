@@ -22,3 +22,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Conversation branching and export verification
 2026-12-14: 95 local tests passed (7 new). Synthetic tests verify original preservation, independent branch continuation, lineage, zero-turn branch, wrong-account rejection, prefix and byte bounds without partial creation or truncation, complete versioned JSON, and CLI routing. No new dependency or upstream source; root and vendored license unchanged. No actual user data, import/restore, authenticated isolation or deployment.
+
+## Cache and memory foundation
+2026-12-14: 110 local synthetic tests passed (15 new), including expiry, LRU and size limits, namespace/revision separation, scoped clear, TTL rejection, explicit persistence, account-scoped removal, capacity and CLI management. Upstream hashes and Actionlint passed. No new imported dependencies, license changes, live cache callers, automatic memory injection, actual data or production deployment.
