@@ -55,3 +55,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Reduced-source qualification
 2026-12-14: 358-file candidate inventory, isolated configure and independent native build completed (80 steps); fixed-prompt generation passed with matching token/byte counts. Three of four binary hashes differ; reproducibility unverified. Selected upstream numerical tests passed against original libraries, quantization on diagnostic rerun after nonzero first invocation. Existing local 181 Python regression tests and vendor digests passed. See docs/NATIVE-IMPORT-BOUNDARY.md. Admission remains blocked on advisory applicability, licensing closure, reproducible build and expanded tests.
+
+## Native reproducibility follow-up
+2026-12-14: all 358 candidate files reverified; path-controlled independent candidate build reproduced four of four original shared-library digests on the same host/toolchain. Initial bounded build timed out at step 74; remaining six completed without source or configuration changes. All three retained upstream tests passed against reduced libraries, with identical logs to prior successful runs. Fixed-prompt generation passed. 181 local Python tests and upstream checksums passed. Full rights/security admission and release reproducibility remain open.
