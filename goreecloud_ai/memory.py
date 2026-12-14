@@ -266,6 +266,16 @@ class MemoryStore:
         return sorted(candidates,key=lambda x:(-x["matched_terms"],x["id"]))[:limit]
 
 
+    def duplicates(self, account):
+        """Group active same-category normalized exact matches for explicit review."""
+        groups={}
+        for record in self.list(account):
+            self._validate(record["kind"],record["content"])
+            key=(record["kind"]," ".join(record["content"].casefold().split()))
+            groups.setdefault(key,[]).append(record)
+        return [{"kind":kind,"entries":rows} for (kind,_),rows in groups.items() if len(rows)>1]
+
+
 def build_context_prompt(prompt, records):
     """Encode selected memory as user-level reference data, never a system role."""
     if not isinstance(prompt,str) or not prompt.strip():

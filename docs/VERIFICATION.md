@@ -37,3 +37,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Memory recommendations and cache metrics
 2026-12-14: 149 local synthetic tests passed (10 new). Tests cover profile and consent filtering, expiry, lexical rank and Unicode matching, revision recheck, input limits, no model transport, empty-payload hits, expiry and revision misses, metrics isolation, reset, counter saturation and bounded metric profiles. No semantic model, actual inference, live cache integration, new dependency or deployment.
+
+## Persistent cache and duplicate review
+2026-12-14: 160 local synthetic tests passed (11 new). Verified reopen, profile/category/revision isolation, TTL and backward-clock invalidation, LRU and payload bounds, scoped clear, separate authoritative memory, private file mode, symlink denial, invalid TTL, and non-mutating duplicate review with CLI routing. No live cache integration, semantic conflict detection, production shared-storage placement, encryption, new dependencies or actual data.

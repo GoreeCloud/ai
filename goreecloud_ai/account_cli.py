@@ -31,7 +31,7 @@ def main(argv):
             h.add_argument("--conversation", required=True)
         if action == "history-fork":
             h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
-    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore", "memory-policy", "memory-policy-set", "memory-recommend"):
+    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore", "memory-policy", "memory-policy-set", "memory-recommend", "memory-duplicates"):
         m = sub.add_parser(action)
         m.add_argument("--id", required=True)
         if action in ("memory-add","memory-edit","memory-search","memory-list"):
@@ -81,6 +81,9 @@ def main(argv):
                 else:
                     import json
                     print(json.dumps(memory.search(a.id, content, kind=a.kind), ensure_ascii=True))
+            elif a.action == "memory-duplicates":
+                import json
+                print(json.dumps(memory.duplicates(a.id),ensure_ascii=True))
             elif a.action == "memory-recommend":
                 import json
                 raw=sys.stdin.buffer.read(257)
