@@ -73,3 +73,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Prompt library and portable sharing copies
 247 local tests passed (14 new), including prompt CRUD, scope, stale revisions, minimized export, independent import, invalid copy rejection, selected chat-copy content and CLI routing; no model transport. Upstream checksums and Actionlint passed. No live share grants, authenticated memberships, collaboration service or deployment.
+
+## Prompt organization and chat-copy import
+267 local tests passed (20 new), including legacy library defaults, revision-checked metadata, scope, Unicode search and filters, metadata cleanup, independent chat imports, schema and size validation and no partial persistence or model transport. Upstream digests and Actionlint passed. No real user accounts, invitations, live access grants or deployment.

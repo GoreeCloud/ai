@@ -14,6 +14,8 @@ class PromptLibrary:
     @staticmethod
     def _table(db):
         db.execute("CREATE TABLE IF NOT EXISTS saved_prompts (account TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(account,id))")
+        db.execute("CREATE TABLE IF NOT EXISTS prompt_organization (account TEXT NOT NULL, id TEXT NOT NULL, collection TEXT NOT NULL, tags TEXT NOT NULL, favorite INTEGER NOT NULL CHECK(favorite IN (0,1)), PRIMARY KEY(account,id), FOREIGN KEY(account,id) REFERENCES saved_prompts(account,id) ON DELETE CASCADE)")
+
 
     @staticmethod
     def _validate(title, body):
@@ -106,3 +108,66 @@ class PromptLibrary:
             raise HistoryError("Invalid prompt copy") from None
         # Explicit import creates a fresh independent record, never executes text.
         return self.add(account,data["title"],data["body"])
+
+    @staticmethod
+    def _organization(collection,tags,favorite):
+        def label(value,maximum):
+            if (not isinstance(value,str) or not 1<=len(value)<=maximum
+                    or not value.isprintable() or value!=value.strip()):
+                raise HistoryError("Invalid prompt organization label")
+            try:
+                value.encode("utf-8")
+            except UnicodeError:
+                raise HistoryError("Invalid prompt organization encoding") from None
+            return value
+        if collection!="":
+            label(collection,80)
+        if not isinstance(collection,str) or not isinstance(tags,(list,tuple)) or len(tags)>12 or type(favorite) is not bool:
+            raise HistoryError("Invalid prompt organization")
+        values=[label(tag,40) for tag in tags]
+        if len({tag.casefold() for tag in values})!=len(values):
+            raise HistoryError("Duplicate prompt tags")
+        return {"collection":collection,"tags":values,"favorite":favorite}
+
+    def organize(self,account,identifier,revision,*,collection="",tags=(),favorite=False):
+        account,identifier=self.history._account(account),self.history._id(identifier)
+        self._revision(revision)
+        metadata=self._organization(collection,tags,favorite)
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._table(db)
+            if db.execute("UPDATE saved_prompts SET revision=revision+1 WHERE account=? AND id=? AND revision=?",(account,identifier,revision)).rowcount!=1:
+                raise HistoryError("Prompt unavailable or changed; no organization saved")
+            db.execute("INSERT INTO prompt_organization(account,id,collection,tags,favorite) VALUES(?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET collection=excluded.collection,tags=excluded.tags,favorite=excluded.favorite",(account,identifier,metadata["collection"],json.dumps(metadata["tags"],ensure_ascii=True),int(metadata["favorite"])))
+
+    def browse(self,account,*,query="",collection=None,tag=None,favorites_only=False):
+        account=self.history._account(account)
+        if not isinstance(query,str) or len(query)>256 or (query and (not query.isprintable() or not query.strip())) or type(favorites_only) is not bool:
+            raise HistoryError("Invalid prompt search options")
+        if collection is not None:
+            self._organization(collection,(),False)
+        if tag is not None:
+            self._organization("",(tag,),False)
+        with self.history._db() as db:
+            self._table(db)
+            rows=db.execute("SELECT p.id,p.title,p.body,p.revision,COALESCE(o.collection,''),COALESCE(o.tags,'[]'),COALESCE(o.favorite,0) FROM saved_prompts p LEFT JOIN prompt_organization o ON p.account=o.account AND p.id=o.id WHERE p.account=? ORDER BY p.title,p.id",(account,)).fetchall()
+        results=[]
+        for identifier,title,body,revision,group,raw_tags,favorite in rows:
+            self._validate(title,body)
+            if favorite not in (0,1):
+                raise HistoryError("Invalid saved prompt organization")
+            try:
+                tags=json.loads(raw_tags)
+            except (ValueError,TypeError,RecursionError):
+                raise HistoryError("Invalid saved prompt organization") from None
+            meta=self._organization(group,tags,bool(favorite))
+            if favorites_only and not meta["favorite"]:
+                continue
+            if collection is not None and group.casefold()!=collection.casefold():
+                continue
+            if tag is not None and tag.casefold() not in {t.casefold() for t in tags}:
+                continue
+            if query and not any(query.casefold() in value.casefold() for value in (title,body,group,*tags)):
+                continue
+            results.append({"id":identifier,"title":title,"revision":revision,**meta})
+        return results
