@@ -63,14 +63,16 @@ class HistoryStore:
         with self._db() as db:
             return db.execute("SELECT id, revision FROM conversations WHERE account=? ORDER BY rowid DESC LIMIT 100", (account,)).fetchall()
 
-    def read(self, account_id, conversation_id):
+    def read(self, account_id, conversation_id, limit=100):
+        if type(limit) is not int or not 0 <= limit <= 100:
+            raise HistoryError("Invalid history limit")
         account, identifier = self._account(account_id), self._id(conversation_id)
         with self._db() as db:
             db.execute("BEGIN")
             row = db.execute("SELECT revision FROM conversations WHERE account=? AND id=?", (account, identifier)).fetchone()
             if row is None:
                 raise HistoryError("Conversation unavailable for selected account")
-            turns = db.execute("SELECT prompt,answer FROM turns WHERE account=? AND id=? ORDER BY seq DESC LIMIT 100", (account,identifier)).fetchall()
+            turns = db.execute("SELECT prompt,answer FROM turns WHERE account=? AND id=? ORDER BY seq DESC LIMIT ?", (account,identifier,limit)).fetchall()
             return row[0], list(reversed(turns))
 
     def append(self, account_id, conversation_id, expected_revision, prompt, answer):

@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 from .accounts import Account, AccountStore, AccountError
-from .gateway import GatewayError, MAX_PROMPT_BYTES
+from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError
 
 def main(argv):
@@ -20,6 +20,7 @@ def main(argv):
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
+    chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicit conversation in the model request")
     for action in ("history-create", "history-list", "history-show"):
         h = sub.add_parser(action)
         h.add_argument("--id", required=True)
@@ -27,6 +28,8 @@ def main(argv):
             h.add_argument("--conversation", required=True)
     a = p.parse_args(argv)
     try:
+        if a.action == "chat" and a.resume and not a.conversation:
+            raise HistoryError("Resume requires an explicit conversation ID")
         store = AccountStore(a.state_dir)
         if a.action == "create":
             account = Account(a.id, a.name, a.endpoint, a.model)
@@ -55,8 +58,8 @@ def main(argv):
             prompt = raw.decode("utf-8")
             history = HistoryStore(store) if a.conversation else None
             if history is not None:
-                revision, _ = history.read(a.id, a.conversation)
-            answer = gateway.chat(account.model, prompt)
+                revision, turns = history.read(a.id, a.conversation, limit=MAX_CONTEXT_TURNS if a.resume else 0)
+            answer = gateway.chat_with_history(account.model, prompt, turns) if a.resume else gateway.chat(account.model, prompt)
             if history is not None:
                 history.append(a.id, a.conversation, revision, prompt, answer)
             print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in answer))

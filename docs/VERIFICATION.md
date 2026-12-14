@@ -16,3 +16,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 ## Opt-in local history verification
 
 2026-12-14: 81 tests passed on Python 3.12 with SQLite 3.45.1. Seven new synthetic tests cover persistent reopen, account-scoped list/read/write, wrong account denial, stale revision, unknown account, malformed ID/turn, mode/symlink denial, CLI opt-in and failed-turn behavior. Upstream hashes and Actionlint passed. No real user data, server storage placement or model inference; plaintext owner-local development only. No additional Python packages or imported code, root Apache-2.0 and upstream MIT notices unchanged; SQLite is provided by the Python standard library on the tested host. Production encryption, backup/recovery, migration and authenticated isolation remain open.
+
+## Multi-turn context verification
+2026-12-14: 88 local tests passed (7 new). Synthetic request capture verifies chronological roles, contiguous suffix byte budget including the new prompt, invalid context rejection, eight-turn cap, explicit resume, account-scoped selection and unchanged single-turn behavior. No actual model or production data used; token budgets, real inference, streaming and authenticated isolation remain unqualified. No new upstream source or dependency, license unchanged.

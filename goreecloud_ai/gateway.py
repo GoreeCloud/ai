@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 MAX_PROMPT_BYTES = 32768
 MAX_RESPONSE_BYTES = 1048576
+MAX_CONTEXT_TURNS = 8
 
 class GatewayError(RuntimeError):
     """Sanitized gateway failure."""
@@ -38,14 +39,37 @@ class ModelGateway:
         self._token = token
 
     def chat(self, model: str, prompt: str) -> str:
+        return self.chat_with_history(model, prompt, ())
+
+    def chat_with_history(self, model: str, prompt: str, turns) -> str:
+        """Replay a bounded contiguous suffix of complete user/assistant turns."""
         if not isinstance(model, str) or not model.strip() or len(model) > 256 or any(ord(c) < 32 for c in model):
             raise GatewayError("A valid model ID is required")
         if not isinstance(prompt, str) or not prompt.strip():
             raise GatewayError("A nonempty prompt is required")
+        if not isinstance(turns, (list, tuple)) or len(turns) > MAX_CONTEXT_TURNS:
+            raise GatewayError("Invalid conversation context")
         try:
-            if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
+            remaining = MAX_PROMPT_BYTES - len(prompt.encode("utf-8"))
+            if remaining < 0:
                 raise GatewayError("Prompt exceeds size limit")
-            payload = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}).encode("utf-8")
+            selected = []
+            for pair in reversed(turns):
+                if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                    raise GatewayError("Invalid conversation context")
+                user, assistant = pair
+                if not isinstance(user, str) or not user.strip() or not isinstance(assistant, str):
+                    raise GatewayError("Invalid conversation context")
+                size = len(user.encode("utf-8")) + len(assistant.encode("utf-8"))
+                if size > remaining:
+                    break
+                remaining -= size
+                selected.append((user, assistant))
+            messages = []
+            for user, assistant in reversed(selected):
+                messages.extend([{"role": "user", "content": user}, {"role": "assistant", "content": assistant}])
+            messages.append({"role": "user", "content": prompt})
+            payload = json.dumps({"model": model, "messages": messages, "stream": False}).encode("utf-8")
         except UnicodeError:
             raise GatewayError("Prompt encoding is invalid") from None
         c = http.client.HTTPConnection(self._endpoint.host, self._endpoint.port, timeout=30)
