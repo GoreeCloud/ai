@@ -7,6 +7,7 @@ from .accounts import Account, AccountStore, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError
 from .models import ModelCatalog
+from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
 def main(argv):
@@ -27,6 +28,15 @@ def main(argv):
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
+    for action in ("prompt-add","prompt-list","prompt-show","prompt-edit","prompt-remove","prompt-export","prompt-import"):
+        q=sub.add_parser(action)
+        q.add_argument("--id",required=True)
+        if action in ("prompt-show","prompt-edit","prompt-remove","prompt-export"):
+            q.add_argument("--prompt-id",required=True)
+        if action in ("prompt-add","prompt-edit"):
+            q.add_argument("--title",required=True)
+        if action in ("prompt-edit","prompt-remove","prompt-export"):
+            q.add_argument("--revision",type=int,required=True)
     for action in ("model-add","model-list","model-remove"):
         m=sub.add_parser(action)
         m.add_argument("--id",required=True)
@@ -35,13 +45,16 @@ def main(argv):
         if action=="model-add":
             m.add_argument("--model",required=True)
             m.add_argument("--streaming",action="store_true",help="Operator declares streaming support")
-    for action in ("history-create", "history-list", "history-show", "history-fork", "history-export"):
+    for action in ("history-create", "history-list", "history-show", "history-fork", "history-export", "history-share-copy"):
         h = sub.add_parser(action)
         h.add_argument("--id", required=True)
-        if action in ("history-show", "history-fork", "history-export"):
+        if action in ("history-show", "history-fork", "history-export", "history-share-copy"):
             h.add_argument("--conversation", required=True)
         if action in ("history-show","history-export"):
             h.add_argument("--include-models",action="store_true",help="Include recorded requested model metadata")
+        if action == "history-share-copy":
+            h.add_argument("--revision",type=int,required=True)
+            h.add_argument("--turn",type=int,action="append",required=True)
         if action == "history-fork":
             h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
     for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore", "memory-policy", "memory-policy-set", "memory-recommend", "memory-duplicates", "memory-consolidation-review"):
@@ -83,6 +96,28 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("prompt-"):
+            import json
+            library=PromptLibrary(store)
+            if a.action in ("prompt-add","prompt-edit","prompt-import"):
+                limit=MAX_COPY_BYTES if a.action=="prompt-import" else MAX_PROMPT_BYTES
+                raw=sys.stdin.buffer.read(limit+1)
+                if len(raw)>limit:
+                    raise HistoryError("Prompt input exceeds limit")
+                if a.action=="prompt-import":
+                    print(library.import_copy(a.id,raw))
+                elif a.action=="prompt-add":
+                    print(library.add(a.id,a.title,raw.decode("utf-8")))
+                else:
+                    library.edit(a.id,a.prompt_id,a.revision,a.title,raw.decode("utf-8"))
+            elif a.action=="prompt-list":
+                print(json.dumps(library.list(a.id),ensure_ascii=True))
+            elif a.action=="prompt-show":
+                print(json.dumps(library.get(a.id,a.prompt_id),ensure_ascii=True))
+            elif a.action=="prompt-export":
+                print(library.export(a.id,a.prompt_id,a.revision))
+            else:
+                library.remove(a.id,a.prompt_id,a.revision)
         elif a.action.startswith("model-"):
             catalog=ModelCatalog(store)
             if a.action=="model-add":
@@ -147,6 +182,8 @@ def main(argv):
                     print(f"{identifier}\t{revision}")
             elif a.action == "history-fork":
                 print(history.fork(a.id, a.conversation, a.through))
+            elif a.action == "history-share-copy":
+                print(history.share_copy(a.id,a.conversation,a.revision,a.turn))
             elif a.action == "history-export":
                 print(history.export(a.id, a.conversation, include_models=a.include_models))
             else:

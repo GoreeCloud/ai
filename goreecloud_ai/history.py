@@ -181,3 +181,29 @@ class HistoryStore:
             if len(encoded) > MAX_EXPORT_BYTES:
                 raise HistoryError("Conversation export exceeds development output limit")
             return encoded
+
+    def share_copy(self, account_id, conversation_id, expected_revision, sequences):
+        """Return a minimized snapshot of explicitly selected complete turns."""
+        account,identifier=self._account(account_id),self._id(conversation_id)
+        if type(expected_revision) is not int or not 0<=expected_revision<=2**63-1:
+            raise HistoryError("Invalid conversation revision")
+        if (not isinstance(sequences,(list,tuple)) or not 1<=len(sequences)<=20
+                or any(type(n) is not int or not 1<=n<=expected_revision for n in sequences)
+                or len(set(sequences))!=len(sequences)):
+            raise HistoryError("Select one to twenty distinct complete turns")
+        with self._db() as db:
+            db.execute("BEGIN")
+            row=db.execute("SELECT revision FROM conversations WHERE account=? AND id=?",(account,identifier)).fetchone()
+            if row is None or row[0]!=expected_revision:
+                raise HistoryError("Conversation unavailable or changed; review current revision")
+            # Placeholders only; requested turns are sorted into conversation order.
+            chosen=sorted(sequences)
+            rows=db.execute("SELECT seq,prompt,answer FROM turns WHERE account=? AND id=? AND seq IN ("+",".join("?" for _ in chosen)+") ORDER BY seq",(account,identifier,*chosen)).fetchall()
+            if [row[0] for row in rows]!=chosen:
+                raise HistoryError("Selected conversation turns unavailable")
+            if sum(len(p.encode("utf-8"))+len(a.encode("utf-8")) for _,p,a in rows)>MAX_PORTABLE_TEXT_BYTES:
+                raise HistoryError("Conversation copy exceeds text limit")
+            result=json.dumps({"format":"goreecloud-ai-chat-copy","version":1,"turns":[{"user":p,"assistant":a} for _,p,a in rows]},ensure_ascii=True,separators=(",",":"))
+            if len(result)>MAX_EXPORT_BYTES:
+                raise HistoryError("Conversation copy exceeds output limit")
+            return result
