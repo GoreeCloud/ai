@@ -11,7 +11,7 @@ from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats
 from .project_connections import ProjectConnections
-from .project_sources import ProjectSources, MAX_SOURCE_BYTES
+from .project_sources import ProjectSources, MAX_SOURCE_BYTES, MAX_SOURCE_QUERY_BYTES, MAX_SOURCE_RESULTS
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
 def main(argv):
@@ -37,12 +37,14 @@ def main(argv):
     chat.add_argument("--project-item",action="append",default=[],help="Select an immutable project item")
     chat.add_argument("--project-instructions",action="store_true",help="Include reviewed project instructions")
     for action in ("project-connection-add","project-connection-list","project-connection-remove",
-                   "project-source-add","project-source-list","project-source-show","project-source-remove"):
+                   "project-source-add","project-source-list","project-source-show","project-source-remove","project-source-search"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
         q.add_argument("--project",required=True)
-        if action.endswith(("-add","-remove")):
+        if action.endswith(("-add","-remove")) or action=="project-source-search":
             q.add_argument("--revision",type=int,required=True)
+        if action=="project-source-search":
+            q.add_argument("--limit",type=int,default=MAX_SOURCE_RESULTS)
         if action=="project-connection-add":
             q.add_argument("--label",required=True)
             q.add_argument("--provider",required=True)
@@ -188,6 +190,11 @@ def main(argv):
                 print(ProjectSources(store).add(a.id,a.project,a.revision,title=a.title,provenance=a.provenance,body=raw.decode("utf-8")))
             elif a.action=="project-source-list":
                 print(json.dumps(ProjectSources(store).inventory(a.id,a.project),ensure_ascii=True))
+            elif a.action=="project-source-search":
+                raw=sys.stdin.buffer.read(MAX_SOURCE_QUERY_BYTES+1)
+                if len(raw)>MAX_SOURCE_QUERY_BYTES:
+                    raise HistoryError("Source search query exceeds size limit")
+                print(json.dumps(ProjectSources(store).search(a.id,a.project,a.revision,raw.decode("utf-8"),limit=a.limit),ensure_ascii=True))
             elif a.action=="project-source-show":
                 print(json.dumps(ProjectSources(store).read_source(a.id,a.project,a.source),ensure_ascii=True))
             elif a.action=="project-source-remove":

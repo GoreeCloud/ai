@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.3. Last edited: 2026-12-14T15:49:29+00:00.
+Internal document revision: rev.4. Last edited: 2026-12-14T15:55:25+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -63,7 +63,7 @@ Project-only executable MCP grants, independent model settings, retrieval, memor
 
 Each workspace has an initially empty independent connection inventory (maximum 32 definitions). Add and remove revision-checked records with a unique local label, provider label and account label; these are bounded non-secret identifiers only, not endpoints, credentials, authorization or executable configurations. All records report unconnected and execution unavailable. Do not put secrets in labels. No network, MCP transport, tool call, discovery or protocol compliance is implied; live integration requires qualified Identity, Mesh and privacy/security contracts and the current official stateless MCP baseline.
 
-Each workspace separately stores up to 32 explicitly entered immutable UTF-8 text sources, 16 KiB each and 256 KiB combined body bytes. A title and user-entered provenance label identify a copy; SHA-256 detects content drift when reading, not authenticity or verified origin. List returns metadata only; show reads the selected text. Removal is logical, not secure erasure. No remote fetching, automatic prompt inclusion, cross-project copy, indexing or retrieval integration yet. Both inventories use the existing project revision and are independent of general AI and other projects. Owner-local plaintext scope only; no authenticated tenant isolation, backup or sync qualification.
+Each workspace separately stores up to 32 explicitly entered immutable UTF-8 text sources, 16 KiB each and 256 KiB combined body bytes. A title and user-entered provenance label identify a copy; SHA-256 detects content drift when reading, not authenticity or verified origin. List returns metadata only; show reads the selected text. Removal is logical, not secure erasure. No remote fetching, automatic prompt inclusion, cross-project copy, persistent indexing or model retrieval integration yet. Both inventories use the existing project revision and are independent of general AI and other projects. Owner-local plaintext scope only; no authenticated tenant isolation, backup or sync qualification.
 
 - project-connection-add --project ID --revision N --label LABEL --provider PROVIDER --account-label ACCOUNT
 - project-connection-list --project ID
@@ -72,3 +72,8 @@ Each workspace separately stores up to 32 explicitly entered immutable UTF-8 tex
 - project-source-list --project ID
 - project-source-show --project ID --source ID
 - project-source-remove --project ID --revision N --source ID
+
+
+## Explicit project source search
+
+Run project-source-search --project ID --revision N [--limit N] with the existing accounts CLI and an explicit profile; the literal query is read from stdin (256 UTF-8 bytes maximum, printable nonblank). Search title, user-asserted provenance and body using Unicode casefold; percent and underscore are literal characters. Search checks the selected project revision and all scanned source body digests, and returns only metadata in deterministic title/ID order, at most 16 matches plus an explicit truncation flag. It does not expose source bodies, read other projects, query external systems, use embeddings, send text to a model, or change the project. Review and read a selected source separately; no automatic context inclusion. This is an owner-local bounded scan, not authenticated search or a durable index.

@@ -8,6 +8,8 @@ from .projects import ProjectStore
 MAX_SOURCES=32
 MAX_SOURCE_BYTES=16384
 MAX_SOURCE_TOTAL=256*1024
+MAX_SOURCE_QUERY_BYTES=256
+MAX_SOURCE_RESULTS=16
 
 
 class ProjectSources(ProjectStore):
@@ -62,6 +64,42 @@ class ProjectSources(ProjectStore):
             _,revision=self._require(db,account,project)
             rows=db.execute("SELECT id,title,provenance,digest,length(CAST(body AS BLOB)) FROM ai_project_sources WHERE account=? AND project=? ORDER BY title,id",(account,project)).fetchall()
         return {"revision":revision,"sources":[{"id":i,"title":t,"provenance":p,"sha256":h,"bytes":n} for i,t,p,h,n in rows]}
+
+    def search(self,account,project,revision,query,*,limit=MAX_SOURCE_RESULTS):
+        """Return metadata for literal matches in one reviewed project snapshot."""
+        account,project=self._scope(account,project)
+        self._revision(revision)
+        if not isinstance(query,str) or not query.strip() or not query.isprintable():
+            raise HistoryError("Invalid source search query")
+        try:
+            if len(query.encode("utf-8"))>MAX_SOURCE_QUERY_BYTES:
+                raise HistoryError("Source search query exceeds size limit")
+        except UnicodeError:
+            raise HistoryError("Invalid source search query encoding") from None
+        if type(limit) is not int or not 1<=limit<=MAX_SOURCE_RESULTS:
+            raise HistoryError("Invalid source search result limit")
+        needle=query.casefold()
+        with self.history._db() as db:
+            self._source_table(db)
+            db.execute("BEGIN")
+            _,current=self._require(db,account,project)
+            if current!=revision:
+                raise HistoryError("Project changed; review current revision")
+            rows=db.execute("SELECT id,title,provenance,body,digest FROM ai_project_sources WHERE account=? AND project=? ORDER BY title,id LIMIT ?",(account,project,MAX_SOURCES+1)).fetchall()
+            if len(rows)>MAX_SOURCES:
+                raise HistoryError("Project source capacity exceeded")
+            matches=[]
+            total=0
+            for identifier,title,provenance,body,digest in rows:
+                raw=self._body(body)
+                total+=len(raw)
+                if total>MAX_SOURCE_TOTAL:
+                    raise HistoryError("Project source capacity exceeded")
+                if hashlib.sha256(raw).hexdigest()!=digest:
+                    raise HistoryError("Source content digest mismatch")
+                if needle in title.casefold() or needle in provenance.casefold() or needle in body.casefold():
+                    matches.append({"id":identifier,"title":title,"provenance":provenance,"sha256":digest,"bytes":len(raw)})
+            return {"revision":current,"sources":matches[:limit],"truncated":len(matches)>limit}
 
     def read_source(self,account,project,source):
         account,project=self._scope(account,project)
