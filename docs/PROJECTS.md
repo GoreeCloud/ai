@@ -1,5 +1,7 @@
 # Owner-local project workspaces
 
+Internal document revision: rev.2. Last edited: 2026-12-14T15:42:05+00:00.
+
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
 Create, list, inspect and rename up to 32 workspaces per local profile. Explicitly copy a reviewed saved prompt or selected 1–20 complete chat turns into a workspace. Copies use the existing minimized portable formats; no source account, source IDs, lineage, model metadata, memory, personal settings, credentials or unrelated turns. Items are independent immutable snapshots. Edits/removal of the personal original do not change a project snapshot. Removing a project item does not remove the source. The user must review text for sensitive information before copying or distributing it.
@@ -45,3 +47,13 @@ Create/list/read project conversations in separate additive project-scoped table
 Use project-chat-create --project ID --revision N, project-chat-list --project ID, project-chat-show --project ID --project-conversation CHAT. With the existing accounts CLI, select --id PROFILE, private --state-dir, and chat --project-context ID REVISION --project-conversation CHAT; optionally --project-item ITEM (repeat), --project-instructions, --resume, --stream. Project instructions and copied items still require explicit selection on every request. Without selected items/instructions, a saved project request can use just the current prompt and optional recent turns of that project conversation. Replay is bounded by the existing eight-turn/32 KiB gateway constraints. No private-mode or personal history/memory combinations.
 
 Completed turns save the original user text, assistant response, requested model ID/alias and selected project revision/item IDs/instruction inclusion flag. Copied reference text and expanded prompt are not stored a second time. Metadata is not a full replay log or verified provider identity; previous instructions may have changed or selected items may be removed, and assistant output itself can contain selected material. Limits: 16 chats/project, 100 turns/chat, 8 MiB aggregate encoded turn payload including provenance per project (separate from snapshot quota). Logical limits only; not physical disk bounds. No deletion, project-chat export, branching, live collaboration, actual authenticated member grants or production migration. The tables are owner-local plaintext development state. Rollback by reviewed revert PR; additive tables should be preserved, not dropped. No production state modified.
+
+## Independent project appearance
+
+Project appearance has a dedicated additive record keyed by local profile and project, with neutral defaults for existing workspaces and no read from general or other project preferences. Set a printable description (up to 1024 UTF-8 bytes), a fixed catalog glyph, and a six-digit RGB color. Colors are canonical uppercase hex; glyphs are identifiers, not markup or executable content. Set/reset requires the current project revision, including changes to instructions, items or creation of a project chat (completed chat turns have a separate conversation revision); the existing read/list formats are unchanged. Avoid entering sensitive text in command arguments or project descriptions. Appearance is not sent to inference or added to portable content copies. This is metadata only, not a graphical rendering/accessibility qualification.
+
+- project-appearance-show --project ID
+- project-appearance-set --project ID --revision N --glyph GLYPH --color '#RRGGBB' [--description DESCRIPTION]
+- project-appearance-reset --project ID --revision N
+
+Project-only MCP grants, independent model settings, sources/retrieval, memory/cache, automation and authenticated membership remain planned. No credential handling or live connector execution is added.
