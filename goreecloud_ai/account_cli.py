@@ -10,6 +10,8 @@ from .models import ModelCatalog
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats
+from .project_connections import ProjectConnections
+from .project_sources import ProjectSources, MAX_SOURCE_BYTES
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
 def main(argv):
@@ -34,6 +36,24 @@ def main(argv):
     chat.add_argument("--project-conversation",help="Save completed turns to an explicit project conversation")
     chat.add_argument("--project-item",action="append",default=[],help="Select an immutable project item")
     chat.add_argument("--project-instructions",action="store_true",help="Include reviewed project instructions")
+    for action in ("project-connection-add","project-connection-list","project-connection-remove",
+                   "project-source-add","project-source-list","project-source-show","project-source-remove"):
+        q=sub.add_parser(action)
+        q.add_argument("--id",required=True)
+        q.add_argument("--project",required=True)
+        if action.endswith(("-add","-remove")):
+            q.add_argument("--revision",type=int,required=True)
+        if action=="project-connection-add":
+            q.add_argument("--label",required=True)
+            q.add_argument("--provider",required=True)
+            q.add_argument("--account-label",required=True)
+        if action=="project-connection-remove":
+            q.add_argument("--connection",required=True)
+        if action=="project-source-add":
+            q.add_argument("--title",required=True)
+            q.add_argument("--provenance",required=True)
+        if action in ("project-source-show","project-source-remove"):
+            q.add_argument("--source",required=True)
     for action in ("project-chat-create","project-chat-list","project-chat-show"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
@@ -155,7 +175,24 @@ def main(argv):
         elif a.action.startswith("project-"):
             import json
             projects=ProjectStore(store)
-            if a.action=="project-chat-create":
+            if a.action=="project-connection-add":
+                print(ProjectConnections(store).add(a.id,a.project,a.revision,label=a.label,provider=a.provider,account_label=a.account_label))
+            elif a.action=="project-connection-list":
+                print(json.dumps(ProjectConnections(store).inventory(a.id,a.project),ensure_ascii=True))
+            elif a.action=="project-connection-remove":
+                ProjectConnections(store).remove(a.id,a.project,a.revision,a.connection)
+            elif a.action=="project-source-add":
+                raw=sys.stdin.buffer.read(MAX_SOURCE_BYTES+1)
+                if len(raw)>MAX_SOURCE_BYTES:
+                    raise HistoryError("Source text exceeds size limit")
+                print(ProjectSources(store).add(a.id,a.project,a.revision,title=a.title,provenance=a.provenance,body=raw.decode("utf-8")))
+            elif a.action=="project-source-list":
+                print(json.dumps(ProjectSources(store).inventory(a.id,a.project),ensure_ascii=True))
+            elif a.action=="project-source-show":
+                print(json.dumps(ProjectSources(store).read_source(a.id,a.project,a.source),ensure_ascii=True))
+            elif a.action=="project-source-remove":
+                ProjectSources(store).remove(a.id,a.project,a.revision,a.source)
+            elif a.action=="project-chat-create":
                 print(ProjectChats(store).create_chat(a.id,a.project,a.revision))
             elif a.action=="project-chat-list":
                 print(json.dumps(ProjectChats(store).list_chats(a.id,a.project),ensure_ascii=True))
