@@ -5,3 +5,5 @@ Development-only. Do not expose this client or a model server publicly. Use a se
 Report suspected vulnerabilities privately to the repository owner via an authorized channel; do not publish credentials or personal data. No production release until exact dependency/advisory, isolation, privacy, recovery and authorization checks are completed.
 
 Local conversation history is development-only plaintext in a private OS-owned directory. The same OS user can access all account records; this is not authenticated tenant isolation. Use synthetic data only until encryption, privacy, retention, recovery and Identity are qualified. Explicit history selection is required for persistence; the default chat remains unsaved.
+
+Saved memory is plaintext development-only; logical removal is not physical erasure. Cache namespaces are caller-managed and not authenticated authorization. No automatic model replay or live cache callers.

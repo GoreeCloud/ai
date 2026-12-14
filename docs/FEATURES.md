@@ -12,6 +12,8 @@ Status: development; product intent is active, feature implementation is increme
 
 - Conversation Continuum development slice: atomic same-profile forking at a complete-turn boundary with parent lineage, independent continuation and explicit bounded complete JSON export. No import/restore or authenticated sharing yet.
 
+- Bounded in-process derived-data cache primitive and explicit saved-memory registry (five categories), account-scoped CLI management. No live cache callers or automatic memory injection. See docs/CACHE-MEMORY.md.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|
