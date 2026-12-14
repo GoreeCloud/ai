@@ -34,3 +34,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Explicit memory context and consent
 2026-12-14: 139 local synthetic tests passed (9 new). Initial collection failed due to newline escaping in prompt construction; corrected before commit. Tests cover default deny, policy persistence and profile scope, selected revisions, expiry, duplicates, category revocation, selected-only user-role context, oversized request rejection before transport, unavailable selection denial and incompatible private/history options. No real inference, provider retention guarantee, in-flight revocation or authenticated isolation. No new dependency or upstream source.
+
+## Memory recommendations and cache metrics
+2026-12-14: 149 local synthetic tests passed (10 new). Tests cover profile and consent filtering, expiry, lexical rank and Unicode matching, revision recheck, input limits, no model transport, empty-payload hits, expiry and revision misses, metrics isolation, reset, counter saturation and bounded metric profiles. No semantic model, actual inference, live cache integration, new dependency or deployment.

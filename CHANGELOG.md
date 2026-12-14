@@ -19,3 +19,5 @@
 - Added versioned active-memory snapshot export, validated same-profile restore, scoped cache occupancy and targeted invalidation.
 
 - Added default-deny memory-category context consent, explicitly selected revision-checked memory references in unsaved local requests, and private request flag.
+
+- Added consent-filtered lexical memory recommendations and bounded scoped cache metrics with independent reset.

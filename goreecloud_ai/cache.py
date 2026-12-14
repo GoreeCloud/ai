@@ -9,12 +9,37 @@ KINDS = frozenset(("embedding", "retrieval", "document", "research", "ui", "tool
 class CacheError(ValueError):
     pass
 
+MAX_METRIC_PROFILES = 128
+MAX_METRIC_COUNT = 2**63-1
+
 class LocalCache:
     def __init__(self, accounts, *, max_entries=128, max_bytes=2*1024*1024, clock=time.monotonic):
         if type(max_entries) is not int or not 1 <= max_entries <= 4096 or type(max_bytes) is not int or not 1 <= max_bytes <= 64*1024*1024:
             raise CacheError("Invalid cache capacity")
         self.accounts, self.max_entries, self.max_bytes = accounts, max_entries, max_bytes
         self._clock, self._items, self._size, self._lock = clock, OrderedDict(), 0, RLock()
+        self._metrics = OrderedDict()
+
+    def _count(self, account, kind, event):
+        # Called only while the cache lock is held. No keys or payloads retained.
+        if account not in self._metrics:
+            if len(self._metrics)>=MAX_METRIC_PROFILES:
+                self._metrics.popitem(last=False)
+            self._metrics[account]={}
+        self._metrics.move_to_end(account)
+        counts=self._metrics[account].setdefault(kind,{"hits":0,"misses":0})
+        counts[event]=min(MAX_METRIC_COUNT,counts[event]+1)
+
+    def metrics(self, account):
+        account = self.accounts.get(account).id
+        with self._lock:
+            counts=self._metrics.get(account,{})
+            return {kind:dict(counts.get(kind,{"hits":0,"misses":0})) for kind in sorted(KINDS)}
+
+    def reset_metrics(self, account):
+        account = self.accounts.get(account).id
+        with self._lock:
+            self._metrics.pop(account,None)
 
     def _key(self, account, kind, revision, key):
         account = self.accounts.get(account).id
@@ -52,7 +77,9 @@ class LocalCache:
         with self._lock:
             self._expire(self._clock())
             if k not in self._items:
+                self._count(k[0],kind,"misses")
                 return None
+            self._count(k[0],kind,"hits")
             self._items.move_to_end(k)
             return self._items[k][1]
 

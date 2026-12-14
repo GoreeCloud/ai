@@ -20,6 +20,8 @@ Status: development; product intent is active, feature implementation is increme
 
 - Explicit per-profile model-context consent (default deny), selected reviewed memory references in unsaved requests and application-local private mode with incompatible context options rejected. Synthetic transport only.
 
+- Reviewable, consent-filtered lexical memory recommendations and bounded per-profile/category cache hit/miss counters. No automatic context selection, semantic ranking or live cache integration.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|
