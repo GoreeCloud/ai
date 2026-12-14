@@ -13,3 +13,5 @@
 - Added explicit conversation forking with lineage and independent continuation, plus bounded versioned JSON export.
 
 - Added bounded process cache primitive and explicit owner-local saved-memory categories and commands. No automatic capture or model use.
+
+- Added saved-memory review, scoped search, revision-checked editing and optional expiry, preserving existing memory records via additive migration.

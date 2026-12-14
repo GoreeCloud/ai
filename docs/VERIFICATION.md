@@ -25,3 +25,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Cache and memory foundation
 2026-12-14: 110 local synthetic tests passed (15 new), including expiry, LRU and size limits, namespace/revision separation, scoped clear, TTL rejection, explicit persistence, account-scoped removal, capacity and CLI management. Upstream hashes and Actionlint passed. No new imported dependencies, license changes, live cache callers, automatic memory injection, actual data or production deployment.
+
+## Memory review and retention
+2026-12-14: 119 local synthetic tests passed (9 new). Tests cover legacy schema migration, preserved creation metadata, expiry boundary, category and Unicode search, stale and cross-profile edits, retention preservation/clearing, invalid retention, and CLI routing. No new dependency or upstream import. Host-clock expiry, no automatic physical purge, no live model retrieval or production data; production migration/recovery remains unqualified.

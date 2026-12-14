@@ -14,6 +14,8 @@ Status: development; product intent is active, feature implementation is increme
 
 - Bounded in-process derived-data cache primitive and explicit saved-memory registry (five categories), account-scoped CLI management. No live cache callers or automatic memory injection. See docs/CACHE-MEMORY.md.
 
+- Explicit memory review: category filtering, literal case-insensitive search, revision-checked edits, optional expiration and additive metadata migration. Expired entries excluded from normal retrieval; explicit review and logical removal remain available.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|

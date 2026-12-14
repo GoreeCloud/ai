@@ -29,13 +29,22 @@ def main(argv):
             h.add_argument("--conversation", required=True)
         if action == "history-fork":
             h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
-    for action in ("memory-add", "memory-list", "memory-remove"):
+    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search"):
         m = sub.add_parser(action)
         m.add_argument("--id", required=True)
-        if action == "memory-add":
-            m.add_argument("--kind", choices=sorted(MEMORY_KINDS), required=True)
-        if action == "memory-remove":
+        if action in ("memory-add","memory-edit","memory-search","memory-list"):
+            m.add_argument("--kind", choices=sorted(MEMORY_KINDS), required=action in ("memory-add","memory-edit"))
+        if action in ("memory-remove","memory-edit"):
             m.add_argument("--memory", required=True)
+        if action == "memory-add":
+            m.add_argument("--expires-in-days", type=int)
+        if action == "memory-edit":
+            m.add_argument("--revision", type=int, required=True)
+            retention = m.add_mutually_exclusive_group()
+            retention.add_argument("--expires-in-days", type=int)
+            retention.add_argument("--keep-indefinitely", action="store_true")
+        if action == "memory-list":
+            m.add_argument("--include-expired", action="store_true")
     a = p.parse_args(argv)
     try:
         if a.action == "chat" and a.resume and not a.conversation:
@@ -50,14 +59,22 @@ def main(argv):
                 print(f"{account.id}\t{account.name}")
         elif a.action.startswith("memory-"):
             memory = MemoryStore(store)
-            if a.action == "memory-add":
-                raw = sys.stdin.buffer.read(4097)
-                if len(raw) > 4096:
-                    raise HistoryError("Memory exceeds development size limit")
-                print(memory.add(a.id, a.kind, raw.decode("utf-8")))
+            if a.action in ("memory-add", "memory-edit", "memory-search"):
+                limit = 256 if a.action == "memory-search" else 4096
+                raw = sys.stdin.buffer.read(limit+1)
+                if len(raw)>limit:
+                    raise HistoryError("Memory input exceeds development size limit")
+                content = raw.decode("utf-8")
+                if a.action == "memory-add":
+                    print(memory.add(a.id, a.kind, content, expires_in_days=a.expires_in_days))
+                elif a.action == "memory-edit":
+                    memory.edit(a.id, a.memory, a.revision, a.kind, content, expires_in_days=a.expires_in_days, keep_indefinitely=a.keep_indefinitely)
+                else:
+                    import json
+                    print(json.dumps(memory.search(a.id, content, kind=a.kind), ensure_ascii=True))
             elif a.action == "memory-list":
                 import json
-                print(json.dumps(memory.list(a.id), ensure_ascii=True))
+                print(json.dumps(memory.list(a.id, kind=a.kind, include_expired=a.include_expired), ensure_ascii=True))
             else:
                 memory.remove(a.id, a.memory)
         elif a.action.startswith("history-"):
