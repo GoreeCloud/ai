@@ -12,3 +12,7 @@ Local account transport fixture: two ephemeral loopback model servers exercised 
 CI foundation: isolated hash-locked test installation and upstream digest checks, with read-only GitHub Actions permissions. Local baseline verification passed; hosted execution and main protection acceptance require readback.
 
 CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip option). Block-scalar repair passed actionlint 1.7.12 and hosted Python validation, including 59 tests, run 49283243505. Main CI admitted through protected PR #2 at d305d37; required status check and administrator enforcement verified. Account branch integration preserves both histories; hosted account validation pending.
+
+## Opt-in local history verification
+
+2026-12-14: 81 tests passed on Python 3.12 with SQLite 3.45.1. Seven new synthetic tests cover persistent reopen, account-scoped list/read/write, wrong account denial, stale revision, unknown account, malformed ID/turn, mode/symlink denial, CLI opt-in and failed-turn behavior. Upstream hashes and Actionlint passed. No real user data, server storage placement or model inference; plaintext owner-local development only. No additional Python packages or imported code, root Apache-2.0 and upstream MIT notices unchanged; SQLite is provided by the Python standard library on the tested host. Production encryption, backup/recovery, migration and authenticated isolation remain open.

@@ -29,7 +29,7 @@ Development only; not a qualified release or production service.
 
 ### Local account contexts (development)
 
-Use an absolute private state directory with an existing trusted parent. The account namespace is operator-local, not sign-in; it does not persist conversations or enforce separation between people sharing the same OS account.
+Use an absolute private state directory with an existing trusted parent. The account namespace is operator-local, not sign-in; it does not enforce separation between people sharing the same OS account. Conversation storage is explicitly opt-in and development-only.
 
 ```sh
 python3 -m goreecloud_ai accounts --state-dir "$HOME/.gcai-accounts" create --id personal --name Personal --endpoint http://127.0.0.1:8080 --model local-model
@@ -42,3 +42,9 @@ Use the selected account's own protected environment token (e.g. GCAI_ACCOUNT_TO
 ## Continuous validation
 
 The review workflow uses pinned GitHub Actions, a read-only repository token, and hash-pinned test dependencies for Linux x86_64 CPython 3.12. Test pins reproduce the initial baseline, not a dependency security certification. Run the tests in an isolated environment. Other platforms and runtime dependencies require separate qualification.
+
+### Local conversation history (development)
+
+Create a conversation under an existing profile with the `accounts --state-dir <absolute-private-directory> history-create --id personal` command. It returns a conversation ID. Use `history-list --id personal` to list up to 100 recent conversations and `history-show --id personal --conversation <id>` to read up to 100 recent turns as JSON. Add `--conversation <id>` to the account chat command to save a successful turn. Without that flag, a chat is not stored. The current model request remains single-turn: saved history is not yet supplied to the model.
+
+Storage is a private-per-OS-user SQLite database in the explicit profile directory. Its contents are plaintext, and the account ID is an application-level namespace, not authentication. Use synthetic data only until encryption, retention, export, recovery and Identity are qualified. Server storage placement must be separately qualified; no production data placement is implied.

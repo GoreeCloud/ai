@@ -7,7 +7,8 @@ Status: development; product intent is active, feature implementation is increme
 - Dense-vector text/binary codec imported from pgvector-python, used behind validated embedding serialization. This is not a vector database.
 - Synthetic tests for transport, input limits, endpoint rejection and codec behavior; upstream vector tests retained.
 
-- Owner-local named account registry with distinct model and endpoint settings, explicit account selection, per-account token lookup and private configuration files. Authenticated sessions and conversation data separation are planned.
+- Owner-local named account registry with distinct model and endpoint settings, explicit account selection, per-account token lookup and private configuration files. Authenticated sessions and production tenant separation are planned.
+- Opt-in local conversation creation, listing, viewing and saving successful turns, with explicit account-scoped queries and revision checks. No context replay, encryption or real multiuser storage qualification yet.
 
 ## Planned product modules
 | Module | Acceptance |
