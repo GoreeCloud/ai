@@ -1,5 +1,6 @@
 """Explicit owner-local saved memory. No implicit collection or model replay."""
 import json
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -234,6 +235,36 @@ class MemoryStore:
                 self._validate(row[0],row[1])
                 records.append({"kind":row[0],"content":row[1]})
         return records
+
+    def recommend(self, account, query, *, limit=4):
+        """Return reviewable lexical candidates, never automatically selected context."""
+        account = self.history._account(account)
+        if not isinstance(query,str) or not query.strip() or type(limit) is not int or not 1<=limit<=4:
+            raise HistoryError("Invalid recommendation request")
+        try:
+            if len(query.encode("utf-8"))>256:
+                raise HistoryError("Memory recommendation query exceeds size limit")
+        except UnicodeError:
+            raise HistoryError("Invalid recommendation encoding") from None
+        def words(value):
+            return {word for word in re.findall(r"[^\W_]+",value.casefold()) if len(word)>=2}
+        tokens = words(query)
+        if not tokens:
+            return []
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._table(db)
+            self._policy_table(db)
+            now=int(self.clock())
+            rows=db.execute("SELECT m.id,m.revision,m.kind,m.content FROM saved_memory m JOIN memory_context_policy p ON m.account=p.account AND m.kind=p.kind WHERE m.account=? AND p.enabled=1 AND (m.expires IS NULL OR m.expires>?)", (account,now)).fetchall()
+            candidates=[]
+            for identifier,revision,kind,content in rows:
+                self._validate(kind,content)
+                matches=len(tokens & words(content))
+                if matches:
+                    candidates.append({"id":identifier,"revision":revision,"kind":kind,"content":content,"matched_terms":matches,"query_terms":len(tokens)})
+        return sorted(candidates,key=lambda x:(-x["matched_terms"],x["id"]))[:limit]
+
 
 def build_context_prompt(prompt, records):
     """Encode selected memory as user-level reference data, never a system role."""
