@@ -1,9 +1,11 @@
 """Separate owner-local project conversations; no authenticated sharing."""
 import json
+import re
 import uuid
 
 from .projects import ProjectStore, MAX_CONTEXT_ITEMS
 from .history import HistoryError, HistoryStore
+from .project_sources import ProjectSources
 from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES, MAX_CONTEXT_TURNS
 
 MAX_CHATS = 16
@@ -63,16 +65,22 @@ class ProjectChats(ProjectStore):
             rows=db.execute("SELECT seq,prompt,answer,provenance FROM project_chat_turns WHERE account=? AND project=? AND chat=? ORDER BY seq DESC LIMIT ?",(account,project,chat,limit)).fetchall()
             return revision,[{"sequence":seq,"user":p,"assistant":a,"provenance":json.loads(meta)} for seq,p,a,meta in reversed(rows)]
 
-    def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,requested_model,model_alias):
+    def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,sources=(),requested_model,model_alias):
         account,project=self._scope(account,project)
         chat=self.history._id(chat)
         self._revision(project_revision)
         self._revision(chat_revision)
-        if type(include_instructions) is not bool or not isinstance(items,(list,tuple)) or len(items)>MAX_CONTEXT_ITEMS:
+        if type(include_instructions) is not bool or not isinstance(items,(list,tuple)) or not isinstance(sources,(list,tuple)) or len(items)+len(sources)>MAX_CONTEXT_ITEMS:
             raise HistoryError("Invalid project context selection")
         chosen=[self.history._id(item) for item in items]
-        if len(set(chosen))!=len(chosen):
-            raise HistoryError("Duplicate project item")
+        source_refs=[]
+        for source in sources:
+            if not isinstance(source,dict) or set(source)!={"id","sha256"} or not isinstance(source["sha256"],str) or re.fullmatch(r"[0-9a-f]{64}",source["sha256"]) is None:
+                raise HistoryError("Invalid project source provenance")
+            source_refs.append({"id":self.history._id(source["id"]),"sha256":source["sha256"]})
+        combined=chosen+[source["id"] for source in source_refs]
+        if len(set(combined))!=len(combined):
+            raise HistoryError("Duplicate project reference")
         if not isinstance(prompt,str) or not prompt.strip() or not isinstance(answer,str):
             raise HistoryError("Invalid project conversation turn")
         try:
@@ -83,11 +91,16 @@ class ProjectChats(ProjectStore):
         model=HistoryStore._provenance(requested_model,model_alias)
         if model is None:
             raise HistoryError("Requested model required")
-        meta=json.dumps({"project_revision":project_revision,"item_ids":chosen,"instructions_included":include_instructions,**model},ensure_ascii=True,separators=(",",":"))
+        provenance={"project_revision":project_revision,"item_ids":chosen,"instructions_included":include_instructions,**model}
+        if source_refs:
+            provenance["source_refs"]=source_refs
+        meta=json.dumps(provenance,ensure_ascii=True,separators=(",",":"))
         size=sum(len(x.encode("utf-8")) for x in (prompt,answer,meta))
         with self.history._db() as db:
             db.execute("BEGIN IMMEDIATE")
             self._table(db)
+            if source_refs:
+                ProjectSources._source_table(db)
             if self._require(db,account,project)[1]!=project_revision:
                 raise HistoryError("Project changed; no turn saved")
             if self._chat_revision(db,account,project,chat)!=chat_revision:
@@ -99,6 +112,10 @@ class ProjectChats(ProjectStore):
             for item in chosen:
                 if db.execute("SELECT 1 FROM ai_project_items WHERE account=? AND project=? AND id=?",(account,project,item)).fetchone() is None:
                     raise HistoryError("Selected project item unavailable")
+            for source in source_refs:
+                reference=ProjectSources._selected_reference(db,account,project,source["id"])
+                if reference["sha256"]!=source["sha256"]:
+                    raise HistoryError("Selected project source changed; no turn saved")
             total=db.execute("SELECT COALESCE(SUM(length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))+length(CAST(provenance AS BLOB))),0) FROM project_chat_turns WHERE account=? AND project=?",(account,project)).fetchone()[0]
             if total+size>MAX_CHAT_BYTES:
                 raise HistoryError("Project conversation byte capacity reached")

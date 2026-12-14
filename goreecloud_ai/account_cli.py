@@ -35,6 +35,7 @@ def main(argv):
     chat.add_argument("--project-context",nargs=2,metavar=("ID","REVISION"),help="Explicit reviewed project context; optional dedicated project conversation")
     chat.add_argument("--project-conversation",help="Save completed turns to an explicit project conversation")
     chat.add_argument("--project-item",action="append",default=[],help="Select an immutable project item")
+    chat.add_argument("--project-source",action="append",default=[],help="Explicitly include a reviewed project text source in this model request")
     chat.add_argument("--project-instructions",action="store_true",help="Include reviewed project instructions")
     for action in ("project-connection-add","project-connection-list","project-connection-remove",
                    "project-source-add","project-source-list","project-source-show","project-source-remove","project-source-search"):
@@ -162,7 +163,7 @@ def main(argv):
         if a.action == "chat" and a.stream and a.use_memory:
             raise HistoryError("Streaming does not yet support saved memory selection")
         if a.action=="chat":
-            if (a.project_item or a.project_instructions or a.project_conversation) and not a.project_context:
+            if (a.project_item or a.project_source or a.project_instructions or a.project_conversation) and not a.project_context:
                 raise HistoryError("Project selections require explicit project context")
             if a.project_context and (a.private or a.conversation or a.use_memory or (a.resume and not a.project_conversation)):
                 raise HistoryError("Project context cannot use private mode, personal history or personal memory")
@@ -362,19 +363,21 @@ def main(argv):
             if len(raw) > MAX_PROMPT_BYTES:
                 raise GatewayError("Prompt exceeds size limit")
             prompt = original_prompt = raw.decode("utf-8")
+            source_refs=[]
             if a.project_context:
                 project,rev=a.project_context
                 try:
                     project_revision=int(rev)
                 except ValueError:
                     raise HistoryError("Invalid project revision") from None
-                if a.project_item or a.project_instructions or project_chats is None:
-                    context=ProjectStore(store).select_context(a.id,project,project_revision,a.project_item,include_instructions=a.project_instructions)
+                if a.project_item or a.project_source or a.project_instructions or project_chats is None:
+                    context=ProjectStore(store).select_context(a.id,project,project_revision,a.project_item,include_instructions=a.project_instructions,sources=a.project_source)
+                    source_refs=[{"id":r["copy"]["id"],"sha256":r["copy"]["sha256"]} for r in context["references"] if r["kind"]=="source"]
                     prompt=build_project_prompt(prompt,context)
                 elif ProjectStore(store).read(a.id,project)["revision"]!=project_revision:
                     raise HistoryError("Project changed; review current revision")
             def save_project(answer):
-                project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,requested_model=model,model_alias=a.model_alias or "default")
+                project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,sources=source_refs,requested_model=model,model_alias=a.model_alias or "default")
             if a.stream:
                 from contextlib import closing
                 fragments = []
