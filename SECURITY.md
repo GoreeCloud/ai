@@ -9,3 +9,5 @@ Local conversation history is development-only plaintext in a private OS-owned d
 Saved memory is plaintext development-only; logical removal is not physical erasure. Cache namespaces are caller-managed and not authenticated authorization. No automatic model replay or live cache callers.
 
 Explicit memory snapshots contain plaintext user content and must be protected. Same-profile restore verifies format and label, not authenticity or authenticated identity. Do not restore deliberately forgotten data; production recovery, deletion propagation and cryptographic protection require separate qualification.
+
+Explicit memory-assisted requests send selected references only as user-role data; this is not a guarantee against model prompt injection. Category consent is sampled before sending, not an in-flight revocation mechanism. Private request mode prevents application history and memory use; local provider retention is unverified.

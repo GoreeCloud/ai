@@ -6,7 +6,7 @@ import sys
 from .accounts import Account, AccountStore, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError
-from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES
+from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
 def main(argv):
     p = argparse.ArgumentParser(prog="goreecloud_ai accounts", description="Owner-local profiles; not authenticated user sessions")
@@ -22,6 +22,8 @@ def main(argv):
     chat.add_argument("--id", required=True)
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
     chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicit conversation in the model request")
+    chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
+    chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
     for action in ("history-create", "history-list", "history-show", "history-fork", "history-export"):
         h = sub.add_parser(action)
         h.add_argument("--id", required=True)
@@ -29,7 +31,7 @@ def main(argv):
             h.add_argument("--conversation", required=True)
         if action == "history-fork":
             h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
-    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore"):
+    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore", "memory-policy", "memory-policy-set"):
         m = sub.add_parser(action)
         m.add_argument("--id", required=True)
         if action in ("memory-add","memory-edit","memory-search","memory-list"):
@@ -43,12 +45,17 @@ def main(argv):
             retention = m.add_mutually_exclusive_group()
             retention.add_argument("--expires-in-days", type=int)
             retention.add_argument("--keep-indefinitely", action="store_true")
+        if action == "memory-policy-set":
+            m.add_argument("--kind", choices=sorted(MEMORY_KINDS), required=True)
+            m.add_argument("--context", choices=("allow","deny"), required=True)
         if action == "memory-list":
             m.add_argument("--include-expired", action="store_true")
     a = p.parse_args(argv)
     try:
         if a.action == "chat" and a.resume and not a.conversation:
             raise HistoryError("Resume requires an explicit conversation ID")
+        if a.action == "chat" and ((a.private and (a.conversation or a.resume or a.use_memory)) or (a.use_memory and (a.conversation or a.resume))):
+            raise HistoryError("Private or memory-assisted requests cannot use saved conversation history")
         store = AccountStore(a.state_dir)
         if a.action == "create":
             account = Account(a.id, a.name, a.endpoint, a.model)
@@ -72,6 +79,11 @@ def main(argv):
                 else:
                     import json
                     print(json.dumps(memory.search(a.id, content, kind=a.kind), ensure_ascii=True))
+            elif a.action == "memory-policy":
+                import json
+                print(json.dumps(memory.context_policy(a.id), ensure_ascii=True))
+            elif a.action == "memory-policy-set":
+                memory.set_context_policy(a.id,a.kind,a.context=="allow")
             elif a.action == "memory-export":
                 print(memory.export(a.id))
             elif a.action == "memory-restore":
@@ -107,7 +119,15 @@ def main(argv):
             history = HistoryStore(store) if a.conversation else None
             if history is not None:
                 revision, turns = history.read(a.id, a.conversation, limit=MAX_CONTEXT_TURNS if a.resume else 0)
-            answer = gateway.chat_with_history(account.model, prompt, turns) if a.resume else gateway.chat(account.model, prompt)
+            if a.use_memory:
+                try:
+                    selections = [(identifier,int(revision)) for identifier,revision in a.use_memory]
+                except ValueError:
+                    raise HistoryError("Invalid memory revision") from None
+                records = MemoryStore(store).select_context(a.id,selections)
+                answer = gateway.chat(account.model,build_context_prompt(prompt,records))
+            else:
+                answer = gateway.chat_with_history(account.model, prompt, turns) if a.resume else gateway.chat(account.model, prompt)
             if history is not None:
                 history.append(a.id, a.conversation, revision, prompt, answer)
             print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in answer))

@@ -17,3 +17,5 @@
 - Added saved-memory review, scoped search, revision-checked editing and optional expiry, preserving existing memory records via additive migration.
 
 - Added versioned active-memory snapshot export, validated same-profile restore, scoped cache occupancy and targeted invalidation.
+
+- Added default-deny memory-category context consent, explicitly selected revision-checked memory references in unsaved local requests, and private request flag.
