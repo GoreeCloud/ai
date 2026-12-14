@@ -18,3 +18,5 @@ No upstream application frontend, model weights, API keys, private source or his
 
 ## GGML CPU candidate qualification
 See [GGML-QUALIFICATION.md](docs/GGML-QUALIFICATION.md): pinned llama.cpp release v1.1.1 commit 1579b02545274244eb159d204218d8dfab37baf0, isolated CPU-only GGML build and synthetic computation passed. No GGML source or binary admitted; full dependency/security, notices, reproducibility, retained tests and actual model inference remain outstanding.
+
+- llama.cpp core candidate compiled and vocabulary-only tokenization round-trip passed; see docs/GGML-QUALIFICATION.md. Model retrieval failed at CDN DNS. No new engine admission or text generation.
