@@ -22,6 +22,8 @@ Status: development; product intent is active, feature implementation is increme
 
 - Reviewable, consent-filtered lexical memory recommendations and bounded per-profile/category cache hit/miss counters. No automatic context selection, semantic ranking or live cache integration.
 
+- Opt-in persistent derived-data cache library with restart persistence, expiry, bounded eviction, scoped invalidation and separate storage; explicit normalized duplicate-memory review without mutation.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|
