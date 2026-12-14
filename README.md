@@ -6,7 +6,7 @@ A clean-slate, local-first intelligence workspace for self-hosted personal and f
 
 ## Development baseline
 
-The initial implementation is a local-only Python model gateway and a selectively imported pgvector-python dense-vector codec. It does not include a model, an inference server, a database, a deployed HTTP API, cloud connectivity, account management, or a graphical application. Never send protected data to an unqualified installation.
+The initial implementation is a local-only Python model gateway and a selectively imported pgvector-python dense-vector codec. It does not include a model, an inference server, a database, a deployed HTTP API, cloud connectivity, authenticated multiuser sessions, or a graphical application. Never send protected data to an unqualified installation.
 
 Run on an operator-controlled Linux/Python 3.12 environment:
 
@@ -26,3 +26,15 @@ See [architecture](ARCHITECTURE.md), [imports](IMPORTS.md), [features](docs/FEAT
 Original source: Apache-2.0. Vendored pgvector-python files: MIT, with original license retained. See LICENSE and engines/pgvector_python/LICENSE.txt. No model-weight rights are granted.
 
 Development only; not a qualified release or production service.
+
+### Local account contexts (development)
+
+Use an absolute private state directory with an existing trusted parent. The account namespace is operator-local, not sign-in; it does not persist conversations or enforce separation between people sharing the same OS account.
+
+```sh
+python3 -m goreecloud_ai accounts --state-dir "$HOME/.gcai-accounts" create --id personal --name Personal --endpoint http://127.0.0.1:8080 --model local-model
+python3 -m goreecloud_ai accounts --state-dir "$HOME/.gcai-accounts" create --id goreecloud --name GoreeCloud --endpoint http://127.0.0.1:8080 --model local-model
+python3 -m goreecloud_ai accounts --state-dir "$HOME/.gcai-accounts" list
+```
+
+Use the selected account's own protected environment token (e.g. GCAI_ACCOUNT_TOKEN_GOREECLOUD), then use the accounts chat subcommand with its explicit ID. No global token fallback. See docs/ACCOUNTS.md. The legacy unscoped CLI remains development-only.

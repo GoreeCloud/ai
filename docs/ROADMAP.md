@@ -10,3 +10,5 @@ No dates or releases promised. Phase gates require evidence.
 - P3: full independent installation and accessibility, current vulnerability assessment, performance, backup/restore, artifact provenance, platform validation, qualified release and separately authorized deployment.
 
 No live predecessor cutover. Model access and weights licensed separately. Imported code and new features require dependency, license, provenance and test records.
+
+- High priority account foundation: local profile registry first; qualified Identity sessions, independent tenant data stores and scoped account switcher before multiuser release. See docs/ACCOUNTS.md.

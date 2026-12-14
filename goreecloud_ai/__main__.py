@@ -4,6 +4,9 @@ import sys
 from .gateway import ModelGateway, GatewayError, MAX_PROMPT_BYTES
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "accounts":
+        from .account_cli import main as accounts_main
+        return accounts_main(sys.argv[2:])
     p = argparse.ArgumentParser(description="GoreeCloud AI local-only development client")
     p.add_argument("--endpoint", required=True)
     p.add_argument("--model", required=True)
