@@ -40,3 +40,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Persistent cache and duplicate review
 2026-12-14: 160 local synthetic tests passed (11 new). Verified reopen, profile/category/revision isolation, TTL and backward-clock invalidation, LRU and payload bounds, scoped clear, separate authoritative memory, private file mode, symlink denial, invalid TTL, and non-mutating duplicate review with CLI routing. No live cache integration, semantic conflict detection, production shared-storage placement, encryption, new dependencies or actual data.
+
+## Cache routing and consolidation review
+2026-12-14: 167 local synthetic tests passed (7 new). Verified default-off behavior, explicit persistent enablement, independent tier routing, profile and revision separation, scoped invalidation/clear, disk error without fallback, duplicate review revision/scope/expiry checks, retention differences and CLI routing. No live caller, atomic cross-tier invalidation, automatic tiering, semantic consolidation, dependency addition, production data or deployment.

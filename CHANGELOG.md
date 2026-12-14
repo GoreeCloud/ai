@@ -23,3 +23,5 @@
 - Added consent-filtered lexical memory recommendations and bounded scoped cache metrics with independent reset.
 
 - Added persistent disposable disk-cache library and non-mutating same-profile duplicate-memory review.
+
+- Added explicit cache routing and non-mutating duplicate consolidation review with retention comparison.

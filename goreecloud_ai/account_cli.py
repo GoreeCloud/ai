@@ -31,7 +31,7 @@ def main(argv):
             h.add_argument("--conversation", required=True)
         if action == "history-fork":
             h.add_argument("--through", type=int, required=True, help="Number of complete turns to copy from the beginning")
-    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore", "memory-policy", "memory-policy-set", "memory-recommend", "memory-duplicates"):
+    for action in ("memory-add", "memory-list", "memory-remove", "memory-edit", "memory-search", "memory-export", "memory-restore", "memory-policy", "memory-policy-set", "memory-recommend", "memory-duplicates", "memory-consolidation-review"):
         m = sub.add_parser(action)
         m.add_argument("--id", required=True)
         if action in ("memory-add","memory-edit","memory-search","memory-list"):
@@ -45,6 +45,8 @@ def main(argv):
             retention = m.add_mutually_exclusive_group()
             retention.add_argument("--expires-in-days", type=int)
             retention.add_argument("--keep-indefinitely", action="store_true")
+        if action == "memory-consolidation-review":
+            m.add_argument("--select", action="append", nargs=2, required=True, metavar=("ID","REVISION"))
         if action == "memory-recommend":
             m.add_argument("--limit", type=int, default=4)
         if action == "memory-policy-set":
@@ -81,6 +83,13 @@ def main(argv):
                 else:
                     import json
                     print(json.dumps(memory.search(a.id, content, kind=a.kind), ensure_ascii=True))
+            elif a.action == "memory-consolidation-review":
+                import json
+                try:
+                    selections=[(identifier,int(revision)) for identifier,revision in a.select]
+                except ValueError:
+                    raise HistoryError("Invalid memory revision") from None
+                print(json.dumps(memory.consolidation_review(a.id,selections),ensure_ascii=True))
             elif a.action == "memory-duplicates":
                 import json
                 print(json.dumps(memory.duplicates(a.id),ensure_ascii=True))
