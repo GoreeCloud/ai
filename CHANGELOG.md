@@ -43,3 +43,5 @@
 - Added transactional requested-model provenance, saved alternate model selection, branch preservation and opt-in version 2 conversation export.
 
 - Added private-by-profile prompt library foundation and explicit minimized chat-copy exports. Live sharing and collaborative membership remain unimplemented.
+
+- Added revision-checked prompt organization and local search; added atomic import of minimized chat copies into independent conversations.

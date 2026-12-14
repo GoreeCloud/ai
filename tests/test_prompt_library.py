@@ -79,3 +79,81 @@ def test_chat_copy_cli(profiles,capsys):
     h.append("personal",i,0,"question","answer")
     assert main(["--state-dir",str(profiles.root),"history-share-copy","--id","personal","--conversation",i,"--revision","1","--turn","1"])==0
     assert json.loads(capsys.readouterr().out)["turns"]==[{"user":"question","assistant":"answer"}]
+
+def test_organization_scoped_revision_and_search(profiles):
+    p=PromptLibrary(profiles)
+    i=p.add("personal","Research","Find Straße information")
+    j=p.add("personal","Other","Another prompt")
+    k=p.add("goreecloud","Research","Find Straße information")
+    p.organize("personal",i,0,collection="Learning",tags=["German","Research"],favorite=True)
+    expected=[{"id":i,"title":"Research","revision":1,"collection":"Learning","tags":["German","Research"],"favorite":True}]
+    assert PromptLibrary(profiles).browse("personal",query="STRASSE",collection="learning",tag="GERMAN",favorites_only=True)==expected
+    assert p.browse("goreecloud",favorites_only=True)==[]
+    assert p.browse("personal",query="No match")==[]
+    assert p.browse("personal",query="another")[0]["id"]==j
+    assert p.browse("goreecloud")[0]["id"]==k
+    with pytest.raises(HistoryError): p.organize("goreecloud",i,1,favorite=True)
+    with pytest.raises(HistoryError): p.organize("personal",i,0)
+    with pytest.raises(HistoryError): p.export("personal",i,0)
+    p.edit("personal",i,1,"New","Updated")
+    assert p.browse("personal",favorites_only=True)[0]["revision"]==2
+    assert set(json.loads(p.export("personal",i,2)))=={"format","version","title","body"}
+    p.remove("personal",i,2)
+    with p.history._db() as db:
+        assert db.execute("SELECT COUNT(*) FROM prompt_organization").fetchone()[0]==0
+
+@pytest.mark.parametrize("kwargs",[{"collection":"x"*81},{"tags":["a","A"]},{"tags":["a\n"]},{"tags":["a"]*13},{"favorite":1},{"collection":None}])
+def test_invalid_organization_no_revision_change(profiles,kwargs):
+    p=PromptLibrary(profiles); i=p.add("personal","Prompt","Body")
+    with pytest.raises(HistoryError): p.organize("personal",i,0,**kwargs)
+    assert p.get("personal",i)["revision"]==0
+
+def test_organization_cli(profiles,capsys):
+    p=PromptLibrary(profiles); i=p.add("personal","Prompt","Reusable body")
+    args=["--state-dir",str(profiles.root)]
+    assert main(args+["prompt-organize","--id","personal","--prompt-id",i,"--revision","0","--collection","Work","--tag","Draft","--favorite"])==0
+    with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(b"reusable\n"))):
+        assert main(args+["prompt-browse","--id","personal","--search","--favorites"])==0
+    assert json.loads(capsys.readouterr().out)[0]["collection"]=="Work"
+
+def test_chat_copy_import_new_independent_conversation(profiles,capsys):
+    from goreecloud_ai.history import HistoryStore
+    h=HistoryStore(profiles); i=h.create("personal")
+    h.append("personal",i,0,"Question","Answer",requested_model="fixture",model_alias="default")
+    h.append("personal",i,1,"Other","Other answer")
+    raw=h.share_copy("personal",i,2,[1]).encode()
+    with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(raw))),patch("goreecloud_ai.gateway.http.client.HTTPConnection") as conn:
+        assert main(["--state-dir",str(profiles.root),"history-import-copy","--id","goreecloud"])==0
+        conn.assert_not_called()
+    j=capsys.readouterr().out.strip()
+    assert i!=j
+    assert h.read_records("goreecloud",j)==(1,[{"sequence":1,"user":"Question","assistant":"Answer","model_provenance":None}])
+    h.append("goreecloud",j,1,"New","New answer")
+    assert h.read("personal",i)==(2,[("Question","Answer"),("Other","Other answer")])
+    with pytest.raises(HistoryError): h.read("personal",j)
+
+@pytest.mark.parametrize("raw",[b"{}",b'{"format":"goreecloud-ai-chat-copy","version":1,"turns":[]}',b'{"format":"goreecloud-ai-chat-copy","version":true,"turns":[{"user":"q","assistant":"a"}]}',b'{"format":"goreecloud-ai-chat-copy","version":1,"turns":[{"user":"q","assistant":"a"},{"user":"","assistant":"invalid"}]}',b'{"format":"goreecloud-ai-chat-copy","version":1,"turns":[{"user":"q","assistant":"a","model":"x"}]}',b'{"format":"goreecloud-ai-chat-copy","version":1,"turns":[{"user":"q","user":"other","assistant":"a"}]}'])
+def test_invalid_chat_copy_no_partial_import(profiles,raw):
+    from goreecloud_ai.history import HistoryStore
+    h=HistoryStore(profiles)
+    with pytest.raises(HistoryError): h.import_chat_copy("personal",raw)
+    assert h.list("personal")==[]
+
+def test_legacy_prompt_table_defaults(profiles):
+    p=PromptLibrary(profiles)
+    i="a"*32
+    with p.history._db() as db:
+        db.execute("CREATE TABLE saved_prompts (account TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(account,id))")
+        db.execute("INSERT INTO saved_prompts VALUES(?,?,?,?,?)",("personal",i,"Legacy","Body",3))
+    assert p.browse("personal")==[{"id":i,"title":"Legacy","revision":3,"collection":"","tags":[],"favorite":False}]
+    p.organize("personal",i,3,collection="Archive")
+    assert p.get("personal",i)["body"]=="Body"
+    assert p.get("personal",i)["revision"]==4
+
+@pytest.mark.parametrize("turns",[[{"user":"x"*32769,"assistant":"a"}],[{"user":"q","assistant":"x"*(1024*1024+1)}],[{"user":"q","assistant":"a"}]*21,[{"user":"q","assistant":"x"*(1024*1024)}]*4])
+def test_chat_copy_import_bounds(profiles,turns):
+    from goreecloud_ai.history import HistoryStore
+    h=HistoryStore(profiles)
+    raw=json.dumps({"format":"goreecloud-ai-chat-copy","version":1,"turns":turns}).encode()
+    with pytest.raises(HistoryError): h.import_chat_copy("personal",raw)
+    assert h.list("personal")==[]

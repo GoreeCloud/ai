@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from .accounts import Account, AccountStore, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
-from .history import HistoryStore, HistoryError
+from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
@@ -28,15 +28,24 @@ def main(argv):
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
-    for action in ("prompt-add","prompt-list","prompt-show","prompt-edit","prompt-remove","prompt-export","prompt-import"):
+    for action in ("prompt-add","prompt-list","prompt-show","prompt-edit","prompt-remove","prompt-export","prompt-import","prompt-organize","prompt-browse"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
-        if action in ("prompt-show","prompt-edit","prompt-remove","prompt-export"):
+        if action in ("prompt-show","prompt-edit","prompt-remove","prompt-export","prompt-organize"):
             q.add_argument("--prompt-id",required=True)
         if action in ("prompt-add","prompt-edit"):
             q.add_argument("--title",required=True)
-        if action in ("prompt-edit","prompt-remove","prompt-export"):
+        if action in ("prompt-edit","prompt-remove","prompt-export","prompt-organize"):
             q.add_argument("--revision",type=int,required=True)
+        if action=="prompt-organize":
+            q.add_argument("--collection",default="")
+            q.add_argument("--tag",action="append",default=[])
+            q.add_argument("--favorite",action="store_true")
+        if action=="prompt-browse":
+            q.add_argument("--collection")
+            q.add_argument("--tag")
+            q.add_argument("--favorites",action="store_true")
+            q.add_argument("--search",action="store_true",help="Read a literal search query from stdin")
     for action in ("model-add","model-list","model-remove"):
         m=sub.add_parser(action)
         m.add_argument("--id",required=True)
@@ -45,7 +54,7 @@ def main(argv):
         if action=="model-add":
             m.add_argument("--model",required=True)
             m.add_argument("--streaming",action="store_true",help="Operator declares streaming support")
-    for action in ("history-create", "history-list", "history-show", "history-fork", "history-export", "history-share-copy"):
+    for action in ("history-create", "history-list", "history-show", "history-fork", "history-export", "history-share-copy", "history-import-copy"):
         h = sub.add_parser(action)
         h.add_argument("--id", required=True)
         if action in ("history-show", "history-fork", "history-export", "history-share-copy"):
@@ -110,6 +119,18 @@ def main(argv):
                     print(library.add(a.id,a.title,raw.decode("utf-8")))
                 else:
                     library.edit(a.id,a.prompt_id,a.revision,a.title,raw.decode("utf-8"))
+            elif a.action=="prompt-organize":
+                library.organize(a.id,a.prompt_id,a.revision,collection=a.collection,tags=a.tag,favorite=a.favorite)
+            elif a.action=="prompt-browse":
+                query=""
+                if a.search:
+                    raw=sys.stdin.buffer.read(1025)
+                    if len(raw)>1024:
+                        raise HistoryError("Prompt query exceeds size limit")
+                    query=raw.decode("utf-8").removesuffix("\n").removesuffix("\r")
+                    if not query.strip():
+                        raise HistoryError("Prompt query cannot be blank")
+                print(json.dumps(library.browse(a.id,query=query,collection=a.collection,tag=a.tag,favorites_only=a.favorites),ensure_ascii=True))
             elif a.action=="prompt-list":
                 print(json.dumps(library.list(a.id),ensure_ascii=True))
             elif a.action=="prompt-show":
@@ -182,6 +203,8 @@ def main(argv):
                     print(f"{identifier}\t{revision}")
             elif a.action == "history-fork":
                 print(history.fork(a.id, a.conversation, a.through))
+            elif a.action == "history-import-copy":
+                print(history.import_chat_copy(a.id,sys.stdin.buffer.read(MAX_EXPORT_BYTES+1)))
             elif a.action == "history-share-copy":
                 print(history.share_copy(a.id,a.conversation,a.revision,a.turn))
             elif a.action == "history-export":

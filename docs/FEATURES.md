@@ -60,3 +60,5 @@ Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must 
 - Saved turns record requested model ID and alias, supporting explicit model switching with branching and optional version 2 export. Actual provider identity remains unverified.
 
 - Prompt library CRUD and portable prompt copies; revision-checked selected-turn chat snapshot. See docs/SHARING-AND-PROMPTS.md.
+
+- Prompt collections, tags, favorites and filtered local search; validated independent chat-copy import. No live access grants.

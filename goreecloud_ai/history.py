@@ -207,3 +207,43 @@ class HistoryStore:
             if len(result)>MAX_EXPORT_BYTES:
                 raise HistoryError("Conversation copy exceeds output limit")
             return result
+
+    def import_chat_copy(self, account_id, raw):
+        """Import a reviewed, untrusted chat copy atomically without model execution."""
+        account=self._account(account_id)
+        if type(raw) is not bytes or len(raw)>MAX_EXPORT_BYTES:
+            raise HistoryError("Invalid chat copy size")
+        def unique(pairs):
+            result={}
+            for key,value in pairs:
+                if key in result:
+                    raise ValueError("Duplicate field")
+                result[key]=value
+            return result
+        try:
+            data=json.loads(raw.decode("utf-8"),object_pairs_hook=unique)
+            if (not isinstance(data,dict) or set(data)!={"format","version","turns"}
+                    or data["format"]!="goreecloud-ai-chat-copy" or type(data["version"]) is not int or data["version"]!=1
+                    or not isinstance(data["turns"],list) or not 1<=len(data["turns"])<=20):
+                raise ValueError("Invalid chat copy schema")
+            turns=[]
+            size=0
+            for turn in data["turns"]:
+                if not isinstance(turn,dict) or set(turn)!={"user","assistant"}:
+                    raise ValueError("Invalid chat copy turn")
+                prompt,answer=turn["user"],turn["assistant"]
+                if not isinstance(prompt,str) or not prompt.strip() or not isinstance(answer,str):
+                    raise ValueError("Invalid chat copy text")
+                pbytes,abytes=len(prompt.encode("utf-8")),len(answer.encode("utf-8"))
+                size+=pbytes+abytes
+                if pbytes>MAX_PROMPT_BYTES or abytes>MAX_RESPONSE_BYTES or size>MAX_PORTABLE_TEXT_BYTES:
+                    raise ValueError("Chat copy exceeds text limit")
+                turns.append((prompt,answer))
+        except (ValueError,TypeError,RecursionError):
+            raise HistoryError("Invalid chat copy") from None
+        identifier=uuid.uuid4().hex
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO conversations(account,id,revision) VALUES(?,?,?)",(account,identifier,len(turns)))
+            db.executemany("INSERT INTO turns(account,id,seq,prompt,answer) VALUES(?,?,?,?,?)",[(account,identifier,i,p,a) for i,(p,a) in enumerate(turns,1)])
+        return identifier
