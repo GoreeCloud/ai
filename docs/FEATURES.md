@@ -50,3 +50,5 @@ Status: development; product intent is active, feature implementation is increme
 Intelligence Router (policy, capability, cost and hardware); Intelligence Council (attributed independent comparisons); Living Knowledge (source-linked private relationships); Privacy Firewall (deny external egress absent explicit consent); Action Ledger (reviewed actions and evidence); Conversation Continuum (branch, compare, context portability); Family Intelligence (isolated and explicitly shared workspaces); Offline Continuity (local operation and authorized sync). These are not shipped features; the gateway's loopback restriction is a first privacy-control slice, not the completed firewall.
 
 Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must describe actual model/tool capabilities and reject unavailable operations. No feature placeholders presented as working.
+
+- Implemented original text-only streaming gateway and unsaved CLI mode, tested with synthetic loopback providers; live engine integration remains outstanding.

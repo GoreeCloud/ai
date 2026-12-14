@@ -1,0 +1,144 @@
+import io
+import json
+import threading
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
+import pytest
+from goreecloud_ai.gateway import GatewayError, ModelGateway
+from goreecloud_ai.accounts import Account,AccountStore
+from goreecloud_ai.account_cli import main
+
+def event(delta, reason=None, index=0):
+    return b"data: "+json.dumps({"choices":[{"index":index,"delta":delta,"finish_reason":reason}]}).encode()+b"\n\n"
+
+DONE=b"data: [DONE]\n\n"
+FINISH=event({},"stop")
+
+@contextmanager
+def server(body, content_type="text/event-stream", status=200):
+    observed=[]
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_POST(self):
+            observed.append((self.path,self.headers.get("Authorization"),json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            self.send_response(status)
+            self.send_header("Content-Type",content_type)
+            self.send_header("Content-Length",str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    with HTTPServer(("127.0.0.1",0),Handler) as s:
+        worker=threading.Thread(target=s.serve_forever,daemon=True)
+        worker.start()
+        try: yield f"http://127.0.0.1:{s.server_port}",observed
+        finally: s.shutdown(); worker.join()
+
+def test_loopback_stream_request_and_text():
+    with server(b":heartbeat\n\n"+event({"role":"assistant"})+event({"content":"hello "})+event({"content":"世界"})+FINISH+DONE) as (url,observed):
+        assert list(ModelGateway(url,"fixture").stream_chat("local","question"))==["hello ","世界"]
+        assert observed==[("/v1/chat/completions","Bearer fixture",{"model":"local","messages":[{"role":"user","content":"question"}],"stream":True})]
+
+@pytest.mark.parametrize("body",[
+    event({"content":"partial"}),
+    DONE,
+    event({"tool_calls":[]})+FINISH+DONE,
+    event({"content":3})+FINISH+DONE,
+    event({"content":"x"},index=1)+FINISH+DONE,
+    event({},"tool_calls")+DONE,
+    b"data: not-json\n\n",
+    b"data: "+b"x"*65536+b"\n\n",
+    FINISH+event({"content":"late"})+DONE,
+    b"data: [DONE]",
+])
+def test_invalid_streams(body):
+    with server(body) as (url,_):
+        with pytest.raises(GatewayError):
+            list(ModelGateway(url,"fixture").stream_chat("local","question"))
+
+def test_partial_is_not_success():
+    with server(event({"content":"partial"})) as (url,_):
+        stream=ModelGateway(url,"fixture").stream_chat("local","question")
+        assert next(stream)=="partial"
+        with pytest.raises(GatewayError): next(stream)
+
+def test_wrong_content_type_and_status():
+    for typ,status in (("application/json",200),("text/event-stream",401)):
+        with server(DONE,typ,status) as (url,_):
+            with pytest.raises(GatewayError):
+                list(ModelGateway(url,"fixture").stream_chat("local","question"))
+
+def test_generator_close_releases_connection():
+    with patch("goreecloud_ai.gateway.http.client.HTTPConnection") as factory:
+        c=factory.return_value
+        r=c.getresponse.return_value
+        r.status=200; r.getheader.return_value="text/event-stream"
+        r.readline.side_effect=event({"content":"x"}).splitlines(keepends=True)
+        stream=ModelGateway("http://127.0.0.1:8080","fixture").stream_chat("local","question")
+        assert next(stream)=="x"
+        stream.close()
+        c.close.assert_called_once()
+
+def test_cli_private_stream_and_no_history(tmp_path,monkeypatch,capsys):
+    store=AccountStore(tmp_path/"profiles")
+    with server(event({"content":"hello\x1b"})+FINISH+DONE) as (url,observed):
+        store.add(Account("personal","Personal",url,"local"))
+        monkeypatch.setenv("GCAI_ACCOUNT_TOKEN_PERSONAL","fixture")
+        args=["--state-dir",str(store.root),"chat","--id","personal","--stream","--private"]
+        with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(b"question"))):
+            assert main(args)==0
+        assert capsys.readouterr().out=="hello\\u001b\n"
+        assert len(observed)==1
+        assert not (store.root/"conversations.sqlite3").exists()
+        assert main(args+["--conversation","a"*32])==1
+        assert len(observed)==1
+
+def test_validate_all_context_pairs_even_outside_budget():
+    gateway=ModelGateway("http://127.0.0.1:8080","fixture")
+    with pytest.raises(GatewayError):
+        gateway.chat_with_history("local","x",[None,("a"*32768,"b")])
+
+def test_first_fragment_precedes_provider_completion():
+    ready=threading.Event()
+    release=threading.Event()
+    sent_finish=threading.Event()
+    first=event({"content":"first"})
+    rest=event({"content":"second"})+FINISH+DONE
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type","text/event-stream")
+            self.send_header("Content-Length",str(len(first)+len(rest)))
+            self.end_headers()
+            self.wfile.write(first)
+            self.wfile.flush()
+            ready.set()
+            if release.wait(3):
+                self.wfile.write(rest)
+                self.wfile.flush()
+                sent_finish.set()
+    with HTTPServer(("127.0.0.1",0),Handler) as s:
+        worker=threading.Thread(target=s.serve_forever,daemon=True)
+        worker.start()
+        stream=ModelGateway(f"http://127.0.0.1:{s.server_port}","fixture").stream_chat("local","question")
+        try:
+            assert next(stream)=="first"
+            assert ready.wait(1)
+            assert not sent_finish.is_set()
+            release.set()
+            assert list(stream)==["second"]
+            assert sent_finish.wait(1)
+        finally:
+            release.set()
+            stream.close()
+            s.shutdown()
+            worker.join()
+
+@pytest.mark.parametrize("limit",["MAX_RESPONSE_BYTES","MAX_STREAM_EVENTS"])
+def test_stream_budget(limit,monkeypatch):
+    monkeypatch.setattr("goreecloud_ai.gateway."+limit,1)
+    with server(event({"content":"first"})+FINISH+DONE) as (url,observed):
+        with pytest.raises(GatewayError):
+            list(ModelGateway(url,"fixture").stream_chat("local","question"))
+        assert len(observed)==1

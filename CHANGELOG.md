@@ -33,3 +33,5 @@
 - Recorded reduced native-source inventory, numerical test results and independent build/generation evidence; admission remains open.
 
 - Recorded controlled native binary reproducibility and reduced-artifact retained-test evidence.
+
+- Added opt-in bounded loopback text streaming for unsaved account chat and private mode.

@@ -58,3 +58,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Native reproducibility follow-up
 2026-12-14: all 358 candidate files reverified; path-controlled independent candidate build reproduced four of four original shared-library digests on the same host/toolchain. Initial bounded build timed out at step 74; remaining six completed without source or configuration changes. All three retained upstream tests passed against reduced libraries, with identical logs to prior successful runs. Fixed-prompt generation passed. 181 local Python tests and upstream checksums passed. Full rights/security admission and release reproducibility remain open.
+
+## Loopback streaming
+200 local tests passed (19 new), including first fragment before provider completion, transport and bounds, explicit completion, cancellation cleanup, private unsaved routing and validation of discarded context pairs. Vendor digests, Actionlint and diff checks passed. No native-model endpoint, production provider, new dependency or deployment.

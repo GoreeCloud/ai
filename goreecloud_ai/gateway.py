@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 MAX_PROMPT_BYTES = 32768
 MAX_RESPONSE_BYTES = 1048576
 MAX_CONTEXT_TURNS = 8
+MAX_STREAM_LINE_BYTES = 65536
+MAX_STREAM_EVENTS = 8192
 
 class GatewayError(RuntimeError):
     """Sanitized gateway failure."""
@@ -43,6 +45,11 @@ class ModelGateway:
 
     def chat_with_history(self, model: str, prompt: str, turns) -> str:
         """Replay a bounded contiguous suffix of complete user/assistant turns."""
+        payload = self._payload(model, prompt, turns, stream=False)
+        return self._complete(payload)
+
+    def _payload(self, model, prompt, turns, *, stream):
+
         if not isinstance(model, str) or not model.strip() or len(model) > 256 or any(ord(c) < 32 for c in model):
             raise GatewayError("A valid model ID is required")
         if not isinstance(prompt, str) or not prompt.strip():
@@ -53,14 +60,17 @@ class ModelGateway:
             remaining = MAX_PROMPT_BYTES - len(prompt.encode("utf-8"))
             if remaining < 0:
                 raise GatewayError("Prompt exceeds size limit")
-            selected = []
-            for pair in reversed(turns):
+            validated = []
+            for pair in turns:
                 if not isinstance(pair, (list, tuple)) or len(pair) != 2:
                     raise GatewayError("Invalid conversation context")
                 user, assistant = pair
                 if not isinstance(user, str) or not user.strip() or not isinstance(assistant, str):
                     raise GatewayError("Invalid conversation context")
                 size = len(user.encode("utf-8")) + len(assistant.encode("utf-8"))
+                validated.append((user, assistant, size))
+            selected = []
+            for user, assistant, size in reversed(validated):
                 if size > remaining:
                     break
                 remaining -= size
@@ -69,9 +79,10 @@ class ModelGateway:
             for user, assistant in reversed(selected):
                 messages.extend([{"role": "user", "content": user}, {"role": "assistant", "content": assistant}])
             messages.append({"role": "user", "content": prompt})
-            payload = json.dumps({"model": model, "messages": messages, "stream": False}).encode("utf-8")
+            return json.dumps({"model": model, "messages": messages, "stream": stream}).encode("utf-8")
         except UnicodeError:
             raise GatewayError("Prompt encoding is invalid") from None
+    def _complete(self, payload):
         c = http.client.HTTPConnection(self._endpoint.host, self._endpoint.port, timeout=30)
         try:
             c.request("POST", "/v1/chat/completions", body=payload,
@@ -91,5 +102,84 @@ class ModelGateway:
             raise
         except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError, UnicodeError):
             raise GatewayError("Local model request or response failed") from None
+        finally:
+            c.close()
+
+    def stream_chat(self, model, prompt):
+        """Yield text-only SSE deltas; normal exhaustion requires explicit completion.
+
+        Close the generator when abandoning it. Already yielded text is provisional
+        until the iterator finishes normally; a failure never falls back or retries.
+        """
+        payload = self._payload(model,prompt,(),stream=True)
+        c = http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=30)
+        try:
+            c.request("POST","/v1/chat/completions",body=payload,
+                      headers={"Content-Type":"application/json","Authorization":"Bearer "+self._token,
+                               "Accept":"text/event-stream"})
+            r = c.getresponse()
+            if r.status != 200:
+                raise GatewayError(f"Local model returned HTTP {r.status}")
+            if (r.getheader("Content-Type") or "").split(";",1)[0].strip().lower() != "text/event-stream":
+                raise GatewayError("Invalid model stream content type")
+            total=events=0
+            data=[]
+            finished=False
+            while True:
+                line=r.readline(MAX_STREAM_LINE_BYTES+1)
+                if not line:
+                    raise GatewayError("Local model stream ended without completion")
+                total+=len(line)
+                if len(line)>MAX_STREAM_LINE_BYTES or total>MAX_RESPONSE_BYTES:
+                    raise GatewayError("Local model stream exceeds size limit")
+                if not line.endswith(b"\n"):
+                    raise GatewayError("Incomplete model stream line")
+                line=line.rstrip(b"\r\n")
+                if line.startswith(b":"):
+                    continue
+                if line.startswith(b"data:"):
+                    field=line[5:]
+                    data.append(field[1:] if field.startswith(b" ") else field)
+                    continue
+                if line:
+                    raise GatewayError("Unsupported model stream field")
+                if not data:
+                    continue
+                events+=1
+                if events>MAX_STREAM_EVENTS:
+                    raise GatewayError("Local model stream exceeds event limit")
+                event=b"\n".join(data)
+                data=[]
+                if event==b"[DONE]":
+                    if not finished:
+                        raise GatewayError("Local model stream missing finish reason")
+                    return
+                obj=json.loads(event.decode("utf-8"))
+                choices=obj["choices"]
+                if not isinstance(choices,list) or len(choices)!=1 or finished:
+                    raise GatewayError("Invalid model stream choices")
+                choice=choices[0]
+                if type(choice.get("index")) is not int or choice["index"]!=0:
+                    raise GatewayError("Invalid model stream choice index")
+                delta=choice["delta"]
+                if not isinstance(delta,dict) or set(delta)-{"content","role"}:
+                    raise GatewayError("Unsupported model stream delta")
+                if "role" in delta and delta["role"]!="assistant":
+                    raise GatewayError("Invalid model stream role")
+                content=delta.get("content")
+                reason=choice.get("finish_reason")
+                if content is not None and not isinstance(content,str):
+                    raise GatewayError("Invalid model stream text")
+                if reason is not None and reason not in ("stop","length"):
+                    raise GatewayError("Unsupported model stream finish reason")
+                if content:
+                    content.encode("utf-8")
+                    yield content
+                if reason is not None:
+                    finished=True
+        except GatewayError:
+            raise
+        except (OSError,http.client.HTTPException,ValueError,KeyError,IndexError,TypeError,AttributeError,UnicodeError,RecursionError):
+            raise GatewayError("Local model stream failed") from None
         finally:
             c.close()
