@@ -46,3 +46,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Vector similarity and GGML candidate qualification
 2026-12-14: 181 local synthetic regression tests passed (14 new), including numeric cosine results, invalid vectors/options, actual cache compute avoidance and scope/revision separation, invalid cache rejection and no disk access during similarity requests. GGML candidate release v1.1.1 CPU target compiled in isolated audit workspace, 33 build steps and float32 tensor addition smoke succeeded; see docs/GGML-QUALIFICATION.md for pins, flags, digests, corrected configuration/compiler-alias failures and remaining gates. No new upstream source, dependency, actual LLM inference, performance measurement, production data or deployment.
+
+## Core library follow-up
+2026-12-14: isolated llama target completed 47 steps; vocabulary-only round-trip 8 tokens/24 bytes passed. Initial linker argument corrected. Candidate model metadata/cards verified but weights unavailable due to CDN DNS. See docs/GGML-QUALIFICATION.md.
