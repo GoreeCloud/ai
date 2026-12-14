@@ -106,12 +106,15 @@ class ModelGateway:
             c.close()
 
     def stream_chat(self, model, prompt):
+        return self.stream_chat_with_history(model,prompt,())
+
+    def stream_chat_with_history(self, model, prompt, turns):
         """Yield text-only SSE deltas; normal exhaustion requires explicit completion.
 
         Close the generator when abandoning it. Already yielded text is provisional
         until the iterator finishes normally; a failure never falls back or retries.
         """
-        payload = self._payload(model,prompt,(),stream=True)
+        payload = self._payload(model,prompt,turns,stream=True)
         c = http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=30)
         try:
             c.request("POST","/v1/chat/completions",body=payload,

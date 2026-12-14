@@ -142,3 +142,72 @@ def test_stream_budget(limit,monkeypatch):
         with pytest.raises(GatewayError):
             list(ModelGateway(url,"fixture").stream_chat("local","question"))
         assert len(observed)==1
+
+def _saved_fixture(tmp_path,monkeypatch,url):
+    from goreecloud_ai.history import HistoryStore
+    store=AccountStore(tmp_path/"profiles")
+    store.add(Account("personal","Personal",url,"local"))
+    store.add(Account("goreecloud","GoreeCloud",url,"other"))
+    monkeypatch.setenv("GCAI_ACCOUNT_TOKEN_PERSONAL","fixture")
+    monkeypatch.setenv("GCAI_ACCOUNT_TOKEN_GOREECLOUD","other-fixture")
+    history=HistoryStore(store)
+    identifier=history.create("personal")
+    args=["--state-dir",str(store.root),"chat","--id","personal","--stream","--conversation",identifier]
+    return history,identifier,args
+
+def _run_saved(args,prompt=b"new question"):
+    with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(prompt))):
+        return main(args)
+
+@pytest.mark.parametrize("resume",[False,True])
+def test_completed_stream_saves_exact_turn(tmp_path,monkeypatch,capsys,resume):
+    with server(event({"content":"hello "})+event({"content":"世界"})+FINISH+DONE) as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        h.append("personal",i,0,"old question","old answer")
+        assert _run_saved(args+(["--resume"] if resume else []))==0
+        assert h.read("personal",i)==(2,[("old question","old answer"),("new question","hello 世界")])
+        expected=[{"role":"user","content":"new question"}]
+        if resume:
+            expected=[{"role":"user","content":"old question"},{"role":"assistant","content":"old answer"}]+expected
+        assert observed[0][2]["messages"]==expected
+        assert capsys.readouterr().out=="hello 世界\n"
+
+@pytest.mark.parametrize("body",[event({"content":"partial"}),event({"content":"partial"})+DONE,event({"content":"partial"})+FINISH])
+def test_interrupted_stream_never_appends(tmp_path,monkeypatch,capsys,body):
+    with server(body) as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        h.append("personal",i,0,"old","answer")
+        assert _run_saved(args+["--resume"])==1
+        assert h.read("personal",i)==(1,[("old","answer")])
+        out=capsys.readouterr()
+        assert out.out=="partial"
+        assert "GoreeCloud AI:" in out.err
+        assert len(observed)==1
+
+def test_revision_conflict_after_display_does_not_save(tmp_path,monkeypatch,capsys):
+    with server(event({"content":"complete"})+FINISH+DONE) as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        original=ModelGateway.stream_chat
+        def concurrent(self,model,prompt):
+            yield from original(self,model,prompt)
+            h.append("personal",i,0,"other request","other answer")
+        with patch.object(ModelGateway,"stream_chat",concurrent):
+            assert _run_saved(args)==1
+        assert h.read("personal",i)==(1,[("other request","other answer")])
+        assert "no turn saved" in capsys.readouterr().err
+
+def test_cross_account_and_memory_rejected_before_transport(tmp_path,monkeypatch,capsys):
+    with server(FINISH+DONE) as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        wrong=[("goreecloud" if x=="personal" else x) for x in args]
+        assert _run_saved(wrong)==1
+        assert _run_saved(args+["--use-memory","a"*32,"0"])==1
+        assert _run_saved(args+["--private"])==1
+        assert observed==[]
+        assert h.read("personal",i)==(0,[])
+
+def test_stream_resume_bounded_history():
+    with server(event({"content":"ok"})+FINISH+DONE) as (url,observed):
+        g=ModelGateway(url,"fixture")
+        assert list(g.stream_chat_with_history("local","new",[("a"*32768,"b"),("recent","answer")]))==["ok"]
+        assert observed[0][2]["messages"]==[{"role":"user","content":"recent"},{"role":"assistant","content":"answer"},{"role":"user","content":"new"}]

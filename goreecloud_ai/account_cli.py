@@ -22,7 +22,7 @@ def main(argv):
     chat.add_argument("--id", required=True)
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
     chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicit conversation in the model request")
-    chat.add_argument("--stream", action="store_true", help="Incrementally display unsaved plain text responses")
+    chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
     for action in ("history-create", "history-list", "history-show", "history-fork", "history-export"):
@@ -61,8 +61,8 @@ def main(argv):
             raise HistoryError("Resume requires an explicit conversation ID")
         if a.action == "chat" and ((a.private and (a.conversation or a.resume or a.use_memory)) or (a.use_memory and (a.conversation or a.resume))):
             raise HistoryError("Private or memory-assisted requests cannot use saved conversation history")
-        if a.action == "chat" and a.stream and (a.conversation or a.resume or a.use_memory):
-            raise HistoryError("Streaming currently requires an unsaved request without saved context")
+        if a.action == "chat" and a.stream and a.use_memory:
+            raise HistoryError("Streaming does not yet support saved memory selection")
         store = AccountStore(a.state_dir)
         if a.action == "create":
             account = Account(a.id, a.name, a.endpoint, a.model)
@@ -139,16 +139,22 @@ def main(argv):
             if len(raw) > MAX_PROMPT_BYTES:
                 raise GatewayError("Prompt exceeds size limit")
             prompt = raw.decode("utf-8")
-            if a.stream:
-                from contextlib import closing
-                with closing(gateway.stream_chat(account.model,prompt)) as chunks:
-                    for chunk in chunks:
-                        print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in chunk),end="",flush=True)
-                print()
-                return 0
             history = HistoryStore(store) if a.conversation else None
             if history is not None:
                 revision, turns = history.read(a.id, a.conversation, limit=MAX_CONTEXT_TURNS if a.resume else 0)
+            if a.stream:
+                from contextlib import closing
+                fragments = []
+                stream = gateway.stream_chat_with_history(account.model,prompt,turns) if a.resume else gateway.stream_chat(account.model,prompt)
+                with closing(stream) as chunks:
+                    for chunk in chunks:
+                        if history is not None:
+                            fragments.append(chunk)
+                        print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in chunk),end="",flush=True)
+                if history is not None:
+                    history.append(a.id,a.conversation,revision,prompt,"".join(fragments))
+                print()
+                return 0
             if a.use_memory:
                 try:
                     selections = [(identifier,int(revision)) for identifier,revision in a.use_memory]
