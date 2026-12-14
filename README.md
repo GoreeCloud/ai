@@ -26,3 +26,7 @@ See [architecture](ARCHITECTURE.md), [imports](IMPORTS.md), [features](docs/FEAT
 Original source: Apache-2.0. Vendored pgvector-python files: MIT, with original license retained. See LICENSE and engines/pgvector_python/LICENSE.txt. No model-weight rights are granted.
 
 Development only; not a qualified release or production service.
+
+## Continuous validation
+
+The review workflow uses pinned GitHub Actions, a read-only repository token, and hash-pinned test dependencies for Linux x86_64 CPython 3.12. Test pins reproduce the initial baseline, not a dependency security certification. Run the tests in an isolated environment. Other platforms and runtime dependencies require separate qualification.
