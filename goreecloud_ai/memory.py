@@ -276,6 +276,40 @@ class MemoryStore:
         return [{"kind":kind,"entries":rows} for (kind,_),rows in groups.items() if len(rows)>1]
 
 
+    def consolidation_review(self, account, selections):
+        """Compare explicitly reviewed duplicate candidates without modifying them."""
+        account=self.history._account(account)
+        if not isinstance(selections,(list,tuple)) or not 2<=len(selections)<=8:
+            raise HistoryError("Select two to eight memories for review")
+        seen=set()
+        pairs=[]
+        for pair in selections:
+            if not isinstance(pair,(tuple,list)) or len(pair)!=2:
+                raise HistoryError("Invalid memory selection")
+            identifier,revision=self.history._id(pair[0]),pair[1]
+            if type(revision) is not int or not 0<=revision<2**31 or identifier in seen:
+                raise HistoryError("Invalid or duplicate memory selection")
+            seen.add(identifier)
+            pairs.append((identifier,revision))
+        active={record["id"]:record for record in self.list(account)}
+        records=[]
+        for identifier,revision in pairs:
+            record=active.get(identifier)
+            if record is None or record["revision"]!=revision:
+                raise HistoryError("Selected memory unavailable, expired or changed")
+            self._validate(record["kind"],record["content"])
+            records.append(record)
+        keys={(r["kind"]," ".join(r["content"].casefold().split())) for r in records}
+        if len(keys)!=1:
+            raise HistoryError("Selected memories are not normalized same-category duplicates")
+        expiries={r["expires"] for r in records}
+        finite=[datetime.fromisoformat(e) for e in expiries if e is not None]
+        return {"entries":records,"exact_content_match":len({r["content"] for r in records})==1,
+                "same_retention":len(expiries)==1,
+                "earliest_expiry":None if not finite else min(finite).isoformat(),
+                "mutations_performed":False}
+
+
 def build_context_prompt(prompt, records):
     """Encode selected memory as user-level reference data, never a system role."""
     if not isinstance(prompt,str) or not prompt.strip():

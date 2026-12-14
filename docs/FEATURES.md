@@ -24,6 +24,8 @@ Status: development; product intent is active, feature implementation is increme
 
 - Opt-in persistent derived-data cache library with restart persistence, expiry, bounded eviction, scoped invalidation and separate storage; explicit normalized duplicate-memory review without mutation.
 
+- Explicit default-off cache routing across configured volatile/persistent libraries, no cross-tier fallback; read-only revision-checked duplicate consolidation review with retention comparison.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|
