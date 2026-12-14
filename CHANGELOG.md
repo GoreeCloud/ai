@@ -39,3 +39,5 @@
 - Added explicit persistent streaming and bounded conversation replay; incomplete responses and stale revisions do not append turns.
 
 - Added scoped model metadata registration, listing, removal and explicit request selection.
+
+- Added transactional requested-model provenance, saved alternate model selection, branch preservation and opt-in version 2 conversation export.

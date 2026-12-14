@@ -67,3 +67,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Model catalog
 218 local tests passed (10 new): scope, reopen, invalid metadata, capacity, duplicate rejection, removal, explicit model and profile credential routing, streaming eligibility, private request and unavailable alias rejection. Synthetic transport only. No new dependency or native engine admission.
+
+## Turn model provenance
+233 local tests passed (15 new), including additive legacy schema compatibility, scoped model provenance, atomic stale-revision rejection, branching, versioned export, alternate streaming and complete response persistence, resumed model switching and incomplete stream rejection. Initial regression fixed by validating conversation before stdin. Existing v1 export preserved; synthetic data and transport only.

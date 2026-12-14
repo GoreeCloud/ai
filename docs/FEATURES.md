@@ -56,3 +56,5 @@ Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must 
 - Streaming can explicitly save a completed turn and resume recent conversation context; private and failed requests do not append history.
 
 - Added profile model catalog and explicit alternative model selection; provider discovery, verified capabilities and automated routing remain outstanding.
+
+- Saved turns record requested model ID and alias, supporting explicit model switching with branching and optional version 2 export. Actual provider identity remains unverified.

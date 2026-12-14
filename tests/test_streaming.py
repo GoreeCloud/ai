@@ -211,3 +211,43 @@ def test_stream_resume_bounded_history():
         g=ModelGateway(url,"fixture")
         assert list(g.stream_chat_with_history("local","new",[("a"*32768,"b"),("recent","answer")]))==["ok"]
         assert observed[0][2]["messages"]==[{"role":"user","content":"recent"},{"role":"assistant","content":"answer"},{"role":"user","content":"new"}]
+
+@pytest.mark.parametrize("streaming",[False,True])
+def test_saved_alternate_model_provenance(tmp_path,monkeypatch,capsys,streaming):
+    from goreecloud_ai.models import ModelCatalog
+    body=event({"content":"answer"})+FINISH+DONE if streaming else b'{"choices":[{"message":{"content":"answer"}}]}'
+    with server(body, "text/event-stream" if streaming else "application/json") as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        ModelCatalog(h.accounts).add("personal","reasoning","selected",streaming=True)
+        args=args if streaming else [x for x in args if x!="--stream"]
+        assert _run_saved(args+["--model-alias","reasoning"])==0
+        assert h.read_records("personal",i)[1][0]["model_provenance"]=={"requested_model":"selected","model_alias":"reasoning"}
+        assert observed[0][1]=="Bearer fixture"
+        assert observed[0][2]["model"]=="selected"
+        ModelCatalog(h.accounts).remove("personal","reasoning")
+        assert h.read_records("personal",i)[1][0]["model_provenance"]["requested_model"]=="selected"
+
+def test_interrupted_alternate_has_no_provenance(tmp_path,monkeypatch):
+    from goreecloud_ai.models import ModelCatalog
+    with server(event({"content":"partial"})) as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        ModelCatalog(h.accounts).add("personal","small","selected",streaming=True)
+        assert _run_saved(args+["--model-alias","small"])==1
+        assert h.read_records("personal",i)==(0,[])
+
+def test_switch_model_in_resumed_conversation(tmp_path,monkeypatch):
+    from goreecloud_ai.models import ModelCatalog
+    with server(event({"content":"new answer"})+FINISH+DONE) as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        h.append("personal",i,0,"old question","old answer",requested_model="local",model_alias="default")
+        ModelCatalog(h.accounts).add("personal","reasoning","selected",streaming=True)
+        assert _run_saved(args+["--model-alias","reasoning","--resume"])==0
+        assert observed[0][2]["messages"]==[{"role":"user","content":"old question"},{"role":"assistant","content":"old answer"},{"role":"user","content":"new question"}]
+        assert observed[0][2]["model"]=="selected"
+        assert [r["model_provenance"]["requested_model"] for r in h.read_records("personal",i)[1]]==["local","selected"]
+
+def test_default_model_provenance_saved(tmp_path,monkeypatch):
+    with server(event({"content":"answer"})+FINISH+DONE) as (url,_):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        assert _run_saved(args)==0
+        assert h.read_records("personal",i)[1][0]["model_provenance"]=={"requested_model":"local","model_alias":"default"}
