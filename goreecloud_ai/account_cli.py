@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from .accounts import Account, AccountStore, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES
+from .history import HistoryStore, HistoryError
 
 def main(argv):
     p = argparse.ArgumentParser(prog="goreecloud_ai accounts", description="Owner-local profiles; not authenticated user sessions")
@@ -18,6 +19,12 @@ def main(argv):
     sub.add_parser("list")
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
+    chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
+    for action in ("history-create", "history-list", "history-show"):
+        h = sub.add_parser(action)
+        h.add_argument("--id", required=True)
+        if action == "history-show":
+            h.add_argument("--conversation", required=True)
     a = p.parse_args(argv)
     try:
         store = AccountStore(a.state_dir)
@@ -28,15 +35,32 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("history-"):
+            history = HistoryStore(store)
+            if a.action == "history-create":
+                print(history.create(a.id))
+            elif a.action == "history-list":
+                for identifier, revision in history.list(a.id):
+                    print(f"{identifier}\t{revision}")
+            else:
+                import json
+                revision, turns = history.read(a.id, a.conversation)
+                print(json.dumps({"revision": revision, "turns": turns}, ensure_ascii=True))
         else:
             account = store.get(a.id)
             gateway = account.gateway(os.environ)
             raw = sys.stdin.buffer.read(MAX_PROMPT_BYTES + 1)
             if len(raw) > MAX_PROMPT_BYTES:
                 raise GatewayError("Prompt exceeds size limit")
-            answer = gateway.chat(account.model, raw.decode("utf-8"))
+            prompt = raw.decode("utf-8")
+            history = HistoryStore(store) if a.conversation else None
+            if history is not None:
+                revision, _ = history.read(a.id, a.conversation)
+            answer = gateway.chat(account.model, prompt)
+            if history is not None:
+                history.append(a.id, a.conversation, revision, prompt, answer)
             print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in answer))
         return 0
-    except (AccountError, GatewayError, UnicodeError) as exc:
+    except (AccountError, GatewayError, HistoryError, UnicodeError) as exc:
         print("GoreeCloud AI: " + (str(exc) if not isinstance(exc, UnicodeError) else "Invalid input encoding"), file=sys.stderr)
         return 1

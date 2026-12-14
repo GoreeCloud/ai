@@ -5,3 +5,5 @@
 - Synthetic and retained upstream tests; no live inference, release or production deployment.
 
 - Development account context registry and explicit local account commands; authentication and full data isolation remain outstanding.
+
+- Owner-local opt-in conversation history with separate account namespaces and optimistic revision checks. Single-turn model requests remain unchanged.

@@ -6,3 +6,9 @@ __pycache__/
 .env.*
 *.gguf
 *.safetensors
+
+# Development conversation state must never enter public source.
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
