@@ -54,3 +54,5 @@ Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must 
 - Implemented original text-only streaming gateway and unsaved CLI mode, tested with synthetic loopback providers; live engine integration remains outstanding.
 
 - Streaming can explicitly save a completed turn and resume recent conversation context; private and failed requests do not append history.
+
+- Added profile model catalog and explicit alternative model selection; provider discovery, verified capabilities and automated routing remain outstanding.
