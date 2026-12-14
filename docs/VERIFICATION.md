@@ -19,3 +19,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Multi-turn context verification
 2026-12-14: 88 local tests passed (7 new). Synthetic request capture verifies chronological roles, contiguous suffix byte budget including the new prompt, invalid context rejection, eight-turn cap, explicit resume, account-scoped selection and unchanged single-turn behavior. No actual model or production data used; token budgets, real inference, streaming and authenticated isolation remain unqualified. No new upstream source or dependency, license unchanged.
+
+## Conversation branching and export verification
+2026-12-14: 95 local tests passed (7 new). Synthetic tests verify original preservation, independent branch continuation, lineage, zero-turn branch, wrong-account rejection, prefix and byte bounds without partial creation or truncation, complete versioned JSON, and CLI routing. No new dependency or upstream source; root and vendored license unchanged. No actual user data, import/restore, authenticated isolation or deployment.

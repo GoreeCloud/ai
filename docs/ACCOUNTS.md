@@ -18,3 +18,5 @@ Owner-local registry accepts explicit immutable account IDs and editable-by-futu
 Identity source review at this stage showed only a README at repository root, no verified authentication contract. Do not invent Identity integration or use account names as login.
 
 Explicit `--resume` and `--conversation` select recent history under the named profile. The gateway accepts only complete user/assistant pairs, with a maximum of eight prior turns and a combined 32 KiB UTF-8 text budget including the new prompt. A contiguous recent suffix is used; older turns may be omitted without modifying stored history. No automatic replay, cross-account context, global memory or authenticated session claim.
+
+Conversation forks and exports use the selected existing account; wrong-profile access fails. Forks copy a bounded prefix transactionally, with same-account lineage and independent future writes. Export emits a versioned complete snapshot to stdout; the owner must protect that output. Application scoping is not authentication. No cross-account transfer or import, secure deletion, recovery or production data qualification.
