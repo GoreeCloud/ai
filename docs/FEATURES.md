@@ -8,7 +8,7 @@ Status: development; product intent is active, feature implementation is increme
 - Synthetic tests for transport, input limits, endpoint rejection and codec behavior; upstream vector tests retained.
 
 - Owner-local named account registry with distinct model and endpoint settings, explicit account selection, per-account token lookup and private configuration files. Authenticated sessions and production tenant separation are planned.
-- Opt-in local conversation creation, listing, viewing and saving successful turns, with explicit account-scoped queries and revision checks. No context replay, encryption or real multiuser storage qualification yet.
+- Opt-in local conversation creation, listing, viewing and saving successful turns, with explicit account-scoped queries and revision checks. Explicit resume replays a bounded recent suffix of that conversation to the configured loopback model. No encryption or real multiuser storage qualification yet.
 
 ## Planned product modules
 | Module | Acceptance |

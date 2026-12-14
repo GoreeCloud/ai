@@ -7,3 +7,5 @@
 - Development account context registry and explicit local account commands; authentication and full data isolation remain outstanding.
 
 - Owner-local opt-in conversation history with separate account namespaces and optimistic revision checks. Single-turn model requests remain unchanged.
+
+- Added explicit opt-in bounded multi-turn conversational context for the selected owner-local conversation. Legacy unsaved and save-only requests retain single-turn behavior.
