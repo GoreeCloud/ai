@@ -70,3 +70,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Turn model provenance
 233 local tests passed (15 new), including additive legacy schema compatibility, scoped model provenance, atomic stale-revision rejection, branching, versioned export, alternate streaming and complete response persistence, resumed model switching and incomplete stream rejection. Initial regression fixed by validating conversation before stdin. Existing v1 export preserved; synthetic data and transport only.
+
+## Prompt library and portable sharing copies
+247 local tests passed (14 new), including prompt CRUD, scope, stale revisions, minimized export, independent import, invalid copy rejection, selected chat-copy content and CLI routing; no model transport. Upstream checksums and Actionlint passed. No live share grants, authenticated memberships, collaboration service or deployment.

@@ -19,3 +19,5 @@ Streaming is opt-in and unsaved by default. Explicit conversation streaming appe
 Model alias selection never changes endpoint or profile token. Catalog entries are operator metadata, not verified capability or security qualification; removing aliases does not revoke in-flight requests.
 
 Requested model metadata is stored with completed turns; it is not provider attestation. Explicit version 2 exports include model identifiers and aliases; version 1 remains the default. Private and failed requests do not append turns.
+
+Prompt and chat copies are plaintext and contain user-selected text. They are not authenticated grants or revocable links. No automatic transfer, public publishing, user invitations or model execution; review content before distribution.

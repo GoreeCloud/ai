@@ -58,3 +58,5 @@ Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must 
 - Added profile model catalog and explicit alternative model selection; provider discovery, verified capabilities and automated routing remain outstanding.
 
 - Saved turns record requested model ID and alias, supporting explicit model switching with branching and optional version 2 export. Actual provider identity remains unverified.
+
+- Prompt library CRUD and portable prompt copies; revision-checked selected-turn chat snapshot. See docs/SHARING-AND-PROMPTS.md.

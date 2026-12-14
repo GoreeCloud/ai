@@ -76,3 +76,5 @@ For development-only text streaming, the account chat command supports `--stream
 - Added profile-scoped model aliases with explicit saved or unsaved selection, declared streaming support and no fallback. See [model catalog](docs/MODELS.md).
 
 Use `history-show --include-models` or `history-export --include-models` with the existing account/conversation arguments to inspect requested model metadata. The latter explicitly selects the version 2 format; default export remains version 1.
+
+- Added owner-local prompt library and portable prompt/selected-turn chat copies; authenticated sharing and project collaboration remain planned. See docs/SHARING-AND-PROMPTS.md.
