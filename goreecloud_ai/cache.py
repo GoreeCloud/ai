@@ -62,3 +62,24 @@ class LocalCache:
             for k in list(self._items):
                 if k[0] == account:
                     self._remove(k)
+
+    def usage(self, account):
+        """Current scoped occupancy; no keys, values or other-account metrics."""
+        account = self.accounts.get(account).id
+        with self._lock:
+            self._expire(self._clock())
+            return {kind: {"entries":sum(1 for k in self._items if k[0]==account and k[1]==kind),
+                           "payload_bytes":sum(len(v[1]) for k,v in self._items.items() if k[0]==account and k[1]==kind)}
+                    for kind in sorted(KINDS)}
+
+    def invalidate(self, account, kind, revision=None):
+        """Discard selected kind or exact revision under one profile."""
+        account = self.accounts.get(account).id
+        if not isinstance(kind,str) or kind not in KINDS or (revision is not None and (not isinstance(revision,str) or not revision.strip() or len(revision)>256)):
+            raise CacheError("Invalid cache namespace")
+        with self._lock:
+            self._expire(self._clock())
+            keys=[k for k in self._items if k[0]==account and k[1]==kind and (revision is None or k[2]==revision)]
+            for k in keys:
+                self._remove(k)
+            return len(keys)
