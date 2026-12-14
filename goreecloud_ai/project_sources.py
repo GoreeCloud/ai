@@ -101,6 +101,18 @@ class ProjectSources(ProjectStore):
                     matches.append({"id":identifier,"title":title,"provenance":provenance,"sha256":digest,"bytes":len(raw)})
             return {"revision":current,"sources":matches[:limit],"truncated":len(matches)>limit}
 
+    @classmethod
+    def _selected_reference(cls,db,account,project,source):
+        row=db.execute("SELECT title,provenance,body,digest FROM ai_project_sources WHERE account=? AND project=? AND id=?",(account,project,source)).fetchone()
+        if row is None:
+            raise HistoryError("Source unavailable in selected project")
+        title,provenance,body,digest=row
+        cls._name(title)
+        cls._name(provenance)
+        if hashlib.sha256(cls._body(body)).hexdigest()!=digest:
+            raise HistoryError("Source content digest mismatch")
+        return {"id":source,"title":title,"provenance":provenance,"body":body,"sha256":digest}
+
     def read_source(self,account,project,source):
         account,project=self._scope(account,project)
         source=self.history._id(source)
@@ -108,13 +120,8 @@ class ProjectSources(ProjectStore):
             self._source_table(db)
             db.execute("BEGIN")
             _,revision=self._require(db,account,project)
-            row=db.execute("SELECT title,provenance,body,digest FROM ai_project_sources WHERE account=? AND project=? AND id=?",(account,project,source)).fetchone()
-            if row is None:
-                raise HistoryError("Source unavailable in selected project")
-            title,provenance,body,digest=row
-            if hashlib.sha256(self._body(body)).hexdigest()!=digest:
-                raise HistoryError("Source content digest mismatch")
-        return {"revision":revision,"id":source,"title":title,"provenance":provenance,"body":body,"sha256":digest}
+            reference=self._selected_reference(db,account,project,source)
+        return {"revision":revision,**reference}
 
     def remove(self,account,project,revision,source):
         account,project=self._scope(account,project)

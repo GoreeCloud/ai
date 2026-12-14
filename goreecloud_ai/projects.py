@@ -221,16 +221,21 @@ class ProjectStore:
             self._advance(db, account, project, revision)
             db.execute("INSERT INTO ai_project_appearance VALUES(?,?,?,?,?) ON CONFLICT(account,project) DO UPDATE SET description=excluded.description,glyph=excluded.glyph,color=excluded.color", (account,project,*values))
 
-    def select_context(self,account,project,revision,items=(),*,include_instructions=False):
+    def select_context(self,account,project,revision,items=(),*,include_instructions=False,sources=()):
+        from .project_sources import ProjectSources
         account,project=self._scope(account,project)
         self._revision(revision)
-        if type(include_instructions) is not bool or not isinstance(items,(list,tuple)) or len(items)>MAX_CONTEXT_ITEMS:
+        if type(include_instructions) is not bool or not isinstance(items,(list,tuple)) or not isinstance(sources,(list,tuple)) or len(items)+len(sources)>MAX_CONTEXT_ITEMS:
             raise HistoryError("Invalid project context selection")
         chosen=[self.history._id(item) for item in items]
-        if len(set(chosen))!=len(chosen) or (not chosen and not include_instructions):
-            raise HistoryError("Select distinct project items or instructions")
+        source_ids=[self.history._id(source) for source in sources]
+        combined=chosen+source_ids
+        if len(set(combined))!=len(combined) or (not combined and not include_instructions):
+            raise HistoryError("Select distinct project items, sources or instructions")
         with self.history._db() as db:
             self._table(db)
+            if source_ids:
+                ProjectSources._source_table(db)
             db.execute("BEGIN")
             _,current=self._require(db,account,project)
             if current!=revision:
@@ -249,6 +254,12 @@ class ProjectStore:
                 if total>MAX_PROMPT_BYTES:
                     raise HistoryError("Selected project context exceeds size limit")
                 records.append({"kind":kind,"copy":json.loads(payload)})
+            for source in source_ids:
+                reference=ProjectSources._selected_reference(db,account,project,source)
+                total+=len(json.dumps(reference,ensure_ascii=False,separators=(",",":")).encode("utf-8"))
+                if total>MAX_PROMPT_BYTES:
+                    raise HistoryError("Selected project context exceeds size limit")
+                records.append({"kind":"source","copy":reference})
             return {"instructions":instructions,"references":records}
 
 
