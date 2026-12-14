@@ -8,7 +8,7 @@ from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .prompts import PromptLibrary, MAX_COPY_BYTES
-from .projects import ProjectStore
+from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, build_project_prompt
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
 def main(argv):
@@ -29,14 +29,17 @@ def main(argv):
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
-    for action in ("project-create","project-list","project-show","project-rename","project-copy-prompt","project-copy-chat","project-item-show","project-item-remove"):
+    chat.add_argument("--project-context",nargs=2,metavar=("ID","REVISION"),help="Explicit reviewed project context; unsaved requests only")
+    chat.add_argument("--project-item",action="append",default=[],help="Select an immutable project item")
+    chat.add_argument("--project-instructions",action="store_true",help="Include reviewed project instructions")
+    for action in ("project-create","project-list","project-show","project-rename","project-copy-prompt","project-copy-chat","project-item-show","project-item-remove","project-instructions-show","project-instructions-set","project-instructions-clear"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
         if action not in ("project-create","project-list"):
             q.add_argument("--project",required=True)
         if action in ("project-create","project-rename","project-copy-chat"):
             q.add_argument("--name",required=True)
-        if action in ("project-rename","project-copy-prompt","project-copy-chat","project-item-remove"):
+        if action in ("project-rename","project-copy-prompt","project-copy-chat","project-item-remove","project-instructions-set","project-instructions-clear"):
             q.add_argument("--revision",type=int,required=True)
         if action in ("project-copy-prompt","project-copy-chat"):
             q.add_argument("--source-revision",type=int,required=True)
@@ -116,6 +119,11 @@ def main(argv):
             raise HistoryError("Private or memory-assisted requests cannot use saved conversation history")
         if a.action == "chat" and a.stream and a.use_memory:
             raise HistoryError("Streaming does not yet support saved memory selection")
+        if a.action=="chat":
+            if (a.project_item or a.project_instructions) and not a.project_context:
+                raise HistoryError("Project selections require explicit project context")
+            if a.project_context and (a.private or a.conversation or a.resume or a.use_memory):
+                raise HistoryError("Project context requires an unsaved non-private request without personal memory")
         store = AccountStore(a.state_dir)
         if a.action == "create":
             account = Account(a.id, a.name, a.endpoint, a.model)
@@ -139,6 +147,16 @@ def main(argv):
                 print(projects.copy_prompt(a.id,a.project,a.revision,a.prompt_id,a.source_revision))
             elif a.action=="project-copy-chat":
                 print(projects.copy_chat(a.id,a.project,a.revision,a.conversation,a.source_revision,a.turn,a.name))
+            elif a.action=="project-instructions-show":
+                print(json.dumps(projects.instructions(a.id,a.project),ensure_ascii=True))
+            elif a.action in ("project-instructions-set","project-instructions-clear"):
+                body=""
+                if a.action=="project-instructions-set":
+                    raw=sys.stdin.buffer.read(MAX_INSTRUCTION_BYTES+1)
+                    if len(raw)>MAX_INSTRUCTION_BYTES or not raw.strip():
+                        raise HistoryError("Invalid project instruction input")
+                    body=raw.decode("utf-8")
+                projects.set_instructions(a.id,a.project,a.revision,body)
             elif a.action=="project-item-show":
                 print(json.dumps(projects.read_item(a.id,a.project,a.item),ensure_ascii=True))
             else:
@@ -262,6 +280,14 @@ def main(argv):
             if len(raw) > MAX_PROMPT_BYTES:
                 raise GatewayError("Prompt exceeds size limit")
             prompt = raw.decode("utf-8")
+            if a.project_context:
+                project,rev=a.project_context
+                try:
+                    project_revision=int(rev)
+                except ValueError:
+                    raise HistoryError("Invalid project revision") from None
+                context=ProjectStore(store).select_context(a.id,project,project_revision,a.project_item,include_instructions=a.project_instructions)
+                prompt=build_project_prompt(prompt,context)
             if a.stream:
                 from contextlib import closing
                 fragments = []

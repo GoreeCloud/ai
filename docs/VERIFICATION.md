@@ -79,3 +79,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Owner-local project workspaces
 281 local regression tests passed (14 new), including profile/project scope, independent prompt and chat snapshots, revision checks, source preservation, capacity and byte-limit rollback, CLI routing and no model transport. Upstream digests, Actionlint and diff passed. No authenticated memberships, live access grants or deployment.
+
+## Project instructions and explicit context
+293 local regression tests passed (12 new), including legacy defaults, scoped revision checks, instruction bounds, explicit snapshot selection, excluded personal data, privacy-mode conflicts, combined prompt limits, complete and streaming gateway routing, and a real synthetic loopback HTTP stream verifying user-role payload and selected profile credential. No automatic persistence or production provider. Upstream digests, Actionlint and diff checks passed.

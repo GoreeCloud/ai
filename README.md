@@ -82,3 +82,5 @@ Use `history-show --include-models` or `history-export --include-models` with th
 Prompt Library organization now includes collection labels, tags, favorites and literal local search. Reviewed chat copies can be imported into independent conversations. See [sharing and prompts](docs/SHARING-AND-PROMPTS.md).
 
 - Added private owner-local project workspaces and explicit immutable prompt/chat snapshots; authenticated collaboration remains planned. See [project workspaces](docs/PROJECTS.md).
+
+Projects support revision-checked instructions and explicitly selected context for unsaved complete and streaming chat. See [project context](docs/PROJECTS.md).

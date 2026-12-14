@@ -26,3 +26,5 @@ Imported chat copies are unverified text, not authenticated conversation provena
 
 ## Owner-local project workspaces
 Use explicitly selected minimized snapshot copies. No authenticated project membership, implicit personal context, automatic sharing or model execution; same OS-owner plaintext boundary. Source revision and workspace revision checks are separate. See docs/PROJECTS.md.
+
+Project context is opt-in, revision-checked and bounded, with copied text treated as untrusted user-level reference data. Private, saved-conversation and memory-assisted modes cannot combine with project context in this implementation. No provider-retention guarantee or authenticated sharing.

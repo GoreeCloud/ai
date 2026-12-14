@@ -138,3 +138,98 @@ def test_project_copy_capacity_aggregate(profiles,monkeypatch):
     with pytest.raises(HistoryError): p.copy_prompt("personal",i,1,source,0)
     assert p.read("personal",i)["revision"]==1
     assert len(p.read("personal",i)["items"])==1
+
+
+def test_project_instructions_legacy_revision_and_clear(profiles):
+    p=ProjectStore(profiles); i=p.create("personal","Project")
+    assert p.instructions("personal",i)=={"revision":0,"instructions":""}
+    p.set_instructions("personal",i,0,"Use concise wording.")
+    assert ProjectStore(profiles).instructions("personal",i)=={"revision":1,"instructions":"Use concise wording."}
+    for account,revision in (("goreecloud",1),("personal",0)):
+        with pytest.raises(HistoryError): p.set_instructions(account,i,revision,"Changed")
+    with pytest.raises(HistoryError): p.instructions("goreecloud",i)
+    p.set_instructions("personal",i,1,"")
+    assert p.instructions("personal",i)=={"revision":2,"instructions":""}
+
+
+@pytest.mark.parametrize("body",["   ","x"*4097,None,"\ud800"])
+def test_instruction_bounds(profiles,body):
+    p=ProjectStore(profiles); i=p.create("personal","Project")
+    with pytest.raises(HistoryError): p.set_instructions("personal",i,0,body)
+    assert p.read("personal",i)["revision"]==0
+
+
+def test_explicit_context_selection(profiles):
+    p=ProjectStore(profiles); l=PromptLibrary(profiles)
+    i=p.create("personal","Project"); source=l.add("personal","Selected","Reference")
+    other=l.add("personal","Unrelated","Excluded")
+    a=p.copy_prompt("personal",i,0,source,0)
+    b=p.copy_prompt("personal",i,1,other,0)
+    p.set_instructions("personal",i,2,"Use short sentences")
+    assert p.select_context("personal",i,3,[a])=={"instructions":"","references":[{"kind":"prompt","copy":{"format":"goreecloud-ai-prompt-copy","version":1,"title":"Selected","body":"Reference"}}]}
+    assert p.select_context("personal",i,3,include_instructions=True)=={"instructions":"Use short sentences","references":[]}
+    j=p.create("personal","Other")
+    for fn in (lambda:p.select_context("goreecloud",i,3,[a]),lambda:p.select_context("personal",j,0,[a]),lambda:p.select_context("personal",i,2,[a]),lambda:p.select_context("personal",i,3,[a,a]),lambda:p.select_context("personal",i,3),lambda:p.select_context("personal",i,3,[a]*5)):
+        with pytest.raises(HistoryError): fn()
+    p.remove_item("personal",i,3,b)
+    with pytest.raises(HistoryError): p.select_context("personal",i,4,[b])
+
+
+def test_combined_context_limit(profiles):
+    from goreecloud_ai.projects import build_project_prompt
+    p=ProjectStore(profiles); l=PromptLibrary(profiles)
+    i=p.create("personal","Project"); source=l.add("personal","Large","x"*32768)
+    a=p.copy_prompt("personal",i,0,source,0)
+    with pytest.raises(HistoryError): p.select_context("personal",i,1,[a])
+    with pytest.raises(HistoryError): build_project_prompt("x"*32768,{"instructions":"a","references":[]})
+
+
+def test_instructions_cli(profiles,capsys):
+    import io
+    p=ProjectStore(profiles); i=p.create("personal","Project")
+    args=["--state-dir",str(profiles.root)]
+    with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(b"Be brief."))):
+        assert main(args+["project-instructions-set","--id","personal","--project",i,"--revision","0"])==0
+    assert main(args+["project-instructions-show","--id","personal","--project",i])==0
+    assert json.loads(capsys.readouterr().out)=={"revision":1,"instructions":"Be brief."}
+    assert main(args+["project-instructions-clear","--id","personal","--project",i,"--revision","1"])==0
+    assert p.instructions("personal",i)["instructions"]==""
+
+
+@pytest.mark.parametrize("streaming",[False,True])
+def test_project_chat_explicit_context_no_persistence(profiles,monkeypatch,streaming):
+    import io
+    from goreecloud_ai.memory import MemoryStore
+    p=ProjectStore(profiles); l=PromptLibrary(profiles)
+    i=p.create("personal","Project"); source=l.add("personal","Selected","Selected reference")
+    a=p.copy_prompt("personal",i,0,source,0)
+    p.set_instructions("personal",i,1,"Be concise.")
+    l.add("personal","Private","PRIVATE_NOT_SELECTED")
+    MemoryStore(profiles).add("personal","preference","PRIVATE_MEMORY")
+    monkeypatch.setenv("GCAI_ACCOUNT_TOKEN_PERSONAL","fixture")
+    args=["--state-dir",str(profiles.root),"chat","--id","personal","--project-context",i,"2","--project-item",a,"--project-instructions"]
+    method="stream_chat" if streaming else "chat"
+    with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(b"Question"))),patch("goreecloud_ai.gateway.ModelGateway."+method) as call:
+        call.return_value=(x for x in ["Answer"]) if streaming else "Answer"
+        assert main(args+(["--stream"] if streaming else []))==0
+        model,prompt=call.call_args.args
+        assert model=="fixture"
+        assert "Be concise." in prompt and "Selected reference" in prompt and "Question" in prompt
+        assert "PRIVATE_NOT_SELECTED" not in prompt and "PRIVATE_MEMORY" not in prompt
+        assert i not in prompt and a not in prompt
+    assert HistoryStore(profiles).list("personal")==[]
+
+
+def test_project_chat_incompatible_modes_fail_closed(profiles,monkeypatch):
+    import io
+    p=ProjectStore(profiles); i=p.create("personal","Project")
+    p.set_instructions("personal",i,0,"Be brief.")
+    monkeypatch.setenv("GCAI_ACCOUNT_TOKEN_PERSONAL","fixture")
+    args=["--state-dir",str(profiles.root),"chat","--id","personal"]
+    selection=["--project-context",i,"1","--project-instructions"]
+    with patch("goreecloud_ai.gateway.http.client.HTTPConnection") as conn:
+        for extra in (selection+["--private"],selection+["--conversation","a"*32],selection+["--use-memory","a"*32,"0"],["--project-instructions"]):
+            assert main(args+extra)==1
+        with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(b"Question"))):
+            assert main(args+["--project-context",i,"0","--project-instructions"])==1
+        conn.assert_not_called()

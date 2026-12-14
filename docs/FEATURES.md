@@ -64,3 +64,5 @@ Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must 
 - Prompt collections, tags, favorites and filtered local search; validated independent chat-copy import. No live access grants.
 
 - Private profile project workspaces with explicitly selected prompt and chat copies; no membership or live sharing.
+
+- Project instruction management and explicit project snapshot context in unsaved complete-response and streaming chat.
