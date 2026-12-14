@@ -1,5 +1,6 @@
 """Owner-local project collections; not an authenticated collaboration service."""
 import json
+import re
 import uuid
 
 from .history import HistoryStore, HistoryError
@@ -11,6 +12,10 @@ MAX_ITEMS = 64
 MAX_PROJECT_BYTES = 8 * 1024 * 1024
 MAX_INSTRUCTION_BYTES = 4096
 MAX_CONTEXT_ITEMS = 4
+MAX_DESCRIPTION_BYTES = 1024
+PROJECT_GLYPHS = ("folder", "code", "book", "brain", "briefcase", "house", "flask", "palette", "shield", "star", "globe", "heart")
+DEFAULT_PROJECT_GLYPH = "folder"
+DEFAULT_PROJECT_COLOR = "#64748B"
 
 
 class ProjectStore:
@@ -24,6 +29,7 @@ class ProjectStore:
         db.execute("CREATE TABLE IF NOT EXISTS ai_project_items (account TEXT NOT NULL, project TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('prompt','chat')), name TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(account,project,id), FOREIGN KEY(account,project) REFERENCES ai_projects(account,id) ON DELETE CASCADE)")
 
         db.execute("CREATE TABLE IF NOT EXISTS ai_project_instructions (account TEXT NOT NULL, project TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(account,project), FOREIGN KEY(account,project) REFERENCES ai_projects(account,id) ON DELETE CASCADE)")
+        db.execute("CREATE TABLE IF NOT EXISTS ai_project_appearance (account TEXT NOT NULL, project TEXT NOT NULL, description TEXT NOT NULL, glyph TEXT NOT NULL, color TEXT NOT NULL, PRIMARY KEY(account,project), FOREIGN KEY(account,project) REFERENCES ai_projects(account,id) ON DELETE CASCADE)")
 
     @staticmethod
     def _name(name):
@@ -179,6 +185,41 @@ class ProjectStore:
             db.execute("BEGIN")
             _,revision=self._require(db,account,project)
             return {"revision":revision,"instructions":self._instructions(db,account,project)}
+
+    @staticmethod
+    def _validate_appearance(description, glyph, color):
+        if not isinstance(description, str) or (description and (not description.isprintable() or description != description.strip())):
+            raise HistoryError("Invalid project description")
+        try:
+            if len(description.encode("utf-8")) > MAX_DESCRIPTION_BYTES:
+                raise HistoryError("Project description exceeds size limit")
+        except UnicodeError:
+            raise HistoryError("Invalid project description encoding") from None
+        if not isinstance(glyph, str) or glyph not in PROJECT_GLYPHS:
+            raise HistoryError("Invalid project glyph")
+        if not isinstance(color, str) or re.fullmatch(r"#[0-9a-fA-F]{6}", color) is None:
+            raise HistoryError("Invalid project color")
+        return description, glyph, color.upper()
+
+    def appearance(self, account, project):
+        account, project = self._scope(account, project)
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            _, revision = self._require(db, account, project)
+            row = db.execute("SELECT description,glyph,color FROM ai_project_appearance WHERE account=? AND project=?", (account,project)).fetchone()
+            description, glyph, color = self._validate_appearance(*(row if row else ("", DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR)))
+        return {"revision":revision, "description":description, "glyph":glyph, "color":color}
+
+    def set_appearance(self, account, project, revision, *, description, glyph, color):
+        account, project = self._scope(account, project)
+        self._revision(revision)
+        values = self._validate_appearance(description, glyph, color)
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._table(db)
+            self._advance(db, account, project, revision)
+            db.execute("INSERT INTO ai_project_appearance VALUES(?,?,?,?,?) ON CONFLICT(account,project) DO UPDATE SET description=excluded.description,glyph=excluded.glyph,color=excluded.color", (account,project,*values))
 
     def select_context(self,account,project,revision,items=(),*,include_instructions=False):
         account,project=self._scope(account,project)

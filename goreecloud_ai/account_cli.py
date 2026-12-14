@@ -8,7 +8,7 @@ from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .prompts import PromptLibrary, MAX_COPY_BYTES
-from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, build_project_prompt
+from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
@@ -42,6 +42,16 @@ def main(argv):
             q.add_argument("--revision",type=int,required=True)
         if action=="project-chat-show":
             q.add_argument("--project-conversation",required=True)
+    for action in ("project-appearance-show", "project-appearance-set", "project-appearance-reset"):
+        q=sub.add_parser(action)
+        q.add_argument("--id",required=True)
+        q.add_argument("--project",required=True)
+        if action != "project-appearance-show":
+            q.add_argument("--revision",type=int,required=True)
+        if action == "project-appearance-set":
+            q.add_argument("--description",default="")
+            q.add_argument("--glyph",choices=PROJECT_GLYPHS,required=True)
+            q.add_argument("--color",required=True)
     for action in ("project-create","project-list","project-show","project-rename","project-copy-prompt","project-copy-chat","project-item-show","project-item-remove","project-instructions-show","project-instructions-set","project-instructions-clear"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
@@ -164,6 +174,12 @@ def main(argv):
                 print(projects.copy_prompt(a.id,a.project,a.revision,a.prompt_id,a.source_revision))
             elif a.action=="project-copy-chat":
                 print(projects.copy_chat(a.id,a.project,a.revision,a.conversation,a.source_revision,a.turn,a.name))
+            elif a.action=="project-appearance-show":
+                print(json.dumps(projects.appearance(a.id,a.project),ensure_ascii=True))
+            elif a.action=="project-appearance-set":
+                projects.set_appearance(a.id,a.project,a.revision,description=a.description,glyph=a.glyph,color=a.color)
+            elif a.action=="project-appearance-reset":
+                projects.set_appearance(a.id,a.project,a.revision,description="",glyph=DEFAULT_PROJECT_GLYPH,color=DEFAULT_PROJECT_COLOR)
             elif a.action=="project-instructions-show":
                 print(json.dumps(projects.instructions(a.id,a.project),ensure_ascii=True))
             elif a.action in ("project-instructions-set","project-instructions-clear"):
