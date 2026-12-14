@@ -61,3 +61,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Loopback streaming
 200 local tests passed (19 new), including first fragment before provider completion, transport and bounds, explicit completion, cancellation cleanup, private unsaved routing and validation of discarded context pairs. Vendor digests, Actionlint and diff checks passed. No native-model endpoint, production provider, new dependency or deployment.
+
+## Persistent streaming
+208 local tests passed (8 new): exact turn persistence, save-only versus resume, incomplete stream rejection, concurrent revision conflict, cross-account and privacy rejection before transport, and bounded context replay. Synthetic loopback fixtures only.

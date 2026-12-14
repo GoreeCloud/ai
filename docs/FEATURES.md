@@ -52,3 +52,5 @@ Intelligence Router (policy, capability, cost and hardware); Intelligence Counci
 Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must describe actual model/tool capabilities and reject unavailable operations. No feature placeholders presented as working.
 
 - Implemented original text-only streaming gateway and unsaved CLI mode, tested with synthetic loopback providers; live engine integration remains outstanding.
+
+- Streaming can explicitly save a completed turn and resume recent conversation context; private and failed requests do not append history.

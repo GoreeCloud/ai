@@ -35,3 +35,5 @@
 - Recorded controlled native binary reproducibility and reduced-artifact retained-test evidence.
 
 - Added opt-in bounded loopback text streaming for unsaved account chat and private mode.
+
+- Added explicit persistent streaming and bounded conversation replay; incomplete responses and stale revisions do not append turns.

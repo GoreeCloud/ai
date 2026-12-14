@@ -14,4 +14,4 @@ Explicit memory-assisted requests send selected references only as user-role dat
 
 Persistent derived cache is disposable, plaintext and development-only in an explicit private OS-owned directory. Cache invalidation is logical, not secure erasure; callers must revalidate permissions and source revisions before reuse. Do not store protected data or credentials.
 
-Streaming is opt-in and unsaved only. Partial output remains provisional until explicit completion. Model-service retention and cancellation are unverified; no tool actions or fallback. See docs/STREAMING.md.
+Streaming is opt-in and unsaved by default. Explicit conversation streaming appends only after successful completion with a revision check; private mode prohibits persistence. Partial output remains provisional until explicit completion. Model-service retention and cancellation are unverified; no tool actions or fallback. See docs/STREAMING.md.
