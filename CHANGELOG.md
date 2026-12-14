@@ -31,3 +31,5 @@
 - Verified isolated CPU text generation using digest-matched candidate weights; added original fixed-prompt qualification harness. No native engine admission or product integration yet.
 
 - Recorded reduced native-source inventory, numerical test results and independent build/generation evidence; admission remains open.
+
+- Recorded controlled native binary reproducibility and reduced-artifact retained-test evidence.

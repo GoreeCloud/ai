@@ -24,3 +24,5 @@ See [GGML-QUALIFICATION.md](docs/GGML-QUALIFICATION.md): pinned llama.cpp releas
 - Native llama.cpp text generation candidate verified twice using digest-matched SmolLM2 GGUF; original fixed-prompt harness only admitted as qualification evidence, not upstream source or model distribution. See docs/GGML-QUALIFICATION.md.
 
 - CPU-only reduced-source candidate: 358 pinned files, independently configured and built all 80 steps; fixed-prompt generation passed. Exact manifest and outstanding admission gates: docs/NATIVE-IMPORT-BOUNDARY.md. No native upstream source imported.
+
+- Controlled native candidate rebuild reproduced all four original shared-library SHA256 digests; three retained upstream tests passed against reduced artifacts and native generation passed. See docs/NATIVE-REPRODUCIBILITY.md. No native source admission.
