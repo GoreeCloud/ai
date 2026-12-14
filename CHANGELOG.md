@@ -49,3 +49,5 @@
 - Added owner-local project creation, listing, rename, revision-checked snapshot attachment and item inspection/removal.
 
 - Added revision-checked project instructions and explicit bounded project context in unsaved chat.
+
+- Added dedicated persistent project conversations with revision-checked completed turns and explicit context metadata.

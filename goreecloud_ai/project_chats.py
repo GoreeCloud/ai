@@ -1,0 +1,106 @@
+"""Separate owner-local project conversations; no authenticated sharing."""
+import json
+import uuid
+
+from .projects import ProjectStore, MAX_CONTEXT_ITEMS
+from .history import HistoryError, HistoryStore
+from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES, MAX_CONTEXT_TURNS
+
+MAX_CHATS = 16
+MAX_TURNS = 100
+MAX_CHAT_BYTES = 8 * 1024 * 1024
+
+
+class ProjectChats(ProjectStore):
+    @staticmethod
+    def _table(db):
+        ProjectStore._table(db)
+        db.execute("CREATE TABLE IF NOT EXISTS project_chats (account TEXT NOT NULL, project TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(account,project,id), FOREIGN KEY(account,project) REFERENCES ai_projects(account,id))")
+        db.execute("CREATE TABLE IF NOT EXISTS project_chat_turns (account TEXT NOT NULL, project TEXT NOT NULL, chat TEXT NOT NULL, seq INTEGER NOT NULL, prompt TEXT NOT NULL, answer TEXT NOT NULL, provenance TEXT NOT NULL, PRIMARY KEY(account,project,chat,seq), FOREIGN KEY(account,project,chat) REFERENCES project_chats(account,project,id))")
+
+    @staticmethod
+    def _chat_revision(db,account,project,chat):
+        row=db.execute("SELECT revision FROM project_chats WHERE account=? AND project=? AND id=?",(account,project,chat)).fetchone()
+        if row is None:
+            raise HistoryError("Project conversation unavailable")
+        return row[0]
+
+    def create_chat(self,account,project,revision):
+        account,project=self._scope(account,project)
+        self._revision(revision)
+        chat=uuid.uuid4().hex
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._table(db)
+            if self._require(db,account,project)[1]!=revision:
+                raise HistoryError("Project changed; review current revision")
+            if db.execute("SELECT COUNT(*) FROM project_chats WHERE account=? AND project=?",(account,project)).fetchone()[0]>=MAX_CHATS:
+                raise HistoryError("Project conversation capacity reached")
+            self._advance(db,account,project,revision)
+            db.execute("INSERT INTO project_chats VALUES(?,?,?,0)",(account,project,chat))
+        return chat
+
+    def list_chats(self,account,project):
+        account,project=self._scope(account,project)
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            self._require(db,account,project)
+            rows=db.execute("SELECT id,revision FROM project_chats WHERE account=? AND project=? ORDER BY rowid DESC",(account,project)).fetchall()
+            return [{"id":i,"revision":r} for i,r in rows]
+
+    def read_chat(self,account,project,chat,limit=None):
+        if limit is None:
+            limit=MAX_TURNS
+        account,project=self._scope(account,project)
+        chat=self.history._id(chat)
+        if type(limit) is not int or not 0<=limit<=MAX_TURNS:
+            raise HistoryError("Invalid project history limit")
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            revision=self._chat_revision(db,account,project,chat)
+            rows=db.execute("SELECT seq,prompt,answer,provenance FROM project_chat_turns WHERE account=? AND project=? AND chat=? ORDER BY seq DESC LIMIT ?",(account,project,chat,limit)).fetchall()
+            return revision,[{"sequence":seq,"user":p,"assistant":a,"provenance":json.loads(meta)} for seq,p,a,meta in reversed(rows)]
+
+    def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,requested_model,model_alias):
+        account,project=self._scope(account,project)
+        chat=self.history._id(chat)
+        self._revision(project_revision)
+        self._revision(chat_revision)
+        if type(include_instructions) is not bool or not isinstance(items,(list,tuple)) or len(items)>MAX_CONTEXT_ITEMS:
+            raise HistoryError("Invalid project context selection")
+        chosen=[self.history._id(item) for item in items]
+        if len(set(chosen))!=len(chosen):
+            raise HistoryError("Duplicate project item")
+        if not isinstance(prompt,str) or not prompt.strip() or not isinstance(answer,str):
+            raise HistoryError("Invalid project conversation turn")
+        try:
+            if len(prompt.encode("utf-8"))>MAX_PROMPT_BYTES or len(answer.encode("utf-8"))>MAX_RESPONSE_BYTES:
+                raise HistoryError("Project conversation turn exceeds size limit")
+        except UnicodeError:
+            raise HistoryError("Invalid project conversation encoding") from None
+        model=HistoryStore._provenance(requested_model,model_alias)
+        if model is None:
+            raise HistoryError("Requested model required")
+        meta=json.dumps({"project_revision":project_revision,"item_ids":chosen,"instructions_included":include_instructions,**model},ensure_ascii=True,separators=(",",":"))
+        size=sum(len(x.encode("utf-8")) for x in (prompt,answer,meta))
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._table(db)
+            if self._require(db,account,project)[1]!=project_revision:
+                raise HistoryError("Project changed; no turn saved")
+            if self._chat_revision(db,account,project,chat)!=chat_revision:
+                raise HistoryError("Project conversation changed; no turn saved")
+            if chat_revision>=MAX_TURNS:
+                raise HistoryError("Project conversation turn capacity reached")
+            if include_instructions and not self._instructions(db,account,project):
+                raise HistoryError("Selected project instructions unavailable")
+            for item in chosen:
+                if db.execute("SELECT 1 FROM ai_project_items WHERE account=? AND project=? AND id=?",(account,project,item)).fetchone() is None:
+                    raise HistoryError("Selected project item unavailable")
+            total=db.execute("SELECT COALESCE(SUM(length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))+length(CAST(provenance AS BLOB))),0) FROM project_chat_turns WHERE account=? AND project=?",(account,project)).fetchone()[0]
+            if total+size>MAX_CHAT_BYTES:
+                raise HistoryError("Project conversation byte capacity reached")
+            db.execute("UPDATE project_chats SET revision=revision+1 WHERE account=? AND project=? AND id=?",(account,project,chat))
+            db.execute("INSERT INTO project_chat_turns VALUES(?,?,?,?,?,?,?)",(account,project,chat,chat_revision+1,prompt,answer,meta))

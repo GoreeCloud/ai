@@ -274,3 +274,22 @@ def test_project_chat_copy_stream_over_loopback(tmp_path,monkeypatch):
         assert data["project_context"]["instructions"]=="Use simple language."
         assert data["project_context"]["references"]==[{"kind":"chat","copy":{"format":"goreecloud-ai-chat-copy","version":1,"turns":[{"user":"Selected question","assistant":"Selected answer"}]}}]
         assert h.read("personal",i)[0]==2
+
+def test_persistent_project_stream_over_loopback(tmp_path,monkeypatch):
+    from goreecloud_ai.project_chats import ProjectChats
+    with server(event({"content":"New answer"})+FINISH+DONE) as (url,observed):
+        h,i,args=_saved_fixture(tmp_path,monkeypatch,url)
+        h.append("personal",i,0,"Personal question","Personal answer")
+        p=ProjectChats(h.accounts)
+        project=p.create("personal","Research")
+        chat=p.create_chat("personal",project,0)
+        p.set_instructions("personal",project,1,"Use plain language.")
+        p.append_chat("personal",project,2,chat,0,"Prior question","Prior answer",requested_model="local",model_alias="default")
+        args=["--state-dir",str(h.accounts.root),"chat","--id","personal","--stream","--project-context",project,"2","--project-conversation",chat,"--project-instructions","--resume"]
+        assert _run_saved(args)==0
+        request=observed[0][2]
+        assert request["messages"][:2]==[{"role":"user","content":"Prior question"},{"role":"assistant","content":"Prior answer"}]
+        assert "Use plain language." in request["messages"][2]["content"]
+        assert "Personal question" not in json.dumps(request)
+        assert p.read_chat("personal",project,chat)[1][-1]["user"]=="new question"
+        assert h.read("personal",i)[0]==1

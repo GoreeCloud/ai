@@ -66,3 +66,5 @@ Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must 
 - Private profile project workspaces with explicitly selected prompt and chat copies; no membership or live sharing.
 
 - Project instruction management and explicit project snapshot context in unsaved complete-response and streaming chat.
+
+- Separate owner-local project conversations, project-only bounded replay, and transactional model/context metadata.
