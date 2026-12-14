@@ -18,6 +18,8 @@ Status: development; product intent is active, feature implementation is increme
 
 - Memory portability: explicit bounded same-profile active-memory JSON export and atomic validated restore without overwrite; cache per-category occupancy and targeted revision/category invalidation.
 
+- Explicit per-profile model-context consent (default deny), selected reviewed memory references in unsaved requests and application-local private mode with incompatible context options rejected. Synthetic transport only.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|

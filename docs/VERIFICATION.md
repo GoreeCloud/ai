@@ -31,3 +31,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Memory portability and cache controls
 2026-12-14: 130 local synthetic tests passed (11 new). Tests verify metadata-preserving recovery, rejection of conflicting IDs, wrong profile labels, expired snapshots, duplicate fields/IDs, invalid revisions/source/timestamps, no partial restoration, scoped cache counts, expiration and targeted invalidation, and CLI routing. No live data, signed backup, authenticated provenance, physical erasure, new dependency, model use or production deployment.
+
+## Explicit memory context and consent
+2026-12-14: 139 local synthetic tests passed (9 new). Initial collection failed due to newline escaping in prompt construction; corrected before commit. Tests cover default deny, policy persistence and profile scope, selected revisions, expiry, duplicates, category revocation, selected-only user-role context, oversized request rejection before transport, unavailable selection denial and incompatible private/history options. No real inference, provider retention guarantee, in-flight revocation or authenticated isolation. No new dependency or upstream source.
