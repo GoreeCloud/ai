@@ -49,3 +49,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Core library follow-up
 2026-12-14: isolated llama target completed 47 steps; vocabulary-only round-trip 8 tokens/24 bytes passed. Initial linker argument corrected. Candidate model metadata/cards verified but weights unavailable due to CDN DNS. See docs/GGML-QUALIFICATION.md.
+
+## Native generation qualification
+2026-12-14: model artifact retrieval succeeded on normal DNS retry and matched published size/SHA256. Native isolated fixed-prompt generation passed twice, 18 prompt tokens, 8 output tokens, EOG observed; 0.192 and 0.217 seconds excluding model loading. Original harness and provenance in docs/GGML-QUALIFICATION.md. Existing 181-test Python baseline remains separate from native smoke evidence. No service, new dependency, engine import, release or deployment.

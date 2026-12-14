@@ -27,3 +27,5 @@
 - Added explicit cache routing and non-mutating duplicate consolidation review with retention comparison.
 
 - Added validated cosine-similarity workload with default-off and optional volatile cache use; recorded isolated GGML CPU candidate qualification.
+
+- Verified isolated CPU text generation using digest-matched candidate weights; added original fixed-prompt qualification harness. No native engine admission or product integration yet.
