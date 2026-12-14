@@ -25,3 +25,5 @@
 - Added persistent disposable disk-cache library and non-mutating same-profile duplicate-memory review.
 
 - Added explicit cache routing and non-mutating duplicate consolidation review with retention comparison.
+
+- Added validated cosine-similarity workload with default-off and optional volatile cache use; recorded isolated GGML CPU candidate qualification.
