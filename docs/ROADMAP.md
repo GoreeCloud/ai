@@ -1,0 +1,12 @@
+# Roadmap
+
+No dates or releases promised. Phase gates require evidence.
+
+- P0: governance, existing-identity reconciliation, component/license/security screening, hardware benchmark and separate live-service authority.
+- P1: pin and audit essential LiteLLM OSS, llama.cpp, Pydantic AI, Docling, pgvector and MCP SDK components; implement independently deployable model service, streaming API, conversation history, original web UI, CLI, Linux/Android clients and setup. First slice: local CLI and pgvector codec. Accept only exact-revision test, license, negative authorization and recovery evidence.
+- P2: projects, memory, retrieval, document parsing, research, citations and artifacts; verified ACLs, export/deletion and source grounding.
+- P2: approval-controlled agents, MCP, MIPS, signature capabilities, scheduled automation, family isolation and offline sync. Verify contract, refusal, revocation and recovery. No unbounded action privileges.
+- P2/P3: assess whisper.cpp, vLLM, ComfyUI and narrowly justified LibreChat backend reuse; voice, image/audio, developer and model-management features. Compare AnythingLLM, Open WebUI, Jan, LobeHub without importing branding or UI.
+- P3: full independent installation and accessibility, current vulnerability assessment, performance, backup/restore, artifact provenance, platform validation, qualified release and separately authorized deployment.
+
+No live predecessor cutover. Model access and weights licensed separately. Imported code and new features require dependency, license, provenance and test records.

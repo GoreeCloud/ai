@@ -1,0 +1,28 @@
+# GoreeCloud AI
+
+**Your intelligence. Your data. Your control.**
+
+A clean-slate, local-first intelligence workspace for self-hosted personal and family use. Original application and API contracts, independently maintained backend imports.
+
+## Development baseline
+
+The initial implementation is a local-only Python model gateway and a selectively imported pgvector-python dense-vector codec. It does not include a model, an inference server, a database, a deployed HTTP API, cloud connectivity, account management, or a graphical application. Never send protected data to an unqualified installation.
+
+Run on an operator-controlled Linux/Python 3.12 environment:
+
+```sh
+python3 -m goreecloud_ai --help
+PYTHONPATH=engines/pgvector_python:. python3 -m pytest -q
+```
+
+To use the experimental client, independently install and configure an authenticated llama.cpp-compatible local server. Supply its bearer token via the protected environment variable GCAI_LOCAL_TOKEN, choose a model ID and pipe a prompt on standard input. The CLI only accepts numeric loopback addresses and refuses redirects and external fallback. No model is downloaded automatically.
+
+```sh
+printf '%s' 'Explain the water cycle.' | python3 -m goreecloud_ai --endpoint http://127.0.0.1:8080 --model local-model
+```
+
+See [architecture](ARCHITECTURE.md), [imports](IMPORTS.md), [features](docs/FEATURES.md), [roadmap](docs/ROADMAP.md) and [objectives](docs/OBJECTIVES.md).
+
+Original source: Apache-2.0. Vendored pgvector-python files: MIT, with original license retained. See LICENSE and engines/pgvector_python/LICENSE.txt. No model-weight rights are granted.
+
+Development only; not a qualified release or production service.

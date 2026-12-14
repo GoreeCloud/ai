@@ -1,0 +1,17 @@
+# Imports and provenance
+
+## Admitted development slice: pgvector-python dense vector codec
+
+Upstream: https://github.com/pgvector/pgvector-python
+Pinned revision: c9907627de80651efe37b8127f14e21686072c07
+License: MIT, Copyright (c) 2021-2026 Andrew Kane; full upstream LICENSE.txt retained.
+Included unmodified: pgvector/vector.py, pgvector/_utils.py, tests/test_vector.py, tests/conftest.py, LICENSE.txt. Local package initializer exposes Vector only; not upstream initializer.
+Purpose: portable dense embedding text/binary encoding for future pgvector-backed retrieval. No database server or client integration imported.
+Dependency closure: standard library for list path; optional NumPy for ndarray paths. No automatic NumPy installation. Pytest is a test-only tool. Excluded: other types, ORM/database integrations, examples, frontends, CI and unrelated files. Source files and tests fetched by immutable commit. SHA256 manifest retained.
+Review: inspected vector and helper implementation and license; upstream tests exercised locally. The GoreeCloud wrapper validates bounded nonempty finite vectors and exposes only controlled encoding. Do not accept arbitrary untrusted binary vectors without validation. Full dependency/vulnerability and database integration qualification remains open.
+Maintenance: re-review exact pin and license before update, rerun unchanged upstream tests and wrapper tests, compare bytes, record change and rollback commit.
+
+## Candidate engines (not imported)
+LiteLLM: provider adapters/routing, inspect OSS versus enterprise license boundaries. llama.cpp: local inference, audit build, licenses and model-weight obligations. Pydantic AI: typed agent contracts. Docling: document parsing, isolate parser workers. pgvector: PostgreSQL extension separately qualified. MCP Python SDK: scoped connectors. LibreChat: only justified backend components, no upstream UI. whisper.cpp: speech; vLLM: optional GPU serving; ComfyUI: optional image engine, licensing/isolation review first. All exact source pins, dependency closures, security reviews and release tests pending except the selected codec. Open WebUI branding/license constraints, and AnythingLLM, Jan and LobeHub alternatives require separate reviews.
+
+No upstream application frontend, model weights, API keys, private source or historical GoreeCloud AI implementation is included.

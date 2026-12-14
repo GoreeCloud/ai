@@ -1,0 +1,5 @@
+# Security
+
+Development-only. Do not expose this client or a model server publicly. Use a separately authenticated operator-owned loopback inference server. The CLI accepts a protected environment token, never logs prompts or token, rejects non-loopback endpoints, does not use HTTP proxy or redirects, limits payload sizes and does not execute model output. Loopback does not guarantee process identity or protect against hostile local processes. HTTP is allowed only on numeric loopback; protect the host and qualify the runtime before use. No live MIPS security or multiuser access claim.
+
+Report suspected vulnerabilities privately to the repository owner via an authorized channel; do not publish credentials or personal data. No production release until exact dependency/advisory, isolation, privacy, recovery and authorization checks are completed.

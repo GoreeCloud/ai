@@ -1,0 +1,31 @@
+# Features
+
+Status: development; product intent is active, feature implementation is incremental. No production deployment.
+
+## Initial implemented scope
+- Local-only single-turn CLI, typed internal chat gateway, explicit model ID and authenticated numeric loopback transport; bounded input/output, errors and no cloud fallback.
+- Dense-vector text/binary codec imported from pgvector-python, used behind validated embedding serialization. This is not a vector database.
+- Synthetic tests for transport, input limits, endpoint rejection and codec behavior; upstream vector tests retained.
+
+## Planned product modules
+| Module | Acceptance |
+|---|---|
+| AI Chat | Streaming, history, edit/branch/regenerate, model switching, multimodal and accessible UI |
+| AI Projects | Isolated instructions, files, conversations and context |
+| AI Memory | Inspectable, editable, erasable, exportable memory with retention rules |
+| AI Research | Source-grounded web research, citations, uncertainty and evidence |
+| AI Knowledge | Docling ingestion, embeddings, pgvector retrieval, document citations |
+| AI Artifacts | Interactive documents, spreadsheets, presentations, diagrams and previews |
+| AI Studio | Image/audio workflows with scoped licensed models |
+| AI Voice | Local speech recognition, speech synthesis and real-time conversations |
+| AI Agents | Scoped approved action contracts, isolation, audit and failure handling |
+| AI Automation | Scheduled workflows, notifications, cancellation and opt-in |
+| AI Developer | Code analysis, review and isolated safe execution |
+| AI Connect | MIPS, qualified service adapters, scoped MCP |
+| AI Models | Local/authorized cloud registry, routing, evaluation, resource management |
+| AI Administration | Account isolation, consent, usage, retention, auditing and export |
+
+## Signature capabilities
+Intelligence Router (policy, capability, cost and hardware); Intelligence Council (attributed independent comparisons); Living Knowledge (source-linked private relationships); Privacy Firewall (deny external egress absent explicit consent); Action Ledger (reviewed actions and evidence); Conversation Continuum (branch, compare, context portability); Family Intelligence (isolated and explicitly shared workspaces); Offline Continuity (local operation and authorized sync). These are not shipped features; the gateway's loopback restriction is a first privacy-control slice, not the completed firewall.
+
+Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must describe actual model/tool capabilities and reject unavailable operations. No feature placeholders presented as working.
