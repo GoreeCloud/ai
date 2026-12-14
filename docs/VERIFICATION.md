@@ -43,3 +43,6 @@ CI correction: the prior no-job run was invalid YAML (unquoted colon in the pip 
 
 ## Cache routing and consolidation review
 2026-12-14: 167 local synthetic tests passed (7 new). Verified default-off behavior, explicit persistent enablement, independent tier routing, profile and revision separation, scoped invalidation/clear, disk error without fallback, duplicate review revision/scope/expiry checks, retention differences and CLI routing. No live caller, atomic cross-tier invalidation, automatic tiering, semantic consolidation, dependency addition, production data or deployment.
+
+## Vector similarity and GGML candidate qualification
+2026-12-14: 181 local synthetic regression tests passed (14 new), including numeric cosine results, invalid vectors/options, actual cache compute avoidance and scope/revision separation, invalid cache rejection and no disk access during similarity requests. GGML candidate release v1.1.1 CPU target compiled in isolated audit workspace, 33 build steps and float32 tensor addition smoke succeeded; see docs/GGML-QUALIFICATION.md for pins, flags, digests, corrected configuration/compiler-alias failures and remaining gates. No new upstream source, dependency, actual LLM inference, performance measurement, production data or deployment.

@@ -15,3 +15,6 @@ Maintenance: re-review exact pin and license before update, rerun unchanged upst
 LiteLLM: provider adapters/routing, inspect OSS versus enterprise license boundaries. llama.cpp: local inference, audit build, licenses and model-weight obligations. Pydantic AI: typed agent contracts. Docling: document parsing, isolate parser workers. pgvector: PostgreSQL extension separately qualified. MCP Python SDK: scoped connectors. LibreChat: only justified backend components, no upstream UI. whisper.cpp: speech; vLLM: optional GPU serving; ComfyUI: optional image engine, licensing/isolation review first. All exact source pins, dependency closures, security reviews and release tests pending except the selected codec. Open WebUI branding/license constraints, and AnythingLLM, Jan and LobeHub alternatives require separate reviews.
 
 No upstream application frontend, model weights, API keys, private source or historical GoreeCloud AI implementation is included.
+
+## GGML CPU candidate qualification
+See [GGML-QUALIFICATION.md](docs/GGML-QUALIFICATION.md): pinned llama.cpp release v1.1.1 commit 1579b02545274244eb159d204218d8dfab37baf0, isolated CPU-only GGML build and synthetic computation passed. No GGML source or binary admitted; full dependency/security, notices, reproducibility, retained tests and actual model inference remain outstanding.

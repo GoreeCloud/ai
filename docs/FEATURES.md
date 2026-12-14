@@ -26,6 +26,8 @@ Status: development; product intent is active, feature implementation is increme
 
 - Explicit default-off cache routing across configured volatile/persistent libraries, no cross-tier fallback; read-only revision-checked duplicate consolidation review with retention comparison.
 
+- Validated numeric cosine similarity with explicitly opted-in volatile cache reuse; synthetic workload verified. GGML CPU candidate build and tensor smoke verified separately; no model inference yet.
+
 ## Planned product modules
 | Module | Acceptance |
 |---|---|
