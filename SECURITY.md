@@ -13,3 +13,5 @@ Explicit memory snapshots contain plaintext user content and must be protected. 
 Explicit memory-assisted requests send selected references only as user-role data; this is not a guarantee against model prompt injection. Category consent is sampled before sending, not an in-flight revocation mechanism. Private request mode prevents application history and memory use; local provider retention is unverified.
 
 Persistent derived cache is disposable, plaintext and development-only in an explicit private OS-owned directory. Cache invalidation is logical, not secure erasure; callers must revalidate permissions and source revisions before reuse. Do not store protected data or credentials.
+
+Streaming is opt-in and unsaved only. Partial output remains provisional until explicit completion. Model-service retention and cancellation are unverified; no tool actions or fallback. See docs/STREAMING.md.
