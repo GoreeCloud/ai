@@ -27,6 +27,31 @@ class ProjectChats(ProjectStore):
             raise HistoryError("Project conversation unavailable")
         return row[0]
 
+    def read_turn(self, account, project, project_revision, chat, chat_revision, sequence):
+        """Read one explicitly selected turn at the reviewed workspace and chat revisions."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        self._revision(project_revision)
+        self._revision(chat_revision)
+        if type(sequence) is not int or not 1 <= sequence <= MAX_TURNS:
+            raise HistoryError("Invalid project conversation turn number")
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            if self._require(db, account, project)[1] != project_revision:
+                raise HistoryError("Project changed; review current revision")
+            if self._chat_revision(db, account, project, chat) != chat_revision:
+                raise HistoryError("Project conversation changed; review current revision")
+            turn = db.execute(
+                "SELECT prompt,answer FROM project_chat_turns "
+                "WHERE account=? AND project=? AND chat=? AND seq=?",
+                (account, project, chat, sequence),
+            ).fetchone()
+            if turn is None:
+                raise HistoryError("Selected project conversation turn unavailable")
+            return {"revision": project_revision, "conversation_revision": chat_revision,
+                    "turn": {"sequence": sequence, "user": turn[0], "assistant": turn[1]}}
+
     def create_chat(self,account,project,revision):
         account,project=self._scope(account,project)
         self._revision(revision)

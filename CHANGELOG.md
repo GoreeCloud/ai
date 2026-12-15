@@ -11,6 +11,7 @@
 - Added explicit opt-in bounded multi-turn conversational context for the selected owner-local conversation. Legacy unsaved and save-only requests retain single-turn behavior.
 
 - Added explicit conversation forking with lineage and independent continuation, plus bounded versioned JSON export.
+- Added revision-checked review of one saved project chat turn without disclosing other turns or provenance.
 
 - Added bounded process cache primitive and explicit owner-local saved-memory categories and commands. No automatic capture or model use.
 

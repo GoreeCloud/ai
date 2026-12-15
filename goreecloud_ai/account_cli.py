@@ -37,6 +37,13 @@ def main(argv):
     chat.add_argument("--project-item",action="append",default=[],help="Select an immutable project item")
     chat.add_argument("--project-source",action="append",default=[],help="Explicitly include a reviewed project text source in this model request")
     chat.add_argument("--project-instructions",action="store_true",help="Include reviewed project instructions")
+    turn = sub.add_parser("project-chat-turn-show", help="review one saved turn at exact revisions")
+    turn.add_argument("--id", required=True)
+    turn.add_argument("--project", required=True)
+    turn.add_argument("--revision", type=int, required=True, help="reviewed workspace revision")
+    turn.add_argument("--project-conversation", required=True)
+    turn.add_argument("--conversation-revision", type=int, required=True)
+    turn.add_argument("--turn", type=int, required=True)
     for action in ("project-connection-add","project-connection-list","project-connection-remove",
                    "project-source-add","project-source-list","project-source-show","project-source-remove","project-source-search"):
         q=sub.add_parser(action)
@@ -178,7 +185,11 @@ def main(argv):
         elif a.action.startswith("project-"):
             import json
             projects=ProjectStore(store)
-            if a.action=="project-connection-add":
+            if a.action=="project-chat-turn-show":
+                result = ProjectChats(store).read_turn(
+                    a.id, a.project, a.revision, a.project_conversation, a.conversation_revision, a.turn)
+                print(json.dumps(result, ensure_ascii=True))
+            elif a.action=="project-connection-add":
                 print(ProjectConnections(store).add(a.id,a.project,a.revision,label=a.label,provider=a.provider,account_label=a.account_label))
             elif a.action=="project-connection-list":
                 print(json.dumps(ProjectConnections(store).inventory(a.id,a.project),ensure_ascii=True))

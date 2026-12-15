@@ -22,6 +22,12 @@ Use the existing accounts command, authorized private development state director
 
 The create/copy commands print new IDs. Project-show lists item metadata without bodies; item-show returns the explicit portable copy. Protect stdout and local data. Removing items is logical deletion, not guaranteed erasure.
 
+## Review one saved project turn
+
+Use project-chat-turn-show --project ID --project-conversation CHAT --revision N --conversation-revision N --turn N with a private state directory and explicit profile. The workspace and conversation revisions must match a single local read snapshot. The command prints one explicitly selected turn (user and assistant text) as JSON and excludes the rest of the transcript, source and model metadata, and attachments. Review the revisions first; if either changed, get fresh references before retrying.
+
+This is a read-only local operation with no model call, automatic context inclusion, or sharing. The selected text remains sensitive even when metadata is omitted. Keep it out of logs and public files. Project profiles are local namespaces, not authenticated user sessions.
+
 ## Collaboration admission
 
 Existing accounts are owner-local profiles under the same OS identity, not independently authenticated users. Do not expose these CLI methods as an authenticated service. The Identity repository root was inspected and contains only README.md; no qualified membership/session contract established. Actual invitations, role changes, shared project storage and live access require verified identity, object-level authorization, retention, revocation, conflict handling, audit and recovery. All six MIPS apply to the eventual collaboration experience: UI, Identity, Mesh, Open Sync, Wardveil and GoreeShield. None of these integrations is established by the local workspace implementation. See SHARING-AND-PROMPTS.md for the broader product requirements.
