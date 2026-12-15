@@ -65,6 +65,27 @@ class ProjectChats(ProjectStore):
             rows=db.execute("SELECT seq,prompt,answer,provenance FROM project_chat_turns WHERE account=? AND project=? AND chat=? ORDER BY seq DESC LIMIT ?",(account,project,chat,limit)).fetchall()
             return revision,[{"sequence":seq,"user":p,"assistant":a,"provenance":json.loads(meta)} for seq,p,a,meta in reversed(rows)]
 
+    def share_project_copy(self, account, project, project_revision, chat, chat_revision, sequences):
+        """Export only selected turn text from one reviewed project snapshot."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        self._revision(project_revision)
+        chosen = self.history._copy_selection(chat_revision, sequences)
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            if self._require(db, account, project)[1] != project_revision:
+                raise HistoryError("Project changed; review current revision")
+            if self._chat_revision(db, account, project, chat) != chat_revision:
+                raise HistoryError("Project conversation changed; review current revision")
+            placeholders = ",".join("?" for _ in chosen)
+            rows = db.execute(
+                "SELECT seq,prompt,answer FROM project_chat_turns "
+                f"WHERE account=? AND project=? AND chat=? AND seq IN ({placeholders}) ORDER BY seq",
+                (account, project, chat, *chosen),
+            ).fetchall()
+            return self.history._encode_chat_copy(rows, chosen)
+
     def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,sources=(),requested_model,model_alias):
         account,project=self._scope(account,project)
         chat=self.history._id(chat)

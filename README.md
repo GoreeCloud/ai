@@ -86,3 +86,5 @@ Prompt Library organization now includes collection labels, tags, favorites and 
 Projects support revision-checked instructions and explicitly selected context for unsaved complete and streaming chat. See [project context](docs/PROJECTS.md).
 
 Dedicated project conversations now support explicit saved complete and streaming turns, bounded project-only resume, and selected context metadata. See docs/PROJECTS.md.
+
+Copy explicitly selected turns from a project conversation with `project-chat-share-copy`. Review the output before sharing; no recipient is contacted. See [project conversation copies](docs/PROJECTS.md#selected-project-conversation-copies).

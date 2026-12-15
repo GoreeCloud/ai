@@ -57,14 +57,18 @@ def main(argv):
             q.add_argument("--provenance",required=True)
         if action in ("project-source-show","project-source-remove"):
             q.add_argument("--source",required=True)
-    for action in ("project-chat-create","project-chat-list","project-chat-show"):
+    for action in ("project-chat-create","project-chat-list","project-chat-show","project-chat-share-copy"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
         q.add_argument("--project",required=True)
         if action=="project-chat-create":
             q.add_argument("--revision",type=int,required=True)
-        if action=="project-chat-show":
+        if action in ("project-chat-show","project-chat-share-copy"):
             q.add_argument("--project-conversation",required=True)
+        if action=="project-chat-share-copy":
+            q.add_argument("--revision",type=int,required=True,help="reviewed project revision")
+            q.add_argument("--conversation-revision",type=int,required=True,help="reviewed project conversation revision")
+            q.add_argument("--turn",action="append",type=int,required=True,help="complete turn number, repeat to select more")
     for action in ("project-appearance-show", "project-appearance-set", "project-appearance-reset"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
@@ -204,6 +208,9 @@ def main(argv):
                 print(ProjectChats(store).create_chat(a.id,a.project,a.revision))
             elif a.action=="project-chat-list":
                 print(json.dumps(ProjectChats(store).list_chats(a.id,a.project),ensure_ascii=True))
+            elif a.action=="project-chat-share-copy":
+                print(ProjectChats(store).share_project_copy(
+                    a.id,a.project,a.revision,a.project_conversation,a.conversation_revision,a.turn))
             elif a.action=="project-chat-show":
                 revision,records=ProjectChats(store).read_chat(a.id,a.project,a.project_conversation)
                 print(json.dumps({"revision":revision,"turns":records},ensure_ascii=True))
