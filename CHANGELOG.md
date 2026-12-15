@@ -51,3 +51,5 @@
 - Added revision-checked project instructions and explicit bounded project context in unsaved chat.
 
 - Added dedicated persistent project conversations with revision-checked completed turns and explicit context metadata.
+
+- Added local project conversation search returning only matching turn references and revisions.

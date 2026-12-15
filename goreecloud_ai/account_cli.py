@@ -9,7 +9,7 @@ from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
-from .project_chats import ProjectChats
+from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
 from .project_connections import ProjectConnections
 from .project_sources import ProjectSources, MAX_SOURCE_BYTES, MAX_SOURCE_QUERY_BYTES, MAX_SOURCE_RESULTS
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
@@ -24,6 +24,11 @@ def main(argv):
     create.add_argument("--endpoint", required=True)
     create.add_argument("--model", required=True)
     sub.add_parser("list")
+    q = sub.add_parser("project-chat-search", help="find saved project turns without exposing excerpts")
+    q.add_argument("--id", required=True)
+    q.add_argument("--project", required=True)
+    q.add_argument("--revision", type=int, required=True, help="reviewed workspace revision")
+    q.add_argument("--limit", type=int, default=MAX_CHAT_SEARCH_RESULTS)
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
     chat.add_argument("--model-alias", help="Select a registered alternative model for this request")
@@ -207,6 +212,14 @@ def main(argv):
             elif a.action=="project-chat-show":
                 revision,records=ProjectChats(store).read_chat(a.id,a.project,a.project_conversation)
                 print(json.dumps({"revision":revision,"turns":records},ensure_ascii=True))
+            elif a.action=="project-chat-search":
+                raw = sys.stdin.buffer.read(MAX_CHAT_QUERY_BYTES + 3)
+                query = raw.removesuffix(b"\n").removesuffix(b"\r") if raw.endswith(b"\n") else raw
+                if len(query) > MAX_CHAT_QUERY_BYTES:
+                    raise HistoryError("Project conversation search query exceeds size limit")
+                result = ProjectChats(store).search_chats(
+                    a.id, a.project, a.revision, query.decode("utf-8"), limit=a.limit)
+                print(json.dumps(result, ensure_ascii=True))
             elif a.action=="project-create":
                 print(projects.create(a.id,a.name))
             elif a.action=="project-list":

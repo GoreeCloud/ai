@@ -11,6 +11,8 @@ from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES, MAX_CONTEXT_TURNS
 MAX_CHATS = 16
 MAX_TURNS = 100
 MAX_CHAT_BYTES = 8 * 1024 * 1024
+MAX_CHAT_QUERY_BYTES = 256
+MAX_CHAT_SEARCH_RESULTS = 16
 
 
 class ProjectChats(ProjectStore):
@@ -50,6 +52,52 @@ class ProjectChats(ProjectStore):
             self._require(db,account,project)
             rows=db.execute("SELECT id,revision FROM project_chats WHERE account=? AND project=? ORDER BY rowid DESC",(account,project)).fetchall()
             return [{"id":i,"revision":r} for i,r in rows]
+
+    def search_chats(self, account, project, project_revision, query, *, limit=MAX_CHAT_SEARCH_RESULTS):
+        """Find scoped turn references without returning text or replaying context."""
+        account, project = self._scope(account, project)
+        self._revision(project_revision)
+        if not isinstance(query, str) or not query.strip() or not query.isprintable():
+            raise HistoryError("Invalid project conversation search query")
+        try:
+            if len(query.encode("utf-8")) > MAX_CHAT_QUERY_BYTES:
+                raise HistoryError("Project conversation search query exceeds size limit")
+        except UnicodeError:
+            raise HistoryError("Invalid project conversation search encoding") from None
+        if type(limit) is not int or not 1 <= limit <= MAX_CHAT_SEARCH_RESULTS:
+            raise HistoryError("Invalid project conversation search result limit")
+
+        needle = query.casefold()
+        max_turns = MAX_CHATS * MAX_TURNS
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            _, current = self._require(db, account, project)
+            if current != project_revision:
+                raise HistoryError("Project changed; review current revision")
+            count, size = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(prompt AS BLOB)) + "
+                "length(CAST(answer AS BLOB))),0) FROM project_chat_turns WHERE account=? AND project=?",
+                (account, project),
+            ).fetchone()
+            if count > max_turns or size > MAX_CHAT_BYTES:
+                raise HistoryError("Project conversation search capacity exceeded")
+            rows = db.execute(
+                "SELECT t.chat,c.revision,t.seq,t.prompt,t.answer FROM project_chat_turns AS t "
+                "JOIN project_chats AS c ON (c.account,c.project,c.id)=(t.account,t.project,t.chat) "
+                "WHERE t.account=? AND t.project=? ORDER BY t.chat,t.seq LIMIT ?",
+                (account, project, max_turns),
+            )
+            matches = []
+            truncated = False
+            for chat, chat_revision, sequence, prompt, answer in rows:
+                if needle in prompt.casefold() or needle in answer.casefold():
+                    if len(matches) == limit:
+                        truncated = True
+                        break
+                    matches.append({"conversation": chat, "conversation_revision": chat_revision,
+                                    "sequence": sequence})
+            return {"revision": current, "matches": matches, "truncated": truncated}
 
     def read_chat(self,account,project,chat,limit=None):
         if limit is None:
