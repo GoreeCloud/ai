@@ -14,6 +14,7 @@ accepts explicit document bytes on stdin (not arbitrary paths):
 - project-document-import --id PROFILE --project ID --revision N --filename NAME [--retain-original]
 - project-document-original-status --id PROFILE --project ID --revision N --source ID
 - project-document-original-export --id PROFILE --project ID --revision N --source ID --expected-digest SHA256
+- project-document-editor --id PROFILE --project ID --revision N --source ID
 - project-document-edit-preview --id PROFILE --project ID --revision N --source ID
 - project-document-revise --id PROFILE --project ID --revision N --source ID [--expected-plan DIGEST]
 - project-document-lineage --id PROFILE --project ID --source ID
@@ -126,6 +127,33 @@ falls back to literal text on unsupported/incomplete fences. HTML share
 views render code as escaped pre/code elements, without scripts or network
 resources. Syntax highlighting and interactive native copy controls are
 not implemented yet. Offline files support normal browser selection/copy.
+
+## Optional desktop development editor
+
+Run project-document-editor with the existing private state directory,
+explicit profile/project/source and current workspace revision. An optional
+OS-provided Python Tk installation and local graphical display are required.
+No packages are bundled or installed by this command. The native widget
+window displays the selected retained text, supports ordinary selection,
+editing and undo, shows the old/new replacement text on Review changes,
+and saves only the exact reviewed draft as a new source revision.
+DOCX extraction and other non-imported text remain read-only. HTML/code
+are literal text, never executed or rendered as active content. Save
+refuses stale revisions and modified/unreviewed drafts without discarding
+the draft; closing a modified draft requests confirmation. The selected
+source and revision are fixed on launch; after save the session advances
+to the new child. No background sync, listener, file writes outside the
+existing state database, provider access, implicit model disclosure or
+automatic export.
+
+This is an isolated development prototype, not an integrated chat GUI,
+production toolkit selection or GoreeCloud UI admission. The installed
+Ubuntu Python Tk/Tk 8.6.14 packages were inspected locally (Python and
+Tcl/Tk licenses in OS package documentation); no third-party code is
+vendored. Full toolkit provenance/security/accessibility/platform and MIPS
+qualification remain required before release. Headless session tests run
+in ordinary CI; widget integration tests run with a working display
+(e.g. xvfb-run -a python3 -m pytest -q tests/test_document_editor.py).
 
 ## Native viewer, editor and source experience requirements
 

@@ -76,7 +76,7 @@ def main(argv):
     for action in ("project-document-edit-preview", "project-document-revise", "project-document-lineage",
                    "project-document-history", "project-document-restore", "project-document-export",
                    "project-document-original-status", "project-document-original-export",
-                   "project-retrieve", "project-rag-ask"):
+                   "project-document-editor", "project-retrieve", "project-rag-ask"):
         q = sub.add_parser(action)
         q.add_argument("--id", required=True)
         q.add_argument("--project", required=True)
@@ -401,7 +401,7 @@ def main(argv):
         elif a.action in ("project-document-edit-preview","project-document-revise","project-document-lineage",
                           "project-document-history","project-document-restore","project-document-export",
                           "project-document-original-status","project-document-original-export",
-                          "project-retrieve","project-rag-ask"):
+                          "project-document-editor","project-retrieve","project-rag-ask"):
             import json
             if a.action in ("project-document-edit-preview", "project-document-revise"):
                 raw = sys.stdin.buffer.read(MAX_SOURCE_BYTES+1)
@@ -429,6 +429,9 @@ def main(argv):
             elif a.action == "project-document-original-export":
                 print(json.dumps(DocumentSources(store).export_original(a.id,a.project,a.revision,a.source,
                       expected_digest=a.expected_digest),ensure_ascii=True))
+            elif a.action == "project-document-editor":
+                from .document_editor import launch
+                launch(store,a.id,a.project,a.revision,a.source)
             else:
                 raw = sys.stdin.buffer.read(MAX_QUERY_BYTES+1)
                 if len(raw)>MAX_QUERY_BYTES:

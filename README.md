@@ -101,7 +101,7 @@ Discover organized account or project settings using `settings-show` and `settin
 
 Create independent personal or project AI agent profiles with `agent-create`; see [agent profiles](docs/AGENT-PROFILES.md). Definitions do not execute tasks or grant tools.
 
-Preview supported local documents, import project text sources with optional original-file retention and review edits, inspect retained version history, restore and export selected text versions non-destructively, inspect retrieved excerpts and request an explicit local RAG answer. See [documents and RAG](docs/DOCUMENTS-AND-RAG.md).
+Preview supported local documents, import project text sources with optional original-file retention and review edits, inspect retained version history, restore and export selected text versions non-destructively, inspect retrieved excerpts and request an explicit local RAG answer. See [documents and RAG](docs/DOCUMENTS-AND-RAG.md), including the optional local desktop document editor prototype.
 
 Use explicit native web search in unsaved chats or manage independently scoped custom MCP definitions. See [web search and MCP setup](docs/WEB-SEARCH-AND-MCP.md).
 
