@@ -84,6 +84,7 @@ class ConversationBrowser:
         self.reviewed = None
         self.busy = False
         self.composer = None
+        self.regeneration = None
         root.title("GoreeCloud AI | Project conversations (development)")
         root.minsize(700,580)
         root.columnconfigure(0,weight=1)
@@ -130,6 +131,14 @@ class ConversationBrowser:
         self.user = DocumentEditor._text_area(root,6)
         ttk.Label(root,text="Assistant (saved text)").grid(row=7,column=0,sticky="w",padx=12)
         self.assistant = DocumentEditor._text_area(root,8)
+        alternatives = ttk.Frame(root)
+        alternatives.grid(row=9,column=0,sticky="ew",padx=12,pady=6)
+        self.regenerate_button = ttk.Button(alternatives,text="Regenerate reviewed response",
+                                           command=self.regenerate,state="disabled")
+        self.regenerate_button.pack(side="left")
+        self.regenerate_stop = ttk.Button(alternatives,text="Stop regeneration",
+                                         command=self.stop_regeneration,state="disabled")
+        self.regenerate_stop.pack(side="left",padx=8)
         self.clear_preview()
         self.populate()
         root.protocol("WM_DELETE_WINDOW",self.close)
@@ -170,6 +179,7 @@ class ConversationBrowser:
     def clear_preview(self):
         self.reviewed = None
         self.fork_button.configure(state="disabled")
+        self.regenerate_button.configure(state="disabled")
         self._set_text(self.user,"")
         self._set_text(self.assistant,"")
 
@@ -288,6 +298,95 @@ class ConversationBrowser:
             return
         self._confirm_mutation(dict(self.refs[selection[0]]))
 
+    def regenerate(self):
+        import gc
+        from queue import Queue
+        from threading import Thread
+        from tkinter import messagebox
+        from .conversation_composer import ConversationComposer,RequestControl,run_regeneration
+        if self.busy:
+            return
+        selected = self.turns.selection()
+        if selected != self.reviewed or len(selected)!=1 or selected[0] not in self.refs:
+            self.status.set("Review a saved turn before regenerating.")
+            return
+        ref = dict(self.refs[selected[0]])
+        snapshot = self.session._current()
+        self.busy = True
+        self.regenerate_button.configure(state="disabled")
+        launched = False
+        try:
+            service = ConversationComposer(self.session.accounts,self.session.account,self.session.project)
+            plan = service.prepare_regeneration(ref["conversation"],snapshot["revision"],
+                         ref["conversation_revision"],ref["sequence"])
+            if self.user.get("1.0","end-1c") != plan.prompt:
+                raise HistoryError("Displayed prompt changed; review again")
+            preference = plan.preference
+            question = (f"Regenerate turn {plan.sequence} with {preference.effective_model} at "
+                        f"{preference.profile.endpoint}? Only the reviewed user prompt will be sent. "
+                        f"A successful response creates a new branch with the preceding {plan.sequence-1} "
+                        "complete turns; the original remains unchanged. No prior turns, old answer, "
+                        "sources or instructions are automatically transmitted. The local service may "
+                        "retain or forward the prompt.")
+            if not messagebox.askyesno("Confirm response regeneration",question,parent=self.root):
+                return
+            if (self.session.snapshot is not snapshot or self.turns.selection()!=selected
+                    or self.reviewed!=selected or self.refs.get(selected[0])!=ref
+                    or self.user.get("1.0","end-1c")!=plan.prompt):
+                raise HistoryError("Reviewed turn changed; review again")
+            control,results = RequestControl(),Queue(maxsize=1)
+            self.regeneration = (control,results)
+            self.regenerate_stop.configure(state="normal")
+            self.status.set("Regenerating response; original remains unchanged.")
+            gc.collect()
+            Thread(target=run_regeneration,args=(service,plan,control,results),daemon=True).start()
+            launched = True
+            self.root.after(40,self.poll_regeneration)
+        except (AccountError,HistoryError) as exc:
+            self.clear_preview()
+            self.status.set(str(exc))
+        finally:
+            if not launched:
+                self.busy = False
+                self.regeneration = None
+                self.regenerate_stop.configure(state="disabled")
+                if self.reviewed==self.turns.selection() and self.reviewed is not None:
+                    self.regenerate_button.configure(state="normal")
+
+    def stop_regeneration(self):
+        if self.regeneration is None:
+            return
+        control,_ = self.regeneration
+        self.regenerate_stop.configure(state="disabled")
+        if control.stop():
+            self.status.set("Stopping locally; no branch will be saved. Provider cancellation unconfirmed.")
+        else:
+            self.status.set("Regeneration entered save or finished; awaiting result.")
+
+    def poll_regeneration(self):
+        from queue import Empty
+        _,results = self.regeneration
+        try:
+            child,error = results.get_nowait()
+        except Empty:
+            self.root.after(40,self.poll_regeneration)
+            return
+        self.busy = False
+        self.regeneration = None
+        self.regenerate_stop.configure(state="disabled")
+        self.clear_preview()
+        if error is not None:
+            self.status.set(error)
+            return
+        self.refresh()
+        if self.chats.exists(child):
+            self.chats.selection_set(child)
+            self.chats.see(child)
+            self.select_chat()
+            self.status.set("Alternative response saved in new branch. Review its last turn.")
+        else:
+            self.status.set("Alternative saved; refresh to locate it. Do not regenerate again.")
+
     def close(self):
         if self.composer is not None:
             self.composer.root.lift()
@@ -346,6 +445,7 @@ class ConversationBrowser:
             self._set_text(self.assistant,turn["assistant"])
             self.reviewed = selection
             self.fork_button.configure(state="normal")
+            self.regenerate_button.configure(state="normal")
             self.status.set(f"Saved turn {ref['sequence']} · conversation revision {ref['conversation_revision']}")
         except (AccountError,HistoryError,tk.TclError) as exc:
             self.clear_preview()

@@ -600,3 +600,102 @@ def test_widget_stale_model_change_refresh_preserves_draft(workspace,monkeypatch
         assert not received
     finally:
         root.destroy()
+
+
+def test_reviewed_regeneration_exact_prompt_and_original_preserved(workspace):
+    accounts,chats,project,chat,received=workspace
+    chats.append_chat("alpha",project,1,chat,1,"Question 😀","Previous",
+                      requested_model="general",model_alias="default")
+    chats.append_chat("alpha",project,1,chat,2,"Later","Later answer",
+                      requested_model="general",model_alias="default")
+    ProjectModels(accounts).set_model("alpha",project,1,"project-model")
+    old=chats.read_chat("alpha",project,chat)
+    service=ConversationComposer(accounts,"alpha",project)
+    plan=service.prepare_regeneration(chat,2,3,2)
+    with pytest.raises(HistoryError):
+        service.regenerate(plan)
+    assert not received
+    child=service.regenerate(plan,confirmed=True)
+    assert received[0][2]=={"model":"project-model","stream":False,
+                            "messages":[{"role":"user","content":"Question 😀"}]}
+    assert chats.read_chat("alpha",project,chat)==old
+    rev,turns=chats.read_chat("alpha",project,child)
+    assert rev==2 and turns[0]==old[1][0] and turns[-1]["assistant"]=="Reply 😀"
+    assert turns[-1]["provenance"]["regenerated_from"]["sequence"]==2
+    assert not turns[-1]["provenance"]["history_requested"]
+
+
+def test_regeneration_rejects_reviewed_prompt_or_model_drift(workspace):
+    from dataclasses import replace
+    accounts,chats,project,chat,received=workspace
+    service=ConversationComposer(accounts,"alpha",project)
+    plan=service.prepare_regeneration(chat,1,1,1)
+    with pytest.raises(HistoryError):
+        service.regenerate(replace(plan,prompt="changed"),confirmed=True)
+    ProjectModels(accounts).set_model("alpha",project,1,"new-model")
+    with pytest.raises(HistoryError):
+        service.regenerate(plan,confirmed=True)
+    assert not received and len(chats.list_chats("alpha",project))==1
+
+
+def test_regeneration_stop_refuses_branch(workspace,monkeypatch):
+    from goreecloud_ai.conversation_composer import RequestControl,RequestStopped
+    from goreecloud_ai.gateway import ModelGateway
+    accounts,chats,project,chat,received=workspace
+    service=ConversationComposer(accounts,"alpha",project)
+    plan=service.prepare_regeneration(chat,1,1,1)
+    control=RequestControl()
+    original=ModelGateway.chat
+    def stop(gateway,model,prompt):
+        answer=original(gateway,model,prompt)
+        assert control.stop()
+        return answer
+    monkeypatch.setattr(ModelGateway,"chat",stop)
+    with pytest.raises(RequestStopped):
+        service.regenerate(plan,confirmed=True,control=control)
+    assert len(received)==1 and len(chats.list_chats("alpha",project))==1
+
+
+def test_widget_regeneration_review_cancel_and_save(workspace,monkeypatch):
+    tk=pytest.importorskip("tkinter")
+    try:
+        root=tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received=workspace
+        view=ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.turns.selection_set(view.turns.get_children()[0])
+        assert view.regenerate_button.instate(["disabled"])
+        view.review_button.invoke()
+        root.update()
+        assert view.regenerate_button.instate(["!disabled"])
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:False)
+        view.regenerate_button.invoke()
+        assert not received
+        def changed(*args,**kwargs):
+            view.turns.selection_remove(*view.turns.selection())
+            return True
+        monkeypatch.setattr("tkinter.messagebox.askyesno",changed)
+        view.regenerate_button.invoke()
+        assert not received and "changed" in view.status.get()
+        view.turns.selection_set(view.turns.get_children()[0])
+        view.review_button.invoke()
+        root.update()
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+        view.regenerate_button.invoke()
+        deadline=time.monotonic()+5
+        while view.busy and time.monotonic()<deadline:
+            root.update()
+            time.sleep(.01)
+        assert not view.busy
+        child=view.chats.selection()[0]
+        assert child!=chat
+        assert chats.read_chat("alpha",project,child)[1][0]["assistant"]=="Reply 😀"
+        assert chats.read_chat("alpha",project,chat)[1][0]["assistant"]=="Old answer"
+        assert len(received)==1
+    finally:
+        root.destroy()

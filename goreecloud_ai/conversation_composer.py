@@ -40,6 +40,15 @@ class ModelPreference:
         return self.model if self.model is not None else self.profile.model
 
 
+@dataclass(frozen=True)
+class RegenerationPlan:
+    preference: ModelPreference
+    chat: str
+    chat_revision: int
+    sequence: int
+    prompt: str
+
+
 class RequestStopped(HistoryError):
     """The local request was stopped before entering its save phase."""
 
@@ -88,6 +97,36 @@ class ConversationComposer:
         profile = self.accounts.get(self.account)
         preference = self.models.settings(self.account,self.project,revision)
         return ModelPreference(profile,self.project,revision,preference["model"],preference["streaming_declared"])
+
+    def prepare_regeneration(self, chat, revision, chat_revision, sequence):
+        preference = self.model_preference(revision)
+        turn = self.chats.read_turn(self.account,self.project,revision,chat,chat_revision,sequence)["turn"]
+        prompt = turn["user"]
+        if not prompt.strip() or "\x00" in prompt or len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
+            raise HistoryError("Invalid regeneration prompt")
+        return RegenerationPlan(preference,chat,chat_revision,sequence,prompt)
+
+    def regenerate(self, plan, *, confirmed=False, control=None):
+        if (confirmed is not True or not isinstance(plan,RegenerationPlan)
+                or plan.preference.project != self.project
+                or plan.preference.profile.id != self.account):
+            raise HistoryError("Review and explicitly confirm regeneration")
+        control = RequestControl() if control is None else control
+        try:
+            control.check()
+            preference = plan.preference
+            if self.prepare_regeneration(plan.chat,preference.revision,plan.chat_revision,plan.sequence) != plan:
+                raise HistoryError("Reviewed regeneration selection changed")
+            return self.chats.regenerate_chat(self.account,self.project,preference.revision,
+                plan.chat,plan.chat_revision,plan.sequence,env=os.environ,
+                reviewed=(preference.profile,plan.prompt,preference.effective_model),control=control)
+        except RequestStopped:
+            raise
+        except (AccountError,HistoryError,GatewayError,UnicodeError):
+            control.check()
+            raise HistoryError("Regeneration failed; no branch confirmed. Refresh before retrying.") from None
+        finally:
+            control.finish()
 
     def change_preference(self, reviewed, model, streaming, *, confirmed=False):
         if (confirmed is not True or not isinstance(reviewed,ModelPreference)
@@ -228,6 +267,16 @@ def _run_request(service, plan, results, chunk_lock, pending_chunks, control):
         results.put((None,str(exc)))
     except Exception:
         results.put((None,"Request status uncertain; refresh before retrying."))
+
+
+def run_regeneration(service, plan, control, results):
+    """Only plain request data enters the worker; never access Tk here."""
+    try:
+        results.put((service.regenerate(plan,confirmed=True,control=control),None))
+    except (AccountError,HistoryError,GatewayError) as exc:
+        results.put((None,str(exc)))
+    except Exception:
+        results.put((None,"Regeneration status uncertain; refresh before retrying."))
 
 
 class ComposerDialog:

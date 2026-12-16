@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Regenerate a reviewed desktop conversation response into an independent branch with explicit model confirmation and cooperative stop.
 - Add independent native project model switching and explicit profile-default restoration in the desktop composer.
 - Add cooperative desktop request stopping with a serialized save boundary and explicit draft-preserving target refresh.
 - Add explicitly confirmed desktop response streaming with provisional preview and completion-gated turn persistence.
