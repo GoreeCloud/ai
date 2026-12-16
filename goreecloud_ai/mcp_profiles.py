@@ -49,6 +49,11 @@ class MCPProfiles(ProjectStore):
             PRIMARY KEY(account,project,agent,id),
             FOREIGN KEY(account,project,agent,id) REFERENCES ai_mcp_profiles(account,project,agent,id) ON DELETE CASCADE)""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS ai_mcp_disabled (
+            account TEXT NOT NULL, project TEXT NOT NULL, agent TEXT NOT NULL,
+            id TEXT NOT NULL, PRIMARY KEY(account,project,agent,id),
+            FOREIGN KEY(account,project,agent,id) REFERENCES ai_mcp_profiles(account,project,agent,id) ON DELETE CASCADE)""")
+
     def _scope_keys(self,account,project,agent):
         return (self.history._account(account),
                 "" if project is None else self.history._id(project),
@@ -73,18 +78,104 @@ class MCPProfiles(ProjectStore):
             raise HistoryError("MCP configuration changed; review current revision")
         db.execute("INSERT INTO ai_mcp_scope_revisions VALUES(?,?,?,?) ON CONFLICT(account,project,agent) DO UPDATE SET revision=excluded.revision",(*keys,revision+1))
 
-    def inventory(self,account,project=None,agent=None):
+    @staticmethod
+    def _record(row):
+        i,label,endpoint,purpose,catalog_id,disabled = row
+        ProjectConnections._label(label)
+        _endpoint(endpoint)
+        if purpose not in PURPOSES:
+            raise HistoryError("Invalid stored MCP purpose")
+        if catalog_id is not None and library_entry(catalog_id)["purpose"]!=purpose:
+            raise HistoryError("Stored catalog purpose mismatch")
+        return {"id":i,"label":label,"endpoint":endpoint,"purpose":purpose,
+                "status":"disabled" if disabled else "unconnected",
+                "qualification":"not-assessed","execution_available":False,
+                "transport":"https-candidate",
+                **({"catalog_id":catalog_id} if catalog_id else {})}
+
+    _SELECT = """SELECT p.id,p.label,p.endpoint,p.purpose,o.catalog_id,d.id IS NOT NULL
+        FROM ai_mcp_profiles p
+        LEFT JOIN ai_mcp_catalog_origins o USING(account,project,agent,id)
+        LEFT JOIN ai_mcp_disabled d USING(account,project,agent,id)
+        WHERE p.account=? AND p.project=? AND p.agent=?"""
+
+    def inventory(self,account,project=None,agent=None,*,query="",status=None):
+        if not isinstance(query,str) or len(query)>128 or (query and not query.isprintable()):
+            raise HistoryError("Invalid connection search")
+        if status not in (None,"unconnected","disabled"):
+            raise HistoryError("Invalid connection status")
         keys=self._scope_keys(account,project,agent)
         with self.history._db() as db:
             self._mcp_tables(db)
             db.execute("BEGIN")
             revision=self._scope_revision(db,keys)
-            rows=db.execute("SELECT p.id,p.label,p.endpoint,p.purpose,o.catalog_id FROM ai_mcp_profiles p LEFT JOIN ai_mcp_catalog_origins o USING(account,project,agent,id) WHERE p.account=? AND p.project=? AND p.agent=? ORDER BY p.label,p.id",keys).fetchall()
+            rows=db.execute(self._SELECT+" ORDER BY p.label,p.id LIMIT ?",(*keys,MAX_MCP_PROFILES+1)).fetchall()
+        if len(rows)>MAX_MCP_PROFILES:
+            raise HistoryError("MCP definition capacity exceeded")
+        records=[self._record(row) for row in rows]
+        needle=query.casefold()
         return {"revision":revision,"revision_domain":"mcp-definitions",
                 "scope":"agent" if agent else "project" if project else "personal",
-                "connections":[{"id":i,"label":n,"endpoint":e,"purpose":p,
-                                "status":"unconnected","execution_available":False,
-                                "transport":"https-candidate", **({"catalog_id":c} if c else {})} for i,n,e,p,c in rows]}
+                "connections":[r for r in records if (status is None or r["status"]==status)
+                    and needle in (r["label"]+" "+r["purpose"]+" "+r.get("catalog_id","")).casefold()]}
+
+    def _read(self,db,keys,connection):
+        row=db.execute(self._SELECT+" AND p.id=?",(*keys,connection)).fetchone()
+        if row is None:
+            raise HistoryError("MCP connection unavailable in selected scope")
+        return self._record(row)
+
+    def show(self,account,project,agent,connection):
+        keys=self._scope_keys(account,project,agent)
+        connection=self.history._id(connection)
+        with self.history._db() as db:
+            self._mcp_tables(db)
+            db.execute("BEGIN")
+            revision=self._scope_revision(db,keys)
+            result=self._read(db,keys,connection)
+        return {"revision":revision,"revision_domain":"mcp-definitions",**result}
+
+    def update(self,account,project,agent,revision,connection,*,label=None,endpoint=None,purpose=None):
+        keys=self._scope_keys(account,project,agent)
+        connection=self.history._id(connection)
+        if label is None and endpoint is None and purpose is None:
+            raise HistoryError("Select a connection change")
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._mcp_tables(db)
+            self._advance_mcp(db,keys,revision)
+            old=self._read(db,keys,connection)
+            label=old["label"] if label is None else label
+            endpoint=old["endpoint"] if endpoint is None else endpoint
+            purpose=old["purpose"] if purpose is None else purpose
+            ProjectConnections._label(label)
+            _endpoint(endpoint)
+            if not isinstance(purpose,str) or purpose not in PURPOSES:
+                raise HistoryError("Invalid MCP purpose")
+            if "catalog_id" in old and library_entry(old["catalog_id"])["purpose"]!=purpose:
+                raise HistoryError("Catalog purpose does not match selected entry")
+            if db.execute("SELECT 1 FROM ai_mcp_profiles WHERE account=? AND project=? AND agent=? AND label=? AND id!=?",(*keys,label,connection)).fetchone():
+                raise HistoryError("MCP label already exists")
+            db.execute("UPDATE ai_mcp_profiles SET label=?,endpoint=?,purpose=? WHERE account=? AND project=? AND agent=? AND id=?",
+                       (label,endpoint,purpose,*keys,connection))
+            # Endpoint/purpose changes require renewed review; never reactivate implicitly.
+            if endpoint!=old["endpoint"] or purpose!=old["purpose"]:
+                db.execute("INSERT OR IGNORE INTO ai_mcp_disabled VALUES(?,?,?,?)",(*keys,connection))
+
+    def set_disabled(self,account,project,agent,revision,connection,*,disabled):
+        if type(disabled) is not bool:
+            raise HistoryError("Invalid connection preference")
+        keys=self._scope_keys(account,project,agent)
+        connection=self.history._id(connection)
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._mcp_tables(db)
+            self._advance_mcp(db,keys,revision)
+            self._read(db,keys,connection)
+            if disabled:
+                db.execute("INSERT OR IGNORE INTO ai_mcp_disabled VALUES(?,?,?,?)",(*keys,connection))
+            else:
+                db.execute("DELETE FROM ai_mcp_disabled WHERE account=? AND project=? AND agent=? AND id=?",(*keys,connection))
 
     def add(self,account,project,agent,revision,*,label,endpoint,purpose="general",catalog_id=None):
         keys=self._scope_keys(account,project,agent)
