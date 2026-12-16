@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added scoped document edit previews with exact replacement spans and optional digest-pinned non-destructive save.
 - Added bounded revision-pinned MCP review summaries for one exact scope, with counts and minimal metadata.
 - Added revision-checked offline MCP review status with minimal metadata and no manifest upload or execution grants.
 - Added offline scoped MCP tool manifest preview, digest-pinned review baselines and change detection without granting execution.

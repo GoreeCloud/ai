@@ -205,3 +205,76 @@ def test_retrieval_excludes_superseded_versions_but_preserves_manual_review(stat
     assert s.read_source("alpha",p,original)["body"]=="Orchard old estimate"
     s.remove("alpha",p,2,child)
     assert r.retrieve("alpha",p,3,"old")["excerpts"][0]["id"]==original
+
+
+@pytest.mark.parametrize("before,after", [
+    ("Café\r\nold\nend", "Café\r\n新\nend"),
+    ("abc", "abc!"), ("abc!", "abc"), ("same", "same"),
+    ("abc", "xyz"), ("tail", "new tail"), ("new tail", "tail"),
+])
+def test_edit_preview_exact_span_and_reviewed_save(state, before, after):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.md",provenance="local-file:md",body=before)
+    result = s.preview_edit("alpha",p,1,original,body=after)
+    span = result["replacement"]
+    assert before[span["start"]:span["old_end"]] == span["old_text"]
+    assert after[span["start"]:span["new_end"]] == span["new_text"]
+    assert before[:span["start"]] + span["new_text"] + before[span["old_end"]:] == after
+    assert result["changed"] == (before != after)
+    assert result["proposed_sha256"] == hashlib.sha256(after.encode()).hexdigest()
+    assert result["proposed_bytes"] == len(after.encode())
+    assert s.inventory("alpha",p)["revision"] == 1
+    assert len(s.inventory("alpha",p)["sources"]) == 1
+    new = s.revise_text("alpha",p,1,original,body=after,expected_plan=result["plan_digest"])
+    assert s.read_source("alpha",p,new)["body"] == after
+    assert s.read_source("alpha",p,original)["body"] == before
+
+
+def test_edit_preview_stale_foreign_changed_plan_and_capacity(state, monkeypatch):
+    a,p,other,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.txt",provenance="local-file:txt",body="Old")
+    plan = s.preview_edit("alpha",p,1,original,body="New")
+    for args in [("alpha",p,0,original),("alpha",other,0,original),("beta",p,1,original)]:
+        with pytest.raises(HistoryError):
+            s.preview_edit(*args,body="New")
+    with pytest.raises(HistoryError,match="preview again"):
+        s.revise_text("alpha",p,1,original,body="Different",expected_plan=plan["plan_digest"])
+    assert s.inventory("alpha",p)["revision"] == 1
+    same = s.add("alpha",p,1,title="other.txt",provenance="local-file:txt",body="Old")
+    with pytest.raises(HistoryError,match="preview again"):
+        s.revise_text("alpha",p,2,same,body="New",expected_plan=plan["plan_digest"])
+    monkeypatch.setattr("goreecloud_ai.project_sources.MAX_SOURCES",2)
+    with pytest.raises(HistoryError,match="capacity"):
+        s.preview_edit("alpha",p,2,original,body="New")
+    assert s.inventory("alpha",p)["revision"] == 2
+
+
+def test_edit_preview_rejects_read_only_corrupt_and_oversized(state):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    docx_id = s.add("alpha",p,0,title="word.docx",provenance="local-file:docx-text",body="Extracted")
+    with pytest.raises(HistoryError,match="Only imported"):
+        s.preview_edit("alpha",p,1,docx_id,body="New")
+    text = s.add("alpha",p,1,title="note.txt",provenance="local-file:txt",body="Old")
+    with pytest.raises(HistoryError,match="size limit"):
+        s.preview_edit("alpha",p,2,text,body="x"*16385)
+    with s.history._db() as db:
+        db.execute("UPDATE ai_project_sources SET body='Drift' WHERE id=?",(text,))
+    with pytest.raises(HistoryError,match="digest mismatch"):
+        s.preview_edit("alpha",p,2,text,body="New")
+
+
+def test_edit_preview_cli_reviewed_save(state,capsys):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.txt",provenance="local-file:txt",body="Old")
+    scoped = ["--id","alpha","--project",p,"--revision","1","--source",original]
+    def run(action, extra=()):
+        with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(b"New"))):
+            assert main(["--state-dir",str(a.root),action,*scoped,*extra]) == 0
+        return capsys.readouterr().out.strip()
+    result = json.loads(run("project-document-edit-preview"))
+    new = run("project-document-revise",("--expected-plan",result["plan_digest"]))
+    assert s.read_source("alpha",p,new)["body"] == "New"

@@ -1,4 +1,6 @@
 """Bounded passive text extraction for explicit local document imports."""
+import hashlib
+import json
 from io import BytesIO
 from pathlib import PurePath
 import re
@@ -111,10 +113,62 @@ class DocumentSources(ProjectSources):
             PRIMARY KEY(account,project,child),
             FOREIGN KEY(account,project,child) REFERENCES ai_project_sources(account,project,id) ON DELETE CASCADE)""")
 
-    def revise_text(self, account, project, revision, source, *, body):
-        import hashlib
-        import uuid
+    @staticmethod
+    def _edit_digest(account, project, revision, source, parent_digest, body_digest):
+        # Bind the exact scope, revision, source and proposed bytes, not authority.
+        encoded = json.dumps(["document-edit-v1", account, project, revision, source,
+                              parent_digest, body_digest], ensure_ascii=True,
+                             separators=(",", ":")).encode("ascii")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _edit_parent(self, db, account, project, source, raw):
         from .project_sources import MAX_SOURCES, MAX_SOURCE_TOTAL
+        old = self._selected_reference(db, account, project, source)
+        if old["provenance"] not in {"local-file:"+s[1:] for s in TEXT_SUFFIXES}:
+            raise HistoryError("Only imported text/code documents can be edited")
+        count, total = db.execute(
+            "SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) "
+            "FROM ai_project_sources WHERE account=? AND project=?",
+            (account, project)).fetchone()
+        if count >= MAX_SOURCES or total + len(raw) > MAX_SOURCE_TOTAL:
+            raise HistoryError("Project source capacity reached")
+        return old
+
+    def preview_edit(self, account, project, revision, source, *, body):
+        """Preview one exact replacement span in bounded linear time."""
+        account, project = self._scope(account, project)
+        source = self.history._id(source)
+        self._revision(revision)
+        raw = self._body(body)
+        with self.history._db() as db:
+            self._source_table(db)
+            db.execute("BEGIN")
+            _, current = self._require(db, account, project)
+            if current != revision:
+                raise HistoryError("Project changed; review current revision")
+            old = self._edit_parent(db, account, project, source, raw)
+        previous = old["body"]
+        start = 0
+        common = min(len(previous), len(body))
+        while start < common and previous[start] == body[start]:
+            start += 1
+        suffix = 0
+        while suffix < common - start and previous[-suffix-1] == body[-suffix-1]:
+            suffix += 1
+        old_end, new_end = len(previous)-suffix, len(body)-suffix
+        digest = hashlib.sha256(raw).hexdigest()
+        return {
+            "revision": revision, "source": source, "parent_sha256": old["sha256"],
+            "proposed_sha256": digest, "proposed_bytes": len(raw),
+            "plan_digest": self._edit_digest(account, project, revision, source,
+                                             old["sha256"], digest),
+            "changed": previous != body,
+            "replacement": {"start": start, "old_end": old_end, "new_end": new_end,
+                            "old_text": previous[start:old_end], "new_text": body[start:new_end]},
+        }
+
+    def revise_text(self, account, project, revision, source, *, body, expected_plan=None):
+        import uuid
         account,project = self._scope(account,project)
         source = self.history._id(source)
         self._revision(revision)
@@ -124,13 +178,11 @@ class DocumentSources(ProjectSources):
             db.execute("BEGIN IMMEDIATE")
             self._lineage_table(db)
             self._advance(db,account,project,revision)
-            old = self._selected_reference(db,account,project,source)
-            if old["provenance"] not in {"local-file:"+s[1:] for s in TEXT_SUFFIXES}:
-                raise HistoryError("Only imported text/code documents can be edited")
-            count,total = db.execute("SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM ai_project_sources WHERE account=? AND project=?",(account,project)).fetchone()
-            if count >= MAX_SOURCES or total+len(raw) > MAX_SOURCE_TOTAL:
-                raise HistoryError("Project source capacity reached")
+            old = self._edit_parent(db, account, project, source, raw)
             digest = hashlib.sha256(raw).hexdigest()
+            if expected_plan is not None and expected_plan != self._edit_digest(
+                    account, project, revision, source, old["sha256"], digest):
+                raise HistoryError("Document edit changed; preview again")
             db.execute("INSERT INTO ai_project_sources VALUES(?,?,?,?,?,?,?)",
                        (account,project,identifier,old["title"],old["provenance"],body,digest))
             db.execute("INSERT INTO ai_document_revisions VALUES(?,?,?,?,?)",
