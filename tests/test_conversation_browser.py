@@ -118,3 +118,106 @@ def test_cli_route(data,monkeypatch):
                    "--id","alpha","--project",project])
     assert result == 0
     assert called == [(accounts.root,"alpha",project)]
+
+
+def test_session_lifecycle_confirmation_scope_and_lineage(data):
+    accounts,chats,project,first,_ = data
+    session = ConversationSession(accounts,"alpha",project)
+    ref = session.references(first)[0]
+    with pytest.raises(HistoryError):
+        session.create(revision=2)
+    with pytest.raises(HistoryError):
+        session.fork(ref,revision=2)
+    new = session.create(revision=2,confirmed=True)
+    assert session.snapshot is None
+    session.refresh()
+    assert session.references(new) == []
+    with pytest.raises(HistoryError):
+        session.fork(ref,revision=2,confirmed=True)
+    child = session.fork(ref,revision=3,confirmed=True)
+    session.refresh()
+    assert session.snapshot["revision"] == 4
+    assert session.references(child)[0]["sequence"] == 1
+    assert session.read(session.references(child)[0]) == session.read(ref)
+    assert len(session.references(first)) == 2
+    assert chats.chat_lineage("alpha",project,child)["parent"] == {
+        "conversation":first,"conversation_revision":2,"through":1}
+
+
+def test_session_fork_stale_chat_rejected(data):
+    accounts,chats,project,first,_ = data
+    session = ConversationSession(accounts,"alpha",project)
+    ref = session.references(first)[0]
+    chats.append_chat("alpha",project,2,first,2,"later","turn",
+                      requested_model="fixture",model_alias="default")
+    with pytest.raises(HistoryError,match="changed"):
+        session.fork(ref,revision=2,confirmed=True)
+    assert len(chats.browse_snapshot("alpha",project)["chats"]) == 2
+
+
+def test_widget_create_and_fork_confirmation(data,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,first,_ = data
+        session = ConversationSession(accounts,"alpha",project)
+        view = ConversationBrowser(root,session)
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:False)
+        view.new_button.invoke()
+        assert len(session.snapshot["chats"]) == 2
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+        view.new_button.invoke()
+        root.update()
+        new = view.chats.selection()[0]
+        assert session.references(new) == []
+        view.chats.selection_set(first)
+        root.update()
+        view.turns.selection_set(view.turns.get_children()[0])
+        assert view.fork_button.instate(["disabled"])
+        view.review_button.invoke()
+        root.update()
+        assert view.fork_button.instate(["!disabled"])
+        view.fork_button.invoke()
+        root.update()
+        child = view.chats.selection()[0]
+        assert child not in (first,new)
+        assert len(session.references(child)) == 1
+        assert len(session.references(first)) == 2
+        assert view.user.get("1.0","end-1c") == ""
+        assert view.fork_button.instate(["disabled"])
+    finally:
+        root.destroy()
+
+
+def test_widget_branch_selection_change_during_confirm(data,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,first,_ = data
+        session = ConversationSession(accounts,"alpha",project)
+        view = ConversationBrowser(root,session)
+        view.chats.selection_set(first)
+        root.update()
+        first_row,second_row = view.turns.get_children()
+        view.turns.selection_set(first_row)
+        view.review_button.invoke()
+        root.update()
+        def change(*args,**kwargs):
+            view.new_button.invoke()
+            view.turns.selection_set(second_row)
+            return True
+        monkeypatch.setattr("tkinter.messagebox.askyesno",change)
+        view.fork_button.invoke()
+        assert len(chats.browse_snapshot("alpha",project)["chats"]) == 2
+        assert "changed" in view.status.get().lower()
+        assert view.user.get("1.0","end-1c") == ""
+    finally:
+        root.destroy()
