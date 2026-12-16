@@ -70,9 +70,12 @@ def main(argv):
         if action == "project-document-import":
             q.add_argument("--project", required=True)
             q.add_argument("--revision", type=int, required=True)
+            q.add_argument("--retain-original", action="store_true",
+                           help="Explicitly retain uploaded bytes as well as extracted text")
 
     for action in ("project-document-edit-preview", "project-document-revise", "project-document-lineage",
                    "project-document-history", "project-document-restore", "project-document-export",
+                   "project-document-original-status", "project-document-original-export",
                    "project-retrieve", "project-rag-ask"):
         q = sub.add_parser(action)
         q.add_argument("--id", required=True)
@@ -83,7 +86,7 @@ def main(argv):
             q.add_argument("--source", required=True)
         if action == "project-document-revise":
             q.add_argument("--expected-plan", help="Exact reviewed document edit plan digest")
-        if action in ("project-document-restore", "project-document-export"):
+        if action in ("project-document-restore", "project-document-export", "project-document-original-export"):
             q.add_argument("--expected-digest", required=True)
         if action == "project-document-restore":
             q.add_argument("--ancestor", required=True)
@@ -390,14 +393,14 @@ def main(argv):
             import json
             store.get(a.id)
             raw = sys.stdin.buffer.read(MAX_DOCUMENT_BYTES+1)
-            document = extract_document(a.filename,raw)
             if a.action == "document-preview":
-                print(json.dumps(document,ensure_ascii=True))
+                print(json.dumps(extract_document(a.filename,raw),ensure_ascii=True))
             else:
-                print(ProjectSources(store).add(a.id,a.project,a.revision,title=a.filename,
-                                                provenance="local-file:"+document["format"],body=document["body"]))
+                print(DocumentSources(store).import_document(a.id,a.project,a.revision,
+                      filename=a.filename,raw=raw,retain_original=a.retain_original))
         elif a.action in ("project-document-edit-preview","project-document-revise","project-document-lineage",
                           "project-document-history","project-document-restore","project-document-export",
+                          "project-document-original-status","project-document-original-export",
                           "project-retrieve","project-rag-ask"):
             import json
             if a.action in ("project-document-edit-preview", "project-document-revise"):
@@ -419,6 +422,12 @@ def main(argv):
                       expected_digest=a.expected_digest,confirm_restore=a.confirm_restore))
             elif a.action == "project-document-export":
                 print(json.dumps(DocumentSources(store).export_text(a.id,a.project,a.revision,a.source,
+                      expected_digest=a.expected_digest),ensure_ascii=True))
+            elif a.action == "project-document-original-status":
+                print(json.dumps(DocumentSources(store).original_status(a.id,a.project,a.revision,a.source),
+                                 ensure_ascii=True))
+            elif a.action == "project-document-original-export":
+                print(json.dumps(DocumentSources(store).export_original(a.id,a.project,a.revision,a.source,
                       expected_digest=a.expected_digest),ensure_ascii=True))
             else:
                 raw = sys.stdin.buffer.read(MAX_QUERY_BYTES+1)

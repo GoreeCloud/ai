@@ -50,11 +50,15 @@ class ProjectSources(ProjectStore):
             db.execute("BEGIN IMMEDIATE")
             self._source_table(db)
             self._advance(db,account,project,revision)
-            count,total=db.execute("SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM ai_project_sources WHERE account=? AND project=?",(account,project)).fetchone()
-            if count>=MAX_SOURCES or total+len(raw)>MAX_SOURCE_TOTAL:
-                raise HistoryError("Project source capacity reached")
-            db.execute("INSERT INTO ai_project_sources VALUES(?,?,?,?,?,?,?)",(account,project,source,title,provenance,body,digest))
+            self._insert_source(db, account, project, source, title, provenance, body, raw, digest)
         return source
+
+    @staticmethod
+    def _insert_source(db, account, project, source, title, provenance, body, raw, digest):
+        count,total=db.execute("SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM ai_project_sources WHERE account=? AND project=?",(account,project)).fetchone()
+        if count>=MAX_SOURCES or total+len(raw)>MAX_SOURCE_TOTAL:
+            raise HistoryError("Project source capacity reached")
+        db.execute("INSERT INTO ai_project_sources VALUES(?,?,?,?,?,?,?)",(account,project,source,title,provenance,body,digest))
 
     def inventory(self,account,project):
         account,project=self._scope(account,project)

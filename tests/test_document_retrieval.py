@@ -449,3 +449,116 @@ def test_document_export_cli_no_stdin(state,capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["body"] == "Café\r\n"
     assert result["sha256"] == digest
+
+
+@pytest.mark.parametrize("filename,raw", [
+    ("note.txt", b"\xef\xbb\xbfCaf\xc3\xa9\r\n"),
+    ("word.docx", docx(XML)),
+])
+def test_original_retention_roundtrip(state,filename,raw):
+    import base64
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    source = s.import_document("alpha",p,0,filename=filename,raw=raw,retain_original=True)
+    status = s.original_status("alpha",p,1,source)
+    digest = hashlib.sha256(raw).hexdigest()
+    assert status["original"]["sha256"] == digest
+    assert status["original"]["bytes"] == len(raw)
+    result = s.export_original("alpha",p,1,source,expected_digest=digest)
+    assert base64.b64decode(result["content"],validate=True) == raw
+    assert result["suggested_filename"] == "document."+filename.split(".")[-1]
+    assert result["original_binary"] is True
+    assert set(result) == {"schema","sha256","bytes","format","suggested_filename","encoding","original_binary","content"}
+    assert s.read_source("alpha",p,source)["body"] == extract_document(filename,raw)["body"]
+    assert s.inventory("alpha",p)["revision"] == 1
+
+
+def test_original_opt_in_and_derived_versions(state):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    default = s.import_document("alpha",p,0,filename="note.txt",raw=b"Old")
+    original = s.import_document("alpha",p,1,filename="note.txt",raw=b"Old",retain_original=True)
+    child = s.revise_text("alpha",p,2,original,body="New")
+    for source in (default,child):
+        assert s.original_status("alpha",p,3,source)["original"] is None
+        with pytest.raises(HistoryError):
+            s.export_original("alpha",p,3,source,expected_digest=hashlib.sha256(b"Old").hexdigest())
+    assert s.original_status("alpha",p,3,original)["original"]["bytes"] == 3
+    s.remove("alpha",p,3,original)
+    with s.history._db() as db:
+        assert db.execute("SELECT count(*) FROM ai_document_originals").fetchone()[0] == 0
+    with pytest.raises(HistoryError):
+        s.original_status("alpha",p,4,original)
+
+
+def test_original_quota_and_atomicity(state,monkeypatch):
+    a,p,other,_ = state
+    s = DocumentSources(a)
+    s.import_document("alpha",p,0,filename="a.txt",raw=b"1234",retain_original=True)
+    monkeypatch.setattr("goreecloud_ai.document_sources.MAX_ORIGINAL_PROJECT_BYTES",5)
+    monkeypatch.setattr("goreecloud_ai.document_sources.MAX_ORIGINAL_ACCOUNT_BYTES",6)
+    for project,revision,raw in [(p,1,b"12"),(other,0,b"123")]:
+        with pytest.raises(HistoryError,match="capacity"):
+            s.import_document("alpha",project,revision,filename="b.txt",raw=raw,retain_original=True)
+    assert s.inventory("alpha",p)["revision"] == 1
+    assert s.inventory("alpha",other)["sources"] == []
+    assert s.inventory("alpha",other)["revision"] == 0
+    with s.history._db() as db:
+        assert db.execute("SELECT count(*) FROM ai_document_originals").fetchone()[0] == 1
+    with pytest.raises(HistoryError):
+        s.import_document("alpha",p,1,filename="bad.docx",raw=b"invalid",retain_original=True)
+    assert s.inventory("alpha",p)["revision"] == 1
+
+
+@pytest.mark.parametrize("corruption", ["raw","digest","type","mismatch"])
+def test_original_refuses_corruption(state,corruption):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    source = s.import_document("alpha",p,0,filename="note.txt",raw=b"Old",retain_original=True)
+    digest = hashlib.sha256(b"Old").hexdigest()
+    with s.history._db() as db:
+        if corruption == "raw":
+            db.execute("UPDATE ai_document_originals SET content=?",(b"Bad",))
+        elif corruption == "digest":
+            db.execute("UPDATE ai_document_originals SET digest=?",("0"*64,))
+        elif corruption == "type":
+            db.execute("UPDATE ai_document_originals SET content='Old'")
+        else:
+            db.execute("UPDATE ai_document_originals SET content=?,digest=?",
+                       (b"New",hashlib.sha256(b"New").hexdigest()))
+    with pytest.raises(HistoryError):
+        s.original_status("alpha",p,1,source)
+    with pytest.raises(HistoryError):
+        s.export_original("alpha",p,1,source,expected_digest=digest)
+
+
+def test_original_scope_revision_and_digest(state):
+    a,p,other,_ = state
+    s = DocumentSources(a)
+    source = s.import_document("alpha",p,0,filename="note.txt",raw=b"Old",retain_original=True)
+    digest = hashlib.sha256(b"Old").hexdigest()
+    for args in [("alpha",p,0,source),("alpha",other,0,source),("beta",p,1,source)]:
+        with pytest.raises(HistoryError):
+            s.original_status(*args)
+        with pytest.raises(HistoryError):
+            s.export_original(*args,expected_digest=digest)
+    with pytest.raises(HistoryError):
+        s.export_original("alpha",p,1,source,expected_digest="0"*64)
+    assert s.inventory("alpha",p)["revision"] == 1
+
+
+def test_original_cli_roundtrip(state,capsys):
+    import base64
+    a,p,_,_ = state
+    raw = b"\xef\xbb\xbfhello"
+    base = ["--state-dir",str(a.root)]
+    scope = ["--id","alpha","--project",p]
+    with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(raw))):
+        assert main(base+["project-document-import",*scope,"--revision","0","--filename","note.txt","--retain-original"]) == 0
+    source = capsys.readouterr().out.strip()
+    with patch("goreecloud_ai.account_cli.sys.stdin",None):
+        assert main(base+["project-document-original-status",*scope,"--revision","1","--source",source]) == 0
+        status = json.loads(capsys.readouterr().out)
+        assert main(base+["project-document-original-export",*scope,"--revision","1","--source",source,
+                          "--expected-digest",status["original"]["sha256"]]) == 0
+    assert base64.b64decode(json.loads(capsys.readouterr().out)["content"]) == raw

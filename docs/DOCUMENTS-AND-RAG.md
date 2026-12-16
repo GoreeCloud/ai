@@ -11,7 +11,9 @@ The existing project source store remains authoritative. The accounts CLI
 accepts explicit document bytes on stdin (not arbitrary paths):
 
 - document-preview --id PROFILE --filename NAME
-- project-document-import --id PROFILE --project ID --revision N --filename NAME
+- project-document-import --id PROFILE --project ID --revision N --filename NAME [--retain-original]
+- project-document-original-status --id PROFILE --project ID --revision N --source ID
+- project-document-original-export --id PROFILE --project ID --revision N --source ID --expected-digest SHA256
 - project-document-edit-preview --id PROFILE --project ID --revision N --source ID
 - project-document-revise --id PROFILE --project ID --revision N --source ID [--expected-plan DIGEST]
 - project-document-lineage --id PROFILE --project ID --source ID
@@ -30,12 +32,30 @@ document is limited to 2 MiB; DOCX main XML to 512 KiB and 256 members.
 Supported text formats include TXT, Markdown, HTML, CSS, JS, TS, JSON,
 XML, CSV, Python, Rust, Go, Java, Kotlin, shell, YAML, TOML, SQL, C/C++.
 DOCX is a limited main-document text extraction profile, not Word layout or
-round-trip editing. Original binary files are not stored. No external
+round-trip editing. Original bytes are not retained by default. No external
 relationships, file extraction to disk, active content, DTD or entity
 expansion, macros or remote rendering. Unsupported inputs fail closed.
 The parser remains development-only; test broader Office compatibility
 and independently resource-isolated parsing before admitting untrusted
 documents at production scale.
+
+Opt-in original retention stores the exact uploaded bytes (including a BOM
+or the entire DOCX package) in a separate additive owner-local SQLite table,
+atomically with the extracted source. Existing imports remain text-only.
+Each upload is capped at 2 MiB, with additional 8 MiB/project and
+32 MiB/profile original-byte quotas. The text quotas still apply.
+Original-status verifies the stored bytes, extraction and source digest and
+returns only metadata (or null for absent originals). Original-export
+requires the reviewed original SHA-256 and workspace revision; it returns
+base64 of the exact original, hash, byte count and generic filename.
+It does not write a file or open the package. Original files may contain
+untrusted active content, embedded objects or metadata ignored by extraction:
+retention is not sanitization or approval to execute. Derived text revisions
+do not inherit original bytes. Source removal cascades to its original row;
+this is logical deletion, not secure physical erasure. No originals are
+added to RAG requests. This is development-only, plaintext OS-user-private
+storage, not encrypted/authenticated shared storage, a production file
+service or full DOCX editor.
 
 For text/code editing, supply the proposed UTF-8 bytes on stdin to
 project-document-edit-preview. It checks scope, workspace revision, source

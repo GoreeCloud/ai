@@ -1,4 +1,5 @@
 """Bounded passive text extraction for explicit local document imports."""
+import base64
 import hashlib
 import json
 from io import BytesIO
@@ -12,6 +13,8 @@ from .history import HistoryError
 from .project_sources import ProjectSources, MAX_SOURCE_BYTES
 
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+MAX_ORIGINAL_PROJECT_BYTES = 8 * 1024 * 1024
+MAX_ORIGINAL_ACCOUNT_BYTES = 32 * 1024 * 1024
 MAX_XML_BYTES = 512 * 1024
 MAX_ZIP_MEMBERS = 256
 TEXT_SUFFIXES = frozenset((".txt", ".md", ".markdown", ".html", ".htm", ".css",
@@ -103,6 +106,106 @@ def _docx_text(raw):
 
 class DocumentSources(ProjectSources):
     """Non-destructive text editing within the existing source collection."""
+
+    @staticmethod
+    def _original_table(db):
+        ProjectSources._source_table(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS ai_document_originals (
+            account TEXT NOT NULL, project TEXT NOT NULL, source TEXT NOT NULL,
+            content BLOB NOT NULL, digest TEXT NOT NULL,
+            PRIMARY KEY(account,project,source),
+            FOREIGN KEY(account,project,source) REFERENCES ai_project_sources(account,project,id) ON DELETE CASCADE)""")
+
+    def import_document(self, account, project, revision, *, filename, raw, retain_original=False):
+        """Retain upload bytes only by explicit opt-in, atomically with text."""
+        import uuid
+        account, project = self._scope(account, project)
+        self._revision(revision)
+        if type(retain_original) is not bool:
+            raise HistoryError("Invalid original retention preference")
+        document = extract_document(filename, raw)
+        provenance = "local-file:"+document["format"]
+        if not retain_original:
+            return self.add(account, project, revision, title=filename,
+                            provenance=provenance, body=document["body"])
+        self._name(filename)
+        body = document["body"]
+        text = self._body(body)
+        source = uuid.uuid4().hex
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._original_table(db)
+            self._advance(db, account, project, revision)
+            project_bytes = db.execute(
+                "SELECT COALESCE(SUM(length(content)),0) FROM ai_document_originals "
+                "WHERE account=? AND project=?", (account, project)).fetchone()[0]
+            account_bytes = db.execute(
+                "SELECT COALESCE(SUM(length(content)),0) FROM ai_document_originals "
+                "WHERE account=?", (account,)).fetchone()[0]
+            if (project_bytes+len(raw)>MAX_ORIGINAL_PROJECT_BYTES
+                    or account_bytes+len(raw)>MAX_ORIGINAL_ACCOUNT_BYTES):
+                raise HistoryError("Original document byte capacity reached")
+            self._insert_source(db, account, project, source, filename, provenance,
+                                body, text, hashlib.sha256(text).hexdigest())
+            db.execute("INSERT INTO ai_document_originals VALUES(?,?,?,?,?)",
+                       (account, project, source, raw, hashlib.sha256(raw).hexdigest()))
+        return source
+
+    def _read_original(self, db, account, project, source):
+        selected = self._selected_reference(db, account, project, source)
+        row = db.execute(
+            "SELECT typeof(content),length(content),digest FROM ai_document_originals "
+            "WHERE account=? AND project=? AND source=?", (account,project,source)).fetchone()
+        if row is None:
+            return None
+        kind, size, digest = row
+        if (kind != "blob" or type(size) is not int or not 1<=size<=MAX_DOCUMENT_BYTES
+                or not isinstance(digest,str) or not re.fullmatch(r"[0-9a-f]{64}",digest)):
+            raise HistoryError("Invalid retained original metadata")
+        raw = db.execute("SELECT content FROM ai_document_originals WHERE account=? AND project=? AND source=?",
+                         (account,project,source)).fetchone()[0]
+        if type(raw) is not bytes or len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
+            raise HistoryError("Original document digest mismatch")
+        # Bind the retained bytes to the exact immutable extracted source.
+        document = extract_document(selected["title"], raw)
+        if ("local-file:"+document["format"] != selected["provenance"]
+                or document["body"] != selected["body"]):
+            raise HistoryError("Original document text mismatch")
+        extension = "docx" if document["format"]=="docx-text" else document["format"]
+        return {"sha256":digest,"bytes":size,"format":extension}, raw
+
+    def original_status(self, account, project, revision, source):
+        account, project = self._scope(account, project)
+        source = self.history._id(source)
+        self._revision(revision)
+        with self.history._db() as db:
+            self._original_table(db)
+            db.execute("BEGIN")
+            _, current = self._require(db,account,project)
+            if current != revision:
+                raise HistoryError("Project changed; review current revision")
+            original = self._read_original(db,account,project,source)
+        return {"revision":revision,"source":source,
+                "original":None if original is None else original[0]}
+
+    def export_original(self, account, project, revision, source, *, expected_digest):
+        account, project = self._scope(account, project)
+        source = self.history._id(source)
+        self._revision(revision)
+        with self.history._db() as db:
+            self._original_table(db)
+            db.execute("BEGIN")
+            _, current = self._require(db,account,project)
+            if current != revision:
+                raise HistoryError("Project changed; review current revision")
+            original = self._read_original(db,account,project,source)
+            if original is None or original[0]["sha256"] != expected_digest:
+                raise HistoryError("Reviewed original unavailable or changed")
+            metadata, raw = original
+        return {"schema":"goreecloud-document-original-v1", **metadata,
+                "suggested_filename":"document."+metadata["format"],
+                "encoding":"base64","original_binary":True,
+                "content":base64.b64encode(raw).decode("ascii")}
 
     @staticmethod
     def _lineage_table(db):
