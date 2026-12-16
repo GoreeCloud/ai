@@ -60,8 +60,10 @@ def _text(value):
     ), quote=True)
 
 
-def render_chat_copy(copy):
+def render_chat_copy(copy, *, theme="system"):
     """Accept only the minimized v1 copy schema; never render arbitrary markup."""
+    if not isinstance(theme, str) or theme not in ("system", "light", "dark"):
+        raise HistoryError("Invalid HTML sharing theme")
     if not isinstance(copy, str) or len(copy) > MAX_EXPORT_BYTES:
         raise HistoryError("Invalid chat view input size")
     try:
@@ -73,7 +75,8 @@ def render_chat_copy(copy):
                 or type(data["version"]) is not int or data["version"] != 1
                 or not isinstance(data["turns"], list) or not 1 <= len(data["turns"]) <= 20):
             raise ValueError("Invalid copy schema")
-        parts = [_HEADER]
+        parts = [_HEADER if theme == "system" else _HEADER.replace(
+            "color-scheme: light dark;", "color-scheme: " + theme + ";", 1)]
         total = 0
         for turn in data["turns"]:
             if not isinstance(turn, dict) or set(turn) != {"user", "assistant"}:

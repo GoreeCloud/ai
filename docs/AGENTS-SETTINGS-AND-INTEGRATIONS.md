@@ -34,4 +34,4 @@ A later hosted guest viewer requires explicit opt-in publication, recipient acce
 - Hosted sharing must pass lifecycle, unauthorized access, revocation, retention, rendering and privacy tests.
 - Exact protected revision and all applicable six MIPS integrations required for release qualification.
 
-Current implementation: local HTML export candidate only. Agent runner, settings UI, provider adapters and hosted links remain planned.
+Current implementation: local HTML export merged; typed settings registry and independent sharing themes are a development candidate. See [structured settings](SETTINGS.md). Agent runner, settings UI, provider adapters and hosted links remain planned.
