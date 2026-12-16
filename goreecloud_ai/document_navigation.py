@@ -66,3 +66,79 @@ def python_spans(body):
         # Incomplete drafts are normal. Keep only verified preceding tokens.
         pass
     return spans
+
+
+HIGHLIGHT_FORMATS = frozenset(("local-file:py","local-file:json","local-file:xml",
+                               "local-file:html","local-file:htm"))
+_JSON_TOKENS = re.compile(
+    r'(?P<string>"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|$))'
+    r'|(?P<number>-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)'
+    r'|(?P<keyword>\b(?:true|false|null)\b)'
+    r'|(?P<other>[^\s])')
+
+
+def json_spans(body):
+    """Display lexical JSON tokens even in incomplete drafts; no decoding."""
+    if not _bounded(body):
+        return []
+    return [(m.lastgroup,*m.span()) for m in _JSON_TOKENS.finditer(body)
+            if m.lastgroup != "other"]
+
+
+def markup_spans(body):
+    """Conservative lexical markup annotations, without parsing entities or URLs."""
+    if not _bounded(body):
+        return []
+    spans = []
+    tag_pattern = re.compile(r"</?[A-Za-z_:][A-Za-z0-9_.:-]*")
+    i = 0
+    while i < len(body):
+        start = body.find("<",i)
+        if start < 0:
+            break
+        if body.startswith("<!--",start):
+            close = body.find("-->",start+4)
+            end = len(body) if close < 0 else close+3
+            spans.append(("comment",start,end))
+            i = end
+            continue
+        if body.startswith("<![CDATA[",start):
+            close = body.find("]]>",start+9)
+            i = len(body) if close < 0 else close+3
+            continue
+        # Leave declarations, including internal DTD subsets, literal.
+        if body.startswith("<!",start):
+            break
+        tag = tag_pattern.match(body,start)
+        if not tag:
+            i = start+1
+            continue
+        end = tag.end()
+        spans.append(("keyword",start,end))
+        i = end
+        while i < len(body):
+            char = body[i]
+            if char == ">":
+                spans.append(("keyword",i,i+1))
+                i += 1
+                break
+            if char == "<":
+                break
+            if char in ('"',"'"):
+                close = body.find(char,i+1)
+                end = len(body) if close < 0 else close+1
+                spans.append(("string",i,end))
+                i = end
+            else:
+                i += 1
+    return spans
+
+
+def syntax_spans(body, provenance):
+    if provenance == "local-file:py":
+        return python_spans(body)
+    if provenance == "local-file:json":
+        return json_spans(body)
+    if provenance in {"local-file:xml","local-file:html","local-file:htm"}:
+        return markup_spans(body)
+    return []

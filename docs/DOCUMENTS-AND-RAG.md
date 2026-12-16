@@ -160,7 +160,11 @@ with optional match case, next/previous wraparound and up to 256 highlighted
 non-overlapping matches (more are labelled). No regular expression input,
 mutation or provider access. Python imports have optional passive
 keyword/string/comment/number highlighting using the standard Python
-tokenizer; no compilation or execution, including incomplete drafts.
+tokenizer; no compilation or execution, including incomplete drafts. JSON imports have bounded lexical
+string, number and literal highlighting. HTML/HTM/XML imports have
+conservative tag, quoted attribute and comment highlighting; CDATA and
+declarations remain literal. No entity processing, URL fetching or markup
+execution. These annotations are not validators or sanitizers.
 Annotations are bounded by the existing 16 KiB text limit, and find
 queries by 256 UTF-8 bytes. Text edits invalidate search results.
 Logical line numbers follow the visible editor region (wrapped continuations
@@ -169,7 +173,7 @@ Markdown documents have a separate read-only snapshot preview with native
 heading, list, quote and fenced-code block styling. This is a limited
 block-level subset: inline markup, links, images and raw HTML remain
 literal, never fetched, interpreted or activated. Preview does not mutate
-the draft, saved content or review selection. Other language highlighting
+the draft, saved content or review selection. Additional language highlighting
 and full Markdown rendering remain future work.
 DOCX extraction and other non-imported text remain read-only. HTML/code
 are literal text, never executed or rendered as active content. Save

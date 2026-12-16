@@ -26,3 +26,26 @@ def test_python_annotations_exact_and_incomplete():
     assert ("comment","# comment") in tokens
     assert ("number","12") in tokens
     assert python_spans("x"*16385) == []
+
+
+def test_json_highlighting_literal_strings_and_bounds():
+    from goreecloud_ai.document_navigation import json_spans
+    body = '{"emoji":"😀 true 123","x":-12.5e+2,"yes":true,"nil":null,"unfinished":"draft'
+    spans = json_spans(body)
+    assert [(kind,body[a:b]) for kind,a,b in spans] == [
+        ("string",'"emoji"'),("string",'"😀 true 123"'),("string",'"x"'),
+        ("number","-12.5e+2"),("string",'"yes"'),("keyword","true"),
+        ("string",'"nil"'),("keyword","null"),("string",'"unfinished"'),
+        ("string",'"draft')]
+    assert json_spans("x"*16385)==[]
+
+
+def test_markup_highlighting_is_lexical_and_inert():
+    from goreecloud_ai.document_navigation import markup_spans,syntax_spans
+    body = '<x a="😀 > literal"><!-- <fake> --><![CDATA[<hidden>]]></x>'
+    assert [(kind,body[a:b]) for kind,a,b in markup_spans(body)] == [
+        ("keyword","<x"),("string",'"😀 > literal"'),("keyword",">"),
+        ("comment","<!-- <fake> -->"),("keyword","</x"),("keyword",">")]
+    assert markup_spans('<!DOCTYPE x [<!ENTITY a "literal">]><x>&a;</x>')==[]
+    assert syntax_spans(body,"local-file:txt")==[]
+    assert markup_spans("<x a='incomplete")==[("keyword",0,2),("string",5,16)]
