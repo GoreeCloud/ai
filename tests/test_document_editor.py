@@ -240,3 +240,19 @@ def test_widget_export_refuses_unpreviewed_ancestor(store,root,tmp_path,monkeypa
     editor.export_text_button.invoke()
     assert not (tmp_path/"wrong.txt").exists()
     assert "Preview" in editor.status.get()
+
+
+def test_widget_view_controls_preserve_exact_text(store,root):
+    accounts,project,documents,source = store
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,1,source))
+    original = editor.body()
+    editor.wrap.set(False)
+    editor.monospace.set(True)
+    editor.update_view()
+    assert str(editor.text.cget("wrap")) == "none"
+    assert str(editor.text.cget("font")) == "TkFixedFont"
+    editor.text.mark_set("insert","2.0")
+    editor.update_position()
+    assert editor.position.get() == "Line 2 · Column 1"
+    assert editor.body() == original
+    assert documents.inventory("alpha",project)["revision"] == 1

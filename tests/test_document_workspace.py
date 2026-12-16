@@ -135,3 +135,65 @@ def test_widget_reviewed_import_cancel_and_confirm(workspace,tmp_path,monkeypatc
         assert not view.retain.get()
     finally:
         root.destroy()
+
+
+def test_workspace_search_scope_and_stale(workspace):
+    d = workspace.documents
+    a,p = workspace.account,workspace.project
+    first = d.import_document(a,p,0,filename="Notes.md",raw="Straße plan".encode())
+    second = d.import_document(a,p,1,filename="Code.py",raw=b"print('plan')")
+    other = ProjectStore(workspace.accounts).create(a,"Other")
+    d.import_document(a,other,0,filename="Other.txt",raw=b"plan")
+    workspace.refresh()
+    assert [s["id"] for s in workspace.search("STRASSE")["sources"]] == [first]
+    assert {s["id"] for s in workspace.search("plan")["sources"]} == {first,second}
+    assert [s["id"] for s in workspace.search("",provenance="local-file:py")["sources"]] == [second]
+    with pytest.raises(HistoryError):
+        workspace.search("plan",provenance="invalid")
+    ProjectStore(workspace.accounts).rename(a,p,2,"Changed")
+    with pytest.raises(HistoryError):
+        workspace.search("plan")
+
+
+def test_widget_search_filter_clear(workspace):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        d = workspace.documents
+        a,p = workspace.account,workspace.project
+        first = d.import_document(a,p,0,filename="Notes.md",raw=b"hello")
+        second = d.import_document(a,p,1,filename="Code.py",raw=b"hello world")
+        workspace.refresh()
+        view = DocumentWorkspace(root,workspace)
+        view.query.set("world")
+        view.search_button.invoke()
+        assert view.tree.get_children() == (second,)
+        view.clear_button.invoke()
+        view.types.current(view.type_options.index("local-file:md")+1)
+        view.populate()
+        assert view.tree.get_children() == (first,)
+        view.clear_button.invoke()
+        assert set(view.tree.get_children()) == {first,second}
+        ProjectStore(workspace.accounts).rename(a,p,2,"Changed")
+        view.query.set("hello")
+        view.search_button.invoke()
+        assert not view.tree.get_children()
+        assert "changed" in view.status.get().lower()
+    finally:
+        root.destroy()
+
+
+def test_workspace_filter_before_result_limit(workspace):
+    a,p,d = workspace.account,workspace.project,workspace.documents
+    for i in range(16):
+        d.import_document(a,p,i,filename=f"a{i:02}.txt",raw=b"shared")
+    last = d.import_document(a,p,16,filename="z.py",raw=b"shared")
+    workspace.refresh()
+    assert workspace.search("shared")["truncated"]
+    result = workspace.search("shared",provenance="local-file:py")
+    assert not result["truncated"]
+    assert [item["id"] for item in result["sources"]] == [last]

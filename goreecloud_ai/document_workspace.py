@@ -45,13 +45,28 @@ class WorkspaceSession:
         self.revision, self.sources = snapshot["revision"], snapshot["sources"]
         return self.sources
 
+    def search(self, query, *, provenance=None):
+        """Search one reviewed project snapshot using the existing bounded backend."""
+        if provenance is not None and provenance not in {s["provenance"] for s in self.sources}:
+            raise HistoryError("Select a source type from this project")
+        if not isinstance(query,str):
+            raise HistoryError("Invalid source search query")
+        if query.strip():
+            result = self.documents.search(self.account,self.project,self.revision,query,provenance=provenance)
+            matches, truncated = result["sources"], result["truncated"]
+        else:
+            matches, truncated = self.sources, False
+            if provenance is not None:
+                matches = [item for item in matches if item["provenance"] == provenance]
+        return {"sources":matches,"truncated":truncated}
+
     def open(self, source):
         selected = next((item for item in self.sources if item["id"] == source), None)
         if selected is None:
             raise HistoryError("Select a source from this project")
         session = DocumentSession(self.accounts,self.account,self.project,self.revision,source)
         if (hashlib.sha256(session.body.encode("utf-8")).hexdigest() != selected["sha256"]
-                or session.title != selected["title"]):
+                or session.title != selected["title"] or session.provenance != selected["provenance"]):
             raise HistoryError("Source changed; refresh the project")
         return session
 
@@ -88,12 +103,29 @@ class DocumentWorkspace:
         root.title("GoreeCloud AI | Project documents (development)")
         root.minsize(600,420)
         root.columnconfigure(0,weight=1)
-        root.rowconfigure(2,weight=1)
+        root.rowconfigure(3,weight=1)
         self.status = tk.StringVar()
         ttk.Label(root,text="Project documents").grid(row=0,column=0,sticky="w",padx=12,pady=8)
         ttk.Label(root,textvariable=self.status,wraplength=560).grid(row=1,column=0,sticky="ew",padx=12)
+        filters = ttk.Frame(root)
+        filters.grid(row=2,column=0,sticky="ew",padx=12,pady=4)
+        filters.columnconfigure(1,weight=1)
+        ttk.Label(filters,text="Search").grid(row=0,column=0,padx=(0,6))
+        self.query = tk.StringVar()
+        self.search_entry = ttk.Entry(filters,textvariable=self.query)
+        self.search_entry.grid(row=0,column=1,sticky="ew")
+        self.search_entry.bind("<Return>",lambda event:self.populate())
+        self.search_button = ttk.Button(filters,text="Find",command=self.populate)
+        self.search_button.grid(row=0,column=2,padx=6)
+        self.clear_button = ttk.Button(filters,text="Clear",command=self.clear_search)
+        self.clear_button.grid(row=0,column=3)
+        ttk.Label(filters,text="Source type").grid(row=1,column=0,pady=4)
+        self.types = ttk.Combobox(filters,state="readonly")
+        self.types.grid(row=1,column=1,columnspan=3,sticky="ew")
+        self.types.bind("<<ComboboxSelected>>",lambda event:self.populate())
+        self.type_options = []
         frame = ttk.Frame(root)
-        frame.grid(row=2,column=0,sticky="nsew",padx=12,pady=8)
+        frame.grid(row=3,column=0,sticky="nsew",padx=12,pady=8)
         frame.columnconfigure(0,weight=1)
         frame.rowconfigure(0,weight=1)
         self.tree = ttk.Treeview(frame,columns=("title","format","bytes"),show="headings",selectmode="browse")
@@ -107,7 +139,7 @@ class DocumentWorkspace:
         self.tree.bind("<Double-1>",lambda event:self.open_selected())
         self.tree.bind("<Return>",lambda event:self.open_selected())
         actions = ttk.Frame(root)
-        actions.grid(row=3,column=0,sticky="ew",padx=12,pady=8)
+        actions.grid(row=4,column=0,sticky="ew",padx=12,pady=8)
         self.refresh_button = ttk.Button(actions,text="Refresh",command=self.refresh)
         self.refresh_button.pack(side="left")
         self.open_button = ttk.Button(actions,text="Open selected",command=self.open_selected)
@@ -116,15 +148,31 @@ class DocumentWorkspace:
         self.import_button.pack(side="left")
         self.retain = tk.BooleanVar(value=False)
         ttk.Checkbutton(root,text="Retain exact original upload bytes (optional)",variable=self.retain).grid(
-            row=4,column=0,sticky="w",padx=12,pady=(0,12))
+            row=5,column=0,sticky="w",padx=12,pady=(0,12))
         self.populate()
         root.protocol("WM_DELETE_WINDOW",self.close)
 
+    def clear_search(self):
+        self.query.set("")
+        self.types.current(0)
+        self.populate()
+
     def populate(self):
+        selected = self.types.get() if self.types.current() > 0 else None
+        self.type_options = sorted({s["provenance"] for s in self.session.sources})
+        self.types.configure(values=["All source types"]+self.type_options)
+        self.types.current(self.type_options.index(selected)+1 if selected in self.type_options else 0)
         self.tree.delete(*self.tree.get_children())
-        for item in self.session.sources:
-            self.tree.insert("","end",iid=item["id"],values=(item["title"],item["provenance"],item["bytes"]))
-        self.status.set(f"{len(self.session.sources)} retained sources · project revision {self.session.revision}")
+        try:
+            result = self.session.search(self.query.get(),
+                provenance=self.types.get() if self.types.current()>0 else None)
+            for item in result["sources"]:
+                self.tree.insert("","end",iid=item["id"],values=(item["title"],item["provenance"],item["bytes"]))
+            suffix = " · results truncated; narrow search" if result["truncated"] else ""
+            self.status.set(f"{len(result['sources'])} of {len(self.session.sources)} retained sources"
+                            f" · project revision {self.session.revision}"+suffix)
+        except (AccountError,HistoryError) as exc:
+            self.status.set(str(exc))
 
     def refresh(self):
         try:
@@ -192,7 +240,7 @@ class DocumentWorkspace:
                 try:
                     if confirmed:
                         identifier = self.session.commit_import(confirmed=True)
-                        self.populate()
+                        self.clear_search()
                         self.tree.selection_set(identifier)
                         self.tree.see(identifier)
                 except (AccountError,HistoryError) as exc:

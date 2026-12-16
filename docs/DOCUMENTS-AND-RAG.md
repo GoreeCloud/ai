@@ -133,7 +133,10 @@ not implemented yet. Offline files support normal browser selection/copy.
 
 Run project-document-workspace with the existing private state directory,
 profile and project to browse retained project sources by title, type and
-size without entering source IDs. Refresh explicitly; open the selected
+size without entering source IDs. Search title, source type or retained body
+using revision-pinned literal search (up to 16 matches after source-type
+filtering; truncated results are labelled). Empty search filters the
+current metadata snapshot. Refresh explicitly; open the selected
 source in a modal editor. Closing it refreshes the list and preserves the
 editor's unsaved-close confirmation. Import file uses a native chooser,
 reads only one bounded regular file (no final symlink), and shows the
@@ -149,7 +152,11 @@ OS-provided Python Tk installation and local graphical display are required.
 No packages are bundled or installed by this command. The native widget
 window displays the selected retained text, supports ordinary selection,
 editing and undo, shows the old/new replacement text on Review changes,
-and saves only the exact reviewed draft as a new source revision.
+and saves only the exact reviewed draft as a new source revision. Toggle
+word wrapping and monospace display and see the cursor's Tk line/column;
+horizontal scrolling is available. These view settings never change text.
+Syntax highlighting, gutter line numbers and rich Markdown rendering remain
+future work.
 DOCX extraction and other non-imported text remain read-only. HTML/code
 are literal text, never executed or rendered as active content. Save
 refuses stale revisions and modified/unreviewed drafts without discarding
