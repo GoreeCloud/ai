@@ -147,9 +147,17 @@ branch and indicates missing parents. Select an ancestor to preview its
 exact text; explicit confirmation restores it as a new child. Restoration
 is refused while an unsaved draft exists, and the backend rechecks the
 workspace revision, ancestry and digest. Review and history selections
-are mutually invalidated. No background sync, listener, file writes outside the
-existing state database, provider access, implicit model disclosure or
-automatic export.
+are mutually invalidated. Export text and Export original open a native
+save dialog for the current saved source or the previewed retained ancestor.
+Unsaved drafts are refused. The selected revision and bytes are checked
+again after the dialog; cancellation makes no write. Exact bytes are
+integrity-checked, staged in a private temporary file in the user-selected
+directory and published without replacing an existing path. Original export
+is available only for versions with explicitly retained upload bytes.
+Export never opens or executes a file. The selected directory and filesystem
+must support hard links; no fallback to overwriting or direct partial writes.
+No background sync, listener, provider access, implicit model disclosure
+or automatic export.
 
 This is an isolated development prototype, not an integrated chat GUI,
 production toolkit selection or GoreeCloud UI admission. The installed
