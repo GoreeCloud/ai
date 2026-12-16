@@ -451,6 +451,11 @@ class DocumentEditor:
         if self.text.edit_modified():
             self.text.edit_modified(False)
             self.clear_find()
+            if self.session.plan is not None and self.body() != self.session.proposed:
+                self.session.plan = self.session.proposed = None
+                self.save_button.configure(state="disabled")
+                self._show_preview("Draft changed. Review changes before saving.")
+                self.status.set("Review invalidated by draft changes.")
             self.update_highlight()
             self.update_position()
             self.gutter.schedule()
@@ -531,6 +536,8 @@ class DocumentEditor:
             self._show_preview("Restore refused. Your draft is preserved.")
 
     def review(self):
+        # Process pending widget edits before creating the exact review.
+        self._document_modified()
         self._clear_history()
         self.save_button.configure(state="disabled")
         try:

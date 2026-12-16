@@ -446,3 +446,53 @@ def test_widget_replace_refuses_changed_confirmation_and_readonly(store,root,mon
     readonly.replace_all()
     assert readonly.body() == "old"
     window.destroy()
+
+
+def test_widget_typing_invalidates_review_immediately(store,root):
+    accounts, project, documents, source = store
+    session = DocumentSession(accounts,"alpha",project,1,source)
+    editor = DocumentEditor(root,session)
+    editor.text.insert("end-1c","first")
+    root.update()
+    editor.review_button.invoke()
+    assert editor.save_button.instate(["!disabled"])
+    assert session.plan is not None
+    # View-only changes must not invalidate the exact review.
+    editor.wrap.set(False)
+    editor.update_view()
+    root.update()
+    assert editor.save_button.instate(["!disabled"])
+    editor.text.insert("end-1c","second")
+    root.update()
+    assert editor.save_button.instate(["disabled"])
+    assert session.plan is None and session.proposed is None
+    assert "Review" in editor.status.get()
+    assert "Proposed text:" not in editor.preview.get("1.0","end-1c")
+    # Undo cannot silently reactivate a review that was invalidated.
+    editor.text.edit_undo()
+    root.update()
+    assert editor.save_button.instate(["disabled"])
+    assert documents.inventory("alpha",project)["revision"] == 1
+    editor.text.insert("end-1c","final")
+    editor.review_button.invoke()
+    root.update()
+    assert editor.save_button.instate(["!disabled"])
+    reviewed = editor.body()
+    editor.save_button.invoke()
+    root.update()
+    assert session.revision == 2
+    assert documents.read_source("alpha",project,session.source)["body"] == reviewed
+    assert documents.read_source("alpha",project,source)["body"] == "Café\r\nold 😀\n"
+
+
+def test_widget_pending_modification_before_review_is_flushed(store,root):
+    accounts, project, documents, source = store
+    session = DocumentSession(accounts,"alpha",project,1,source)
+    editor = DocumentEditor(root,session)
+    editor.text.insert("end-1c","first")
+    editor.review_button.invoke()
+    editor.text.insert("end-1c","second")
+    root.update()
+    assert editor.save_button.instate(["disabled"])
+    assert session.plan is None
+    assert documents.inventory("alpha",project)["revision"] == 1

@@ -164,6 +164,9 @@ text removes matches; a resulting empty document, oversized draft or
 more than 256 matches is refused. Replacements are bounded to 256 UTF-8
 bytes, disabled for read-only sources, and undoable as one draft edit.
 They invalidate earlier reviews and require a new review before saving.
+Ordinary draft edits also invalidate the pending review and disable Save;
+undo does not restore an invalidated review. View-only controls preserve
+an unchanged review.
 No regular expression input or provider access. Python imports have optional passive
 keyword/string/comment/number highlighting using the standard Python
 tokenizer; no compilation or execution, including incomplete drafts. JSON imports have bounded lexical

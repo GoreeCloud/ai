@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Invalidate stale desktop document reviews immediately after draft edits, including undo/redo changes.
 - Added confirmed, bounded literal replace-all in the desktop document draft, with undo and renewed save review.
 - Require graphical widget tests and zero skipped tests in Linux hosted validation.
 - Added passive JSON and HTML/HTM/XML syntax highlighting in the desktop editor.
