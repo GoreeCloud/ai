@@ -122,3 +122,18 @@ def test_corrupt_baseline_is_rejected(state):
         db.execute("UPDATE ai_mcp_tool_reviews SET fingerprints='{}'")
     with pytest.raises(HistoryError,match="fingerprint"):
         r.preview("alpha",p,g,2,i,raw)
+
+
+@pytest.mark.parametrize("corruption", ["duplicate-key", "binary-json"])
+def test_noncanonical_stored_fingerprint_is_rejected(state, corruption):
+    _, r, p, _, g, i = state
+    raw = manifest(tool("read_note"))
+    preview = r.preview("alpha", p, g, 1, i, raw)
+    r.record("alpha", p, g, 1, i, raw,
+             expected_digest=preview["manifest_digest"])
+    with r.history._db() as db:
+        encoded = db.execute("SELECT fingerprints FROM ai_mcp_tool_reviews").fetchone()[0]
+        invalid = encoded[:-1] + "," + encoded[1:] if corruption == "duplicate-key" else encoded.encode("utf-8")
+        db.execute("UPDATE ai_mcp_tool_reviews SET fingerprints=?", (invalid,))
+    with pytest.raises(HistoryError, match="fingerprint"):
+        r.preview("alpha", p, g, 2, i, raw)

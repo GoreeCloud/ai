@@ -26,7 +26,7 @@ or interpret descriptions as instructions. Review UI must display them as
 escaped untrusted text. Do not supply secrets in descriptions or schemas.
 
 Only tool names and hashes, manifest hash and reviewed scope revision are
-stored; raw descriptions/schemas are not persisted. Added/removed/changed
+stored; raw descriptions/schemas are not persisted. Stored fingerprint records with duplicate JSON keys or non-text storage are rejected. Added/removed/changed
 names are compared with the historical baseline. Any later scope revision
 makes the baseline non-current, including unrelated configuration changes.
 This conservative invalidation is intentional. Disabled definitions can be

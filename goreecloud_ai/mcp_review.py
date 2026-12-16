@@ -105,9 +105,9 @@ class MCPToolReview(MCPProfiles):
         revision,digest,encoded=row
         self._revision(revision)
         try:
-            if len(encoded)>MAX_MANIFEST_BYTES:
+            if not isinstance(encoded,str) or len(encoded)>MAX_MANIFEST_BYTES:
                 raise ValueError
-            fingerprints=json.loads(encoded)
+            fingerprints=json.loads(encoded,object_pairs_hook=_pairs,parse_constant=_constant)
             if (not isinstance(fingerprints,dict) or len(fingerprints)>MAX_TOOLS
                     or any(not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}",k) or not isinstance(v,str)
                            or not re.fullmatch(r"[0-9a-f]{64}",v) for k,v in fingerprints.items())
