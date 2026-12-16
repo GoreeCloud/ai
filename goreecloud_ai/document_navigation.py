@@ -21,6 +21,24 @@ def _bounded(body):
         return False
 
 
+def document_statistics(body):
+    """Bounded draft metrics: Unicode code points, whitespace tokens and LF lines."""
+    if not isinstance(body, str):
+        raise HistoryError("Invalid draft text")
+    if len(body) > MAX_SOURCE_BYTES:
+        raise HistoryError("Draft exceeds document size limit")
+    try:
+        size = len(body.encode("utf-8"))
+    except UnicodeError:
+        raise HistoryError("Invalid draft text encoding") from None
+    if size > MAX_SOURCE_BYTES:
+        raise HistoryError("Draft exceeds document size limit")
+    return {"characters": len(body), "words": len(body.split()),
+            "lines": body.count("\n") + 1, "bytes": size,
+            "limit": MAX_SOURCE_BYTES,
+            "valid_text": bool(body.strip()) and "\x00" not in body}
+
+
 def find_spans(body, query, *, match_case=False):
     """Literal nonoverlapping matches, no user-supplied regular expressions."""
     if not _bounded(body):

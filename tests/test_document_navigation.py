@@ -67,3 +67,21 @@ def test_literal_replace_rejects_unsafe_drafts(body,query,replacement):
     from goreecloud_ai.document_navigation import replace_literal
     with pytest.raises(HistoryError):
         replace_literal(body,query,replacement)
+
+
+def test_document_statistics_unicode_and_logical_lines():
+    from goreecloud_ai.document_navigation import document_statistics
+    assert document_statistics("Café\r\nold 😀\n") == {
+        "characters": 12, "words": 3, "lines": 3, "bytes": 16,
+        "limit": 16384, "valid_text": True}
+    assert document_statistics("")["lines"] == 1
+    assert not document_statistics("  \n")["valid_text"]
+    assert not document_statistics("a\x00")["valid_text"]
+    assert document_statistics("é"*8192)["bytes"] == 16384
+
+
+@pytest.mark.parametrize("body", ["x"*16385, "é"*8193, "\ud800", None])
+def test_document_statistics_refuses_unbounded_or_invalid_encoding(body):
+    from goreecloud_ai.document_navigation import document_statistics
+    with pytest.raises(HistoryError):
+        document_statistics(body)

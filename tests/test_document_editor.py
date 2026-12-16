@@ -496,3 +496,46 @@ def test_widget_pending_modification_before_review_is_flushed(store,root):
     assert editor.save_button.instate(["disabled"])
     assert session.plan is None
     assert documents.inventory("alpha",project)["revision"] == 1
+
+
+def test_widget_statistics_follow_draft_save_and_undo(store,root):
+    accounts, project, documents, source = store
+    session = DocumentSession(accounts,"alpha",project,1,source)
+    editor = DocumentEditor(root,session)
+    assert editor.statistics.get() == "Saved · 3 words · 12 code points · 3 lines · 16/16384 UTF-8 bytes"
+    editor.text.insert("end-1c","é"*8192)
+    root.update()
+    assert editor.statistics.get() == "Unsaved · Draft exceeds document size limit"
+    assert editor.body().endswith("é"*8192)
+    editor.text.edit_undo()
+    root.update()
+    assert editor.statistics.get().startswith("Saved · 3 words")
+    editor.text.insert("end-1c","new")
+    root.update()
+    assert editor.statistics.get().startswith("Unsaved · 4 words")
+    editor.review_button.invoke()
+    assert editor.save_button.instate(["!disabled"])
+    editor.save_button.invoke()
+    assert editor.statistics.get().startswith("Saved · 4 words")
+    assert session.revision == 2
+    assert documents.read_source("alpha",project,source)["body"] == "Café\r\nold 😀\n"
+
+
+def test_widget_statistics_readonly_and_restore(store,root,monkeypatch):
+    accounts, project, documents, source = store
+    child = documents.revise_text("alpha",project,1,source,body="Latest")
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,2,child))
+    assert editor.statistics.get().startswith("Saved · 1 words")
+    editor.history_button.invoke()
+    editor.versions.current(0)
+    editor.preview_version()
+    monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+    editor.restore_button.invoke()
+    assert editor.statistics.get().startswith("Saved · 3 words")
+    manual = documents.add("alpha",project,3,title="Extracted",provenance="local-file:docx-text",body="one two")
+    import tkinter as tk
+    window = tk.Toplevel(root)
+    readonly = DocumentEditor(window,DocumentSession(accounts,"alpha",project,4,manual))
+    assert readonly.statistics.get().startswith("Read-only · 2 words")
+    assert readonly.body() == "one two"
+    window.destroy()

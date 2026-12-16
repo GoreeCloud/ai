@@ -8,7 +8,8 @@ import tempfile
 from .accounts import AccountError
 from .document_sources import DocumentSources, TEXT_SUFFIXES
 from .history import HistoryError
-from .document_navigation import HIGHLIGHT_FORMATS, find_spans, replace_literal, syntax_spans
+from .document_navigation import (HIGHLIGHT_FORMATS, document_statistics, find_spans,
+                                  replace_literal, syntax_spans)
 from .document_layout import LineNumberGutter, markdown_blocks
 
 
@@ -206,6 +207,9 @@ class DocumentEditor:
         self.highlight_button.pack(side="left")
         if session.provenance not in HIGHLIGHT_FORMATS:
             self.highlight_button.configure(state="disabled")
+        self.statistics = tk.StringVar()
+        ttk.Label(navigation,textvariable=self.statistics,wraplength=520).grid(
+            row=3,column=0,columnspan=5,sticky="w",pady=(4,0))
         self.find_state = None
         self.text = self._text_area(root, 4, undo=True)
         self.gutter = LineNumberGutter(self.text)
@@ -257,6 +261,7 @@ class DocumentEditor:
         self.find_query.trace_add("write",lambda *args:self.clear_find())
         self.update_view()
         self.update_highlight()
+        self.update_statistics()
         self.text.focus_set()
 
     @staticmethod
@@ -347,6 +352,21 @@ class DocumentEditor:
     def update_position(self,event=None):
         line,column = self.text.index("insert").split(".")
         self.position.set(f"Line {line} · Column {int(column)+1}")
+
+    def update_statistics(self):
+        body = self.body()
+        state = ("Read-only" if not self.session.editable else
+                 "Saved" if body == self.session.body else "Unsaved")
+        try:
+            counts = document_statistics(body)
+        except HistoryError as exc:
+            self.statistics.set(f"{state} · {exc}")
+            return
+        summary = (f"{state} · {counts['words']} words · {counts['characters']} code points"
+                   f" · {counts['lines']} lines · {counts['bytes']}/{counts['limit']} UTF-8 bytes")
+        if not counts["valid_text"]:
+            summary += " · Invalid source text"
+        self.statistics.set(summary)
 
     def _configure_annotations(self):
         red,green,blue = self.text.winfo_rgb(self.text.cget("background"))
@@ -458,6 +478,7 @@ class DocumentEditor:
                 self.status.set("Review invalidated by draft changes.")
             self.update_highlight()
             self.update_position()
+            self.update_statistics()
             self.gutter.schedule()
 
     def body(self):
@@ -530,6 +551,7 @@ class DocumentEditor:
             self.save_button.configure(state="disabled")
             self._show_preview("Restored as a new version. Previous versions remain available.")
             self.status.set("Restored at project revision "+str(self.session.revision))
+            self.update_statistics()
         except (AccountError, HistoryError) as exc:
             self._clear_history()
             self.status.set(str(exc))
@@ -559,6 +581,7 @@ class DocumentEditor:
             self.text.edit_reset()
             self._show_preview("Saved as a new version. Previous versions remain available.")
             self.status.set("Saved new version at project revision "+str(self.session.revision))
+            self.update_statistics()
         except (AccountError, HistoryError) as exc:
             self.status.set(str(exc))
             self._show_preview("Save refused. Your draft is preserved; review again.")
