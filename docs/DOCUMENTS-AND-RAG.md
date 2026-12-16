@@ -14,6 +14,7 @@ accepts explicit document bytes on stdin (not arbitrary paths):
 - project-document-import --id PROFILE --project ID --revision N --filename NAME [--retain-original]
 - project-document-original-status --id PROFILE --project ID --revision N --source ID
 - project-document-original-export --id PROFILE --project ID --revision N --source ID --expected-digest SHA256
+- project-document-workspace --id PROFILE --project ID
 - project-document-editor --id PROFILE --project ID --revision N --source ID
 - project-document-edit-preview --id PROFILE --project ID --revision N --source ID
 - project-document-revise --id PROFILE --project ID --revision N --source ID [--expected-plan DIGEST]
@@ -129,6 +130,18 @@ resources. Syntax highlighting and interactive native copy controls are
 not implemented yet. Offline files support normal browser selection/copy.
 
 ## Optional desktop development editor
+
+Run project-document-workspace with the existing private state directory,
+profile and project to browse retained project sources by title, type and
+size without entering source IDs. Refresh explicitly; open the selected
+source in a modal editor. Closing it refreshes the list and preserves the
+editor's unsaved-close confirmation. Import file uses a native chooser,
+reads only one bounded regular file (no final symlink), and shows the
+extracted text and original-retention choice before confirmation. Import
+commits the reviewed bytes, not a second read of the path, against the
+reviewed project revision. Original retention defaults off and resets
+after confirmation or cancellation of the preview. No recursive scanning,
+automatic import, provider transfer or file execution.
 
 Run project-document-editor with the existing private state directory,
 explicit profile/project/source and current workspace revision. An optional

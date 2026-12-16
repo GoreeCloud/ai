@@ -1,0 +1,243 @@
+"""Owner-local project document browser; explicit, bounded file imports."""
+import hashlib
+import os
+import stat
+from pathlib import Path
+
+from .accounts import AccountError
+from .document_editor import DocumentEditor, DocumentSession
+from .document_sources import DocumentSources, MAX_DOCUMENT_BYTES, TEXT_SUFFIXES, extract_document
+from .history import HistoryError
+
+
+def read_selected_file(path):
+    """Read a user-selected regular file once, without following final symlinks."""
+    path = Path(path)
+    if not path.is_absolute() or path.suffix.lower() not in TEXT_SUFFIXES | {".docx"}:
+        raise HistoryError("Select a supported local document")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or not 1 <= before.st_size <= MAX_DOCUMENT_BYTES:
+                raise HistoryError("Invalid or oversized document")
+            raw = stream.read(MAX_DOCUMENT_BYTES+1)
+            after = os.fstat(stream.fileno())
+            if (len(raw) != before.st_size or len(raw) > MAX_DOCUMENT_BYTES
+                    or (before.st_size,before.st_mtime_ns,before.st_ctime_ns) !=
+                       (after.st_size,after.st_mtime_ns,after.st_ctime_ns)):
+                raise HistoryError("Document changed while reading")
+    except OSError:
+        raise HistoryError("Unable to read selected regular file") from None
+    return path.name, raw
+
+
+class WorkspaceSession:
+    def __init__(self, accounts, account, project):
+        self.accounts, self.account, self.project = accounts, account, project
+        self.documents = DocumentSources(accounts)
+        self.pending = None
+        self.refresh()
+
+    def refresh(self):
+        self.pending = None
+        snapshot = self.documents.inventory(self.account,self.project)
+        self.revision, self.sources = snapshot["revision"], snapshot["sources"]
+        return self.sources
+
+    def open(self, source):
+        selected = next((item for item in self.sources if item["id"] == source), None)
+        if selected is None:
+            raise HistoryError("Select a source from this project")
+        session = DocumentSession(self.accounts,self.account,self.project,self.revision,source)
+        if (hashlib.sha256(session.body.encode("utf-8")).hexdigest() != selected["sha256"]
+                or session.title != selected["title"]):
+            raise HistoryError("Source changed; refresh the project")
+        return session
+
+    def prepare_import(self, path, *, retain_original=False):
+        self.pending = None
+        if type(retain_original) is not bool:
+            raise HistoryError("Invalid retention preference")
+        filename, raw = read_selected_file(path)
+        document = extract_document(filename,raw)
+        self.pending = (self.revision,filename,raw,retain_original)
+        return {"title":filename,"format":document["format"],"body":document["body"],
+                "bytes":len(raw),"retain_original":retain_original}
+
+    def commit_import(self, *, confirmed=False):
+        if confirmed is not True or self.pending is None:
+            raise HistoryError("Preview and confirm the selected import")
+        revision,filename,raw,retain_original = self.pending
+        self.pending = None
+        if revision != self.revision:
+            raise HistoryError("Project changed; review the import again")
+        identifier = self.documents.import_document(
+            self.account,self.project,revision,filename=filename,raw=raw,
+            retain_original=retain_original)
+        self.refresh()
+        return identifier
+
+
+class DocumentWorkspace:
+    def __init__(self, root, session):
+        import tkinter as tk
+        from tkinter import ttk
+        self.root,self.session = root,session
+        self.editor = None
+        root.title("GoreeCloud AI | Project documents (development)")
+        root.minsize(600,420)
+        root.columnconfigure(0,weight=1)
+        root.rowconfigure(2,weight=1)
+        self.status = tk.StringVar()
+        ttk.Label(root,text="Project documents").grid(row=0,column=0,sticky="w",padx=12,pady=8)
+        ttk.Label(root,textvariable=self.status,wraplength=560).grid(row=1,column=0,sticky="ew",padx=12)
+        frame = ttk.Frame(root)
+        frame.grid(row=2,column=0,sticky="nsew",padx=12,pady=8)
+        frame.columnconfigure(0,weight=1)
+        frame.rowconfigure(0,weight=1)
+        self.tree = ttk.Treeview(frame,columns=("title","format","bytes"),show="headings",selectmode="browse")
+        for column,label,width in (("title","Document",230),("format","Source type",140),("bytes","Text bytes",90)):
+            self.tree.heading(column,text=label)
+            self.tree.column(column,width=width)
+        scroll = ttk.Scrollbar(frame,orient="vertical",command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.grid(row=0,column=0,sticky="nsew")
+        scroll.grid(row=0,column=1,sticky="ns")
+        self.tree.bind("<Double-1>",lambda event:self.open_selected())
+        self.tree.bind("<Return>",lambda event:self.open_selected())
+        actions = ttk.Frame(root)
+        actions.grid(row=3,column=0,sticky="ew",padx=12,pady=8)
+        self.refresh_button = ttk.Button(actions,text="Refresh",command=self.refresh)
+        self.refresh_button.pack(side="left")
+        self.open_button = ttk.Button(actions,text="Open selected",command=self.open_selected)
+        self.open_button.pack(side="left",padx=8)
+        self.import_button = ttk.Button(actions,text="Import file",command=self.import_file)
+        self.import_button.pack(side="left")
+        self.retain = tk.BooleanVar(value=False)
+        ttk.Checkbutton(root,text="Retain exact original upload bytes (optional)",variable=self.retain).grid(
+            row=4,column=0,sticky="w",padx=12,pady=(0,12))
+        self.populate()
+        root.protocol("WM_DELETE_WINDOW",self.close)
+
+    def populate(self):
+        self.tree.delete(*self.tree.get_children())
+        for item in self.session.sources:
+            self.tree.insert("","end",iid=item["id"],values=(item["title"],item["provenance"],item["bytes"]))
+        self.status.set(f"{len(self.session.sources)} retained sources · project revision {self.session.revision}")
+
+    def refresh(self):
+        try:
+            self.session.refresh()
+            self.populate()
+        except (AccountError,HistoryError) as exc:
+            self.status.set(str(exc))
+
+    def open_selected(self):
+        import tkinter as tk
+        if self.editor is not None:
+            self.editor.root.lift()
+            return
+        selected = self.tree.selection()
+        if len(selected) != 1:
+            self.status.set("Select a document first.")
+            return
+        window = None
+        try:
+            session = self.session.open(selected[0])
+            window = tk.Toplevel(self.root)
+            self.editor = DocumentEditor(window,session)
+            window.transient(self.root)
+            window.grab_set()
+            window.bind("<Destroy>",self._editor_closed,add="+")
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            if window is not None:
+                window.destroy()
+            self.editor = None
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Editor unavailable")
+
+    def _editor_closed(self,event):
+        if self.editor is not None and event.widget == self.editor.root:
+            self.editor = None
+            self.refresh()
+
+    def import_file(self):
+        import tkinter as tk
+        from tkinter import filedialog,ttk
+        if self.editor is not None or self.session.pending is not None:
+            return
+        dialog = None
+        try:
+            path = filedialog.askopenfilename(parent=self.root,title="Select a local document",
+                filetypes=[("Supported documents"," ".join("*"+s for s in sorted(TEXT_SUFFIXES | {".docx"})))])
+            if not path:
+                self.retain.set(False)
+                return
+            preview = self.session.prepare_import(path,retain_original=self.retain.get())
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Review import")
+            dialog.transient(self.root)
+            dialog.columnconfigure(0,weight=1)
+            dialog.rowconfigure(1,weight=1)
+            ttk.Label(dialog,text=f"{preview['title']} · {preview['bytes']} bytes\n"
+                       f"Retain original: {'Yes' if preview['retain_original'] else 'No'}").grid(
+                row=0,column=0,padx=12,pady=8,sticky="w")
+            text = DocumentEditor._text_area(dialog,1)
+            text.insert("1.0",preview["body"])
+            if text.get("1.0","end-1c") != preview["body"]:
+                dialog.destroy()
+                raise HistoryError("Document cannot be previewed exactly")
+            text.configure(state="disabled")
+            def finish(confirmed):
+                try:
+                    if confirmed:
+                        identifier = self.session.commit_import(confirmed=True)
+                        self.populate()
+                        self.tree.selection_set(identifier)
+                        self.tree.see(identifier)
+                except (AccountError,HistoryError) as exc:
+                    self.status.set(str(exc))
+                finally:
+                    self.session.pending = None
+                    self.retain.set(False)
+                    dialog.destroy()
+            buttons = ttk.Frame(dialog)
+            buttons.grid(row=2,column=0,sticky="ew",padx=12,pady=8)
+            ttk.Button(buttons,text="Import reviewed file",command=lambda:finish(True)).pack(side="left")
+            ttk.Button(buttons,text="Cancel",command=lambda:finish(False)).pack(side="left",padx=8)
+            dialog.protocol("WM_DELETE_WINDOW",lambda:finish(False))
+            dialog.grab_set()
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            if dialog is not None and dialog.winfo_exists():
+                dialog.destroy()
+            self.session.pending = None
+            self.retain.set(False)
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Import preview unavailable")
+
+    def close(self):
+        if self.editor is not None:
+            self.editor.root.lift()
+        elif self.session.pending is None:
+            self.root.destroy()
+
+
+def launch_workspace(accounts, account, project):
+    try:
+        import tkinter as tk
+    except ImportError:
+        raise HistoryError("Optional workspace requires Python Tk support") from None
+    session = WorkspaceSession(accounts,account,project)
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        raise HistoryError("Desktop display unavailable") from None
+    try:
+        DocumentWorkspace(root,session)
+        root.mainloop()
+    except tk.TclError:
+        raise HistoryError("Desktop workspace unavailable") from None
+    finally:
+        try:
+            root.destroy()
+        except tk.TclError:
+            pass

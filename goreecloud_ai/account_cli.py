@@ -73,6 +73,10 @@ def main(argv):
             q.add_argument("--retain-original", action="store_true",
                            help="Explicitly retain uploaded bytes as well as extracted text")
 
+    workspace = sub.add_parser("project-document-workspace")
+    workspace.add_argument("--id",required=True)
+    workspace.add_argument("--project",required=True)
+
     for action in ("project-document-edit-preview", "project-document-revise", "project-document-lineage",
                    "project-document-history", "project-document-restore", "project-document-export",
                    "project-document-original-status", "project-document-original-export",
@@ -398,6 +402,9 @@ def main(argv):
             else:
                 print(DocumentSources(store).import_document(a.id,a.project,a.revision,
                       filename=a.filename,raw=raw,retain_original=a.retain_original))
+        elif a.action == "project-document-workspace":
+            from .document_workspace import launch_workspace
+            launch_workspace(store,a.id,a.project)
         elif a.action in ("project-document-edit-preview","project-document-revise","project-document-lineage",
                           "project-document-history","project-document-restore","project-document-export",
                           "project-document-original-status","project-document-original-export",
