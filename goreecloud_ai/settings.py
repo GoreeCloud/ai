@@ -3,8 +3,8 @@ from .history import HistoryError
 from .projects import ProjectStore, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR
 from .project_models import ProjectModels
 from .memory import MemoryStore, KINDS
-from .agents import AgentProfiles
 from .mcp_library import browse_library
+from .mcp_profiles import MCPProfiles, MAX_MCP_PROFILES
 
 CATEGORIES = (
     ("general", "General and appearance"), ("identity", "Account and identity"),
@@ -34,7 +34,7 @@ class SettingsRegistry(ProjectStore):
         ProjectStore._table(db)
         ProjectModels._model_table(db)
         MemoryStore._policy_table(db)
-        AgentProfiles._agent_tables(db)
+        MCPProfiles._mcp_tables(db)
         db.execute("CREATE TABLE IF NOT EXISTS ai_account_presentation (account TEXT PRIMARY KEY, revision INTEGER NOT NULL, theme TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS ai_project_presentation (account TEXT NOT NULL, project TEXT NOT NULL, theme TEXT NOT NULL, PRIMARY KEY(account,project), FOREIGN KEY(account,project) REFERENCES ai_projects(account,id) ON DELETE CASCADE)")
 
@@ -139,6 +139,18 @@ class SettingsRegistry(ProjectStore):
             fields.append(_field("agents.active_profiles","agents","Active agent profiles","integer",
                                  agent_count,0,"account" if project is None else "project",
                                  description="Manage with agent-list and agent-create. Profiles do not execute tasks."))
+            keys = (account,project or "","")
+            mcp_revision = MCPProfiles(self.history.accounts)._scope_revision(db,keys)
+            count,disabled = db.execute("""SELECT COUNT(*),COUNT(d.id) FROM ai_mcp_profiles p
+                LEFT JOIN ai_mcp_disabled d USING(account,project,agent,id)
+                WHERE p.account=? AND p.project=? AND p.agent=?""",keys).fetchone()
+            if count>MAX_MCP_PROFILES:
+                raise HistoryError("MCP definition capacity exceeded")
+            for state,label,value in (("unconnected","Configured MCP definitions",count-disabled),
+                                       ("disabled","Disabled MCP definitions",disabled)):
+                fields.append(_field("integrations.mcp."+state,"integrations",label,"integer",
+                                     value,0,"account" if project is None else "project",
+                                     description="Manage using mcp-list; no execution permission is granted."))
         libraries = [{"id":library,"label":label,
                       "catalog_count":browse_library(library,limit=1)["catalog_count"]}
                      for library,label in (("third-party","MCP Library"),("goreecloud","GoreeCloud MCP"))]
@@ -150,7 +162,7 @@ class SettingsRegistry(ProjectStore):
                 "revision_domain":"presentation" if project is None else "workspace",
                 "categories":[{"id":key,"label":label,"available":any(f["category"]==key for f in fields)}
                               for key,label in CATEGORIES],
-                "fields":fields,"integration_libraries":libraries}
+                "fields":fields,"integration_libraries":libraries,"mcp_definition_revision":mcp_revision}
 
     def search(self, account, project=None, query=""):
         if not isinstance(query,str) or len(query)>128 or not query.isprintable() or not query.strip():

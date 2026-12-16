@@ -82,12 +82,12 @@ def main(argv):
         if action == "project-rag-ask":
             q.add_argument("--confirm-send", action="store_true", required=True)
 
-    for action in ("mcp-add","mcp-list","mcp-remove","mcp-add-catalog"):
+    for action in ("mcp-add","mcp-list","mcp-remove","mcp-add-catalog","mcp-show","mcp-update","mcp-disable","mcp-restore"):
         q = sub.add_parser(action)
         q.add_argument("--id",required=True)
         q.add_argument("--project")
         q.add_argument("--agent")
-        if action != "mcp-list":
+        if action not in ("mcp-list","mcp-show"):
             q.add_argument("--revision",required=True,type=int)
         if action == "mcp-add":
             q.add_argument("--label",required=True)
@@ -97,8 +97,15 @@ def main(argv):
             q.add_argument("--catalog-id",required=True)
             q.add_argument("--endpoint",required=True)
             q.add_argument("--label",help="Optional custom connection name")
-        if action == "mcp-remove":
+        if action in ("mcp-remove","mcp-show","mcp-update","mcp-disable","mcp-restore"):
             q.add_argument("--connection",required=True)
+        if action == "mcp-list":
+            q.add_argument("--query",default="")
+            q.add_argument("--status",choices=("unconnected","disabled"))
+        if action == "mcp-update":
+            q.add_argument("--label")
+            q.add_argument("--endpoint")
+            q.add_argument("--purpose",choices=PURPOSES)
     q = sub.add_parser("web-search",help="Explicit native web search, no MCP required")
     q.add_argument("--id",required=True)
     q.add_argument("--confirm-search",action="store_true",required=True)
@@ -315,7 +322,13 @@ def main(argv):
             import json
             profiles=MCPProfiles(store)
             if a.action=="mcp-list":
-                print(json.dumps(profiles.inventory(a.id,a.project,a.agent),ensure_ascii=True))
+                print(json.dumps(profiles.inventory(a.id,a.project,a.agent,query=a.query,status=a.status),ensure_ascii=True))
+            elif a.action=="mcp-show":
+                print(json.dumps(profiles.show(a.id,a.project,a.agent,a.connection),ensure_ascii=True))
+            elif a.action=="mcp-update":
+                profiles.update(a.id,a.project,a.agent,a.revision,a.connection,label=a.label,endpoint=a.endpoint,purpose=a.purpose)
+            elif a.action in ("mcp-disable","mcp-restore"):
+                profiles.set_disabled(a.id,a.project,a.agent,a.revision,a.connection,disabled=a.action=="mcp-disable")
             elif a.action=="mcp-add-catalog":
                 entry=library_entry(a.catalog_id)
                 print(profiles.add(a.id,a.project,a.agent,a.revision,label=a.label or entry["name"],
