@@ -6,6 +6,7 @@ import uuid
 from .projects import ProjectStore, MAX_CONTEXT_ITEMS
 from .history import HistoryError, HistoryStore
 from .project_sources import ProjectSources
+from .project_models import ProjectModels
 from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES, MAX_CONTEXT_TURNS
 
 MAX_CHATS = 16
@@ -159,7 +160,7 @@ class ProjectChats(ProjectStore):
             ).fetchall()
             return self.history._encode_chat_copy(rows, chosen)
 
-    def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,sources=(),requested_model,model_alias):
+    def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,sources=(),requested_model,model_alias,project_model=False):
         account,project=self._scope(account,project)
         chat=self.history._id(chat)
         self._revision(project_revision)
@@ -185,7 +186,11 @@ class ProjectChats(ProjectStore):
         model=HistoryStore._provenance(requested_model,model_alias)
         if model is None:
             raise HistoryError("Requested model required")
+        if type(project_model) is not bool or (project_model and model_alias != "project-default"):
+            raise HistoryError("Invalid project model provenance")
         provenance={"project_revision":project_revision,"item_ids":chosen,"instructions_included":include_instructions,**model}
+        if project_model:
+            provenance["model_scope"] = "project"
         if source_refs:
             provenance["source_refs"]=source_refs
         meta=json.dumps(provenance,ensure_ascii=True,separators=(",",":"))
@@ -199,6 +204,10 @@ class ProjectChats(ProjectStore):
                 raise HistoryError("Project changed; no turn saved")
             if self._chat_revision(db,account,project,chat)!=chat_revision:
                 raise HistoryError("Project conversation changed; no turn saved")
+            if project_model:
+                ProjectModels._model_table(db)
+                if ProjectModels._settings(db,account,project)["model"] != requested_model:
+                    raise HistoryError("Project model changed; no turn saved")
             if chat_revision>=MAX_TURNS:
                 raise HistoryError("Project conversation turn capacity reached")
             if include_instructions and not self._instructions(db,account,project):

@@ -88,3 +88,5 @@ Projects support revision-checked instructions and explicitly selected context f
 Dedicated project conversations now support explicit saved complete and streaming turns, bounded project-only resume, and selected context metadata. See docs/PROJECTS.md.
 
 Find saved project turns with `project-chat-search`, review only selected text with `project-chat-turn-show`, and export explicitly selected turns using `project-chat-share-copy`. Search returns references only. Review the output before sharing; no recipient is contacted. See [project conversation copies](docs/PROJECTS.md#selected-project-conversation-copies).
+
+Configure a project-specific model with `project-model-set`; inspect or clear it with `project-model-show` and `project-model-clear`. See [independent project model preference](docs/PROJECTS.md#independent-project-model-preference).

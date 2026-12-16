@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added independent revision-checked project model preferences with explicit streaming declarations and saved-turn model scope.
 - Added revision-checked selected-turn copies from project chats using the existing portable chat-copy format.
 - Clean-slate product documentation, local-only CLI gateway and selectively imported dense-vector codec.
 - Synthetic and retained upstream tests; no live inference, release or production deployment.

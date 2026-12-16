@@ -103,3 +103,29 @@ Supports existing unsaved or project-chat saved requests, complete and streaming
 Use project-chat-search to find turn references, then project-chat-turn-show to review selected text at the returned revisions. Alternatively, project-chat-show displays the full conversation and project-show displays the workspace revision. Recheck both revisions before exporting. Run project-chat-share-copy --project ID --project-conversation CHAT --revision N --conversation-revision N --turn N with the same account CLI and an explicit profile. Repeat --turn for up to 20 distinct complete turns. Both reviewed revisions must still match. Output on standard output uses the existing version-1 chat-copy format, with the selected turns in original order and no project/chat/profile identifiers, model or source provenance, instructions, or attached content copied separately. Export does not contact a model or send anything to a recipient.
 
 Inspect the output before moving it: selected messages can themselves contain sensitive or source-derived text. The existing history-import-copy command creates a new independent personal conversation only when explicitly invoked; it does not link back to the source project. No recipient grants, expiry, revocation, authenticated sharing or production recovery are provided. The existing portable text and output byte limits apply.
+
+## Independent project model preference
+
+Each workspace can store its own requested model ID and explicit streaming
+declaration, independently of other workspaces and the general profile catalog.
+Use the existing accounts CLI with the explicit local profile and private state
+directory:
+
+- project-model-show --project ID
+- project-model-set --project ID --revision N --model MODEL [--streaming]
+- project-model-clear --project ID --revision N
+
+Set and clear advance the workspace revision atomically. A configured preference
+is selected on project-context chat, including unsaved requests with no selected
+references. No profile alias override or streaming without a declaration is
+accepted for that configured workspace. Unconfigured workspaces retain their
+legacy explicit account-model behavior for compatibility; show returns null
+rather than silently copying general preferences into their settings.
+
+The selected model and reviewed workspace revision are checked before transport.
+Saved project turns record the requested model, project-default alias and
+model_scope=project; a concurrent settings change prevents saving the turn.
+This is not remote cancellation: text already sent to the existing loopback
+provider cannot be recalled. No new endpoint, credential, provider discovery,
+model downloads, actual streaming qualification or authenticated isolation.
+The additive preference table should be preserved during rollback.
