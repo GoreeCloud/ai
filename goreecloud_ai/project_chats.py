@@ -81,6 +81,48 @@ class ProjectChats(ProjectStore):
             "FOREIGN KEY(account,project,parent) REFERENCES project_chats(account,project,id))"
         )
 
+    def _check_fork(self, db, account, project, project_revision, chat,
+                    chat_revision, through, extra_bytes=0):
+        if self._require(db, account, project)[1] != project_revision:
+            raise HistoryError("Project changed; review current revision")
+        if self._chat_revision(db, account, project, chat) != chat_revision:
+            raise HistoryError("Project conversation changed; review current revision")
+        if db.execute(
+            "SELECT COUNT(*) FROM project_chats WHERE account=? AND project=?",
+            (account, project),
+        ).fetchone()[0] >= MAX_CHATS:
+            raise HistoryError("Project conversation capacity reached")
+        rows = db.execute(
+            "SELECT seq, length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))"
+            "+length(CAST(provenance AS BLOB)) FROM project_chat_turns "
+            "WHERE account=? AND project=? AND chat=? AND seq<=? ORDER BY seq",
+            (account, project, chat, through),
+        ).fetchall()
+        if [row[0] for row in rows] != list(range(1, through + 1)):
+            raise HistoryError("Project conversation prefix unavailable")
+        total = db.execute(
+            "SELECT COALESCE(SUM(length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))"
+            "+length(CAST(provenance AS BLOB))),0) FROM project_chat_turns "
+            "WHERE account=? AND project=?",
+            (account, project),
+        ).fetchone()[0]
+        if total + sum(row[1] for row in rows) + extra_bytes > MAX_CHAT_BYTES:
+            raise HistoryError("Project conversation byte capacity reached")
+
+    def _write_fork(self, db, account, project, project_revision, chat,
+                    chat_revision, through, child):
+        self._advance(db, account, project, project_revision)
+        db.execute("INSERT INTO project_chats VALUES(?,?,?,?)",
+                   (account, project, child, through))
+        db.execute(
+            "INSERT INTO project_chat_turns(account,project,chat,seq,prompt,answer,provenance) "
+            "SELECT account,project,?,seq,prompt,answer,provenance FROM project_chat_turns "
+            "WHERE account=? AND project=? AND chat=? AND seq<=?",
+            (child, account, project, chat, through),
+        )
+        db.execute("INSERT INTO project_chat_branches VALUES(?,?,?,?,?,?)",
+                   (account, project, child, chat, chat_revision, through))
+
     def fork_chat(self, account, project, project_revision, chat, chat_revision, through):
         """Copy a reviewed complete prefix into a new chat in the same workspace."""
         account, project = self._scope(account, project)
@@ -94,42 +136,93 @@ class ProjectChats(ProjectStore):
             db.execute("BEGIN IMMEDIATE")
             self._table(db)
             self._branch_table(db)
-            if self._require(db, account, project)[1] != project_revision:
-                raise HistoryError("Project changed; review current revision")
-            if self._chat_revision(db, account, project, chat) != chat_revision:
-                raise HistoryError("Project conversation changed; review current revision")
-            if db.execute(
-                "SELECT COUNT(*) FROM project_chats WHERE account=? AND project=?",
-                (account, project),
-            ).fetchone()[0] >= MAX_CHATS:
-                raise HistoryError("Project conversation capacity reached")
+            self._check_fork(db, account, project, project_revision, chat, chat_revision, through)
+            self._write_fork(db, account, project, project_revision, chat, chat_revision, through, child)
+        return child
+
+    def _regeneration_snapshot(self, db, account, project, project_revision,
+                               chat, chat_revision, sequence, resume):
+        """Read the exact prompt and optional earlier suffix; never reuse old references."""
+        self._check_fork(db, account, project, project_revision, chat,
+                         chat_revision, sequence - 1)
+        row = db.execute(
+            "SELECT prompt FROM project_chat_turns WHERE account=? AND project=? AND chat=? AND seq=?",
+            (account, project, chat, sequence),
+        ).fetchone()
+        if row is None:
+            raise HistoryError("Selected project conversation turn unavailable")
+        prompt = row[0]
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
+            raise HistoryError("Invalid project regeneration prompt")
+        turns = []
+        if resume:
             rows = db.execute(
-                "SELECT seq, length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))"
-                "+length(CAST(provenance AS BLOB)) FROM project_chat_turns "
-                "WHERE account=? AND project=? AND chat=? AND seq<=? ORDER BY seq",
-                (account, project, chat, through),
+                "SELECT prompt,answer FROM project_chat_turns WHERE account=? AND project=? AND chat=? "
+                "AND seq<? ORDER BY seq DESC LIMIT ?",
+                (account, project, chat, sequence, MAX_CONTEXT_TURNS),
             ).fetchall()
-            if [row[0] for row in rows] != list(range(1, through + 1)):
-                raise HistoryError("Project conversation prefix unavailable")
-            total = db.execute(
-                "SELECT COALESCE(SUM(length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))"
-                "+length(CAST(provenance AS BLOB))),0) FROM project_chat_turns "
-                "WHERE account=? AND project=?",
-                (account, project),
-            ).fetchone()[0]
-            if total + sum(row[1] for row in rows) > MAX_CHAT_BYTES:
-                raise HistoryError("Project conversation byte capacity reached")
-            self._advance(db, account, project, project_revision)
-            db.execute("INSERT INTO project_chats VALUES(?,?,?,?)",
-                       (account, project, child, through))
-            db.execute(
-                "INSERT INTO project_chat_turns(account,project,chat,seq,prompt,answer,provenance) "
-                "SELECT account,project,?,seq,prompt,answer,provenance FROM project_chat_turns "
-                "WHERE account=? AND project=? AND chat=? AND seq<=?",
-                (child, account, project, chat, through),
-            )
-            db.execute("INSERT INTO project_chat_branches VALUES(?,?,?,?,?,?)",
-                       (account, project, child, chat, chat_revision, through))
+            turns = list(reversed(rows))
+        preference = ProjectModels._settings(db, account, project)
+        return prompt, turns, preference["model"]
+
+    def regenerate_chat(self, account, project, project_revision, chat, chat_revision,
+                        sequence, *, resume=False, env):
+        """Create a completed replacement branch, or no branch on failure."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        self._revision(project_revision)
+        self._revision(chat_revision)
+        if type(sequence) is not int or not 1 <= sequence <= min(chat_revision, MAX_TURNS):
+            raise HistoryError("Invalid project regeneration turn")
+        if type(resume) is not bool:
+            raise HistoryError("Invalid project regeneration context option")
+        profile = self.history.accounts.get(account)
+        with self.history._db() as db:
+            self._table(db)
+            ProjectModels._model_table(db)
+            db.execute("BEGIN")
+            prompt, turns, preference = self._regeneration_snapshot(
+                db, account, project, project_revision, chat, chat_revision, sequence, resume)
+            model = profile.model if preference is None else preference
+            alias = "default" if preference is None else "project-default"
+            provenance = {
+                "project_revision": project_revision, "item_ids": [], "instructions_included": False,
+                **HistoryStore._provenance(model, alias),
+                "regenerated_from": {"conversation": chat, "conversation_revision": chat_revision,
+                                     "sequence": sequence},
+                "history_requested": resume,
+            }
+            if preference is not None:
+                provenance["model_scope"] = "project"
+            meta = json.dumps(provenance, ensure_ascii=True, separators=(",", ":"))
+            self._check_fork(db, account, project, project_revision, chat,
+                             chat_revision, sequence - 1,
+                             extra_bytes=len(prompt.encode("utf-8")) + len(meta.encode("utf-8")))
+        # No transaction is held across inference. The existing transport owns
+        # context bounds, model validation, timeouts and loopback admission.
+        gateway = profile.gateway(env)
+        answer = gateway.chat_with_history(model, prompt, turns) if resume else gateway.chat(model, prompt)
+        if not isinstance(answer, str) or len(answer.encode("utf-8")) > MAX_RESPONSE_BYTES:
+            raise HistoryError("Invalid project regeneration response")
+        size = sum(len(value.encode("utf-8")) for value in (prompt, answer, meta))
+        child = uuid.uuid4().hex
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._table(db)
+            self._branch_table(db)
+            ProjectModels._model_table(db)
+            current = self._regeneration_snapshot(
+                db, account, project, project_revision, chat, chat_revision, sequence, resume)
+            if current != (prompt, turns, preference) or self.history.accounts.get(account) != profile:
+                raise HistoryError("Project regeneration selection changed; no branch saved")
+            self._check_fork(db, account, project, project_revision, chat,
+                             chat_revision, sequence - 1, extra_bytes=size)
+            self._write_fork(db, account, project, project_revision, chat,
+                             chat_revision, sequence - 1, child)
+            db.execute("UPDATE project_chats SET revision=? WHERE account=? AND project=? AND id=?",
+                       (sequence, account, project, child))
+            db.execute("INSERT INTO project_chat_turns VALUES(?,?,?,?,?,?,?)",
+                       (account, project, child, sequence, prompt, answer, meta))
         return child
 
     def chat_lineage(self, account, project, chat):

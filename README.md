@@ -92,3 +92,5 @@ Find saved project turns with `project-chat-search`, review only selected text w
 Configure a project-specific model with `project-model-set`; inspect or clear it with `project-model-show` and `project-model-clear`. See [independent project model preference](docs/PROJECTS.md#independent-project-model-preference).
 
 Fork a reviewed project conversation prefix with `project-chat-fork` and inspect its direct-parent metadata with `project-chat-lineage`. See [project conversation branching](docs/PROJECTS.md#project-conversation-branching).
+
+Regenerate a reviewed project response into an independent branch with `project-chat-regenerate`; explicit send confirmation is required. See [project response regeneration](docs/PROJECTS.md#project-response-regeneration).

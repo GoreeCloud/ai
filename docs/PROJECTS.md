@@ -156,3 +156,10 @@ No model request, implicit source access, cross-project copy, automatic replay,
 in-place regeneration or authenticated collaboration. Explicit continuation
 uses the existing project chat commands with the child ID and fresh workspace
 revision. Preserve the additive lineage table during source rollback.
+
+
+## Project response regeneration
+
+Use project-chat-regenerate --project ID --project-conversation PARENT --revision N --conversation-revision N --turn N --confirm-send with the existing explicit profile and private state directory. Review the selected prompt and model first. Add --resume only to authorize sending earlier saved turns (the existing gateway limits apply: at most eight complete turns and 32 KiB of combined text). No old selected answer, later turns, automatically reattached source documents, instructions, personal memory, or other workspaces are sent. Earlier transcript text may itself contain sensitive source-derived material.
+
+The current configured project model is used; an unconfigured project uses the account default. This complete-response-only operation creates an independent branch containing the preceding complete prefix and a new response to the saved user prompt, with explicit regenerated-from and requested-history provenance. It returns only the new conversation ID. The original is unchanged. Both revisions and capacity are checked before transport and again before the atomic branch-and-turn write. An inference failure or stale revision creates no branch. Text already transmitted to the existing numeric loopback provider cannot be recalled. No external fallback, streaming regeneration, automatic reference replay, authenticated isolation or qualified provider is claimed.

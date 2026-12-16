@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added non-destructive project response regeneration with explicit send confirmation, bounded optional history and atomic replacement branch creation.
 - Added atomic same-workspace conversation branching with preserved historical provenance and direct-parent lineage.
 - Added independent revision-checked project model preferences with explicit streaming declarations and saved-turn model scope.
 - Added revision-checked selected-turn copies from project chats using the existing portable chat-copy format.
