@@ -155,6 +155,13 @@ editing and undo, shows the old/new replacement text on Review changes,
 and saves only the exact reviewed draft as a new source revision. Toggle
 word wrapping and monospace display and see the cursor's Tk line/column;
 horizontal scrolling is available. These view settings never change text.
+A live read-only status reports saved/unsaved/read-only state, whitespace-separated
+word count, Unicode code points, LF-delimited logical lines (including the
+final empty line), and UTF-8 bytes against the existing 16 KiB limit.
+Oversized or invalid drafts display a warning without truncating or changing
+the text. Counts are not linguistic segmentation or grapheme counts.
+The status updates after editing, undo, saving and restoring; it does not
+replace the exact review and save validation.
 Find in document searches the current draft or read-only text literally,
 with optional match case, next/previous wraparound and up to 256 highlighted
 non-overlapping matches (more are labelled). Replace all in draft uses the
