@@ -292,3 +292,90 @@ def test_widget_python_annotations_do_not_modify_text(store,root):
     assert not editor.text.tag_ranges("syntax_keyword")
     assert editor.body() == body
     assert documents.inventory("alpha",project)["revision"] == 2
+
+
+def test_widget_line_navigation_and_gutter(store,root):
+    accounts,project,documents,_ = store
+    body = "\n".join(f"Line {i}" for i in range(1,101))
+    source = documents.import_document("alpha",project,1,filename="numbered.txt",raw=body.encode())
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,2,source))
+    root.deiconify()
+    root.geometry("850x650")
+    root.update()
+    editor.line_query.set("50")
+    editor.goto_button.invoke()
+    root.update()
+    assert editor.text.index("insert") == "50.0"
+    editor.gutter.draw()
+    labels = [editor.gutter.canvas.itemcget(i,"text") for i in editor.gutter.canvas.find_all()]
+    assert "50" in labels
+    editor.line_query.set("101")
+    editor.goto_button.invoke()
+    assert editor.text.index("insert") == "50.0"
+    assert "1 to 100" in editor.find_status.get()
+    editor.line_numbers.set(False)
+    editor.update_view()
+    root.update()
+    assert not editor.gutter.canvas.winfo_ismapped()
+    assert editor.body() == body
+    assert documents.inventory("alpha",project)["revision"] == 2
+
+
+def test_widget_markdown_preview_is_passive(store,root):
+    accounts,project,documents,_ = store
+    body = "# Heading\n<img src='https://example.invalid/x'>\n[link](https://example.invalid)"
+    source = documents.import_document("alpha",project,1,filename="readme.md",raw=body.encode())
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,2,source))
+    editor.text.insert("end-1c","\nDraft")
+    before = editor.body()
+    dialog = editor.show_markdown()
+    preview = dialog.preview_text
+    assert preview.get("1.0","end-1c") == before[2:]
+    assert str(preview.cget("state")) == "disabled"
+    assert preview.tag_ranges("heading1")
+    assert editor.body() == before
+    assert editor.session.plan is None
+    assert documents.inventory("alpha",project)["revision"] == 2
+    dialog.destroy()
+
+
+def test_widget_wrapped_lines_numbered_once(store,root):
+    accounts,project,documents,_ = store
+    body = "word "*100+"\nsecond\nthird"
+    source = documents.import_document("alpha",project,1,filename="wrap.txt",raw=body.encode())
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,2,source))
+    root.deiconify()
+    root.geometry("680x850")
+    root.update()
+    editor.gutter.draw()
+    labels = [editor.gutter.canvas.itemcget(i,"text") for i in editor.gutter.canvas.find_all()]
+    assert labels.count("1") == 1
+    assert "2" in labels
+    assert editor.text.dlineinfo("2.0")[1] > editor.text.dlineinfo("1.0")[1]
+    editor.line_query.set("2")
+    editor.goto_button.invoke()
+    root.update()
+    assert editor.text.index("insert") == "2.0"
+    assert editor.body() == body
+
+
+def test_markdown_close_restores_modal_editor_and_review(store,root):
+    import tkinter as tk
+    accounts,project,documents,source = store
+    root.deiconify()
+    window = tk.Toplevel(root)
+    editor = DocumentEditor(window,DocumentSession(accounts,"alpha",project,1,source))
+    window.grab_set()
+    editor.text.insert("end-1c","Draft")
+    editor.review_button.invoke()
+    plan = editor.session.plan
+    assert plan is not None
+    dialog = editor.show_markdown()
+    assert dialog.grab_current() == dialog
+    close = next(child for child in dialog.winfo_children()
+                 if child.winfo_class()=="TButton" and child.cget("text")=="Close")
+    close.invoke()
+    assert window.grab_current() == window
+    assert editor.session.plan == plan
+    assert editor.session.proposed == editor.body()
+    window.destroy()
