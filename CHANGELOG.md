@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add independent native project model switching and explicit profile-default restoration in the desktop composer.
 - Add cooperative desktop request stopping with a serialized save boundary and explicit draft-preserving target refresh.
 - Add explicitly confirmed desktop response streaming with provisional preview and completion-gated turn persistence.
 - Add opt-in reviewed desktop conversation history with exact bounded replay and saved sequence provenance.

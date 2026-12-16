@@ -27,6 +27,19 @@ class SendPlan:
     streaming: bool = False
 
 
+@dataclass(frozen=True)
+class ModelPreference:
+    profile: Account
+    project: str
+    revision: int
+    model: str | None
+    streaming_declared: bool | None
+
+    @property
+    def effective_model(self):
+        return self.model if self.model is not None else self.profile.model
+
+
 class RequestStopped(HistoryError):
     """The local request was stopped before entering its save phase."""
 
@@ -70,6 +83,33 @@ class ConversationComposer:
         self.chats = ProjectChats(accounts)
         self.models = ProjectModels(accounts)
 
+    def model_preference(self, revision):
+        self.chats._revision(revision)
+        profile = self.accounts.get(self.account)
+        preference = self.models.settings(self.account,self.project,revision)
+        return ModelPreference(profile,self.project,revision,preference["model"],preference["streaming_declared"])
+
+    def change_preference(self, reviewed, model, streaming, *, confirmed=False):
+        if (confirmed is not True or not isinstance(reviewed,ModelPreference)
+                or reviewed.project != self.project):
+            raise HistoryError("Confirm the reviewed project model change")
+        if type(streaming) is not bool:
+            raise HistoryError("Invalid streaming declaration")
+        if model is None:
+            if streaming:
+                raise HistoryError("Clear the streaming declaration when restoring the profile default")
+        else:
+            HistoryStore._provenance(model,"project-default")
+        if self.model_preference(reviewed.revision) != reviewed:
+            raise HistoryError("Model preference changed; refresh and review again")
+        if (model,streaming if model is not None else None) == (reviewed.model,reviewed.streaming_declared):
+            return False
+        if model is None:
+            self.models.clear_model(self.account,self.project,reviewed.revision)
+        else:
+            self.models.set_model(self.account,self.project,reviewed.revision,model,streaming=streaming)
+        return True
+
     def prepare(self, chat, project_revision, chat_revision, prompt, *, history_count=0, streaming=False):
         self.chats._revision(project_revision)
         self.chats._revision(chat_revision)
@@ -82,7 +122,6 @@ class ConversationComposer:
             raise HistoryError("Invalid prompt encoding") from None
         if type(history_count) is not int or not 0 <= history_count <= min(chat_revision, MAX_CONTEXT_TURNS):
             raise HistoryError("Invalid conversation history selection")
-        profile = self.accounts.get(self.account)
         snapshot = self.chats.browse_snapshot(self.account,self.project)
         if snapshot["revision"] != project_revision:
             raise HistoryError("Project changed; refresh before reviewing")
@@ -91,13 +130,14 @@ class ConversationComposer:
             raise HistoryError("Conversation changed; refresh before reviewing")
         if chat_revision >= MAX_TURNS:
             raise HistoryError("Project conversation turn capacity reached")
-        preference = self.models.settings(self.account,self.project,project_revision)
+        preference = self.model_preference(project_revision)
+        profile = preference.profile
         if type(streaming) is not bool:
             raise HistoryError("Invalid streaming selection")
-        if streaming and preference["model"] is not None and not preference["streaming_declared"]:
+        if streaming and preference.model is not None and not preference.streaming_declared:
             raise HistoryError("Configured project model has no streaming declaration")
-        model = preference["model"] if preference["model"] is not None else profile.model
-        alias = "project-default" if preference["model"] is not None else "default"
+        model = preference.effective_model
+        alias = "project-default" if preference.model is not None else "default"
         HistoryStore._provenance(model,alias)
         context = []
         remaining = MAX_PROMPT_BYTES - len(prompt.encode("utf-8"))
@@ -199,6 +239,7 @@ class ComposerDialog:
         self.service,self.chat = service,chat
         self.project_revision,self.chat_revision = project_revision,chat_revision
         self.on_close = on_close
+        self.model_snapshot = service.model_preference(project_revision)
         self.busy = False
         self.control = None
         self.results = Queue(maxsize=1)
@@ -207,14 +248,31 @@ class ComposerDialog:
         self.root = root = tk.Toplevel(parent)
         root.title("Compose project message")
         root.transient(parent)
-        root.minsize(600,560)
+        root.minsize(660,620)
         root.columnconfigure(0,weight=1)
-        root.rowconfigure(2,weight=1)
-        root.rowconfigure(4,weight=1)
+        root.rowconfigure(3,weight=1)
+        root.rowconfigure(5,weight=1)
         self.scope_label = ttk.Label(root,text=self.scope_text(),wraplength=500)
         self.scope_label.grid(row=0,column=0,sticky="w",padx=12,pady=8)
+        model_frame = ttk.Frame(root)
+        model_frame.grid(row=1,column=0,sticky="ew",padx=12,pady=4)
+        model_frame.columnconfigure(1,weight=1)
+        ttk.Label(model_frame,text="Project model ID").grid(row=0,column=0,sticky="w")
+        self.model_id = tk.StringVar()
+        self.model_entry = ttk.Entry(model_frame,textvariable=self.model_id)
+        self.model_entry.grid(row=0,column=1,sticky="ew",padx=8)
+        self.model_apply = ttk.Button(model_frame,text="Apply model",command=self.apply_model)
+        self.model_apply.grid(row=0,column=2,sticky="e")
+        self.model_declaration = tk.BooleanVar()
+        self.model_check = ttk.Checkbutton(model_frame,text="Declare streaming support",variable=self.model_declaration)
+        self.model_check.grid(row=1,column=0,columnspan=2,sticky="w")
+        self.model_clear = ttk.Button(model_frame,text="Use profile default",command=self.clear_model)
+        self.model_clear.grid(row=1,column=2,sticky="e")
+        self.model_label = ttk.Label(model_frame,wraplength=600)
+        self.model_label.grid(row=2,column=0,columnspan=3,sticky="w")
+        self._show_model(self.model_snapshot)
         options = ttk.Frame(root)
-        options.grid(row=1,column=0,sticky="ew",padx=12)
+        options.grid(row=2,column=0,sticky="ew",padx=12)
         ttk.Label(options,text="Recent complete turns to include:").pack(side="left")
         self.history_count = tk.StringVar(value="0")
         self.history_choice = ttk.Combobox(options,textvariable=self.history_count,
@@ -225,14 +283,14 @@ class ComposerDialog:
         self.streaming = tk.BooleanVar(value=False)
         self.stream_choice = ttk.Checkbutton(options,text="Stream",variable=self.streaming)
         self.stream_choice.pack(side="left",padx=8)
-        self.text = DocumentEditor._text_area(root,2,undo=True)
-        ttk.Label(root,text="Response preview (provisional until saved)").grid(row=3,column=0,sticky="w",padx=12)
-        self.preview = DocumentEditor._text_area(root,4)
+        self.text = DocumentEditor._text_area(root,3,undo=True)
+        ttk.Label(root,text="Response preview (provisional until saved)").grid(row=4,column=0,sticky="w",padx=12)
+        self.preview = DocumentEditor._text_area(root,5)
         self.preview.configure(state="disabled")
         self.status = tk.StringVar(value="Review the model and destination before sending.")
-        ttk.Label(root,textvariable=self.status,wraplength=500).grid(row=5,column=0,sticky="ew",padx=12)
+        ttk.Label(root,textvariable=self.status,wraplength=500).grid(row=6,column=0,sticky="ew",padx=12)
         actions = ttk.Frame(root)
-        actions.grid(row=6,column=0,sticky="w",padx=12,pady=8)
+        actions.grid(row=7,column=0,sticky="w",padx=12,pady=8)
         self.send_button = ttk.Button(actions,text="Review and send",command=self.send)
         self.send_button.pack(side="left")
         self.stop_button = ttk.Button(actions,text="Stop request",command=self.stop,state="disabled")
@@ -265,6 +323,77 @@ class ComposerDialog:
         else:
             self.status.set("Request has entered save or finished; awaiting result.")
 
+    def _show_model(self, preference):
+        self.model_id.set(preference.model or "")
+        self.model_declaration.set(preference.streaming_declared is True)
+        scope = "project" if preference.model is not None else "profile default"
+        self.model_label.configure(text=f"Current: {preference.effective_model} ({scope}). Declaration is not provider qualification.")
+
+    def _model_draft(self):
+        return self.model_id.get(), self.model_declaration.get()
+
+    def _model_controls(self, state):
+        for widget in (self.model_entry,self.model_apply,self.model_clear,self.model_check):
+            widget.configure(state=state)
+
+    def apply_model(self):
+        model,streaming = self._model_draft()
+        if not model:
+            self.status.set("Enter a project model ID or choose Use profile default.")
+            return
+        self._change_model(model,streaming)
+
+    def clear_model(self):
+        self._change_model(None,False)
+
+    def _change_model(self, model, streaming):
+        from tkinter import messagebox
+        if self.busy:
+            return
+        reviewed = self.model_snapshot
+        if reviewed is None:
+            self.status.set("Refresh target before changing the model.")
+            return
+        selected = self._model_draft()
+        self.busy = True
+        self._model_controls("disabled")
+        self.send_button.configure(state="disabled")
+        self.refresh_button.configure(state="disabled")
+        changed = False
+        try:
+            if model is not None:
+                HistoryStore._provenance(model,"project-default")
+            target = model if model is not None else reviewed.profile.model
+            scope = "project model" if model is not None else "profile default"
+            question = (f"Change this project's model at revision {reviewed.revision} from "
+                        f"{reviewed.effective_model} to {target} ({scope})? "
+                        f"Streaming declaration: {'yes' if streaming else 'no'}. "
+                        "No model request will be sent. Other projects and profile settings are unchanged.")
+            if not messagebox.askyesno("Confirm project model change",question,parent=self.root):
+                return
+            if self.model_snapshot is not reviewed or self._model_draft() != selected:
+                raise HistoryError("Model selection changed; review again")
+            changed = self.service.change_preference(reviewed,model,streaming,confirmed=True)
+            if not changed:
+                self._show_model(reviewed)
+                self.status.set("Project model unchanged.")
+        except (AccountError,HistoryError) as exc:
+            self.status.set(str(exc))
+        finally:
+            self.busy = False
+            self._model_controls("normal")
+            self.send_button.configure(state="normal")
+            self.refresh_button.configure(state="normal")
+        if changed:
+            # The setting was saved; do not repeat the write if readback fails.
+            self.model_snapshot = None
+            self.refresh_target()
+            if self.model_snapshot is not None:
+                self.streaming.set(False)
+                self.status.set("Project model updated. Draft retained; history and streaming reset. Review before sending.")
+            else:
+                self.status.set("Model change saved; refresh target to verify. Do not repeat the change.")
+
     def refresh_target(self):
         if self.busy:
             return
@@ -273,12 +402,18 @@ class ComposerDialog:
             item = next((item for item in snapshot["chats"] if item["id"] == self.chat),None)
             if item is None:
                 raise HistoryError("Conversation unavailable; close draft after copying it")
+            preference = self.service.model_preference(snapshot["revision"])
             self.project_revision,self.chat_revision = snapshot["revision"],item["revision"]
+            self.model_snapshot = preference
+            self._show_model(preference)
             self.history_count.set("0")
+            self.streaming.set(False)
             self.history_choice.configure(values=[str(n) for n in range(min(self.chat_revision,MAX_CONTEXT_TURNS)+1)])
             self.scope_label.configure(text=self.scope_text())
-            self.status.set("Target refreshed; draft retained. History selection reset. Review before sending.")
+            self.status.set("Target refreshed; draft retained. Model reloaded; history and streaming reset. Review before sending.")
         except (AccountError,HistoryError) as exc:
+            self.model_snapshot = None
+            self.model_label.configure(text="Current model unverified; refresh target.")
             self.status.set(str(exc))
 
     def scope_text(self):
@@ -330,11 +465,22 @@ class ComposerDialog:
         self.busy = True
         self.send_button.configure(state="disabled")
         self.refresh_button.configure(state="disabled")
+        self._model_controls("disabled")
         launched = False
         try:
+            preference = self.model_snapshot
+            if preference is None:
+                raise HistoryError("Refresh target to verify model")
+            selected_model = self._model_draft()
+            if selected_model != (preference.model or "",preference.streaming_declared is True):
+                raise HistoryError("Apply or refresh the model setting before sending")
+            if self.service.model_preference(self.project_revision) != preference:
+                raise HistoryError("Model preference changed; refresh before sending")
             count = int(self.history_count.get())
             plan = self.service.prepare(self.chat,self.project_revision,self.chat_revision,self.draft(),
                                         history_count=count,streaming=self.streaming.get())
+            if plan.profile != preference.profile or plan.model != preference.effective_model:
+                raise HistoryError("Model changed; refresh before sending")
             context_bytes = sum(len(user.encode("utf-8"))+len(assistant.encode("utf-8"))
                                 for user,assistant in plan.context)
             detail = (f"Include complete turns {plan.chat_revision-count+1}–{plan.chat_revision} "
@@ -350,7 +496,8 @@ class ComposerDialog:
             if not approved:
                 return
             if (self.draft() != plan.prompt or self.history_count.get() != str(count)
-                    or self.streaming.get() != plan.streaming):
+                    or self.streaming.get() != plan.streaming
+                    or self.model_snapshot is not preference or self._model_draft() != selected_model):
                 raise HistoryError("Draft or context selection changed; review again")
             self.text.configure(state="disabled")
             self.history_choice.configure(state="disabled")
@@ -381,6 +528,7 @@ class ComposerDialog:
                 self.history_choice.configure(state="readonly")
                 self.stream_choice.configure(state="normal")
                 self.refresh_button.configure(state="normal")
+                self._model_controls("normal")
                 self.stop_button.configure(state="disabled")
                 self.control = None
 
@@ -406,6 +554,7 @@ class ComposerDialog:
         self.control = None
         self.stop_button.configure(state="disabled")
         self.refresh_button.configure(state="normal")
+        self._model_controls("normal")
         if error is not None:
             self.status.set(error+" Draft retained; any preview is unsaved.")
             self.text.configure(state="normal")

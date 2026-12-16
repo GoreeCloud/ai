@@ -117,6 +117,16 @@ with no automatic retry or fallback. The existing gateway bounds response
 bytes and events. No actual provider qualification, crash recovery or
 encryption implied.
 
+The composer displays the effective model and its project or profile scope.
+Enter a project model ID and streaming declaration, then explicitly confirm
+Apply model. Use profile default explicitly clears the project preference.
+These operations reuse the existing revision-checked preference store and
+send no model request. Unapplied edits block sending; refresh discards
+unapplied model settings, not the message draft. Applied changes refresh the
+target and reset history and streaming selection, then require a separate
+model-request confirmation. No general catalog override or provider discovery;
+a declaration is not evidence of actual streaming capability.
+
 ## Local project conversation search
 
 Use project-chat-search --project ID --revision N [--limit N] with an explicit profile and private state directory. Pipe a literal query (up to 256 UTF-8 bytes, with an optional final line ending) on standard input. It scans saved user and assistant text only within the selected project and returns conversation IDs, conversation revisions and turn numbers, in conversation-ID and turn order. Reports at most 16 matches and whether more exist. Matching uses Unicode casefold; percent and underscore are literal. No excerpts, source metadata, personal history, other workspaces, mutation or model calls.
