@@ -124,13 +124,17 @@ class DocumentWorkspace:
         self.types.grid(row=1,column=1,columnspan=3,sticky="ew")
         self.types.bind("<<ComboboxSelected>>",lambda event:self.populate())
         self.type_options = []
+        self.sort_column = "title"
+        self.sort_descending = False
+        self.column_labels = {"title": "Document", "format": "Source type",
+                              "bytes": "Text bytes"}
         frame = ttk.Frame(root)
         frame.grid(row=3,column=0,sticky="nsew",padx=12,pady=8)
         frame.columnconfigure(0,weight=1)
         frame.rowconfigure(0,weight=1)
         self.tree = ttk.Treeview(frame,columns=("title","format","bytes"),show="headings",selectmode="browse")
         for column,label,width in (("title","Document",230),("format","Source type",140),("bytes","Text bytes",90)):
-            self.tree.heading(column,text=label)
+            self.tree.heading(column,text=label,command=lambda key=column:self.sort_by(key))
             self.tree.column(column,width=width)
         scroll = ttk.Scrollbar(frame,orient="vertical",command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
@@ -157,17 +161,45 @@ class DocumentWorkspace:
         self.types.current(0)
         self.populate()
 
+    def sort_by(self, column):
+        """Sort only the visible, already reviewed result set."""
+        if column not in self.column_labels:
+            return
+        if self.sort_column == column:
+            self.sort_descending = not self.sort_descending
+        else:
+            self.sort_column, self.sort_descending = column, False
+        self._sort_rows()
+
+    def _sort_rows(self):
+        column = self.sort_column
+        def key(identifier):
+            value = self.tree.set(identifier,column)
+            primary = int(value) if column == "bytes" else value.casefold()
+            return primary, identifier
+        for index, identifier in enumerate(sorted(self.tree.get_children(),key=key,
+                                                   reverse=self.sort_descending)):
+            self.tree.move(identifier,"",index)
+        for name,label in self.column_labels.items():
+            suffix = (" ↓" if self.sort_descending else " ↑") if name == column else ""
+            self.tree.heading(name,text=label+suffix)
+
     def populate(self):
         selected = self.types.get() if self.types.current() > 0 else None
         self.type_options = sorted({s["provenance"] for s in self.session.sources})
         self.types.configure(values=["All source types"]+self.type_options)
         self.types.current(self.type_options.index(selected)+1 if selected in self.type_options else 0)
+        previous = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
         try:
             result = self.session.search(self.query.get(),
                 provenance=self.types.get() if self.types.current()>0 else None)
             for item in result["sources"]:
                 self.tree.insert("","end",iid=item["id"],values=(item["title"],item["provenance"],item["bytes"]))
+            self._sort_rows()
+            if len(previous) == 1 and self.tree.exists(previous[0]):
+                self.tree.selection_set(previous[0])
+                self.tree.see(previous[0])
             suffix = " · results truncated; narrow search" if result["truncated"] else ""
             self.status.set(f"{len(result['sources'])} of {len(self.session.sources)} retained sources"
                             f" · project revision {self.session.revision}"+suffix)

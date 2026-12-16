@@ -136,7 +136,12 @@ profile and project to browse retained project sources by title, type and
 size without entering source IDs. Search title, source type or retained body
 using revision-pinned literal search (up to 16 matches after source-type
 filtering; truncated results are labelled). Empty search filters the
-current metadata snapshot. Refresh explicitly; open the selected
+current metadata snapshot. Click Document, Source type or Text bytes to sort
+the visible results ascending or descending (numeric byte order, casefolded
+title/type, deterministic source-ID tie break). Sort never changes the
+backend result limit or fetches additional sources. The selected source ID
+is preserved when still visible after sorting, filtering or refresh;
+otherwise selection is cleared. Refresh explicitly; open the selected
 source in a modal editor. Closing it refreshes the list and preserves the
 editor's unsaved-close confirmation. Import file uses a native chooser,
 reads only one bounded regular file (no final symlink), and shows the
