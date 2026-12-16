@@ -135,8 +135,10 @@ New document creates a project-native .txt, .md or .markdown source from
 explicitly authored text. Review and confirm the filename and UTF-8 byte
 count; the visible draft must remain unchanged and the project revision
 must still match. Empty, invalid, oversized and path-like inputs are
-refused. A stale or rejected save preserves the unsaved text for copying;
-cancel explicitly discards it. The local-authored provenance distinguishes
+refused. A stale or rejected save preserves the unsaved text. Refresh project
+explicitly updates the captured revision without changing the draft; creation
+requires a new confirmation naming that revision. Refresh and creation are
+disabled during confirmation. Cancel explicitly discards the draft. The local-authored provenance distinguishes
 these documents from imported files. They support the same versioned edit,
 Markdown preview (where applicable) and text export, with no original
 upload bytes, filesystem write, provider request or automatic sharing.
