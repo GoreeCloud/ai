@@ -264,6 +264,7 @@ class DocumentWorkspace:
             self.create_dialog.lift()
             return
         revision = self.session.revision
+        busy = False
         dialog = self.create_dialog = tk.Toplevel(self.root)
         dialog.title("New project document")
         dialog.transient(self.root)
@@ -274,35 +275,60 @@ class DocumentWorkspace:
         self.new_filename = ttk.Entry(dialog)
         self.new_filename.grid(row=1,column=0,sticky="ew",padx=12)
         self.new_text = DocumentEditor._text_area(dialog,2,undo=True)
-        error = tk.StringVar(value="Enter text, then confirm creation. No file upload.")
+        error = tk.StringVar(value=f"Project revision {revision}. Enter text, then confirm creation.")
         ttk.Label(dialog,textvariable=error,wraplength=480).grid(
             row=3,column=0,sticky="ew",padx=12)
         def close():
             self.create_dialog = None
             dialog.destroy()
         def cancel():
+            if busy:
+                return
             if (self.new_filename.get() or self.new_text.get("1.0","end-1c")) and not messagebox.askyesno(
                     "Discard new document?","Discard this unsaved text?",parent=dialog):
                 return
             close()
         def snapshot():
             return self.new_filename.get(),self.new_text.get("1.0","end-1c")
+        def refresh_target():
+            nonlocal revision
+            if busy or self.create_dialog is not dialog:
+                return
+            try:
+                self.session.refresh()
+                revision = self.session.revision
+                self.populate()
+                error.set(f"Project revision {revision} refreshed. Draft preserved; review and create again.")
+            except (AccountError,HistoryError) as exc:
+                error.set(str(exc))
         def create():
+            nonlocal busy
+            if busy or self.create_dialog is not dialog:
+                return
+            busy = True
+            self.new_save_button.configure(state="disabled")
+            self.new_refresh_button.configure(state="disabled")
             selected = snapshot()
+            reviewed_revision = revision
             try:
                 _, raw = self.session.documents.validate_authored(*selected)
                 if not messagebox.askyesno("Create document?",
-                        f"Create {selected[0]} ({len(raw)} UTF-8 bytes) in this project?",
+                        f"Create {selected[0]} ({len(raw)} UTF-8 bytes) at project revision {reviewed_revision}?",
                         parent=dialog):
                     return
                 if self.create_dialog is not dialog:
                     return
-                if snapshot() != selected:
-                    raise HistoryError("Draft changed; review again")
-                identifier = self.session.create_document(*selected,revision=revision,confirmed=True)
+                if snapshot() != selected or revision != reviewed_revision:
+                    raise HistoryError("Draft or project revision changed; review again")
+                identifier = self.session.create_document(*selected,revision=reviewed_revision,confirmed=True)
             except (AccountError,HistoryError) as exc:
-                error.set(str(exc))
+                error.set(str(exc)+". Use Refresh project if the revision changed.")
                 return
+            finally:
+                busy = False
+                if self.create_dialog is dialog:
+                    self.new_save_button.configure(state="normal")
+                    self.new_refresh_button.configure(state="normal")
             close()
             try:
                 self.session.refresh()
@@ -315,6 +341,8 @@ class DocumentWorkspace:
         buttons.grid(row=4,column=0,sticky="ew",padx=12,pady=8)
         self.new_save_button = ttk.Button(buttons,text="Review and create",command=create)
         self.new_save_button.pack(side="left")
+        self.new_refresh_button = ttk.Button(buttons,text="Refresh project",command=refresh_target)
+        self.new_refresh_button.pack(side="left",padx=8)
         ttk.Button(buttons,text="Cancel",command=cancel).pack(side="left",padx=8)
         dialog.protocol("WM_DELETE_WINDOW",cancel)
         dialog.grab_set()

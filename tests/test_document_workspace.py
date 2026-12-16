@@ -355,3 +355,74 @@ def test_widget_new_document_confirm_cancel_and_stale(workspace,monkeypatch):
         assert len(workspace.documents.inventory(workspace.account,workspace.project)["sources"]) == 1
     finally:
         root.destroy()
+
+
+def test_widget_new_document_refresh_preserves_draft(workspace,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        view = DocumentWorkspace(root,workspace)
+        view.new_button.invoke()
+        view.new_filename.insert(0,"draft.md")
+        draft = "# Café\r\n😀"
+        view.new_text.insert("1.0",draft)
+        a,p = workspace.account,workspace.project
+        ProjectStore(workspace.accounts).rename(a,p,0,"Changed")
+        prompts = []
+        def confirm(title,message,**kwargs):
+            prompts.append(message)
+            return True
+        monkeypatch.setattr("tkinter.messagebox.askyesno",confirm)
+        view.new_save_button.invoke()
+        assert view.create_dialog is not None
+        assert not workspace.documents.inventory(a,p)["sources"]
+        view.new_refresh_button.invoke()
+        assert workspace.revision == 1
+        assert view.new_filename.get() == "draft.md"
+        assert view.new_text.get("1.0","end-1c") == draft
+        assert not workspace.documents.inventory(a,p)["sources"]
+        view.new_save_button.invoke()
+        assert view.create_dialog is None
+        assert "revision 1" in prompts[-1]
+        identifier = view.tree.selection()[0]
+        assert workspace.open(identifier).body == draft
+        assert workspace.revision == 2
+    finally:
+        root.destroy()
+
+
+def test_widget_new_document_revision_race_requires_new_confirmation(workspace,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        view = DocumentWorkspace(root,workspace)
+        view.new_button.invoke()
+        view.new_filename.insert(0,"draft.txt")
+        view.new_text.insert("1.0","exact text")
+        a,p = workspace.account,workspace.project
+        def race(*args,**kwargs):
+            ProjectStore(workspace.accounts).rename(a,p,0,"Changed")
+            view.new_refresh_button.invoke()
+            view.new_save_button.invoke()
+            return True
+        monkeypatch.setattr("tkinter.messagebox.askyesno",race)
+        view.new_save_button.invoke()
+        assert view.create_dialog is not None
+        assert view.new_text.get("1.0","end-1c") == "exact text"
+        assert not workspace.documents.inventory(a,p)["sources"]
+        view.new_refresh_button.invoke()
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+        view.new_save_button.invoke()
+        assert view.create_dialog is None
+        assert len(workspace.sources) == 1
+        assert workspace.revision == 2
+    finally:
+        root.destroy()
