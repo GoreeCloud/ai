@@ -69,7 +69,7 @@ class ProjectSources(ProjectStore):
             rows=db.execute("SELECT id,title,provenance,digest,length(CAST(body AS BLOB)) FROM ai_project_sources WHERE account=? AND project=? ORDER BY title,id",(account,project)).fetchall()
         return {"revision":revision,"sources":[{"id":i,"title":t,"provenance":p,"sha256":h,"bytes":n} for i,t,p,h,n in rows]}
 
-    def search(self,account,project,revision,query,*,limit=MAX_SOURCE_RESULTS):
+    def search(self,account,project,revision,query,*,limit=MAX_SOURCE_RESULTS,provenance=None):
         """Return metadata for literal matches in one reviewed project snapshot."""
         account,project=self._scope(account,project)
         self._revision(revision)
@@ -82,6 +82,8 @@ class ProjectSources(ProjectStore):
             raise HistoryError("Invalid source search query encoding") from None
         if type(limit) is not int or not 1<=limit<=MAX_SOURCE_RESULTS:
             raise HistoryError("Invalid source search result limit")
+        if provenance is not None:
+            self._name(provenance)
         needle=query.casefold()
         with self.history._db() as db:
             self._source_table(db)
@@ -94,15 +96,16 @@ class ProjectSources(ProjectStore):
                 raise HistoryError("Project source capacity exceeded")
             matches=[]
             total=0
-            for identifier,title,provenance,body,digest in rows:
+            for identifier,title,source_type,body,digest in rows:
                 raw=self._body(body)
                 total+=len(raw)
                 if total>MAX_SOURCE_TOTAL:
                     raise HistoryError("Project source capacity exceeded")
                 if hashlib.sha256(raw).hexdigest()!=digest:
                     raise HistoryError("Source content digest mismatch")
-                if needle in title.casefold() or needle in provenance.casefold() or needle in body.casefold():
-                    matches.append({"id":identifier,"title":title,"provenance":provenance,"sha256":digest,"bytes":len(raw)})
+                if ((provenance is None or source_type==provenance)
+                        and (needle in title.casefold() or needle in source_type.casefold() or needle in body.casefold())):
+                    matches.append({"id":identifier,"title":title,"provenance":source_type,"sha256":digest,"bytes":len(raw)})
             return {"revision":current,"sources":matches[:limit],"truncated":len(matches)>limit}
 
     @classmethod

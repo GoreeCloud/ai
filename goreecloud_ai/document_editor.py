@@ -60,6 +60,7 @@ class DocumentSession:
             raise HistoryError("Project changed; review current revision")
         self.source, self.revision = source, revision
         self.title = selected["title"]
+        self.provenance = selected["provenance"]
         self.body = selected["body"]
         self.editable = selected["provenance"] in {"local-file:"+s[1:] for s in TEXT_SUFFIXES}
         self.plan = None
@@ -142,14 +143,26 @@ class DocumentEditor:
         root.title("GoreeCloud AI | Document editor (development)")
         root.minsize(560, 420)
         root.columnconfigure(0, weight=1)
-        root.rowconfigure(2, weight=3)
-        root.rowconfigure(5, weight=2)
+        root.rowconfigure(3, weight=3)
+        root.rowconfigure(6, weight=2)
         self.title = ttk.Label(root, text=session.title, wraplength=520)
         self.title.grid(row=0, column=0, sticky="ew", padx=12, pady=(12,4))
         self.status = tk.StringVar(value="Editable text" if session.editable else "Read-only extracted text")
         ttk.Label(root, textvariable=self.status, wraplength=520).grid(
             row=1, column=0, sticky="ew", padx=12)
-        self.text = self._text_area(root, 2, undo=True)
+        viewing = ttk.Frame(root)
+        viewing.grid(row=2,column=0,sticky="ew",padx=12,pady=4)
+        self.wrap = tk.BooleanVar(value=True)
+        ttk.Checkbutton(viewing,text="Wrap lines",variable=self.wrap,
+                        command=self.update_view).pack(side="left")
+        self.monospace = tk.BooleanVar(value=session.provenance not in
+            {"local-file:txt","local-file:md","local-file:markdown","local-file:docx-text"}
+            and session.editable)
+        ttk.Checkbutton(viewing,text="Monospace",variable=self.monospace,
+                        command=self.update_view).pack(side="left",padx=8)
+        self.position = tk.StringVar()
+        ttk.Label(viewing,textvariable=self.position).pack(side="right")
+        self.text = self._text_area(root, 3, undo=True)
         self.text.insert("1.0", session.body)
         self.text.edit_reset()
         if self.body() != session.body:
@@ -157,7 +170,7 @@ class DocumentEditor:
         if not session.editable:
             self.text.configure(state="disabled")
         actions = ttk.Frame(root)
-        actions.grid(row=3, column=0, sticky="ew", padx=12, pady=8)
+        actions.grid(row=4, column=0, sticky="ew", padx=12, pady=8)
         self.review_button = ttk.Button(actions, text="Review changes", command=self.review)
         self.review_button.pack(side="left", padx=(0,8))
         self.save_button = ttk.Button(actions, text="Save new version", command=self.save, state="disabled")
@@ -171,7 +184,7 @@ class DocumentEditor:
         if not session.editable:
             self.review_button.configure(state="disabled")
         history_actions = ttk.Frame(root)
-        history_actions.grid(row=4, column=0, sticky="ew", padx=12, pady=4)
+        history_actions.grid(row=5, column=0, sticky="ew", padx=12, pady=4)
         history_actions.columnconfigure(1, weight=1)
         self.history_button = ttk.Button(history_actions, text="Version history", command=self.load_history)
         self.history_button.grid(row=0, column=0, padx=(0,8))
@@ -182,9 +195,12 @@ class DocumentEditor:
                                          state="disabled")
         self.restore_button.grid(row=0, column=2, padx=(8,0))
         self.ancestors = []
-        self.preview = self._text_area(root, 5)
+        self.preview = self._text_area(root, 6)
         self._show_preview("Review changes before saving. Original versions are preserved.")
         root.protocol("WM_DELETE_WINDOW", self.close)
+        self.text.bind("<KeyRelease>",self.update_position,add="+")
+        self.text.bind("<ButtonRelease-1>",self.update_position,add="+")
+        self.update_view()
         self.text.focus_set()
 
     @staticmethod
@@ -200,7 +216,20 @@ class DocumentEditor:
         text.configure(yscrollcommand=scroll.set)
         text.grid(row=0, column=0, sticky="nsew")
         scroll.grid(row=0, column=1, sticky="ns")
+        horizontal = ttk.Scrollbar(frame,orient="horizontal",command=text.xview)
+        text.configure(xscrollcommand=horizontal.set)
+        horizontal.grid(row=1,column=0,sticky="ew")
         return text
+
+    def update_view(self):
+        for widget in (self.text,self.preview):
+            widget.configure(wrap="word" if self.wrap.get() else "none",
+                             font="TkFixedFont" if self.monospace.get() else "TkDefaultFont")
+        self.update_position()
+
+    def update_position(self,event=None):
+        line,column = self.text.index("insert").split(".")
+        self.position.set(f"Line {line} · Column {int(column)+1}")
 
     def body(self):
         return self.text.get("1.0", "end-1c")
@@ -267,6 +296,7 @@ class DocumentEditor:
             self.text.delete("1.0", "end")
             self.text.insert("1.0", self.session.body)
             self.text.edit_reset()
+            self.update_position()
             self._clear_history()
             self.save_button.configure(state="disabled")
             self._show_preview("Restored as a new version. Previous versions remain available.")
