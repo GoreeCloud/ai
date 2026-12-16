@@ -1,8 +1,10 @@
 """Explicit local model requests with reviewed optional conversation context."""
+from contextlib import closing
 from dataclasses import dataclass
 import os
+import gc
 from queue import Empty, Queue
-from threading import Thread
+from threading import Thread, Lock
 
 from .accounts import Account, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES, MAX_CONTEXT_TURNS
@@ -22,6 +24,7 @@ class SendPlan:
     alias: str
     prompt: str
     context: tuple = ()
+    streaming: bool = False
 
 
 class ConversationComposer:
@@ -31,7 +34,7 @@ class ConversationComposer:
         self.chats = ProjectChats(accounts)
         self.models = ProjectModels(accounts)
 
-    def prepare(self, chat, project_revision, chat_revision, prompt, *, history_count=0):
+    def prepare(self, chat, project_revision, chat_revision, prompt, *, history_count=0, streaming=False):
         self.chats._revision(project_revision)
         self.chats._revision(chat_revision)
         if not isinstance(prompt,str) or not prompt.strip() or "\x00" in prompt:
@@ -53,6 +56,10 @@ class ConversationComposer:
         if chat_revision >= MAX_TURNS:
             raise HistoryError("Project conversation turn capacity reached")
         preference = self.models.settings(self.account,self.project,project_revision)
+        if type(streaming) is not bool:
+            raise HistoryError("Invalid streaming selection")
+        if streaming and preference["model"] is not None and not preference["streaming_declared"]:
+            raise HistoryError("Configured project model has no streaming declaration")
         model = preference["model"] if preference["model"] is not None else profile.model
         alias = "project-default" if preference["model"] is not None else "default"
         HistoryStore._provenance(model,alias)
@@ -71,20 +78,35 @@ class ConversationComposer:
             if remaining < 0:
                 raise HistoryError("Prompt and selected history exceed 32 KiB; select fewer turns")
             context.append((user,assistant))
-        return SendPlan(profile,self.project,project_revision,chat,chat_revision,model,alias,prompt,tuple(context))
+        return SendPlan(profile,self.project,project_revision,chat,chat_revision,model,alias,prompt,tuple(context),streaming)
 
-    def send(self, plan, *, confirmed=False):
+    def send(self, plan, *, confirmed=False, on_chunk=None):
         if confirmed is not True or not isinstance(plan,SendPlan) or plan.project != self.project:
             raise HistoryError("Review and explicitly confirm the request")
         if self.prepare(plan.chat,plan.project_revision,plan.chat_revision,plan.prompt,
-                        history_count=len(plan.context)) != plan:
+                        history_count=len(plan.context),streaming=plan.streaming) != plan:
             raise HistoryError("Reviewed profile or model changed; review again")
         gateway = plan.profile.gateway(os.environ)
         # Only the exact reviewed, bounded suffix is sent; no implicit
         # sources/instructions, tools or fallback.
         try:
-            answer = (gateway.chat_with_history(plan.model,plan.prompt,plan.context)
-                      if plan.context else gateway.chat(plan.model,plan.prompt))
+            if plan.streaming:
+                fragments = []
+                total = 0
+                with closing(gateway.stream_chat_with_history(plan.model,plan.prompt,plan.context)) as stream:
+                    for chunk in stream:
+                        if not isinstance(chunk,str) or "\x00" in chunk:
+                            raise GatewayError("Invalid stream text")
+                        total += len(chunk.encode("utf-8"))
+                        if total > MAX_RESPONSE_BYTES:
+                            raise GatewayError("Stream text exceeds size limit")
+                        fragments.append(chunk)
+                        if on_chunk is not None:
+                            on_chunk(chunk)
+                answer = "".join(fragments)
+            else:
+                answer = (gateway.chat_with_history(plan.model,plan.prompt,plan.context)
+                          if plan.context else gateway.chat(plan.model,plan.prompt))
             if (not isinstance(answer,str) or "\x00" in answer or
                     len(answer.encode("utf-8")) > MAX_RESPONSE_BYTES):
                 raise GatewayError("Invalid response text")
@@ -102,6 +124,19 @@ class ConversationComposer:
         return plan.chat_revision+1
 
 
+def _run_request(service, plan, results, chunk_lock, pending_chunks):
+    """Worker owns plain request data only; never retain Tk widgets or variables."""
+    def chunk(text):
+        with chunk_lock:
+            pending_chunks.append(text)
+    try:
+        results.put((service.send(plan,confirmed=True,on_chunk=chunk),None))
+    except (AccountError,HistoryError,GatewayError) as exc:
+        results.put((None,str(exc)))
+    except Exception:
+        results.put((None,"Request status uncertain; refresh before retrying."))
+
+
 class ComposerDialog:
     """Modal draft; network and storage work runs off the Tk event thread."""
     def __init__(self, parent, service, chat, project_revision, chat_revision, on_close):
@@ -113,12 +148,15 @@ class ComposerDialog:
         self.on_close = on_close
         self.busy = False
         self.results = Queue(maxsize=1)
+        self.chunk_lock = Lock()
+        self.pending_chunks = []
         self.root = root = tk.Toplevel(parent)
         root.title("Compose project message")
         root.transient(parent)
-        root.minsize(520,340)
+        root.minsize(600,560)
         root.columnconfigure(0,weight=1)
         root.rowconfigure(2,weight=1)
+        root.rowconfigure(4,weight=1)
         ttk.Label(root,text=f"Conversation {chat}\nProject revision {project_revision} · Conversation revision {chat_revision}",
                   wraplength=500).grid(row=0,column=0,sticky="w",padx=12,pady=8)
         options = ttk.Frame(root)
@@ -130,11 +168,17 @@ class ComposerDialog:
             state="readonly",width=4)
         self.history_choice.pack(side="left",padx=8)
         ttk.Label(options,text="0 = prompt only").pack(side="left")
+        self.streaming = tk.BooleanVar(value=False)
+        self.stream_choice = ttk.Checkbutton(options,text="Stream",variable=self.streaming)
+        self.stream_choice.pack(side="left",padx=8)
         self.text = DocumentEditor._text_area(root,2,undo=True)
+        ttk.Label(root,text="Response preview (provisional until saved)").grid(row=3,column=0,sticky="w",padx=12)
+        self.preview = DocumentEditor._text_area(root,4)
+        self.preview.configure(state="disabled")
         self.status = tk.StringVar(value="Review the model and destination before sending.")
-        ttk.Label(root,textvariable=self.status,wraplength=500).grid(row=3,column=0,sticky="ew",padx=12)
+        ttk.Label(root,textvariable=self.status,wraplength=500).grid(row=5,column=0,sticky="ew",padx=12)
         actions = ttk.Frame(root)
-        actions.grid(row=4,column=0,sticky="w",padx=12,pady=8)
+        actions.grid(row=6,column=0,sticky="w",padx=12,pady=8)
         self.send_button = ttk.Button(actions,text="Review and send",command=self.send)
         self.send_button.pack(side="left")
         ttk.Button(actions,text="Close",command=self.cancel).pack(side="left",padx=8)
@@ -202,7 +246,7 @@ class ComposerDialog:
         try:
             count = int(self.history_count.get())
             plan = self.service.prepare(self.chat,self.project_revision,self.chat_revision,self.draft(),
-                                        history_count=count)
+                                        history_count=count,streaming=self.streaming.get())
             context_bytes = sum(len(user.encode("utf-8"))+len(assistant.encode("utf-8"))
                                 for user,assistant in plan.context)
             detail = (f"Include complete turns {plan.chat_revision-count+1}–{plan.chat_revision} "
@@ -210,18 +254,30 @@ class ComposerDialog:
                       else "Only this prompt is sent. ")
             question = (f"Send this exact prompt ({len(plan.prompt.encode('utf-8'))} UTF-8 bytes) "
                         f"to {plan.profile.endpoint} using {plan.model} ({plan.alias})?\n"
-                        + detail + "The response and prompt will be saved in this conversation. "
+                        + detail + ("Streaming response. " if plan.streaming else "Complete response. ")
+                        + "The response and prompt will be saved in this conversation. "
                         "The local service may forward or retain the request.")
             approved = (self._confirm_context(plan,question) if count else
                         messagebox.askyesno("Confirm model request",question,parent=self.root))
             if not approved:
                 return
-            if self.draft() != plan.prompt or self.history_count.get() != str(count):
+            if (self.draft() != plan.prompt or self.history_count.get() != str(count)
+                    or self.streaming.get() != plan.streaming):
                 raise HistoryError("Draft or context selection changed; review again")
             self.text.configure(state="disabled")
             self.history_choice.configure(state="disabled")
+            self.stream_choice.configure(state="disabled")
+            self.preview.configure(state="normal")
+            self.preview.delete("1.0","end")
+            self.preview.configure(state="disabled")
+            with self.chunk_lock:
+                self.pending_chunks.clear()
             self.status.set("Request in progress. No automatic retry; closing is disabled.")
-            worker = Thread(target=self._request,args=(plan,),daemon=True)
+            # Collect unreachable closed-dialog Tk objects on their owning
+            # thread before allowing allocations in a request worker.
+            gc.collect()
+            worker = Thread(target=_run_request,
+                args=(self.service,plan,self.results,self.chunk_lock,self.pending_chunks),daemon=True)
             worker.start()
             launched = True
             self.root.after(40,self.poll)
@@ -233,26 +289,32 @@ class ComposerDialog:
                 self.send_button.configure(state="normal")
                 self.text.configure(state="normal")
                 self.history_choice.configure(state="readonly")
+                self.stream_choice.configure(state="normal")
 
-    def _request(self, plan):
-        try:
-            self.results.put((self.service.send(plan,confirmed=True),None))
-        except (AccountError,HistoryError,GatewayError) as exc:
-            self.results.put((None,str(exc)))
-        except Exception:
-            self.results.put((None,"Request status uncertain; refresh before retrying."))
+    def _drain_preview(self):
+        with self.chunk_lock:
+            text = "".join(self.pending_chunks)
+            self.pending_chunks.clear()
+        if text:
+            self.preview.configure(state="normal")
+            self.preview.insert("end-1c",text)
+            self.preview.see("end")
+            self.preview.configure(state="disabled")
 
     def poll(self):
+        self._drain_preview()
         try:
             sequence,error = self.results.get_nowait()
         except Empty:
             self.root.after(40,self.poll)
             return
+        self._drain_preview()
         self.busy = False
         if error is not None:
-            self.status.set(error+" Draft retained.")
+            self.status.set(error+" Draft retained; any preview is unsaved.")
             self.text.configure(state="normal")
             self.history_choice.configure(state="readonly")
+            self.stream_choice.configure(state="normal")
             self.send_button.configure(state="normal")
             return
         self.root.destroy()
