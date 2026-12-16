@@ -41,7 +41,7 @@ Use the selected account's own protected environment token (e.g. GCAI_ACCOUNT_TO
 
 ## Continuous validation
 
-The review workflow uses pinned GitHub Actions, a read-only repository token, and hash-pinned test dependencies for Linux x86_64 CPython 3.12. Test pins reproduce the initial baseline, not a dependency security certification. Run the tests in an isolated environment. Other platforms and runtime dependencies require separate qualification.
+The review workflow uses pinned GitHub Actions, a read-only repository token, and hash-pinned test dependencies for Linux x86_64 CPython 3.12. Test pins reproduce the initial baseline, not a dependency security certification. Run the tests in an isolated environment. The Linux hosted validation uses Xvfb and a working Tk interpreter, and requires a nonempty test report with zero skips so desktop widget tests cannot silently disappear. Headless local runs may still skip graphical tests; use `PYTHONPATH=engines/pgvector_python:. xvfb-run -a python3 -m pytest -q` to exercise them. A virtual display is not physical-desktop, accessibility or cross-platform qualification. Other platforms and runtime dependencies require separate qualification.
 
 ### Local conversation history (development)
 

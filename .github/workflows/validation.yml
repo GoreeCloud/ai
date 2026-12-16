@@ -27,7 +27,25 @@ jobs:
       - name: Verify upstream checksums
         working-directory: engines/pgvector_python
         run: sha256sum -c SHA256SUMS
-      - name: Run tests
+      - name: Verify graphical test environment
+        run: |
+          command -v xvfb-run
+          xvfb-run -a python -c 'import tkinter; root = tkinter.Tk(); root.withdraw(); root.destroy()'
+      - name: Run tests with virtual display
         env:
           PYTHONPATH: 'engines/pgvector_python:.'
-        run: python -m pytest -q
+        run: xvfb-run -a python -m pytest -q --junitxml="$RUNNER_TEMP/gcai-pytest.xml"
+      - name: Require complete test execution
+        run: |
+          python - <<'PYTHON'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "gcai-pytest.xml"
+          cases = ElementTree.parse(report).getroot().findall(".//testcase")
+          skipped = [case for case in cases if case.find("skipped") is not None]
+          if not cases or skipped:
+              raise SystemExit(f"Expected a nonempty suite with no skips; cases={len(cases)}, skipped={len(skipped)}")
+          print(f"All {len(cases)} reported tests executed without skips.")
+          PYTHON
