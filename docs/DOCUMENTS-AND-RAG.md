@@ -142,7 +142,12 @@ are literal text, never executed or rendered as active content. Save
 refuses stale revisions and modified/unreviewed drafts without discarding
 the draft; closing a modified draft requests confirmation. The selected
 source and revision are fixed on launch; after save the session advances
-to the new child. No background sync, listener, file writes outside the
+to the new child. Version history lists retained ancestors on the current
+branch and indicates missing parents. Select an ancestor to preview its
+exact text; explicit confirmation restores it as a new child. Restoration
+is refused while an unsaved draft exists, and the backend rechecks the
+workspace revision, ancestry and digest. Review and history selections
+are mutually invalidated. No background sync, listener, file writes outside the
 existing state database, provider access, implicit model disclosure or
 automatic export.
 
