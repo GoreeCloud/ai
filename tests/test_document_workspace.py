@@ -197,3 +197,79 @@ def test_workspace_filter_before_result_limit(workspace):
     result = workspace.search("shared",provenance="local-file:py")
     assert not result["truncated"]
     assert [item["id"] for item in result["sources"]] == [last]
+
+
+def test_widget_sort_numeric_filter_and_selection(workspace):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        a,p,d = workspace.account,workspace.project,workspace.documents
+        z = d.import_document(a,p,0,filename="Zebra.txt",raw=b"x"*2)
+        b = d.import_document(a,p,1,filename="beta.py",raw=b"x"*10)
+        c = d.import_document(a,p,2,filename="Alpha.md",raw=b"x"*100)
+        workspace.refresh()
+        view = DocumentWorkspace(root,workspace)
+        assert view.tree.get_children() == (c,b,z)
+        view.tree.selection_set(b)
+        view.sort_by("bytes")
+        assert view.tree.get_children() == (z,b,c)
+        assert view.tree.heading("bytes","text") == "Text bytes ↑"
+        view.sort_by("bytes")
+        assert view.tree.get_children() == (c,b,z)
+        assert view.tree.heading("bytes","text") == "Text bytes ↓"
+        assert view.tree.selection() == (b,)
+        view.refresh()
+        assert view.tree.get_children() == (c,b,z)
+        assert view.tree.selection() == (b,)
+        view.types.current(view.type_options.index("local-file:py")+1)
+        view.populate()
+        assert view.tree.get_children() == (b,)
+        assert view.tree.selection() == (b,)
+        view.types.current(view.type_options.index("local-file:md")+1)
+        view.populate()
+        assert view.tree.get_children() == (c,)
+        assert not view.tree.selection()
+        view.clear_search()
+        view.sort_by("format")
+        assert view.tree.get_children() == (c,b,z)
+        assert not view.tree.selection()
+        view.tree.selection_set(z)
+        view.open_selected()
+        assert view.editor.session.source == z
+        assert view.editor.body() == "xx"
+        view.editor.close()
+        assert view.tree.selection() == (z,)
+    finally:
+        root.destroy()
+
+
+def test_widget_sort_does_not_expand_truncated_results(workspace):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        a,p,d = workspace.account,workspace.project,workspace.documents
+        for i in range(17):
+            d.import_document(a,p,i,filename=f"a{i:02}.txt",raw=b"shared")
+        workspace.refresh()
+        view = DocumentWorkspace(root,workspace)
+        view.query.set("shared")
+        view.populate()
+        before = set(view.tree.get_children())
+        assert len(before) == 16 and "truncated" in view.status.get()
+        view.sort_by("bytes")
+        assert set(view.tree.get_children()) == before
+        assert view.tree.get_children() == tuple(sorted(before))
+        view.sort_by("bytes")
+        assert view.tree.get_children() == tuple(sorted(before,reverse=True))
+        assert "truncated" in view.status.get()
+        assert workspace.revision == 17
+    finally:
+        root.destroy()
