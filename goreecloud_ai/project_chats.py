@@ -245,6 +245,31 @@ class ProjectChats(ProjectStore):
                         "conversation": row[0], "conversation_revision": row[1],
                         "through": row[2]}}
 
+    def browse_snapshot(self, account, project):
+        """Return bounded metadata only from one consistent workspace snapshot."""
+        account, project = self._scope(account, project)
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            name, revision = self._require(db, account, project)
+            rows = db.execute(
+                "SELECT id,revision FROM project_chats WHERE account=? AND project=? "
+                "ORDER BY rowid DESC LIMIT ?", (account, project, MAX_CHATS+1)).fetchall()
+            if len(rows) > MAX_CHATS:
+                raise HistoryError("Project conversation capacity exceeded")
+            chats = []
+            for chat, chat_revision in rows:
+                self.history._id(chat)
+                if type(chat_revision) is not int or not 0 <= chat_revision <= MAX_TURNS:
+                    raise HistoryError("Invalid project conversation revision")
+                sequences = [row[0] for row in db.execute(
+                    "SELECT seq FROM project_chat_turns WHERE account=? AND project=? "
+                    "AND chat=? ORDER BY seq LIMIT ?", (account, project, chat, MAX_TURNS+1))]
+                if sequences != list(range(1, chat_revision+1)):
+                    raise HistoryError("Project conversation turn index inconsistent")
+                chats.append({"id":chat,"revision":chat_revision,"turns":sequences})
+            return {"name":name,"revision":revision,"chats":chats}
+
     def list_chats(self,account,project):
         account,project=self._scope(account,project)
         with self.history._db() as db:

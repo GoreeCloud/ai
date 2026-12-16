@@ -73,6 +73,10 @@ def main(argv):
             q.add_argument("--retain-original", action="store_true",
                            help="Explicitly retain uploaded bytes as well as extracted text")
 
+    browser = sub.add_parser("project-chat-browser", help="browse saved project conversations locally")
+    browser.add_argument("--id",required=True)
+    browser.add_argument("--project",required=True)
+
     workspace = sub.add_parser("project-document-workspace")
     workspace.add_argument("--id",required=True)
     workspace.add_argument("--project",required=True)
@@ -402,6 +406,9 @@ def main(argv):
             else:
                 print(DocumentSources(store).import_document(a.id,a.project,a.revision,
                       filename=a.filename,raw=raw,retain_original=a.retain_original))
+        elif a.action == "project-chat-browser":
+            from .conversation_browser import launch_browser
+            launch_browser(store,a.id,a.project)
         elif a.action == "project-document-workspace":
             from .document_workspace import launch_workspace
             launch_workspace(store,a.id,a.project)
