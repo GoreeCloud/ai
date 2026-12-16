@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added explicit bounded original-file retention, metadata inspection and digest-pinned exact-byte export for project documents.
 - Added revision- and digest-pinned portable text export for retained project documents, including extracted DOCX text.
 - Added revision-pinned document ancestor history and explicit non-destructive restoration of retained text.
 - Added scoped document edit previews with exact replacement spans and optional digest-pinned non-destructive save.
