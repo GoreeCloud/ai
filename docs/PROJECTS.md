@@ -77,6 +77,24 @@ the write. No automatic provider request, history replay, clipboard write,
 sharing or personal history. This is an owner-local
 development browser, not authenticated membership or qualified GoreeCloud UI.
 
+### Explicit desktop message composition
+
+Select a saved conversation and choose Compose message. The modal draft
+requires explicit confirmation of the exact prompt, configured numeric
+loopback endpoint and requested model (project preference or profile default).
+Only the current prompt is transmitted using the existing profile token;
+no previous turns, project instructions, sources, personal memory or tools
+are included. The configured local service may itself forward or retain
+requests. The reviewed revisions, profile and model are rechecked before
+transport, and a completed response is saved via the existing atomic append
+with both revision guards and requested-model provenance. A request may have
+been received even when saving fails. No automatic retry or cloud fallback.
+The network call runs on a worker thread, not the graphical event loop;
+closing the dialog during a request is disabled, not remote cancellation.
+Failures retain the in-session draft; refresh before retrying, and copy the
+draft before closing when a stale revision requires reopening. Nonstreaming
+only; no actual provider qualification, crash recovery or encryption implied.
+
 ## Local project conversation search
 
 Use project-chat-search --project ID --revision N [--limit N] with an explicit profile and private state directory. Pipe a literal query (up to 256 UTF-8 bytes, with an optional final line ending) on standard input. It scans saved user and assistant text only within the selected project and returns conversation IDs, conversation revisions and turn numbers, in conversation-ID and turn order. Reports at most 16 matches and whether more exist. Matching uses Unicode casefold; percent and underscore are literal. No excerpts, source metadata, personal history, other workspaces, mutation or model calls.

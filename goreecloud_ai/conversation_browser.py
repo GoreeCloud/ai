@@ -1,4 +1,4 @@
-"""Owner-local saved conversation browser. No inference, export or tool calls."""
+"""Owner-local project conversation browser and explicit model composition."""
 from .accounts import AccountError
 from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES
 from .history import HistoryError
@@ -7,6 +7,7 @@ from .project_chats import ProjectChats
 
 class ConversationSession:
     def __init__(self, accounts, account, project):
+        self.accounts = accounts
         self.chats = ProjectChats(accounts)
         self.account, self.project = account, project
         self.snapshot = None
@@ -82,6 +83,7 @@ class ConversationBrowser:
         self.refs = {}
         self.reviewed = None
         self.busy = False
+        self.composer = None
         root.title("GoreeCloud AI | Project conversations (development)")
         root.minsize(700,580)
         root.columnconfigure(0,weight=1)
@@ -122,12 +124,15 @@ class ConversationBrowser:
         self.new_button.pack(side="left",padx=8)
         self.fork_button = ttk.Button(actions,text="Branch through turn",command=self.fork_chat)
         self.fork_button.pack(side="left")
+        self.compose_button = ttk.Button(actions,text="Compose message",command=self.compose)
+        self.compose_button.pack(side="left",padx=8)
         ttk.Label(root,text="User (saved text)").grid(row=5,column=0,sticky="w",padx=12)
         self.user = DocumentEditor._text_area(root,6)
         ttk.Label(root,text="Assistant (saved text)").grid(row=7,column=0,sticky="w",padx=12)
         self.assistant = DocumentEditor._text_area(root,8)
         self.clear_preview()
         self.populate()
+        root.protocol("WM_DELETE_WINDOW",self.close)
 
     @staticmethod
     def _tree(parent,column,columns,labels):
@@ -282,6 +287,46 @@ class ConversationBrowser:
             self.status.set("Review a saved turn before branching.")
             return
         self._confirm_mutation(dict(self.refs[selection[0]]))
+
+    def close(self):
+        if self.composer is not None:
+            self.composer.root.lift()
+        elif not self.busy:
+            self.root.destroy()
+
+    def compose(self):
+        from .conversation_composer import ConversationComposer, ComposerDialog
+        import tkinter as tk
+        if self.busy:
+            return
+        selected = self.chats.selection()
+        if len(selected)!=1:
+            self.status.set("Select a conversation before composing.")
+            return
+        try:
+            snapshot = self.session._current()
+            item = next((c for c in snapshot["chats"] if c["id"]==selected[0]),None)
+            if item is None:
+                raise HistoryError("Select a retained conversation")
+            service = ConversationComposer(self.session.accounts,self.session.account,self.session.project)
+            chat = item["id"]
+            def finished(sequence):
+                self.composer = None
+                self.busy = False
+                if sequence is not None:
+                    self.refresh()
+                    if self.chats.exists(chat):
+                        self.chats.selection_set(chat)
+                        self.chats.see(chat)
+                        self.select_chat()
+                        self.status.set(f"Saved turn {sequence}. Select it to review the response.")
+                    else:
+                        self.status.set("Turn saved; refresh to locate it. Do not resend.")
+            self.busy = True
+            self.composer = ComposerDialog(self.root,service,chat,snapshot["revision"],item["revision"],finished)
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            self.busy = False
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Composer unavailable")
 
     def review(self):
         if self.busy:
