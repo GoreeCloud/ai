@@ -379,3 +379,21 @@ def test_markdown_close_restores_modal_editor_and_review(store,root):
     assert editor.session.plan == plan
     assert editor.session.proposed == editor.body()
     window.destroy()
+
+
+@pytest.mark.parametrize("filename,body,expected",[
+    ("data.json",'{"😀":true}',["true"]),
+    ("page.html",'<p title="😀">text</p>',["<p",">","</p>"]),
+    ("data.xml",'<x a="😀">text</x>',["<x",">","</x>"]),
+])
+def test_widget_additional_syntax_formats(store,root,filename,body,expected):
+    accounts,project,documents,_ = store
+    source = documents.import_document("alpha",project,1,filename=filename,raw=body.encode())
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,2,source))
+    ranges = editor.text.tag_ranges("syntax_keyword")
+    assert [editor.text.get(a,b) for a,b in zip(ranges[::2],ranges[1::2])] == expected
+    editor.highlight.set(False)
+    editor.update_highlight()
+    assert not editor.text.tag_ranges("syntax_keyword")
+    assert editor.body()==body
+    assert documents.inventory("alpha",project)["revision"]==2

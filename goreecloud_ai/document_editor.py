@@ -8,7 +8,7 @@ import tempfile
 from .accounts import AccountError
 from .document_sources import DocumentSources, TEXT_SUFFIXES
 from .history import HistoryError
-from .document_navigation import find_spans, python_spans
+from .document_navigation import HIGHLIGHT_FORMATS, find_spans, syntax_spans
 from .document_layout import LineNumberGutter, markdown_blocks
 
 
@@ -190,11 +190,11 @@ class DocumentEditor:
         self.line_numbers = tk.BooleanVar(value=True)
         ttk.Checkbutton(navigation,text="Line numbers",variable=self.line_numbers,
                         command=self.update_view).grid(row=1,column=2,sticky="w")
-        self.highlight = tk.BooleanVar(value=session.provenance=="local-file:py")
-        self.highlight_button = ttk.Checkbutton(viewing,text="Python colors",variable=self.highlight,
+        self.highlight = tk.BooleanVar(value=session.provenance in HIGHLIGHT_FORMATS)
+        self.highlight_button = ttk.Checkbutton(viewing,text="Syntax colors",variable=self.highlight,
                                                 command=self.update_highlight)
         self.highlight_button.pack(side="left")
-        if session.provenance!="local-file:py":
+        if session.provenance not in HIGHLIGHT_FORMATS:
             self.highlight_button.configure(state="disabled")
         self.find_state = None
         self.text = self._text_area(root, 4, undo=True)
@@ -395,10 +395,10 @@ class DocumentEditor:
     def update_highlight(self):
         for kind in ("keyword","string","comment","number"):
             self.text.tag_remove("syntax_"+kind,"1.0","end")
-        if self.session.provenance!="local-file:py" or not self.highlight.get():
+        if self.session.provenance not in HIGHLIGHT_FORMATS or not self.highlight.get():
             return
         body = self.body()
-        for kind,start,end in python_spans(body):
+        for kind,start,end in syntax_spans(body,self.session.provenance):
             first,last = self._span_indices(start,end)
             if self.text.get(first,last)==body[start:end]:
                 self.text.tag_add("syntax_"+kind,first,last)
