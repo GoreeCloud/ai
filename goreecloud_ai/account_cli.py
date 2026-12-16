@@ -13,6 +13,8 @@ from .agents import AgentProfiles, OUTPUT_STYLES, MAX_AGENT_INSTRUCTIONS_BYTES
 from .document_sources import extract_document, MAX_DOCUMENT_BYTES, DocumentSources
 from .retrieval import ProjectRetrieval, MAX_QUERY_BYTES
 from .chat_blocks import message_blocks
+from .web_search import search_web, search_prompt, MAX_SEARCH_QUERY_BYTES
+from .mcp_profiles import MCPProfiles, PURPOSES
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
@@ -79,6 +81,23 @@ def main(argv):
         if action == "project-rag-ask":
             q.add_argument("--confirm-send", action="store_true", required=True)
 
+    for action in ("mcp-add","mcp-list","mcp-remove"):
+        q = sub.add_parser(action)
+        q.add_argument("--id",required=True)
+        q.add_argument("--project")
+        q.add_argument("--agent")
+        if action != "mcp-list":
+            q.add_argument("--revision",required=True,type=int)
+        if action == "mcp-add":
+            q.add_argument("--label",required=True)
+            q.add_argument("--endpoint",required=True)
+            q.add_argument("--purpose",choices=PURPOSES,default="general")
+        if action == "mcp-remove":
+            q.add_argument("--connection",required=True)
+    q = sub.add_parser("web-search",help="Explicit native web search, no MCP required")
+    q.add_argument("--id",required=True)
+    q.add_argument("--confirm-search",action="store_true",required=True)
+
     q = sub.add_parser("message-blocks", help="Parse inert chat text/code blocks from stdin")
     q.add_argument("--id", required=True)
 
@@ -89,6 +108,9 @@ def main(argv):
     q.add_argument("--limit", type=int, default=MAX_CHAT_SEARCH_RESULTS)
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
+    chat.add_argument("--web-search", help="Exact user-reviewed public search query, not the chat prompt")
+    chat.add_argument("--confirm-search",action="store_true",help="Permit sending only the explicit search query to the search service")
+
     chat.add_argument("--model-alias", help="Select a registered alternative model for this request")
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
     chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicitly selected personal or project conversation")
@@ -267,6 +289,11 @@ def main(argv):
         if a.action == "chat" and a.stream and a.use_memory:
             raise HistoryError("Streaming does not yet support saved memory selection")
         if a.action=="chat":
+            if a.web_search is not None:
+                if not a.confirm_search or a.private or a.stream or a.resume or a.conversation or a.project_conversation or a.use_memory or a.project_item or a.project_source or a.project_instructions or a.model_alias not in (None,"default"):
+                    raise HistoryError("Web search requires explicit consent, default model selection and an unsaved non-private request without attached context")
+            elif a.confirm_search:
+                raise HistoryError("Specify an explicit web search query")
             if (a.project_item or a.project_source or a.project_instructions or a.project_conversation) and not a.project_context:
                 raise HistoryError("Project selections require explicit project context")
             if a.project_context and (a.private or a.conversation or a.use_memory or (a.resume and not a.project_conversation)):
@@ -279,6 +306,22 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("mcp-"):
+            import json
+            profiles=MCPProfiles(store)
+            if a.action=="mcp-list":
+                print(json.dumps(profiles.inventory(a.id,a.project,a.agent),ensure_ascii=True))
+            elif a.action=="mcp-add":
+                print(profiles.add(a.id,a.project,a.agent,a.revision,label=a.label,endpoint=a.endpoint,purpose=a.purpose))
+            else:
+                profiles.remove(a.id,a.project,a.agent,a.revision,a.connection)
+        elif a.action=="web-search":
+            import json
+            store.get(a.id)
+            raw=sys.stdin.buffer.read(MAX_SEARCH_QUERY_BYTES+1)
+            if len(raw)>MAX_SEARCH_QUERY_BYTES:
+                raise HistoryError("Search query exceeds size limit")
+            print(json.dumps(search_web(raw.decode("utf-8"),confirm=a.confirm_search),ensure_ascii=True))
         elif a.action == "message-blocks":
             import json
             store.get(a.id)
@@ -588,12 +631,29 @@ def main(argv):
             prompt = original_prompt = raw.decode("utf-8")
             source_refs=[]
             if a.project_context:
-                if a.project_item or a.project_source or a.project_instructions or (project_chats is None and not project_model):
+                if a.project_item or a.project_source or a.project_instructions or (project_chats is None and not project_model and a.web_search is None):
                     context=ProjectStore(store).select_context(a.id,project,project_revision,a.project_item,include_instructions=a.project_instructions,sources=a.project_source)
                     source_refs=[{"id":r["copy"]["id"],"sha256":r["copy"]["sha256"]} for r in context["references"] if r["kind"]=="source"]
                     prompt=build_project_prompt(prompt,context)
                 elif ProjectStore(store).read(a.id,project)["revision"]!=project_revision:
                     raise HistoryError("Project changed; review current revision")
+            if a.web_search is not None:
+                import json
+                if not prompt.strip():
+                    raise HistoryError("A nonempty chat prompt is required")
+                evidence=search_web(a.web_search,confirm=a.confirm_search)
+                if a.project_context:
+                    if ProjectModels(store).settings(a.id,project,project_revision)!=preference:
+                        raise HistoryError("Project changed; review current revision")
+                if store.get(a.id)!=account:
+                    raise HistoryError("Account changed; review current profile")
+                answer=gateway.chat(model,search_prompt(prompt,evidence))
+                if store.get(a.id)!=account:
+                    raise HistoryError("Account changed; review current profile")
+                if a.project_context and ProjectModels(store).settings(a.id,project,project_revision)!=preference:
+                    raise HistoryError("Project changed; review current revision")
+                print(json.dumps({"answer":answer,"search":evidence,"requested_model":model},ensure_ascii=True))
+                return 0
             def save_project(answer):
                 project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,sources=source_refs,requested_model=model,model_alias=model_alias,project_model=project_model)
             if a.stream:
