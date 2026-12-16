@@ -7,6 +7,7 @@ from .accounts import Account, AccountStore, AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
+from .share_view import render_chat_copy
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
@@ -98,6 +99,7 @@ def main(argv):
         if action in ("project-chat-show","project-chat-share-copy"):
             q.add_argument("--project-conversation",required=True)
         if action=="project-chat-share-copy":
+            q.add_argument("--format", choices=("json", "html"), default="json")
             q.add_argument("--revision",type=int,required=True,help="reviewed project revision")
             q.add_argument("--conversation-revision",type=int,required=True,help="reviewed project conversation revision")
             q.add_argument("--turn",action="append",type=int,required=True,help="complete turn number, repeat to select more")
@@ -172,6 +174,7 @@ def main(argv):
         if action in ("history-show","history-export"):
             h.add_argument("--include-models",action="store_true",help="Include recorded requested model metadata")
         if action == "history-share-copy":
+            h.add_argument("--format", choices=("json", "html"), default="json")
             h.add_argument("--revision",type=int,required=True)
             h.add_argument("--turn",type=int,action="append",required=True)
         if action == "history-fork":
@@ -264,8 +267,9 @@ def main(argv):
             elif a.action=="project-chat-list":
                 print(json.dumps(ProjectChats(store).list_chats(a.id,a.project),ensure_ascii=True))
             elif a.action=="project-chat-share-copy":
-                print(ProjectChats(store).share_project_copy(
-                    a.id,a.project,a.revision,a.project_conversation,a.conversation_revision,a.turn))
+                copy = ProjectChats(store).share_project_copy(
+                    a.id,a.project,a.revision,a.project_conversation,a.conversation_revision,a.turn)
+                print(render_chat_copy(copy) if a.format == "html" else copy)
             elif a.action=="project-chat-show":
                 revision,records=ProjectChats(store).read_chat(a.id,a.project,a.project_conversation)
                 print(json.dumps({"revision":revision,"turns":records},ensure_ascii=True))
@@ -416,7 +420,8 @@ def main(argv):
             elif a.action == "history-import-copy":
                 print(history.import_chat_copy(a.id,sys.stdin.buffer.read(MAX_EXPORT_BYTES+1)))
             elif a.action == "history-share-copy":
-                print(history.share_copy(a.id,a.conversation,a.revision,a.turn))
+                copy = history.share_copy(a.id,a.conversation,a.revision,a.turn)
+                print(render_chat_copy(copy) if a.format == "html" else copy)
             elif a.action == "history-export":
                 print(history.export(a.id, a.conversation, include_models=a.include_models))
             else:

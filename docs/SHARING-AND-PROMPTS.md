@@ -23,3 +23,20 @@ Private profile-scoped project CRUD (create/list/read/rename) and snapshot attac
 Project instructions and explicit selected project context are implemented for owner-local unsaved complete and streaming requests. No implicit personal context, saved conversation integration, authenticated collaborators or live sharing. See PROJECTS.md.
 
 Project conversations now have separate local persistence and explicit context selection; no authenticated sharing or invitations.
+
+
+## Browser-readable offline copies
+
+For either personal history-share-copy or project-chat-share-copy, add
+--format html to the existing revision-checked selected-turn command. Redirect
+the output into a new private .html file (use a private directory and umask 077;
+review the destination first). The recipient can open the file in a standard
+browser without an account. JSON remains the default, importable format.
+
+The view is static, responsive, printable and light/dark aware. It uses escaped
+plain message text, no JavaScript, external images, links, forms, tracking or
+external fonts. A restrictive content security policy is included. Only selected
+turn text is rendered; identifiers, model metadata and provenance are excluded.
+Review message text for sensitive content before sharing. A downloaded file is
+not revocable. This does not create a public link, host a page or send a message.
+Markdown syntax is shown literally; active rich content is intentionally absent.
