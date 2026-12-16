@@ -70,6 +70,15 @@ class WorkspaceSession:
             raise HistoryError("Source changed; refresh the project")
         return session
 
+    def create_document(self, filename, body, *, revision, confirmed=False):
+        if confirmed is not True:
+            raise HistoryError("Review and confirm the new document")
+        if revision != self.revision:
+            raise HistoryError("Project changed; review the new document again")
+        identifier = self.documents.create_document(
+            self.account,self.project,revision,filename=filename,body=body)
+        return identifier
+
     def prepare_import(self, path, *, retain_original=False):
         self.pending = None
         if type(retain_original) is not bool:
@@ -100,6 +109,7 @@ class DocumentWorkspace:
         from tkinter import ttk
         self.root,self.session = root,session
         self.editor = None
+        self.create_dialog = None
         root.title("GoreeCloud AI | Project documents (development)")
         root.minsize(600,420)
         root.columnconfigure(0,weight=1)
@@ -150,6 +160,8 @@ class DocumentWorkspace:
         self.open_button.pack(side="left",padx=8)
         self.import_button = ttk.Button(actions,text="Import file",command=self.import_file)
         self.import_button.pack(side="left")
+        self.new_button = ttk.Button(actions,text="New document",command=self.new_document)
+        self.new_button.pack(side="left",padx=8)
         self.retain = tk.BooleanVar(value=False)
         ttk.Checkbutton(root,text="Retain exact original upload bytes (optional)",variable=self.retain).grid(
             row=5,column=0,sticky="w",padx=12,pady=(0,12))
@@ -215,6 +227,8 @@ class DocumentWorkspace:
 
     def open_selected(self):
         import tkinter as tk
+        if self.create_dialog is not None or self.session.pending is not None:
+            return
         if self.editor is not None:
             self.editor.root.lift()
             return
@@ -241,10 +255,75 @@ class DocumentWorkspace:
             self.editor = None
             self.refresh()
 
+    def new_document(self):
+        import tkinter as tk
+        from tkinter import messagebox, ttk
+        if self.editor is not None or self.session.pending is not None:
+            return
+        if self.create_dialog is not None:
+            self.create_dialog.lift()
+            return
+        revision = self.session.revision
+        dialog = self.create_dialog = tk.Toplevel(self.root)
+        dialog.title("New project document")
+        dialog.transient(self.root)
+        dialog.columnconfigure(0,weight=1)
+        dialog.rowconfigure(2,weight=1)
+        ttk.Label(dialog,text="Filename (.txt, .md or .markdown)").grid(
+            row=0,column=0,sticky="w",padx=12,pady=(12,4))
+        self.new_filename = ttk.Entry(dialog)
+        self.new_filename.grid(row=1,column=0,sticky="ew",padx=12)
+        self.new_text = DocumentEditor._text_area(dialog,2,undo=True)
+        error = tk.StringVar(value="Enter text, then confirm creation. No file upload.")
+        ttk.Label(dialog,textvariable=error,wraplength=480).grid(
+            row=3,column=0,sticky="ew",padx=12)
+        def close():
+            self.create_dialog = None
+            dialog.destroy()
+        def cancel():
+            if (self.new_filename.get() or self.new_text.get("1.0","end-1c")) and not messagebox.askyesno(
+                    "Discard new document?","Discard this unsaved text?",parent=dialog):
+                return
+            close()
+        def snapshot():
+            return self.new_filename.get(),self.new_text.get("1.0","end-1c")
+        def create():
+            selected = snapshot()
+            try:
+                _, raw = self.session.documents.validate_authored(*selected)
+                if not messagebox.askyesno("Create document?",
+                        f"Create {selected[0]} ({len(raw)} UTF-8 bytes) in this project?",
+                        parent=dialog):
+                    return
+                if self.create_dialog is not dialog:
+                    return
+                if snapshot() != selected:
+                    raise HistoryError("Draft changed; review again")
+                identifier = self.session.create_document(*selected,revision=revision,confirmed=True)
+            except (AccountError,HistoryError) as exc:
+                error.set(str(exc))
+                return
+            close()
+            try:
+                self.session.refresh()
+                self.clear_search()
+                self.tree.selection_set(identifier)
+                self.tree.see(identifier)
+            except (AccountError,HistoryError,tk.TclError):
+                self.status.set("Document created; refresh to locate it. Do not retry creation.")
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=4,column=0,sticky="ew",padx=12,pady=8)
+        self.new_save_button = ttk.Button(buttons,text="Review and create",command=create)
+        self.new_save_button.pack(side="left")
+        ttk.Button(buttons,text="Cancel",command=cancel).pack(side="left",padx=8)
+        dialog.protocol("WM_DELETE_WINDOW",cancel)
+        dialog.grab_set()
+        self.new_filename.focus_set()
+
     def import_file(self):
         import tkinter as tk
         from tkinter import filedialog,ttk
-        if self.editor is not None or self.session.pending is not None:
+        if self.editor is not None or self.session.pending is not None or self.create_dialog is not None:
             return
         dialog = None
         try:
@@ -297,6 +376,8 @@ class DocumentWorkspace:
     def close(self):
         if self.editor is not None:
             self.editor.root.lift()
+        elif self.create_dialog is not None:
+            self.create_dialog.lift()
         elif self.session.pending is None:
             self.root.destroy()
 

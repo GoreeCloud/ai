@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Create native text and Markdown project documents with reviewed exact draft and revision, distinct local authorship provenance, version editing and text export.
 - Add sortable project document columns and preserve visible source selection across refresh and filtering.
 - Show live document draft state, bounded text statistics and UTF-8 storage limit in the desktop editor.
 - Invalidate stale desktop document reviews immediately after draft edits, including undo/redo changes.

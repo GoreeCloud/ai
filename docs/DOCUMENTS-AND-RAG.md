@@ -131,6 +131,16 @@ not implemented yet. Offline files support normal browser selection/copy.
 
 ## Optional desktop development editor
 
+New document creates a project-native .txt, .md or .markdown source from
+explicitly authored text. Review and confirm the filename and UTF-8 byte
+count; the visible draft must remain unchanged and the project revision
+must still match. Empty, invalid, oversized and path-like inputs are
+refused. A stale or rejected save preserves the unsaved text for copying;
+cancel explicitly discards it. The local-authored provenance distinguishes
+these documents from imported files. They support the same versioned edit,
+Markdown preview (where applicable) and text export, with no original
+upload bytes, filesystem write, provider request or automatic sharing.
+
 Run project-document-workspace with the existing private state directory,
 profile and project to browse retained project sources by title, type and
 size without entering source IDs. Search title, source type or retained body
