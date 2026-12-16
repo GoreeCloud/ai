@@ -12,7 +12,8 @@ accepts explicit document bytes on stdin (not arbitrary paths):
 
 - document-preview --id PROFILE --filename NAME
 - project-document-import --id PROFILE --project ID --revision N --filename NAME
-- project-document-revise --id PROFILE --project ID --revision N --source ID
+- project-document-edit-preview --id PROFILE --project ID --revision N --source ID
+- project-document-revise --id PROFILE --project ID --revision N --source ID [--expected-plan DIGEST]
 - project-document-lineage --id PROFILE --project ID --source ID
 - project-retrieve --id PROFILE --project ID --revision N
 - project-rag-ask --id PROFILE --project ID --revision N --confirm-send
@@ -32,6 +33,20 @@ expansion, macros or remote rendering. Unsupported inputs fail closed.
 The parser remains development-only; test broader Office compatibility
 and independently resource-isolated parsing before admitting untrusted
 documents at production scale.
+
+For text/code editing, supply the proposed UTF-8 bytes on stdin to
+project-document-edit-preview. It checks scope, workspace revision, source
+digest, editability and capacity. The result contains the proposed digest,
+byte count, changed flag, and one exact replacement span (Unicode character
+offsets, not byte offsets). Unchanged prefix/suffix are omitted; this is
+not a minimal multi-hunk diff. Treat returned text as inert and private.
+No document content or workspace revision is changed by preview.
+Pass its plan_digest as --expected-plan to project-document-revise with the
+same proposed bytes, scope, source and workspace revision. A mismatch is
+refused atomically. The existing direct revise command remains compatible;
+native editor clients should always use the reviewed-plan path. A no-change
+preview is identified explicitly; clients can avoid creating redundant copies.
+The digest binds the preview inputs, not identity or permission.
 
 Text/code revisions preserve the original source and record parent ID and
 digest. The revised copy uses a new source ID and consumes source quota.

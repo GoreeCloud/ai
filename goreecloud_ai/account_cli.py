@@ -71,7 +71,7 @@ def main(argv):
             q.add_argument("--project", required=True)
             q.add_argument("--revision", type=int, required=True)
 
-    for action in ("project-document-revise", "project-document-lineage",
+    for action in ("project-document-edit-preview", "project-document-revise", "project-document-lineage",
                    "project-retrieve", "project-rag-ask"):
         q = sub.add_parser(action)
         q.add_argument("--id", required=True)
@@ -80,6 +80,8 @@ def main(argv):
             q.add_argument("--revision", type=int, required=True)
         if action.startswith("project-document-"):
             q.add_argument("--source", required=True)
+        if action == "project-document-revise":
+            q.add_argument("--expected-plan", help="Exact reviewed document edit plan digest")
         if action == "project-rag-ask":
             q.add_argument("--confirm-send", action="store_true", required=True)
 
@@ -388,13 +390,18 @@ def main(argv):
             else:
                 print(ProjectSources(store).add(a.id,a.project,a.revision,title=a.filename,
                                                 provenance="local-file:"+document["format"],body=document["body"]))
-        elif a.action in ("project-document-revise","project-document-lineage","project-retrieve","project-rag-ask"):
+        elif a.action in ("project-document-edit-preview","project-document-revise","project-document-lineage","project-retrieve","project-rag-ask"):
             import json
-            if a.action == "project-document-revise":
+            if a.action in ("project-document-edit-preview", "project-document-revise"):
                 raw = sys.stdin.buffer.read(MAX_SOURCE_BYTES+1)
                 if len(raw)>MAX_SOURCE_BYTES:
                     raise HistoryError("Source text exceeds size limit")
-                print(DocumentSources(store).revise_text(a.id,a.project,a.revision,a.source,body=raw.decode("utf-8")))
+                documents = DocumentSources(store)
+                body = raw.decode("utf-8")
+                if a.action == "project-document-edit-preview":
+                    print(json.dumps(documents.preview_edit(a.id,a.project,a.revision,a.source,body=body),ensure_ascii=True))
+                else:
+                    print(documents.revise_text(a.id,a.project,a.revision,a.source,body=body,expected_plan=a.expected_plan))
             elif a.action == "project-document-lineage":
                 print(json.dumps(DocumentSources(store).lineage(a.id,a.project,a.source),ensure_ascii=True))
             else:
