@@ -466,3 +466,137 @@ def test_widget_stop_and_refresh_preserve_draft(workspace,monkeypatch):
     finally:
         release.set()
         root.destroy()
+
+
+def test_project_model_switch_isolation_and_stale_review(workspace):
+    from goreecloud_ai.models import ModelCatalog
+    accounts,chats,project,chat,received=workspace
+    models=ProjectModels(accounts)
+    other=models.create("alpha","Other")
+    models.set_model("alpha",other,0,"other-model")
+    catalog=ModelCatalog(accounts)
+    catalog.add("alpha","alternate","general-alt")
+    before=catalog.list("alpha")
+    service=ConversationComposer(accounts,"alpha",project)
+    reviewed=service.model_preference(1)
+    assert reviewed.effective_model=="general"
+    with pytest.raises(HistoryError):
+        service.change_preference(reviewed,"project-model",True)
+    assert service.change_preference(reviewed,"project-model",True,confirmed=True)
+    with pytest.raises(HistoryError):
+        service.change_preference(reviewed,None,False,confirmed=True)
+    current=service.model_preference(2)
+    assert current.model=="project-model" and current.streaming_declared is True
+    assert not service.change_preference(current,"project-model",True,confirmed=True)
+    assert not received
+    assert service.send(service.prepare(chat,2,1,"Question"),confirmed=True)==2
+    assert received[-1][2]["model"]=="project-model"
+    assert service.change_preference(current,None,False,confirmed=True)
+    assert service.model_preference(3).effective_model=="general"
+    assert models.settings("alpha",other)["model"]=="other-model"
+    assert catalog.list("alpha")==before
+    assert len(received)==1
+
+
+def test_invalid_model_change_no_revision_advance(workspace):
+    accounts,_,project,_,received=workspace
+    service=ConversationComposer(accounts,"alpha",project)
+    reviewed=service.model_preference(1)
+    for model,streaming in (("bad\x00",False),("",False),(None,True),("valid",1)):
+        with pytest.raises(HistoryError):
+            service.change_preference(reviewed,model,streaming,confirmed=True)
+    assert service.model_preference(1)==reviewed
+    assert not received
+
+
+def test_widget_model_switch_review_and_send(workspace,monkeypatch):
+    tk=pytest.importorskip("tkinter")
+    try:
+        root=tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received=workspace
+        view=ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog=view.composer
+        assert "general (profile default)" in dialog.model_label.cget("text")
+        dialog.text.insert("1.0","Draft 😀")
+        dialog.model_id.set("new-model")
+        dialog.model_declaration.set(True)
+        dialog.send_button.invoke()
+        assert "Apply or refresh" in dialog.status.get()
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:False)
+        dialog.model_apply.invoke()
+        assert dialog.project_revision==1
+        def change(*args,**kwargs):
+            dialog.model_id.set("unreviewed")
+            return True
+        monkeypatch.setattr("tkinter.messagebox.askyesno",change)
+        dialog.model_apply.invoke()
+        assert "changed" in dialog.status.get()
+        assert ProjectModels(accounts).settings("alpha",project)["revision"]==1
+        dialog.model_id.set("new-model")
+        dialog.history_count.set("1")
+        dialog.streaming.set(True)
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+        dialog.model_apply.invoke()
+        assert dialog.project_revision==2
+        assert dialog.history_count.get()=="0" and not dialog.streaming.get()
+        assert dialog.draft()=="Draft 😀"
+        assert "new-model (project)" in dialog.model_label.cget("text")
+        assert not received
+        dialog.send_button.invoke()
+        deadline=time.monotonic()+5
+        while view.composer is not None and time.monotonic()<deadline:
+            root.update()
+            time.sleep(.01)
+        assert view.composer is None
+        assert received[-1][2]["model"]=="new-model"
+        assert chats.read_chat("alpha",project,chat)[1][-1]["provenance"]["requested_model"]=="new-model"
+        view.compose_button.invoke()
+        dialog=view.composer
+        dialog.model_clear.invoke()
+        assert dialog.project_revision==3
+        assert "general (profile default)" in dialog.model_label.cget("text")
+        dialog.cancel()
+        root.update()
+        assert view.session.snapshot["revision"]==3
+        assert len(received)==1
+    finally:
+        root.destroy()
+
+
+def test_widget_stale_model_change_refresh_preserves_draft(workspace,monkeypatch):
+    tk=pytest.importorskip("tkinter")
+    try:
+        root=tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received=workspace
+        view=ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog=view.composer
+        dialog.text.insert("1.0","Keep draft")
+        dialog.model_id.set("attempted")
+        def race(*args,**kwargs):
+            ProjectModels(accounts).set_model("alpha",project,1,"concurrent")
+            return True
+        monkeypatch.setattr("tkinter.messagebox.askyesno",race)
+        dialog.model_apply.invoke()
+        assert "changed" in dialog.status.get().lower()
+        assert dialog.draft()=="Keep draft"
+        assert ProjectModels(accounts).settings("alpha",project)["model"]=="concurrent"
+        dialog.refresh_button.invoke()
+        assert dialog.model_id.get()=="concurrent" and dialog.project_revision==2
+        assert dialog.draft()=="Keep draft"
+        assert not received
+    finally:
+        root.destroy()

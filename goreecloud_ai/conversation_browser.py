@@ -313,15 +313,17 @@ class ConversationBrowser:
             def finished(sequence):
                 self.composer = None
                 self.busy = False
-                if sequence is not None:
-                    self.refresh()
-                    if self.chats.exists(chat):
-                        self.chats.selection_set(chat)
-                        self.chats.see(chat)
-                        self.select_chat()
+                # The composer may have changed the project model or refreshed
+                # its target even when no message was saved.
+                self.refresh()
+                if self.chats.exists(chat):
+                    self.chats.selection_set(chat)
+                    self.chats.see(chat)
+                    self.select_chat()
+                    if sequence is not None:
                         self.status.set(f"Saved turn {sequence}. Select it to review the response.")
-                    else:
-                        self.status.set("Turn saved; refresh to locate it. Do not resend.")
+                elif sequence is not None:
+                    self.status.set("Turn saved; refresh to locate it. Do not resend.")
             self.busy = True
             self.composer = ComposerDialog(self.root,service,chat,snapshot["revision"],item["revision"],finished)
         except (AccountError,HistoryError,tk.TclError) as exc:
