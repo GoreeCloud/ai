@@ -15,6 +15,7 @@ from .retrieval import ProjectRetrieval, MAX_QUERY_BYTES
 from .chat_blocks import message_blocks
 from .web_search import search_web, search_prompt, MAX_SEARCH_QUERY_BYTES
 from .mcp_profiles import MCPProfiles, PURPOSES
+from .mcp_library import library_entry
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
@@ -81,7 +82,7 @@ def main(argv):
         if action == "project-rag-ask":
             q.add_argument("--confirm-send", action="store_true", required=True)
 
-    for action in ("mcp-add","mcp-list","mcp-remove"):
+    for action in ("mcp-add","mcp-list","mcp-remove","mcp-add-catalog"):
         q = sub.add_parser(action)
         q.add_argument("--id",required=True)
         q.add_argument("--project")
@@ -92,6 +93,10 @@ def main(argv):
             q.add_argument("--label",required=True)
             q.add_argument("--endpoint",required=True)
             q.add_argument("--purpose",choices=PURPOSES,default="general")
+        if action == "mcp-add-catalog":
+            q.add_argument("--catalog-id",required=True)
+            q.add_argument("--endpoint",required=True)
+            q.add_argument("--label",help="Optional custom connection name")
         if action == "mcp-remove":
             q.add_argument("--connection",required=True)
     q = sub.add_parser("web-search",help="Explicit native web search, no MCP required")
@@ -311,6 +316,10 @@ def main(argv):
             profiles=MCPProfiles(store)
             if a.action=="mcp-list":
                 print(json.dumps(profiles.inventory(a.id,a.project,a.agent),ensure_ascii=True))
+            elif a.action=="mcp-add-catalog":
+                entry=library_entry(a.catalog_id)
+                print(profiles.add(a.id,a.project,a.agent,a.revision,label=a.label or entry["name"],
+                                   endpoint=a.endpoint,purpose=entry["purpose"],catalog_id=entry["id"]))
             elif a.action=="mcp-add":
                 print(profiles.add(a.id,a.project,a.agent,a.revision,label=a.label,endpoint=a.endpoint,purpose=a.purpose))
             else:

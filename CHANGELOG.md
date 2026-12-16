@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added separate searchable offline third-party (100) and GoreeCloud (15) MCP catalogs, settings navigation metadata and scoped registration from catalog entries.
 - Added consent-gated native SearXNG search for unsaved chats and independently scoped custom MCP connection definitions.
 - Added bounded document extraction, non-destructive project text revisions, explicit lexical project RAG, and passive structured code blocks.
 - Added revision-checked personal and project agent profiles with guided defaults, advanced instructions/output style, reversible archive and structured settings counts.

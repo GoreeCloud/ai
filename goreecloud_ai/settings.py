@@ -4,6 +4,7 @@ from .projects import ProjectStore, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAU
 from .project_models import ProjectModels
 from .memory import MemoryStore, KINDS
 from .agents import AgentProfiles
+from .mcp_library import browse_library
 
 CATEGORIES = (
     ("general", "General and appearance"), ("identity", "Account and identity"),
@@ -138,11 +139,18 @@ class SettingsRegistry(ProjectStore):
             fields.append(_field("agents.active_profiles","agents","Active agent profiles","integer",
                                  agent_count,0,"account" if project is None else "project",
                                  description="Manage with agent-list and agent-create. Profiles do not execute tasks."))
+        libraries = [{"id":library,"label":label,
+                      "catalog_count":browse_library(library,limit=1)["catalog_count"]}
+                     for library,label in (("third-party","MCP Library"),("goreecloud","GoreeCloud MCP"))]
+        for item in libraries:
+            fields.append(_field("integrations.library."+item["id"],"integrations",item["label"],
+                                 "integer",item["catalog_count"],None,"bundled-catalog",
+                                 description="Browse offline connection targets; not active tool grants."))
         return {"version":1,"scope":"account" if project is None else "project","revision":revision,
                 "revision_domain":"presentation" if project is None else "workspace",
                 "categories":[{"id":key,"label":label,"available":any(f["category"]==key for f in fields)}
                               for key,label in CATEGORIES],
-                "fields":fields}
+                "fields":fields,"integration_libraries":libraries}
 
     def search(self, account, project=None, query=""):
         if not isinstance(query,str) or len(query)>128 or not query.isprintable() or not query.strip():
