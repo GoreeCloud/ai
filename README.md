@@ -104,3 +104,5 @@ Create independent personal or project AI agent profiles with `agent-create`; se
 Preview supported local documents, import and revise project text sources, inspect retrieved excerpts and request an explicit local RAG answer. See [documents and RAG](docs/DOCUMENTS-AND-RAG.md).
 
 Use explicit native web search in unsaved chats or manage independently scoped custom MCP definitions. See [web search and MCP setup](docs/WEB-SEARCH-AND-MCP.md).
+
+Browse the offline [MCP libraries](docs/MCP-LIBRARIES.md) with `python3 -m goreecloud_ai mcp-library`.

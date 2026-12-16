@@ -7,6 +7,7 @@ from .agents import AgentProfiles
 from .history import HistoryError
 from .project_connections import ProjectConnections
 from .projects import ProjectStore
+from .mcp_library import library_entry
 
 MAX_MCP_PROFILES = 32
 PURPOSES = ("general","search")
@@ -42,6 +43,12 @@ class MCPProfiles(ProjectStore):
             id TEXT NOT NULL, label TEXT NOT NULL, endpoint TEXT NOT NULL, purpose TEXT NOT NULL,
             PRIMARY KEY(account,project,agent,id), UNIQUE(account,project,agent,label))""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS ai_mcp_catalog_origins (
+            account TEXT NOT NULL, project TEXT NOT NULL, agent TEXT NOT NULL,
+            id TEXT NOT NULL, catalog_id TEXT NOT NULL,
+            PRIMARY KEY(account,project,agent,id),
+            FOREIGN KEY(account,project,agent,id) REFERENCES ai_mcp_profiles(account,project,agent,id) ON DELETE CASCADE)""")
+
     def _scope_keys(self,account,project,agent):
         return (self.history._account(account),
                 "" if project is None else self.history._id(project),
@@ -72,15 +79,19 @@ class MCPProfiles(ProjectStore):
             self._mcp_tables(db)
             db.execute("BEGIN")
             revision=self._scope_revision(db,keys)
-            rows=db.execute("SELECT id,label,endpoint,purpose FROM ai_mcp_profiles WHERE account=? AND project=? AND agent=? ORDER BY label,id",keys).fetchall()
+            rows=db.execute("SELECT p.id,p.label,p.endpoint,p.purpose,o.catalog_id FROM ai_mcp_profiles p LEFT JOIN ai_mcp_catalog_origins o USING(account,project,agent,id) WHERE p.account=? AND p.project=? AND p.agent=? ORDER BY p.label,p.id",keys).fetchall()
         return {"revision":revision,"revision_domain":"mcp-definitions",
                 "scope":"agent" if agent else "project" if project else "personal",
                 "connections":[{"id":i,"label":n,"endpoint":e,"purpose":p,
                                 "status":"unconnected","execution_available":False,
-                                "transport":"https-candidate"} for i,n,e,p in rows]}
+                                "transport":"https-candidate", **({"catalog_id":c} if c else {})} for i,n,e,p,c in rows]}
 
-    def add(self,account,project,agent,revision,*,label,endpoint,purpose="general"):
+    def add(self,account,project,agent,revision,*,label,endpoint,purpose="general",catalog_id=None):
         keys=self._scope_keys(account,project,agent)
+        if catalog_id is not None:
+            entry=library_entry(catalog_id)
+            if purpose!=entry["purpose"]:
+                raise HistoryError("Catalog purpose does not match selected entry")
         ProjectConnections._label(label)
         _endpoint(endpoint)
         if not isinstance(purpose,str) or purpose not in PURPOSES:
@@ -95,6 +106,8 @@ class MCPProfiles(ProjectStore):
             if db.execute("SELECT 1 FROM ai_mcp_profiles WHERE account=? AND project=? AND agent=? AND label=?",(*keys,label)).fetchone():
                 raise HistoryError("MCP label already exists")
             db.execute("INSERT INTO ai_mcp_profiles VALUES(?,?,?,?,?,?,?)",(*keys,identifier,label,endpoint,purpose))
+            if catalog_id is not None:
+                db.execute("INSERT INTO ai_mcp_catalog_origins VALUES(?,?,?,?,?)",(*keys,identifier,catalog_id))
         return identifier
 
     def remove(self,account,project,agent,revision,connection):
