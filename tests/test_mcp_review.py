@@ -212,3 +212,72 @@ def test_status_cli_without_stdin(state, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["review_status"] == "unreviewed"
     assert not result["execution_available"]
+
+
+def test_summary_empty_and_scope_isolation(state):
+    _, r, p, other, g, i = state
+    empty = r.summary("alpha", other, None, 0)
+    assert empty["scope"] == "project"
+    assert empty["connections"] == []
+    assert empty["review_counts"] == {"unreviewed": 0, "current": 0, "outdated": 0}
+    for args in [("alpha", p, None, 0), ("alpha", None, None, 0),
+                 ("beta", None, None, 0)]:
+        assert r.summary(*args)["connections"] == []
+    with pytest.raises(HistoryError):
+        r.summary("beta", p, g, 1)
+    result = r.summary("alpha", p, g, 1)
+    assert result["scope"] == "agent"
+    assert result["connections"] == [r.status("alpha", p, g, 1, i)]
+    assert result["review_counts"]["unreviewed"] == 1
+    assert not result["execution_available"]
+
+
+def test_summary_mixed_states_and_minimal_output(state):
+    _, r, p, _, g, i = state
+    args = ("alpha", p, g)
+    j = r.add(*args, 1, label="A private label", endpoint="https://example.org/private")
+    k = r.add(*args, 2, label="Z third", endpoint="https://example.org/third")
+    raw = manifest(tool("private_tool"))
+    digest = r.preview(*args, 3, i, raw)["manifest_digest"]
+    r.record(*args, 3, i, raw, expected_digest=digest)
+    r.set_disabled(*args, 4, i, disabled=True)
+    empty = manifest()
+    digest = r.preview(*args, 5, j, empty)["manifest_digest"]
+    r.record(*args, 5, j, empty, expected_digest=digest)
+    result = r.summary(*args, 6)
+    assert result["review_counts"] == {"unreviewed": 1, "current": 1, "outdated": 1}
+    assert result["connections"] == [r.status(*args, 6, c) for c in (j, i, k)]
+    assert result["connections"][1]["status"] == "disabled"
+    assert result["connections"][0]["tool_count"] == 0
+    assert result["connections"][2]["tool_count"] is None
+    assert all(x not in json.dumps(result) for x in ("private_tool", "private label", "example.org"))
+    assert r.summary(*args, 6) == result
+    with pytest.raises(HistoryError):
+        r.summary(*args, 5)
+
+
+@pytest.mark.parametrize("corruption", ["fingerprint", "future-revision"])
+def test_summary_refuses_corruption(state, corruption):
+    _, r, p, _, g, i = state
+    args = ("alpha", p, g)
+    raw = manifest(tool("note"))
+    digest = r.preview(*args, 1, i, raw)["manifest_digest"]
+    r.record(*args, 1, i, raw, expected_digest=digest)
+    r.add(*args, 2, label="Other", endpoint="https://example.org/other")
+    with r.history._db() as db:
+        if corruption == "fingerprint":
+            db.execute("UPDATE ai_mcp_tool_reviews SET fingerprints='{}'")
+        else:
+            db.execute("UPDATE ai_mcp_tool_reviews SET definition_revision=999")
+    with pytest.raises(HistoryError):
+        r.summary(*args, 3)
+
+
+def test_summary_cli_without_stdin(state, capsys):
+    a, _, p, _, g, i = state
+    with patch("goreecloud_ai.account_cli.sys.stdin", None):
+        assert main(["--state-dir", str(a.root), "mcp-tools-summary", "--id", "alpha",
+                     "--project", p, "--agent", g, "--revision", "1"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["review_counts"]["unreviewed"] == 1
+    assert result["connections"][0]["connection"] == i
