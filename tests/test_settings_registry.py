@@ -51,7 +51,8 @@ def test_catalog_reads_existing_owners_without_duplicate_settings(state):
     assert by_key(account)["models.default"]["value"] == "default-alpha"
     assert by_key(account)["memory.context.preference"]["value"] is True
     assert len(account["categories"]) == 13
-    assert not next(c for c in account["categories"] if c["id"]=="agents")["available"]
+    assert next(c for c in account["categories"] if c["id"]=="agents")["available"]
+    assert by_key(account)["agents.active_profiles"]["value"] == 0
     assert "127.0.0.1" not in json.dumps(account)
     assert registry.search("alpha",first,"INFERENCE")["fields"] == [fields["models.default"],fields["models.streaming"]]
 

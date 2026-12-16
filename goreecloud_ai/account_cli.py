@@ -9,6 +9,7 @@ from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .share_view import render_chat_copy
 from .settings import SettingsRegistry, THEMES
+from .agents import AgentProfiles, OUTPUT_STYLES, MAX_AGENT_INSTRUCTIONS_BYTES
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
@@ -37,6 +38,23 @@ def main(argv):
             q.add_argument("--revision", type=int, required=True)
         if action == "settings-theme-set":
             q.add_argument("--theme", choices=THEMES, required=True)
+
+    for action in ("agent-list", "agent-show", "agent-create", "agent-update", "agent-archive", "agent-restore"):
+        q = sub.add_parser(action)
+        q.add_argument("--id", required=True)
+        q.add_argument("--project", help="Explicit independent project scope")
+        if action not in ("agent-list", "agent-create"):
+            q.add_argument("--agent", required=True)
+        if action not in ("agent-list", "agent-show"):
+            q.add_argument("--revision", type=int, required=True)
+        if action in ("agent-update", "agent-archive", "agent-restore"):
+            q.add_argument("--agent-revision", type=int, required=True)
+        if action in ("agent-create", "agent-update"):
+            q.add_argument("--name", required=action=="agent-create")
+            q.add_argument("--purpose", required=action=="agent-create")
+            q.add_argument("--output-style", choices=OUTPUT_STYLES)
+            q.add_argument("--instructions-stdin", action="store_true",
+                           help="Read reviewed instructions; empty input clears")
 
     q = sub.add_parser("project-chat-search", help="find saved project turns without exposing excerpts")
     q.add_argument("--id", required=True)
@@ -235,6 +253,29 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("agent-"):
+            import json
+            agents = AgentProfiles(store)
+            if a.action == "agent-list":
+                print(json.dumps(agents.inventory(a.id,a.project),ensure_ascii=True))
+            elif a.action == "agent-show":
+                print(json.dumps(agents.read_agent(a.id,a.project,a.agent),ensure_ascii=True))
+            elif a.action in ("agent-create","agent-update"):
+                instructions = None
+                if a.instructions_stdin:
+                    raw = sys.stdin.buffer.read(MAX_AGENT_INSTRUCTIONS_BYTES+1)
+                    if len(raw)>MAX_AGENT_INSTRUCTIONS_BYTES:
+                        raise HistoryError("Agent instructions exceed size limit")
+                    instructions = raw.decode("utf-8")
+                if a.action == "agent-create":
+                    print(agents.create_agent(a.id,a.project,a.revision,name=a.name,purpose=a.purpose,
+                                              instructions=instructions or "",output_style=a.output_style or "balanced"))
+                else:
+                    agents.update_agent(a.id,a.project,a.agent,a.revision,a.agent_revision,name=a.name,
+                                        purpose=a.purpose,instructions=instructions,output_style=a.output_style)
+            else:
+                agents.update_agent(a.id,a.project,a.agent,a.revision,a.agent_revision,
+                                    archived=a.action=="agent-archive")
         elif a.action.startswith("settings-"):
             import json
             settings = SettingsRegistry(store)

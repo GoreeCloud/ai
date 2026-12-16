@@ -3,6 +3,7 @@ from .history import HistoryError
 from .projects import ProjectStore, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR
 from .project_models import ProjectModels
 from .memory import MemoryStore, KINDS
+from .agents import AgentProfiles
 
 CATEGORIES = (
     ("general", "General and appearance"), ("identity", "Account and identity"),
@@ -32,6 +33,7 @@ class SettingsRegistry(ProjectStore):
         ProjectStore._table(db)
         ProjectModels._model_table(db)
         MemoryStore._policy_table(db)
+        AgentProfiles._agent_tables(db)
         db.execute("CREATE TABLE IF NOT EXISTS ai_account_presentation (account TEXT PRIMARY KEY, revision INTEGER NOT NULL, theme TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS ai_project_presentation (account TEXT NOT NULL, project TEXT NOT NULL, theme TEXT NOT NULL, PRIMARY KEY(account,project), FOREIGN KEY(account,project) REFERENCES ai_projects(account,id) ON DELETE CASCADE)")
 
@@ -131,6 +133,11 @@ class SettingsRegistry(ProjectStore):
                 fields.append(_field("models.streaming","models","Declared project streaming support","nullable-boolean",
                                      preference["streaming_declared"],None,"project",
                                      command="project-model-set",reset="project-model-clear"))
+            agent_count = db.execute("SELECT COUNT(*) FROM ai_agents WHERE account=? AND project IS ? AND archived=0",
+                                     (account,project)).fetchone()[0]
+            fields.append(_field("agents.active_profiles","agents","Active agent profiles","integer",
+                                 agent_count,0,"account" if project is None else "project",
+                                 description="Manage with agent-list and agent-create. Profiles do not execute tasks."))
         return {"version":1,"scope":"account" if project is None else "project","revision":revision,
                 "revision_domain":"presentation" if project is None else "workspace",
                 "categories":[{"id":key,"label":label,"available":any(f["category"]==key for f in fields)}

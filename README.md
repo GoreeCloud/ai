@@ -98,3 +98,5 @@ Regenerate a reviewed project response into an independent branch with `project-
 Share a selected chat as a browser-readable offline file using `--format html` on either chat-copy command. See [sharing](docs/SHARING-AND-PROMPTS.md#browser-readable-offline-copies) and [agent and integration direction](docs/AGENTS-SETTINGS-AND-INTEGRATIONS.md).
 
 Discover organized account or project settings using `settings-show` and `settings-search`. See [structured settings](docs/SETTINGS.md).
+
+Create independent personal or project AI agent profiles with `agent-create`; see [agent profiles](docs/AGENT-PROFILES.md). Definitions do not execute tasks or grant tools.
