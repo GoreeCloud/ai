@@ -11,6 +11,7 @@ from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
 from .project_connections import ProjectConnections
+from .project_models import ProjectModels
 from .project_sources import ProjectSources, MAX_SOURCE_BYTES, MAX_SOURCE_QUERY_BYTES, MAX_SOURCE_RESULTS
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
 
@@ -81,6 +82,15 @@ def main(argv):
             q.add_argument("--revision",type=int,required=True,help="reviewed project revision")
             q.add_argument("--conversation-revision",type=int,required=True,help="reviewed project conversation revision")
             q.add_argument("--turn",action="append",type=int,required=True,help="complete turn number, repeat to select more")
+    for action in ("project-model-show", "project-model-set", "project-model-clear"):
+        q = sub.add_parser(action)
+        q.add_argument("--id", required=True)
+        q.add_argument("--project", required=True)
+        if action != "project-model-show":
+            q.add_argument("--revision", type=int, required=True)
+        if action == "project-model-set":
+            q.add_argument("--model", required=True)
+            q.add_argument("--streaming", action="store_true", help="Operator declares streaming support")
     for action in ("project-appearance-show", "project-appearance-set", "project-appearance-reset"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
@@ -250,6 +260,12 @@ def main(argv):
                 print(projects.copy_prompt(a.id,a.project,a.revision,a.prompt_id,a.source_revision))
             elif a.action=="project-copy-chat":
                 print(projects.copy_chat(a.id,a.project,a.revision,a.conversation,a.source_revision,a.turn,a.name))
+            elif a.action == "project-model-show":
+                print(json.dumps(ProjectModels(store).settings(a.id, a.project), ensure_ascii=True))
+            elif a.action == "project-model-set":
+                ProjectModels(store).set_model(a.id, a.project, a.revision, a.model, streaming=a.streaming)
+            elif a.action == "project-model-clear":
+                ProjectModels(store).clear_model(a.id, a.project, a.revision)
             elif a.action=="project-appearance-show":
                 print(json.dumps(projects.appearance(a.id,a.project),ensure_ascii=True))
             elif a.action=="project-appearance-set":
@@ -380,7 +396,25 @@ def main(argv):
                 print(json.dumps({"revision": revision, "turns": turns}, ensure_ascii=True))
         else:
             account = store.get(a.id)
-            model = account.model if a.model_alias in (None,"default") else ModelCatalog(store).resolve(a.id,a.model_alias,streaming=a.stream)
+            project_model = False
+            model_alias = a.model_alias or "default"
+            if a.project_context:
+                project, rev = a.project_context
+                try:
+                    project_revision = int(rev)
+                except ValueError:
+                    raise HistoryError("Invalid project revision") from None
+                preference = ProjectModels(store).settings(a.id, project, project_revision)
+                project_model = preference["model"] is not None
+                if project_model:
+                    if a.model_alias is not None:
+                        raise HistoryError("Configured project model cannot use a profile model alias")
+                    if a.stream and not preference["streaming_declared"]:
+                        raise HistoryError("Configured project model has no streaming declaration")
+                    model = preference["model"]
+                    model_alias = "project-default"
+            if not project_model:
+                model = account.model if a.model_alias in (None,"default") else ModelCatalog(store).resolve(a.id,a.model_alias,streaming=a.stream)
             gateway = account.gateway(os.environ)
             history = HistoryStore(store) if a.conversation else None
             if history is not None:
@@ -396,19 +430,14 @@ def main(argv):
             prompt = original_prompt = raw.decode("utf-8")
             source_refs=[]
             if a.project_context:
-                project,rev=a.project_context
-                try:
-                    project_revision=int(rev)
-                except ValueError:
-                    raise HistoryError("Invalid project revision") from None
-                if a.project_item or a.project_source or a.project_instructions or project_chats is None:
+                if a.project_item or a.project_source or a.project_instructions or (project_chats is None and not project_model):
                     context=ProjectStore(store).select_context(a.id,project,project_revision,a.project_item,include_instructions=a.project_instructions,sources=a.project_source)
                     source_refs=[{"id":r["copy"]["id"],"sha256":r["copy"]["sha256"]} for r in context["references"] if r["kind"]=="source"]
                     prompt=build_project_prompt(prompt,context)
                 elif ProjectStore(store).read(a.id,project)["revision"]!=project_revision:
                     raise HistoryError("Project changed; review current revision")
             def save_project(answer):
-                project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,sources=source_refs,requested_model=model,model_alias=a.model_alias or "default")
+                project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,sources=source_refs,requested_model=model,model_alias=model_alias,project_model=project_model)
             if a.stream:
                 from contextlib import closing
                 fragments = []
