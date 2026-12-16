@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Create and branch saved project conversations from the desktop browser using explicit confirmation and atomic revision checks.
 - Add optional desktop project conversation browsing, literal search and revision-checked single-turn review.
 - Recover new-document drafts from concurrent project changes using explicit revision refresh and fresh confirmation.
 - Create native text and Markdown project documents with reviewed exact draft and revision, distinct local authorship provenance, version editing and text export.

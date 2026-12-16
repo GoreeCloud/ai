@@ -66,8 +66,15 @@ a turn is explicitly reviewed. Review verifies both project and conversation
 revisions; stale references require explicit refresh. Selecting a new turn
 or refreshing clears the previous preview. Text is passive, selectable,
 read-only user and assistant content, not rendered HTML or executable code.
-No automatic provider request, history replay, clipboard write, sharing,
-personal history, or conversation mutation. This is an owner-local
+New conversation creates an empty local chat after explicit confirmation.
+Branch through turn copies the complete prefix through an explicitly reviewed
+turn into a new chat in the same project, after confirmation naming the
+reviewed revisions and prefix length. Neither action sends a model request.
+Both use existing atomic capacity and revision guards; stale confirmation
+is refused. The original chat is unchanged. A successful write refreshes
+and selects the new conversation; failed refresh is not a reason to repeat
+the write. No automatic provider request, history replay, clipboard write,
+sharing or personal history. This is an owner-local
 development browser, not authenticated membership or qualified GoreeCloud UI.
 
 ## Local project conversation search

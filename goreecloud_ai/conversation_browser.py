@@ -39,6 +39,23 @@ class ConversationSession:
             raise HistoryError("Conversation changed; refresh project")
         return result
 
+    def create(self, *, revision, confirmed=False):
+        if confirmed is not True or self._current()["revision"] != revision:
+            raise HistoryError("Confirm creation at the current project revision")
+        identifier = self.chats.create_chat(self.account,self.project,revision)
+        self.snapshot = None
+        return identifier
+
+    def fork(self, ref, *, revision, confirmed=False):
+        if confirmed is not True or self._current()["revision"] != revision:
+            raise HistoryError("Confirm branch creation at the current project revision")
+        if ref not in self.references(ref["conversation"]):
+            raise HistoryError("Select a retained conversation turn")
+        identifier = self.chats.fork_chat(self.account,self.project,revision,
+                                         ref["conversation"],ref["conversation_revision"],ref["sequence"])
+        self.snapshot = None
+        return identifier
+
     def read(self, ref):
         snapshot = self._current()
         if ref not in self.references(ref["conversation"]):
@@ -64,6 +81,7 @@ class ConversationBrowser:
         self.root,self.session = root,session
         self.refs = {}
         self.reviewed = None
+        self.busy = False
         root.title("GoreeCloud AI | Project conversations (development)")
         root.minsize(700,580)
         root.columnconfigure(0,weight=1)
@@ -96,8 +114,14 @@ class ConversationBrowser:
         self.turns.bind("<<TreeviewSelect>>",lambda event:self.selection_changed())
         self.turns.bind("<Return>",lambda event:self.review())
         self.turns.bind("<Double-1>",lambda event:self.review())
-        self.review_button = ttk.Button(root,text="Review selected turn",command=self.review)
-        self.review_button.grid(row=4,column=0,sticky="w",padx=12,pady=6)
+        actions = ttk.Frame(root)
+        actions.grid(row=4,column=0,sticky="ew",padx=12,pady=6)
+        self.review_button = ttk.Button(actions,text="Review selected turn",command=self.review)
+        self.review_button.pack(side="left")
+        self.new_button = ttk.Button(actions,text="New conversation",command=self.create_chat)
+        self.new_button.pack(side="left",padx=8)
+        self.fork_button = ttk.Button(actions,text="Branch through turn",command=self.fork_chat)
+        self.fork_button.pack(side="left")
         ttk.Label(root,text="User (saved text)").grid(row=5,column=0,sticky="w",padx=12)
         self.user = DocumentEditor._text_area(root,6)
         ttk.Label(root,text="Assistant (saved text)").grid(row=7,column=0,sticky="w",padx=12)
@@ -140,6 +164,7 @@ class ConversationBrowser:
 
     def clear_preview(self):
         self.reviewed = None
+        self.fork_button.configure(state="disabled")
         self._set_text(self.user,"")
         self._set_text(self.assistant,"")
 
@@ -163,6 +188,8 @@ class ConversationBrowser:
         self.status.set(f"{len(snapshot['chats'])} saved conversations. Select one or search.")
 
     def refresh(self):
+        if self.busy:
+            return
         self.show_references([])
         self.chats.delete(*self.chats.get_children())
         self.scope.set("")
@@ -185,6 +212,8 @@ class ConversationBrowser:
             self.status.set(str(exc))
 
     def search(self):
+        if self.busy:
+            return
         self.show_references([])
         # Clear the chat selection before presenting search results.
         self.chats.selection_remove(*self.chats.selection())
@@ -196,7 +225,67 @@ class ConversationBrowser:
         except (AccountError,HistoryError) as exc:
             self.status.set(str(exc))
 
+    def _confirm_mutation(self, ref=None):
+        from tkinter import messagebox
+        if self.busy:
+            return
+        self.busy = True
+        self.new_button.configure(state="disabled")
+        self.fork_button.configure(state="disabled")
+        identifier = None
+        try:
+            snapshot = self.session._current()
+            revision = snapshot["revision"]
+            if ref is None:
+                question = f"Create an empty conversation in this project at revision {revision}?"
+            else:
+                question = (f"Copy all {ref['sequence']} complete turns through the reviewed turn "
+                            f"into a new conversation in this project? The original is unchanged. "
+                            f"Project revision {revision}, conversation revision {ref['conversation_revision']}.")
+            if not messagebox.askyesno("Confirm conversation change",question,parent=self.root):
+                return
+            if self.session.snapshot is not snapshot:
+                raise HistoryError("Project snapshot changed; review again")
+            if ref is None:
+                identifier = self.session.create(revision=revision,confirmed=True)
+            else:
+                selection = self.turns.selection()
+                if selection != self.reviewed or len(selection)!=1 or self.refs.get(selection[0]) != ref:
+                    raise HistoryError("Selected turn changed; review again")
+                identifier = self.session.fork(ref,revision=revision,confirmed=True)
+        except (AccountError,HistoryError) as exc:
+            self.clear_preview()
+            self.status.set(str(exc))
+        finally:
+            self.busy = False
+            self.new_button.configure(state="normal")
+            if self.reviewed is not None and self.turns.selection() == self.reviewed:
+                self.fork_button.configure(state="normal")
+        if identifier is not None:
+            # A committed mutation must not be retried if the refresh fails.
+            self.refresh()
+            if self.chats.exists(identifier):
+                self.chats.selection_set(identifier)
+                self.chats.see(identifier)
+                self.select_chat()
+            else:
+                self.status.set("Conversation created; refresh to locate it. Do not retry creation.")
+
+    def create_chat(self):
+        self._confirm_mutation()
+
+    def fork_chat(self):
+        selection = self.turns.selection()
+        if self.busy:
+            return
+        if selection != self.reviewed or len(selection)!=1 or selection[0] not in self.refs:
+            self.status.set("Review a saved turn before branching.")
+            return
+        self._confirm_mutation(dict(self.refs[selection[0]]))
+
     def review(self):
+        if self.busy:
+            return
         import tkinter as tk
         self.clear_preview()
         selection = self.turns.selection()
@@ -209,6 +298,7 @@ class ConversationBrowser:
             self._set_text(self.user,turn["user"])
             self._set_text(self.assistant,turn["assistant"])
             self.reviewed = selection
+            self.fork_button.configure(state="normal")
             self.status.set(f"Saved turn {ref['sequence']} · conversation revision {ref['conversation_revision']}")
         except (AccountError,HistoryError,tk.TclError) as exc:
             self.clear_preview()
