@@ -54,6 +54,22 @@ Use project-chat-create --project ID --revision N, project-chat-list --project I
 
 Completed turns save the original user text, assistant response, requested model ID/alias and selected project revision/item IDs/instruction inclusion flag. Copied reference text and expanded prompt are not stored a second time. Metadata is not a full replay log or verified provider identity; previous instructions may have changed or selected items may be removed, and assistant output itself can contain selected material. Limits: 16 chats/project, 100 turns/chat, 8 MiB aggregate encoded turn payload including provenance per project (separate from snapshot quota). Logical limits only; not physical disk bounds. No deletion, live collaboration, actual authenticated member grants or production migration. The tables are owner-local plaintext development state. Rollback by reviewed revert PR; additive tables should be preserved, not dropped. No production state modified.
 
+## Optional desktop conversation browser
+
+Run `python -m goreecloud_ai accounts --state-dir PRIVATE_DIR project-chat-browser
+--id PROFILE --project PROJECT_ID` with the existing explicit profile and
+project. Optional OS-provided Tk and a local graphical display are required.
+Browse one bounded metadata snapshot, including empty conversations, select
+a conversation to list saved turn numbers, or search literal saved text
+using the existing bounded project search. No transcript is displayed until
+a turn is explicitly reviewed. Review verifies both project and conversation
+revisions; stale references require explicit refresh. Selecting a new turn
+or refreshing clears the previous preview. Text is passive, selectable,
+read-only user and assistant content, not rendered HTML or executable code.
+No automatic provider request, history replay, clipboard write, sharing,
+personal history, or conversation mutation. This is an owner-local
+development browser, not authenticated membership or qualified GoreeCloud UI.
+
 ## Local project conversation search
 
 Use project-chat-search --project ID --revision N [--limit N] with an explicit profile and private state directory. Pipe a literal query (up to 256 UTF-8 bytes, with an optional final line ending) on standard input. It scans saved user and assistant text only within the selected project and returns conversation IDs, conversation revisions and turn numbers, in conversation-ID and turn order. Reports at most 16 matches and whether more exist. Matching uses Unicode casefold; percent and underscore are literal. No excerpts, source metadata, personal history, other workspaces, mutation or model calls.

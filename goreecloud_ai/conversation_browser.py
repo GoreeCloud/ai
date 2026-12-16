@@ -1,0 +1,237 @@
+"""Owner-local saved conversation browser. No inference, export or tool calls."""
+from .accounts import AccountError
+from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES
+from .history import HistoryError
+from .project_chats import ProjectChats
+
+
+class ConversationSession:
+    def __init__(self, accounts, account, project):
+        self.chats = ProjectChats(accounts)
+        self.account, self.project = account, project
+        self.snapshot = None
+        self.refresh()
+
+    def refresh(self):
+        self.snapshot = None
+        self.snapshot = self.chats.browse_snapshot(self.account,self.project)
+        return self.snapshot
+
+    def _current(self):
+        if self.snapshot is None:
+            raise HistoryError("Refresh project conversations")
+        return self.snapshot
+
+    def references(self, chat):
+        snapshot = self._current()
+        item = next((c for c in snapshot["chats"] if c["id"] == chat),None)
+        if item is None:
+            raise HistoryError("Select a conversation from this project")
+        return [{"conversation":chat,"conversation_revision":item["revision"],"sequence":n}
+                for n in item["turns"]]
+
+    def search(self, query):
+        snapshot = self._current()
+        result = self.chats.search_chats(self.account,self.project,snapshot["revision"],query)
+        # A conversation can change independently of the workspace revision.
+        # Never mix new references with the older inventory.
+        if any(ref not in self.references(ref["conversation"]) for ref in result["matches"]):
+            raise HistoryError("Conversation changed; refresh project")
+        return result
+
+    def read(self, ref):
+        snapshot = self._current()
+        if ref not in self.references(ref["conversation"]):
+            raise HistoryError("Select a retained conversation turn")
+        result = self.chats.read_turn(self.account,self.project,snapshot["revision"],
+                                     ref["conversation"],ref["conversation_revision"],ref["sequence"])
+        turn = result["turn"]
+        try:
+            if (len(turn["user"].encode("utf-8")) > MAX_PROMPT_BYTES or
+                    len(turn["assistant"].encode("utf-8")) > MAX_RESPONSE_BYTES or
+                    "\x00" in turn["user"] or "\x00" in turn["assistant"]):
+                raise HistoryError("Saved turn cannot be displayed safely")
+        except (UnicodeError,AttributeError):
+            raise HistoryError("Invalid saved turn text") from None
+        return turn
+
+
+class ConversationBrowser:
+    def __init__(self, root, session):
+        import tkinter as tk
+        from tkinter import ttk
+        from .document_editor import DocumentEditor
+        self.root,self.session = root,session
+        self.refs = {}
+        self.reviewed = None
+        root.title("GoreeCloud AI | Project conversations (development)")
+        root.minsize(700,580)
+        root.columnconfigure(0,weight=1)
+        root.rowconfigure(3,weight=1)
+        root.rowconfigure(6,weight=1)
+        root.rowconfigure(8,weight=2)
+        self.status = tk.StringVar()
+        self.scope = tk.StringVar()
+        ttk.Label(root,textvariable=self.scope,wraplength=650).grid(row=0,column=0,sticky="w",padx=12,pady=6)
+        ttk.Label(root,textvariable=self.status,wraplength=650).grid(row=1,column=0,sticky="w",padx=12)
+        controls = ttk.Frame(root)
+        controls.grid(row=2,column=0,sticky="ew",padx=12,pady=6)
+        controls.columnconfigure(1,weight=1)
+        ttk.Label(controls,text="Find saved turns").grid(row=0,column=0,padx=(0,8))
+        self.query = ttk.Entry(controls)
+        self.query.grid(row=0,column=1,sticky="ew")
+        self.query.bind("<Return>",lambda event:self.search())
+        self.search_button = ttk.Button(controls,text="Search",command=self.search)
+        self.search_button.grid(row=0,column=2,padx=4)
+        ttk.Button(controls,text="Refresh project",command=self.refresh).grid(row=0,column=3)
+        frame = ttk.Frame(root)
+        frame.grid(row=3,column=0,sticky="nsew",padx=12)
+        frame.columnconfigure(0,weight=1)
+        frame.columnconfigure(1,weight=1)
+        frame.rowconfigure(0,weight=1)
+        self.chats = self._tree(frame,0,("conversation","turns"),("Conversation ID","Turns"))
+        self.turns = self._tree(frame,1,("conversation","turn"),("Conversation ID","Turn"))
+        self.chats.bind("<<TreeviewSelect>>",lambda event:self.select_chat())
+        self.chats.bind("<Return>",lambda event:self.select_chat())
+        self.turns.bind("<<TreeviewSelect>>",lambda event:self.selection_changed())
+        self.turns.bind("<Return>",lambda event:self.review())
+        self.turns.bind("<Double-1>",lambda event:self.review())
+        self.review_button = ttk.Button(root,text="Review selected turn",command=self.review)
+        self.review_button.grid(row=4,column=0,sticky="w",padx=12,pady=6)
+        ttk.Label(root,text="User (saved text)").grid(row=5,column=0,sticky="w",padx=12)
+        self.user = DocumentEditor._text_area(root,6)
+        ttk.Label(root,text="Assistant (saved text)").grid(row=7,column=0,sticky="w",padx=12)
+        self.assistant = DocumentEditor._text_area(root,8)
+        self.clear_preview()
+        self.populate()
+
+    @staticmethod
+    def _tree(parent,column,columns,labels):
+        from tkinter import ttk
+        frame = ttk.Frame(parent)
+        frame.grid(row=0,column=column,sticky="nsew",padx=4)
+        frame.columnconfigure(0,weight=1)
+        frame.rowconfigure(0,weight=1)
+        tree = ttk.Treeview(frame,columns=columns,show="headings",selectmode="browse",height=5)
+        for key,label in zip(columns,labels):
+            tree.heading(key,text=label)
+            tree.column(key,width=210 if key=="conversation" else 65)
+        scrollbar = ttk.Scrollbar(frame,orient="vertical",command=tree.yview)
+        tree.configure(yscrollcommand=scrollbar.set)
+        tree.grid(row=0,column=0,sticky="nsew")
+        scrollbar.grid(row=0,column=1,sticky="ns")
+        return tree
+
+    @staticmethod
+    def _set_text(widget,body):
+        widget.configure(state="normal")
+        widget.delete("1.0","end")
+        widget.insert("1.0",body)
+        exact = widget.get("1.0","end-1c") == body
+        if not exact:
+            widget.delete("1.0","end")
+        widget.configure(state="disabled")
+        if not exact:
+            raise HistoryError("Saved turn cannot be displayed exactly")
+
+    def selection_changed(self):
+        if self.turns.selection() != self.reviewed:
+            self.clear_preview()
+
+    def clear_preview(self):
+        self.reviewed = None
+        self._set_text(self.user,"")
+        self._set_text(self.assistant,"")
+
+    def show_references(self,refs):
+        self.clear_preview()
+        self.refs = {}
+        self.turns.delete(*self.turns.get_children())
+        for ref in refs:
+            identifier = f"{ref['conversation']}:{ref['sequence']}"
+            self.refs[identifier] = ref
+            self.turns.insert("","end",iid=identifier,
+                              values=(ref["conversation"],ref["sequence"]))
+
+    def populate(self):
+        self.show_references([])
+        self.chats.delete(*self.chats.get_children())
+        snapshot = self.session._current()
+        self.scope.set(f"Profile {self.session.account} · {snapshot['name']} · Project revision {snapshot['revision']}")
+        for item in snapshot["chats"]:
+            self.chats.insert("","end",iid=item["id"],values=(item["id"],len(item["turns"])))
+        self.status.set(f"{len(snapshot['chats'])} saved conversations. Select one or search.")
+
+    def refresh(self):
+        self.show_references([])
+        self.chats.delete(*self.chats.get_children())
+        self.scope.set("")
+        try:
+            self.session.refresh()
+            self.populate()
+        except (AccountError,HistoryError) as exc:
+            self.status.set(str(exc))
+
+    def select_chat(self):
+        selected = self.chats.selection()
+        if len(selected)!=1:
+            return
+        self.show_references([])
+        try:
+            refs = self.session.references(selected[0])
+            self.show_references(refs)
+            self.status.set(f"{len(refs)} retained turns. Review one explicitly.")
+        except (AccountError,HistoryError) as exc:
+            self.status.set(str(exc))
+
+    def search(self):
+        self.show_references([])
+        # Clear the chat selection before presenting search results.
+        self.chats.selection_remove(*self.chats.selection())
+        try:
+            result = self.session.search(self.query.get())
+            self.show_references(result["matches"])
+            suffix = " · truncated; narrow search" if result["truncated"] else ""
+            self.status.set(f"{len(result['matches'])} matching turns"+suffix)
+        except (AccountError,HistoryError) as exc:
+            self.status.set(str(exc))
+
+    def review(self):
+        import tkinter as tk
+        self.clear_preview()
+        selection = self.turns.selection()
+        if len(selection)!=1 or selection[0] not in self.refs:
+            self.status.set("Select a turn to review.")
+            return
+        try:
+            ref = self.refs[selection[0]]
+            turn = self.session.read(ref)
+            self._set_text(self.user,turn["user"])
+            self._set_text(self.assistant,turn["assistant"])
+            self.reviewed = selection
+            self.status.set(f"Saved turn {ref['sequence']} · conversation revision {ref['conversation_revision']}")
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            self.clear_preview()
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Turn preview unavailable")
+
+
+def launch_browser(accounts,account,project):
+    try:
+        import tkinter as tk
+    except ImportError:
+        raise HistoryError("Optional conversation browser requires Python Tk support") from None
+    session = ConversationSession(accounts,account,project)
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        raise HistoryError("Desktop display unavailable") from None
+    try:
+        ConversationBrowser(root,session)
+        root.mainloop()
+    except tk.TclError:
+        raise HistoryError("Desktop conversation browser unavailable") from None
+    finally:
+        try:
+            root.destroy()
+        except tk.TclError:
+            pass
