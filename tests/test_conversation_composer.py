@@ -143,3 +143,107 @@ def test_widget_confirm_change_and_send(workspace,monkeypatch):
         assert view.chats.selection()==(chat,)
     finally:
         root.destroy()
+
+
+def test_reviewed_context_exact_suffix_and_provenance(workspace):
+    accounts,chats,project,chat,received = workspace
+    chats.append_chat("alpha",project,1,chat,1,"Recent Café","Answer 😀",
+                      requested_model="general",model_alias="default")
+    service = ConversationComposer(accounts,"alpha",project)
+    plan = service.prepare(chat,1,2,"Follow-up",history_count=1)
+    assert plan.context == (("Recent Café","Answer 😀"),)
+    assert service.send(plan,confirmed=True)==3
+    assert received[0][2]["messages"] == [
+        {"role":"user","content":"Recent Café"},
+        {"role":"assistant","content":"Answer 😀"},
+        {"role":"user","content":"Follow-up"}]
+    assert chats.read_chat("alpha",project,chat)[1][-1]["provenance"]["replayed_turns"] == [2]
+
+
+@pytest.mark.parametrize("count",[True,-1,2,9])
+def test_invalid_context_selection_refused(workspace,count):
+    accounts,_,project,chat,received = workspace
+    with pytest.raises(HistoryError):
+        ConversationComposer(accounts,"alpha",project).prepare(chat,1,1,"Question",history_count=count)
+    assert received == []
+
+
+def test_context_budget_rejects_instead_of_truncating(workspace):
+    accounts,_,project,chat,received = workspace
+    service = ConversationComposer(accounts,"alpha",project)
+    budget = 32768-len("Old private text".encode())-len("Old answer".encode())
+    plan = service.prepare(chat,1,1,"x"*budget,history_count=1)
+    assert len(plan.context)==1
+    with pytest.raises(HistoryError,match="exceed"):
+        service.prepare(chat,1,1,"x"*(budget+1),history_count=1)
+    assert received == []
+
+
+def test_changed_reviewed_context_refused(workspace):
+    from dataclasses import replace
+    accounts,chats,project,chat,received = workspace
+    service = ConversationComposer(accounts,"alpha",project)
+    plan = service.prepare(chat,1,1,"Question",history_count=1)
+    with pytest.raises(HistoryError):
+        service.send(replace(plan,context=(("Different","Old answer"),)),confirmed=True)
+    chats.append_chat("alpha",project,1,chat,1,"New","Reply",
+                      requested_model="general",model_alias="default")
+    with pytest.raises(HistoryError,match="changed"):
+        service.send(plan,confirmed=True)
+    assert received == []
+
+
+def test_widget_context_review_cancel_change_and_send(workspace,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received = workspace
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog = view.composer
+        assert dialog.history_count.get()=="0"
+        dialog.text.insert("1.0","Follow-up")
+        dialog.history_count.set("1")
+        # Exercise actual modal preview and cancel via its buttons.
+        def operate(label):
+            from tkinter import ttk
+            review = next(w for w in dialog.root.winfo_children() if isinstance(w,tk.Toplevel))
+            def walk(w):
+                yield w
+                for child in w.winfo_children():
+                    yield from walk(child)
+            preview = next(w for w in walk(review) if isinstance(w,tk.Text))
+            assert preview.cget("state")=="disabled"
+            assert json.loads(preview.get("1.0","end-1c"))==[
+                {"role":"user","content":"Old private text"},
+                {"role":"assistant","content":"Old answer"},
+                {"role":"user","content":"Follow-up"}]
+            next(w for w in walk(review) if isinstance(w,ttk.Button) and w.cget("text")==label).invoke()
+        root.after(20,lambda:operate("Cancel"))
+        dialog.send_button.invoke()
+        assert received==[] and dialog.draft()=="Follow-up"
+        def change(plan,question):
+            dialog.history_count.set("0")
+            return True
+        with monkeypatch.context() as m:
+            m.setattr(dialog,"_confirm_context",change)
+            dialog.send_button.invoke()
+        assert received==[] and "changed" in dialog.status.get()
+        dialog.history_count.set("1")
+        root.after(20,lambda:operate("Send reviewed request"))
+        dialog.send_button.invoke()
+        deadline=time.monotonic()+5
+        while view.composer is not None and time.monotonic()<deadline:
+            root.update()
+            time.sleep(.01)
+        assert view.composer is None
+        assert len(received)==1 and len(received[0][2]["messages"])==3
+        assert chats.read_chat("alpha",project,chat)[1][-1]["provenance"]["replayed_turns"]==[1]
+    finally:
+        root.destroy()

@@ -82,9 +82,17 @@ development browser, not authenticated membership or qualified GoreeCloud UI.
 Select a saved conversation and choose Compose message. The modal draft
 requires explicit confirmation of the exact prompt, configured numeric
 loopback endpoint and requested model (project preference or profile default).
-Only the current prompt is transmitted using the existing profile token;
-no previous turns, project instructions, sources, personal memory or tools
-are included. The configured local service may itself forward or retain
+The default transmits only the current prompt using the existing profile
+token. Explicitly choose zero to eight recent complete turns from the
+same conversation. For nonzero selections, a passive JSON message preview
+shows exact role boundaries and text before a separate send confirmation.
+The selected contiguous suffix and current prompt must fit the 32 KiB
+UTF-8 text budget; oversized selections are refused, never silently
+truncated. The immutable plan rechecks selected text and revisions before
+transport. Saved turns record the replayed sequence numbers, not a second
+copy of their text. No project instructions, sources, personal memory or
+tools are included automatically; earlier messages may contain sensitive
+source-derived content. The configured local service may itself forward or retain
 requests. The reviewed revisions, profile and model are rechecked before
 transport, and a completed response is saved via the existing atomic append
 with both revision guards and requested-model provenance. A request may have

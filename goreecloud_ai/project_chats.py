@@ -360,7 +360,7 @@ class ProjectChats(ProjectStore):
             ).fetchall()
             return self.history._encode_chat_copy(rows, chosen)
 
-    def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,sources=(),requested_model,model_alias,project_model=False):
+    def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,sources=(),requested_model,model_alias,project_model=False,replayed_turns=()):
         account,project=self._scope(account,project)
         chat=self.history._id(chat)
         self._revision(project_revision)
@@ -389,6 +389,13 @@ class ProjectChats(ProjectStore):
         if type(project_model) is not bool or (project_model and model_alias != "project-default"):
             raise HistoryError("Invalid project model provenance")
         provenance={"project_revision":project_revision,"item_ids":chosen,"instructions_included":include_instructions,**model}
+        if (not isinstance(replayed_turns,(list,tuple)) or len(replayed_turns)>MAX_CONTEXT_TURNS
+                or any(type(n) is not int for n in replayed_turns)
+                or list(replayed_turns)!=list(range(chat_revision-len(replayed_turns)+1,chat_revision+1))
+                or len(replayed_turns)>chat_revision):
+            raise HistoryError("Invalid replayed conversation turn selection")
+        if replayed_turns:
+            provenance["replayed_turns"] = list(replayed_turns)
         if project_model:
             provenance["model_scope"] = "project"
         if source_refs:
@@ -410,6 +417,12 @@ class ProjectChats(ProjectStore):
                     raise HistoryError("Project model changed; no turn saved")
             if chat_revision>=MAX_TURNS:
                 raise HistoryError("Project conversation turn capacity reached")
+            if replayed_turns:
+                rows = db.execute(
+                    "SELECT seq FROM project_chat_turns WHERE account=? AND project=? AND chat=? "
+                    "AND seq>=? ORDER BY seq",(account,project,chat,replayed_turns[0])).fetchall()
+                if [row[0] for row in rows] != list(replayed_turns):
+                    raise HistoryError("Selected replayed conversation turns unavailable")
             if include_instructions and not self._instructions(db,account,project):
                 raise HistoryError("Selected project instructions unavailable")
             for item in chosen:
