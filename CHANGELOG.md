@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added bounded document extraction, non-destructive project text revisions, explicit lexical project RAG, and passive structured code blocks.
 - Added revision-checked personal and project agent profiles with guided defaults, advanced instructions/output style, reversible archive and structured settings counts.
 - Added a typed, searchable settings registry and independent revision-checked HTML sharing themes for personal and project scopes.
 - Added passive browser-readable HTML exports for revision-checked personal and project chat copies; JSON remains default.

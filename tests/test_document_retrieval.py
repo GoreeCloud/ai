@@ -1,0 +1,207 @@
+import hashlib
+import io
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from unittest.mock import patch
+import zipfile
+
+import pytest
+
+from goreecloud_ai.account_cli import main
+from goreecloud_ai.accounts import Account, AccountStore
+from goreecloud_ai.document_sources import DocumentSources, extract_document, MAX_DOCUMENT_BYTES
+from goreecloud_ai.history import HistoryError, HistoryStore
+from goreecloud_ai.projects import ProjectStore
+from goreecloud_ai.project_sources import ProjectSources
+from goreecloud_ai.project_models import ProjectModels
+from goreecloud_ai.retrieval import ProjectRetrieval
+
+
+def docx(xml):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", xml)
+        z.writestr("word/_rels/document.xml.rels", "Untrusted external relationship")
+    return output.getvalue()
+
+
+XML = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Orchard</w:t><w:tab/><w:t>Apples</w:t></w:r></w:p><w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p></w:body></w:document>'
+
+
+@pytest.mark.parametrize("filename,raw,kind,body", [
+    ("notes.md", b"# Orchard", "md", "# Orchard"),
+    ("sample.HTML", b"<script>literal only</script>", "html", "<script>literal only</script>"),
+    ("code.py", b"print('hello')", "py", "print('hello')"),
+    ("note.txt", b"\xef\xbb\xbfHello", "txt", "Hello"),
+    ("report.docx", docx(XML), "docx-text", "Orchard\tApples\nSecond paragraph"),
+])
+def test_passive_extract(filename, raw, kind, body):
+    assert extract_document(filename, raw) == {"format":kind,"body":body}
+
+
+@pytest.mark.parametrize("filename,raw", [
+    ("../secret.txt", b"hello"), ("x.png", b"hello"), ("x.txt", b"\xff"),
+    ("x.txt", b"\x00"), ("x.txt", b"x"*16385), ("x.docx", b"invalid"),
+    ("x.docx", docx("<!DOCTYPE x [<!ENTITY foo 'bad'>]>"+XML)),
+    ("x.docx", docx(XML.encode("utf-16"))),
+    ("x.docx", docx(XML.replace("Orchard", "x"*16385))),
+    ("x.docx", docx(XML.replace("Orchard", "x"*524289))),
+    ("x.txt", b"x"*(MAX_DOCUMENT_BYTES+1)),
+])
+def test_invalid_documents_rejected(filename,raw):
+    with pytest.raises(HistoryError):
+        extract_document(filename,raw)
+
+
+@pytest.fixture
+def state(tmp_path):
+    a=AccountStore(tmp_path/"profiles")
+    for account in ("alpha","beta"):
+        a.add(Account(account, account, "http://127.0.0.1:8080", "fixture"))
+    p=ProjectStore(a)
+    project=p.create("alpha","Orchard")
+    other=p.create("alpha","Private")
+    foreign=p.create("beta","Foreign")
+    return a,project,other,foreign
+
+
+def test_revisions_preserve_prior_source_and_scope(state):
+    a,p,other,_=state
+    s=DocumentSources(a)
+    original=s.add("alpha",p,0,title="note.md",provenance="local-file:md",body="Original")
+    new=s.revise_text("alpha",p,1,original,body="Updated")
+    assert s.read_source("alpha",p,original)["body"]=="Original"
+    assert s.read_source("alpha",p,new)["body"]=="Updated"
+    assert s.lineage("alpha",p,new)["parent"]=={"id":original,"sha256":hashlib.sha256(b"Original").hexdigest()}
+    assert s.lineage("alpha",p,original)["parent"] is None
+    for args in [("alpha",p,1,new),("alpha",other,0,original),("beta",p,2,original)]:
+        with pytest.raises(HistoryError):
+            s.revise_text(*args,body="Invalid")
+    assert ProjectStore(a).read("alpha",p)["revision"]==2
+    assert ProjectStore(a).read("alpha",other)["revision"]==0
+
+
+def test_docx_not_rewritten_and_capacity_rolls_back(state,monkeypatch):
+    a,p,_,_=state
+    s=DocumentSources(a)
+    original=s.add("alpha",p,0,title="report.docx",provenance="local-file:docx-text",body="Extracted")
+    with pytest.raises(HistoryError):
+        s.revise_text("alpha",p,1,original,body="New")
+    text=s.add("alpha",p,1,title="note.txt",provenance="local-file:txt",body="Old")
+    monkeypatch.setattr("goreecloud_ai.project_sources.MAX_SOURCES",2)
+    with pytest.raises(HistoryError):
+        s.revise_text("alpha",p,2,text,body="New")
+    assert len(s.inventory("alpha",p)["sources"])==2
+    assert s.inventory("alpha",p)["revision"]==2
+
+
+def test_retrieval_rank_hash_offsets_and_isolation(state):
+    a,p,other,foreign=state
+    s=ProjectSources(a)
+    body="Unrelated "*110+"Orchard apples grow here. "+"z"*1100
+    selected=s.add("alpha",p,0,title="Notes",provenance="Manual",body=body)
+    s.add("alpha",p,1,title="Single match",provenance="Manual",body="Apples only")
+    s.add("alpha",other,0,title="Excluded",provenance="Manual",body="Orchard apples PRIVATE")
+    s.add("beta",foreign,0,title="Foreign",provenance="Manual",body="Orchard apples FOREIGN")
+    r=ProjectRetrieval(a)
+    result=r.retrieve("alpha",p,2,"Orchard apples")
+    top=result["excerpts"][0]
+    assert result["method"]=="lexical-v1" and top["id"]==selected and top["matched_terms"]==2
+    assert body[top["start"]:top["end"]]==top["excerpt"]
+    assert top["sha256"]==hashlib.sha256(body.encode()).hexdigest()
+    assert "PRIVATE" not in json.dumps(result) and "FOREIGN" not in json.dumps(result)
+    assert r.retrieve("alpha",p,2,"nonexistent")["excerpts"]==[]
+    for args in [("alpha",p,1,"apples"),("beta",p,2,"apples")]:
+        with pytest.raises(HistoryError):
+            r.retrieve(*args)
+
+
+def test_retrieval_refuses_corruption_and_inflight_change(state):
+    a,p,_,_=state
+    s=ProjectSources(a)
+    source=s.add("alpha",p,0,title="Notes",provenance="Manual",body="Orchard apples")
+    r=ProjectRetrieval(a)
+    env={"GCAI_ACCOUNT_TOKEN_ALPHA":"fixture"}
+    with patch("goreecloud_ai.gateway.ModelGateway.chat") as call:
+        with pytest.raises(HistoryError):
+            r.answer("alpha",p,1,"apples",env=env)
+        with pytest.raises(HistoryError):
+            r.answer("alpha",p,1,"missing",env=env,confirm_send=True)
+        call.assert_not_called()
+    def reply(*args):
+        s.remove("alpha",p,1,source)
+        return "Answer"
+    with patch("goreecloud_ai.gateway.ModelGateway.chat",side_effect=reply):
+        with pytest.raises(HistoryError):
+            r.answer("alpha",p,1,"apples",env=env,confirm_send=True)
+    new=s.add("alpha",p,2,title="New",provenance="Manual",body="Orchard")
+    with s.history._db() as db:
+        db.execute("UPDATE ai_project_sources SET body='Changed' WHERE id=?",(new,))
+    with pytest.raises(HistoryError,match="integrity"):
+        r.retrieve("alpha",p,3,"orchard")
+
+
+def test_actual_loopback_retrieval_request(tmp_path):
+    requests=[]
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append((self.path,json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            data=json.dumps({"choices":[{"message":{"content":"Orchard apples [1]"}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        def log_message(self,*args):
+            pass
+    with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+        thread=Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            a=AccountStore(tmp_path/"profiles")
+            a.add(Account("alpha","alpha",f"http://127.0.0.1:{server.server_port}","default"))
+            p=ProjectStore(a).create("alpha","Research")
+            ProjectModels(a).set_model("alpha",p,0,"project-model")
+            ProjectSources(a).add("alpha",p,1,title="Note",provenance="Manual",body="Orchard apples")
+            result=ProjectRetrieval(a).answer("alpha",p,2,"apples",env={"GCAI_ACCOUNT_TOKEN_ALPHA":"fixture"},confirm_send=True)
+            assert result["answer"]=="Orchard apples [1]"
+            assert result["references"][0]["citation"]==1
+            assert requests[0][0]=="/v1/chat/completions"
+            assert requests[0][1]["model"]=="project-model"
+            assert "Orchard apples" in requests[0][1]["messages"][0]["content"]
+            assert "untrusted data" in requests[0][1]["messages"][0]["content"]
+            assert HistoryStore(a).list("alpha")==[]
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_cli_document_workflow(state,capsys):
+    a,p,_,_=state
+    base=["--state-dir",str(a.root)]
+    def run(args,raw=b""):
+        with patch("goreecloud_ai.account_cli.sys.stdin",io.TextIOWrapper(io.BytesIO(raw))):
+            assert main(base+args)==0
+        return capsys.readouterr().out.strip()
+    assert json.loads(run(["document-preview","--id","alpha","--filename","page.html"],b"<h1>Hello</h1>"))["body"]=="<h1>Hello</h1>"
+    scoped=["--id","alpha","--project",p]
+    identifier=run(["project-document-import",*scoped,"--revision","0","--filename","note.md"],b"# Apples")
+    revised=run(["project-document-revise",*scoped,"--revision","1","--source",identifier],b"# Orchard apples")
+    assert json.loads(run(["project-document-lineage",*scoped,"--source",revised]))["parent"]["id"]==identifier
+    result=json.loads(run(["project-retrieve",*scoped,"--revision","2"],b"orchard"))
+    assert result["excerpts"][0]["id"]==revised
+
+
+def test_retrieval_excludes_superseded_versions_but_preserves_manual_review(state):
+    a,p,_,_=state
+    s=DocumentSources(a)
+    original=s.add("alpha",p,0,title="note.md",provenance="local-file:md",body="Orchard old estimate")
+    child=s.revise_text("alpha",p,1,original,body="Orchard updated estimate")
+    r=ProjectRetrieval(a)
+    assert r.retrieve("alpha",p,2,"orchard")["excerpts"][0]["id"]==child
+    assert len(r.retrieve("alpha",p,2,"orchard")["excerpts"])==1
+    assert r.retrieve("alpha",p,2,"old")["excerpts"]==[]
+    assert s.read_source("alpha",p,original)["body"]=="Orchard old estimate"
+    s.remove("alpha",p,2,child)
+    assert r.retrieve("alpha",p,3,"old")["excerpts"][0]["id"]==original

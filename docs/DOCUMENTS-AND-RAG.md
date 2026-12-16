@@ -1,0 +1,102 @@
+# Documents, sources, native code rendering and retrieval
+
+Founder requirements received December 15, 2026 CST. Build one native source
+experience in regular, project and agent chats, with file viewing/editing,
+language-labelled copyable code blocks, tool activity icons, uploaded local
+files and photos, and native retrieval-augmented generation (RAG).
+
+## Current development slice
+
+The existing project source store remains authoritative. The accounts CLI
+accepts explicit document bytes on stdin (not arbitrary paths):
+
+- document-preview --id PROFILE --filename NAME
+- project-document-import --id PROFILE --project ID --revision N --filename NAME
+- project-document-revise --id PROFILE --project ID --revision N --source ID
+- project-document-lineage --id PROFILE --project ID --source ID
+- project-retrieve --id PROFILE --project ID --revision N
+- project-rag-ask --id PROFILE --project ID --revision N --confirm-send
+- message-blocks --id PROFILE
+
+Use the existing --state-dir private directory argument. Preview returns
+extracted UTF-8 text in JSON and does not persist it. Imports create explicit
+project sources and use workspace revision checks, existing 32-source /
+256 KiB aggregate quotas and 16 KiB per-source text limits. Each submitted
+document is limited to 2 MiB; DOCX main XML to 512 KiB and 256 members.
+Supported text formats include TXT, Markdown, HTML, CSS, JS, TS, JSON,
+XML, CSV, Python, Rust, Go, Java, Kotlin, shell, YAML, TOML, SQL, C/C++.
+DOCX is a limited main-document text extraction profile, not Word layout or
+round-trip editing. Original binary files are not stored. No external
+relationships, file extraction to disk, active content, DTD or entity
+expansion, macros or remote rendering. Unsupported inputs fail closed.
+The parser remains development-only; test broader Office compatibility
+and independently resource-isolated parsing before admitting untrusted
+documents at production scale.
+
+Text/code revisions preserve the original source and record parent ID and
+digest. The revised copy uses a new source ID and consumes source quota.
+DOCX binary rewriting is not supported. Explicit removal follows existing
+source removal semantics. RAG excludes a version while a direct successor
+is retained; removing that successor can make its parent eligible again.
+Branches can leave multiple current versions; review before generation.
+
+Retrieval uses bounded deterministic lexical token matching, overlapping
+1000-character excerpts (120-character overlap), four ranked results,
+scope/revision checks and full source digest validation. Excerpts include
+source IDs, titles, provenance, SHA-256 and character offsets. Supply a
+single-line query (e.g., printf '%s' 'orchard apples'). Explicit
+project-rag-ask sends the question and selected excerpts to the current
+project model or existing account loopback default only after --confirm-send.
+The result returns an answer and numbered supplied evidence; model
+citations are not independently verified. No automatic saved chat/history,
+memory, tool execution or cloud fallback. A changed workspace, profile or
+evidence invalidates the returned result; sent content cannot be recalled.
+This is working lexical RAG, not embedding search, semantic ranking, OCR,
+multimodal retrieval, a persistent chunk index or qualified live inference.
+
+message-blocks returns declarative text/code segments and exact code text
+for client copy controls. It recognizes a bounded fenced-code subset and
+falls back to literal text on unsupported/incomplete fences. HTML share
+views render code as escaped pre/code elements, without scripts or network
+resources. Syntax highlighting and interactive native copy controls are
+not implemented yet. Offline files support normal browser selection/copy.
+
+## Native viewer, editor and source experience requirements
+
+Provide a common Sources action in regular, project and agent chat composers.
+Use existing owner-service and qualified Nexus API/Mesh contracts for
+Dropbox, OneDrive, Google Drive, Slack, other approved providers, and
+GoreeCloud Drive/OpenCloud. Explicitly connect each account, browse or
+search authorized content, preview and select source objects, then import
+or reference with provenance and user-visible freshness. Add local files,
+images and photographs through platform-native pickers. Never inherit
+another workspace's sources or credentials. Do not treat engineering
+connector credentials as product connections. Recheck permissions before
+retrieval and invalidate on revocation/deletion. Treat content as data, not
+authority.
+
+Implement native integrated document viewing and editing with format
+capability indicators, safe read-only preview for unsupported formats,
+revision checks, undo/history, export and recovery. Qualify established
+open-source document components for DOCX/ODT, spreadsheet, presentation,
+PDF, images and media, with license and security review; no arbitrary
+HTML/JS execution. Code blocks in all chats expose language, exact copy,
+accessible selection and safe syntax highlighting. Any future rendered
+HTML preview must be separately isolated and explicitly opened.
+
+Tool activity records should use a trusted provider/tool icon catalog,
+accessible names, status, time, reviewed permission and minimized outcome.
+No icons or success states supplied authoritatively by model text; no
+remote icon fetch that leaks activity. Keep real call state separate from
+chat-generated content. Unknown tools use a generic glyph.
+
+Extend RAG to personal, project and agent contexts using independently
+scoped source identities, parser/extractor revisions, indexed chunks,
+lexical and embedding retrieval, optional hybrid ranking, source citations,
+deletion and freshness invalidation, bounded context and local-first
+embeddings. Qualify embedding models, vector storage, ACL enforcement and
+recovery against actual fixtures. No implicit external disclosure, broad
+connector sync, auto-durable memory or permission inheritance. Current
+project-only CLI slice is not a native GUI, connector adapter, full
+document editor or production release. Preserve existing services and
+additive document lineage on rollback; verify all applicable MIPS.
