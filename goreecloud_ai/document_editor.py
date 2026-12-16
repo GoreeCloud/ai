@@ -1,7 +1,51 @@
 """Optional owner-local desktop text editor; no listener or provider access."""
+import base64
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+
 from .accounts import AccountError
 from .document_sources import DocumentSources, TEXT_SUFFIXES
 from .history import HistoryError
+
+
+def write_export(path, envelope):
+    """Publish verified bytes as a new private file; never replace a target."""
+    if envelope["encoding"] == "utf-8":
+        raw = envelope["body"].encode("utf-8")
+    elif envelope["encoding"] == "base64":
+        raw = base64.b64decode(envelope["content"], validate=True)
+    else:
+        raise HistoryError("Unsupported export encoding")
+    if len(raw) != envelope["bytes"] or hashlib.sha256(raw).hexdigest() != envelope["sha256"]:
+        raise HistoryError("Export integrity mismatch")
+    target = Path(path)
+    if not target.is_absolute() or not target.name:
+        raise HistoryError("Select an absolute export filename")
+    # Stage privately in the selected directory, then atomically publish
+    # without overwriting an existing file, symlink or directory.
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".gcai-export-",
+                                         delete=False) as stream:
+            temporary = stream.name
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary, target)
+    except FileExistsError:
+        raise HistoryError("Destination exists; choose a new filename") from None
+    except OSError:
+        raise HistoryError("Export failed; inspect destination before retrying") from None
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                # Do not claim that a successfully published file failed.
+                # The staging file remains OS-user-private.
+                pass
 
 
 class DocumentSession:
@@ -36,6 +80,23 @@ class DocumentSession:
                                               ancestor, expected_digest=selected["sha256"])
         self.history_review = (ancestor, selected["sha256"], exported["body"])
         return exported["body"]
+
+    def export_snapshot(self, draft, *, original=False):
+        if draft != self.body:
+            raise HistoryError("Save or discard your draft before exporting")
+        source = self.source
+        digest = hashlib.sha256(self.body.encode("utf-8")).hexdigest()
+        if self.history_review is not None:
+            source, digest, _ = self.history_review
+        if original:
+            status = self.documents.original_status(self.account, self.project, self.revision, source)
+            if status["original"] is None:
+                raise HistoryError("No retained original for this version")
+            return self.documents.export_original(
+                self.account, self.project, self.revision, source,
+                expected_digest=status["original"]["sha256"])
+        return self.documents.export_text(
+            self.account, self.project, self.revision, source, expected_digest=digest)
 
     def restore(self, draft, *, confirmed=False):
         if not self.editable or self.history_review is None or confirmed is not True:
@@ -101,6 +162,12 @@ class DocumentEditor:
         self.review_button.pack(side="left", padx=(0,8))
         self.save_button = ttk.Button(actions, text="Save new version", command=self.save, state="disabled")
         self.save_button.pack(side="left")
+        self.export_text_button = ttk.Button(actions, text="Export text",
+                                             command=lambda: self.export_file(original=False))
+        self.export_text_button.pack(side="left", padx=(8,0))
+        self.export_original_button = ttk.Button(actions, text="Export original",
+                                                 command=lambda: self.export_file(original=True))
+        self.export_original_button.pack(side="left", padx=(8,0))
         if not session.editable:
             self.review_button.configure(state="disabled")
         history_actions = ttk.Frame(root)
@@ -234,6 +301,31 @@ class DocumentEditor:
         except (AccountError, HistoryError) as exc:
             self.status.set(str(exc))
             self._show_preview("Save refused. Your draft is preserved; review again.")
+
+    def export_file(self, *, original=False):
+        from tkinter import filedialog
+        try:
+            if self.versions.current() >= 0 and self.session.history_review is None:
+                raise HistoryError("Preview the selected ancestor successfully before exporting")
+            selected = (self.session.source, self.session.revision, self.session.history_review)
+            envelope = self.session.export_snapshot(self.body(), original=original)
+            version_label = "previewed ancestor" if self.session.history_review else "current saved version"
+            path = filedialog.asksaveasfilename(
+                parent=self.root, title=f"Export {version_label} (new file only)",
+                initialfile=envelope["suggested_filename"],
+                defaultextension=Path(envelope["suggested_filename"]).suffix,
+                confirmoverwrite=False)
+            if not path:
+                return
+            if selected != (self.session.source, self.session.revision, self.session.history_review):
+                raise HistoryError("Document selection changed; review export again")
+            if self.session.export_snapshot(self.body(), original=original) != envelope:
+                raise HistoryError("Document changed; review export again")
+            write_export(path, envelope)
+            self.status.set("Exported a new private file. No file was opened.")
+        except (AccountError, HistoryError, OSError, ValueError) as exc:
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError))
+                            else "Export failed; inspect destination before retrying")
 
     def close(self):
         from tkinter import messagebox

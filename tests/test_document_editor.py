@@ -168,3 +168,75 @@ def test_widget_incomplete_history(store,root):
     assert editor.ancestors == []
     assert "incomplete" in editor.preview.get("1.0","end-1c")
     assert str(editor.restore_button.cget("state")) == "disabled"
+
+
+def test_export_selected_ancestor_and_original(store,tmp_path):
+    from goreecloud_ai.document_editor import write_export
+    accounts, project, documents, _ = store
+    raw = b"\xef\xbb\xbfOriginal\r\n"
+    source = documents.import_document("alpha",project,1,filename="note.txt",raw=raw,retain_original=True)
+    child = documents.revise_text("alpha",project,2,source,body="Latest")
+    session = DocumentSession(accounts,"alpha",project,3,child)
+    with pytest.raises(HistoryError):
+        session.export_snapshot("Unsaved")
+    with pytest.raises(HistoryError):
+        session.export_snapshot("Latest",original=True)
+    session.preview_ancestor(source)
+    text = session.export_snapshot("Latest")
+    original = session.export_snapshot("Latest",original=True)
+    write_export(tmp_path/"text.txt",text)
+    write_export(tmp_path/"original.txt",original)
+    assert (tmp_path/"text.txt").read_bytes() == b"Original\r\n"
+    assert (tmp_path/"original.txt").read_bytes() == raw
+    assert (tmp_path/"original.txt").stat().st_mode & 0o777 == 0o600
+    assert documents.inventory("alpha",project)["revision"] == 3
+
+
+def test_export_never_overwrites_and_rejects_corruption(store,tmp_path):
+    from goreecloud_ai.document_editor import write_export
+    accounts, project, documents, source = store
+    session = DocumentSession(accounts,"alpha",project,1,source)
+    envelope = session.export_snapshot(session.body)
+    existing = tmp_path/"existing.txt"
+    existing.write_bytes(b"preserve")
+    link = tmp_path/"link.txt"
+    link.symlink_to(existing)
+    for path in (existing,link):
+        with pytest.raises(HistoryError,match="exists"):
+            write_export(path,envelope)
+    assert existing.read_bytes() == b"preserve"
+    assert link.is_symlink()
+    with pytest.raises(HistoryError,match="integrity"):
+        write_export(tmp_path/"bad.txt",{**envelope,"body":"changed"})
+    assert not (tmp_path/"bad.txt").exists()
+    assert not list(tmp_path.glob(".gcai-export-*"))
+
+
+def test_widget_export_dialog_cancel_and_stale(store,root,tmp_path,monkeypatch):
+    accounts, project, documents, source = store
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,1,source))
+    monkeypatch.setattr("tkinter.filedialog.asksaveasfilename",lambda **kw:"")
+    editor.export_text_button.invoke()
+    assert not (tmp_path/"out.md").exists()
+    monkeypatch.setattr("tkinter.filedialog.asksaveasfilename",lambda **kw:str(tmp_path/"out.md"))
+    editor.export_text_button.invoke()
+    assert (tmp_path/"out.md").read_bytes() == editor.session.body.encode("utf-8")
+    def stale(**kw):
+        ProjectStore(accounts).rename("alpha",project,1,"Changed")
+        return str(tmp_path/"stale.md")
+    monkeypatch.setattr("tkinter.filedialog.asksaveasfilename",stale)
+    editor.export_text_button.invoke()
+    assert not (tmp_path/"stale.md").exists()
+    assert "changed" in editor.status.get().lower()
+
+
+def test_widget_export_refuses_unpreviewed_ancestor(store,root,tmp_path,monkeypatch):
+    accounts, project, documents, source = store
+    child = documents.revise_text("alpha",project,1,source,body="Latest")
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,2,child))
+    editor.history_button.invoke()
+    editor.versions.current(0)
+    monkeypatch.setattr("tkinter.filedialog.asksaveasfilename",lambda **kw:str(tmp_path/"wrong.txt"))
+    editor.export_text_button.invoke()
+    assert not (tmp_path/"wrong.txt").exists()
+    assert "Preview" in editor.status.get()
