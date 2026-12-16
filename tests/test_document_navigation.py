@@ -49,3 +49,21 @@ def test_markup_highlighting_is_lexical_and_inert():
     assert markup_spans('<!DOCTYPE x [<!ENTITY a "literal">]><x>&a;</x>')==[]
     assert syntax_spans(body,"local-file:txt")==[]
     assert markup_spans("<x a='incomplete")==[("keyword",0,2),("string",5,16)]
+
+
+def test_literal_replace_exact_case_and_removal():
+    from goreecloud_ai.document_navigation import replace_literal
+    assert replace_literal("😀 a.b A.B axb", "a.b", r"\1") == (r"😀 \1 \1 axb", 2)
+    assert replace_literal("a A a", "a", "", match_case=True) == (" A ", 2)
+    assert replace_literal("unchanged", "absent", "x") == ("unchanged", 0)
+
+
+@pytest.mark.parametrize("body,query,replacement", [
+    ("a"*257, "a", "b"), ("a"*256, "a", "é"*128),
+    ("ok", "o", "é"*129), ("ok", "o", "\x00"), ("all", "all", ""),
+    ("ok", "", "b"), ("ok", "o", "\ud800"),
+])
+def test_literal_replace_rejects_unsafe_drafts(body,query,replacement):
+    from goreecloud_ai.document_navigation import replace_literal
+    with pytest.raises(HistoryError):
+        replace_literal(body,query,replacement)

@@ -157,8 +157,14 @@ word wrapping and monospace display and see the cursor's Tk line/column;
 horizontal scrolling is available. These view settings never change text.
 Find in document searches the current draft or read-only text literally,
 with optional match case, next/previous wraparound and up to 256 highlighted
-non-overlapping matches (more are labelled). No regular expression input,
-mutation or provider access. Python imports have optional passive
+non-overlapping matches (more are labelled). Replace all in draft uses the
+same literal search and case option, confirms the exact match count, and
+rechecks the draft and search fields after confirmation. Empty replacement
+text removes matches; a resulting empty document, oversized draft or
+more than 256 matches is refused. Replacements are bounded to 256 UTF-8
+bytes, disabled for read-only sources, and undoable as one draft edit.
+They invalidate earlier reviews and require a new review before saving.
+No regular expression input or provider access. Python imports have optional passive
 keyword/string/comment/number highlighting using the standard Python
 tokenizer; no compilation or execution, including incomplete drafts. JSON imports have bounded lexical
 string, number and literal highlighting. HTML/HTM/XML imports have

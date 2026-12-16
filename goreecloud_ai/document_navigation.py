@@ -40,6 +40,34 @@ def find_spans(body, query, *, match_case=False):
     return spans, False
 
 
+def replace_literal(body, query, replacement, *, match_case=False):
+    """Return a bounded replacement draft and exact nonoverlapping match count."""
+    spans, truncated = find_spans(body, query, match_case=match_case)
+    if truncated:
+        raise HistoryError("More than 256 matches; narrow the search before replacing")
+    if not isinstance(replacement, str) or len(replacement) > MAX_FIND_QUERY_BYTES:
+        raise HistoryError("Replacement exceeds 256 UTF-8 bytes")
+    try:
+        if len(replacement.encode("utf-8")) > MAX_FIND_QUERY_BYTES:
+            raise HistoryError("Replacement exceeds 256 UTF-8 bytes")
+    except UnicodeError:
+        raise HistoryError("Invalid replacement encoding") from None
+    if "\x00" in replacement:
+        raise HistoryError("Replacement cannot contain a NUL character")
+    pieces = []
+    previous = 0
+    for start, end in spans:
+        pieces.extend((body[previous:start], replacement))
+        previous = end
+    pieces.append(body[previous:])
+    proposed = "".join(pieces)
+    if not _bounded(proposed):
+        raise HistoryError("Replacement draft exceeds document size limit")
+    if spans and not proposed.strip():
+        raise HistoryError("Replacement would leave an empty document")
+    return proposed, len(spans)
+
+
 def python_spans(body):
     """Use the standard tokenizer, never compile or execute document code."""
     if not _bounded(body):

@@ -397,3 +397,52 @@ def test_widget_additional_syntax_formats(store,root,filename,body,expected):
     assert not editor.text.tag_ranges("syntax_keyword")
     assert editor.body()==body
     assert documents.inventory("alpha",project)["revision"]==2
+
+
+def test_widget_replace_confirm_review_undo(store,root,monkeypatch):
+    accounts, project, documents, source = store
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,1,source))
+    original = editor.body()
+    editor.find_query.set("old")
+    editor.replace_query.set("new")
+    monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:False)
+    editor.replace_button.invoke()
+    assert editor.body() == original
+    monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+    editor.replace_button.invoke()
+    assert editor.body() == original.replace("old","new")
+    assert editor.save_button.instate(["disabled"])
+    assert documents.inventory("alpha",project)["revision"] == 1
+    editor.text.edit_undo()
+    assert editor.body() == original
+    editor.text.edit_redo()
+    assert editor.body() == original.replace("old","new")
+    editor.review_button.invoke()
+    editor.save_button.invoke()
+    assert documents.inventory("alpha",project)["revision"] == 2
+    assert documents.read_source("alpha",project,source)["body"] == original
+
+
+def test_widget_replace_refuses_changed_confirmation_and_readonly(store,root,monkeypatch):
+    accounts, project, documents, source = store
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,1,source))
+    original = editor.body()
+    editor.find_query.set("old")
+    editor.replace_query.set("new")
+    def changed(*a,**kw):
+        editor.replace_query.set("different")
+        return True
+    monkeypatch.setattr("tkinter.messagebox.askyesno",changed)
+    editor.replace_button.invoke()
+    assert editor.body() == original
+    assert "changed" in editor.find_status.get()
+    manual = documents.add("alpha",project,1,title="Extracted",provenance="local-file:docx-text",body="old")
+    import tkinter as tk
+    window = tk.Toplevel(root)
+    readonly = DocumentEditor(window,DocumentSession(accounts,"alpha",project,2,manual))
+    assert readonly.replace_button.instate(["disabled"])
+    readonly.find_query.set("old")
+    readonly.replace_query.set("new")
+    readonly.replace_all()
+    assert readonly.body() == "old"
+    window.destroy()

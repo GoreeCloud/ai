@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added confirmed, bounded literal replace-all in the desktop document draft, with undo and renewed save review.
 - Require graphical widget tests and zero skipped tests in Linux hosted validation.
 - Added passive JSON and HTML/HTM/XML syntax highlighting in the desktop editor.
 - Added visible logical line numbers, go-to-line and a passive native Markdown block preview.

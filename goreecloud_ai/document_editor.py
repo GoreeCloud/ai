@@ -8,7 +8,7 @@ import tempfile
 from .accounts import AccountError
 from .document_sources import DocumentSources, TEXT_SUFFIXES
 from .history import HistoryError
-from .document_navigation import HIGHLIGHT_FORMATS, find_spans, syntax_spans
+from .document_navigation import HIGHLIGHT_FORMATS, find_spans, replace_literal, syntax_spans
 from .document_layout import LineNumberGutter, markdown_blocks
 
 
@@ -190,6 +190,16 @@ class DocumentEditor:
         self.line_numbers = tk.BooleanVar(value=True)
         ttk.Checkbutton(navigation,text="Line numbers",variable=self.line_numbers,
                         command=self.update_view).grid(row=1,column=2,sticky="w")
+        ttk.Label(navigation,text="Replace with").grid(row=2,column=0,padx=(0,6))
+        self.replace_query = tk.StringVar()
+        self.replace_entry = ttk.Entry(navigation,textvariable=self.replace_query)
+        self.replace_entry.grid(row=2,column=1,columnspan=2,sticky="ew")
+        self.replace_button = ttk.Button(navigation,text="Replace all in draft",
+                                         command=self.replace_all)
+        self.replace_button.grid(row=2,column=3,columnspan=2,sticky="e",pady=(4,0))
+        if not session.editable:
+            self.replace_entry.configure(state="disabled")
+            self.replace_button.configure(state="disabled")
         self.highlight = tk.BooleanVar(value=session.provenance in HIGHLIGHT_FORMATS)
         self.highlight_button = ttk.Checkbutton(viewing,text="Syntax colors",variable=self.highlight,
                                                 command=self.update_highlight)
@@ -391,6 +401,40 @@ class DocumentEditor:
         self.text.see(first)
         self.find_state = (key,index)
         self.find_status.set(f"Match {index+1} of {len(spans)}"+(" (more matches)" if truncated else ""))
+
+    def replace_all(self):
+        from tkinter import messagebox
+        if not self.session.editable:
+            return
+        def selection():
+            return (self.body(), self.find_query.get(), self.replace_query.get(),
+                    self.find_case.get(), self.session.source, self.session.revision)
+        snapshot = selection()
+        try:
+            proposed, count = replace_literal(snapshot[0], snapshot[1], snapshot[2],
+                                              match_case=snapshot[3])
+        except HistoryError as exc:
+            self.find_status.set(str(exc))
+            return
+        if not count or proposed == snapshot[0]:
+            self.find_status.set("No replacements to make")
+            return
+        if not messagebox.askyesno("Replace all in draft?",
+                f"Replace {count} literal matches in the unsaved draft? Review before saving.",
+                parent=self.root):
+            return
+        if selection() != snapshot:
+            self.find_status.set("Draft or search changed; review replacement again")
+            return
+        self.text.edit_separator()
+        self.text.replace("1.0", "end-1c", proposed)
+        self.text.edit_separator()
+        self._clear_history()
+        self.session.plan = self.session.proposed = None
+        self.save_button.configure(state="disabled")
+        self._document_modified()
+        self._show_preview("Review changes before saving. Previous versions remain available.")
+        self.status.set(f"Replaced {count} matches in draft only. Undo or review changes.")
 
     def update_highlight(self):
         for kind in ("keyword","string","comment","number"):
