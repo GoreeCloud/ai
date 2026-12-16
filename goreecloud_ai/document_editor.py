@@ -20,9 +20,38 @@ class DocumentSession:
         self.editable = selected["provenance"] in {"local-file:"+s[1:] for s in TEXT_SUFFIXES}
         self.plan = None
         self.proposed = None
+        self.history_review = None
+
+    def history(self):
+        self.plan = self.proposed = self.history_review = None
+        return self.documents.version_history(self.account, self.project, self.revision, self.source)
+
+    def preview_ancestor(self, ancestor):
+        history = self.history()
+        selected = next((v for v in history["versions"][1:] if v["id"] == ancestor), None)
+        if selected is None:
+            raise HistoryError("Retained ancestor unavailable")
+        # Export rechecks the reviewed workspace revision and selected digest.
+        exported = self.documents.export_text(self.account, self.project, self.revision,
+                                              ancestor, expected_digest=selected["sha256"])
+        self.history_review = (ancestor, selected["sha256"], exported["body"])
+        return exported["body"]
+
+    def restore(self, draft, *, confirmed=False):
+        if not self.editable or self.history_review is None or confirmed is not True:
+            raise HistoryError("Preview and confirm a retained version before restoring")
+        if draft != self.body:
+            raise HistoryError("Save or discard your draft before restoring")
+        ancestor, digest, body = self.history_review
+        identifier = self.documents.restore_version(
+            self.account, self.project, self.revision, self.source, ancestor,
+            expected_digest=digest, confirm_restore=True)
+        self.source, self.revision, self.body = identifier, self.revision+1, body
+        self.plan = self.proposed = self.history_review = None
+        return identifier
 
     def review(self, body):
-        self.plan = self.proposed = None
+        self.plan = self.proposed = self.history_review = None
         if not self.editable:
             raise HistoryError("Document is read-only")
         result = self.documents.preview_edit(self.account, self.project, self.revision,
@@ -38,7 +67,7 @@ class DocumentSession:
             self.account, self.project, self.revision, self.source, body=body,
             expected_plan=self.plan["plan_digest"])
         self.source, self.revision, self.body = identifier, self.revision+1, body
-        self.plan = self.proposed = None
+        self.plan = self.proposed = self.history_review = None
         return identifier
 
 
@@ -53,7 +82,7 @@ class DocumentEditor:
         root.minsize(560, 420)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(2, weight=3)
-        root.rowconfigure(4, weight=2)
+        root.rowconfigure(5, weight=2)
         self.title = ttk.Label(root, text=session.title, wraplength=520)
         self.title.grid(row=0, column=0, sticky="ew", padx=12, pady=(12,4))
         self.status = tk.StringVar(value="Editable text" if session.editable else "Read-only extracted text")
@@ -74,7 +103,19 @@ class DocumentEditor:
         self.save_button.pack(side="left")
         if not session.editable:
             self.review_button.configure(state="disabled")
-        self.preview = self._text_area(root, 4)
+        history_actions = ttk.Frame(root)
+        history_actions.grid(row=4, column=0, sticky="ew", padx=12, pady=4)
+        history_actions.columnconfigure(1, weight=1)
+        self.history_button = ttk.Button(history_actions, text="Version history", command=self.load_history)
+        self.history_button.grid(row=0, column=0, padx=(0,8))
+        self.versions = ttk.Combobox(history_actions, state="readonly", width=26)
+        self.versions.grid(row=0, column=1, sticky="ew")
+        self.versions.bind("<<ComboboxSelected>>", self.preview_version)
+        self.restore_button = ttk.Button(history_actions, text="Restore version", command=self.restore,
+                                         state="disabled")
+        self.restore_button.grid(row=0, column=2, padx=(8,0))
+        self.ancestors = []
+        self.preview = self._text_area(root, 5)
         self._show_preview("Review changes before saving. Original versions are preserved.")
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.text.focus_set()
@@ -103,7 +144,73 @@ class DocumentEditor:
         self.preview.insert("1.0", body)
         self.preview.configure(state="disabled")
 
+    def _clear_history(self):
+        self.session.history_review = None
+        self.ancestors = []
+        self.versions.configure(values=())
+        self.versions.set("")
+        self.restore_button.configure(state="disabled")
+
+    def load_history(self):
+        self._clear_history()
+        self.save_button.configure(state="disabled")
+        self.session.plan = self.session.proposed = None
+        try:
+            result = self.session.history()
+            self.ancestors = result["versions"][1:]
+            self.versions.configure(values=[
+                f"Earlier version {i+1} · {v['bytes']} bytes · {v['sha256'][:8]}"
+                for i,v in enumerate(self.ancestors)])
+            self.status.set("Select a retained ancestor." if self.ancestors else "No retained ancestors.")
+            self._show_preview("History is complete." if result["complete"] else
+                               "History is incomplete: an earlier version was removed.")
+        except (AccountError, HistoryError) as exc:
+            self.status.set(str(exc))
+            self._show_preview("History unavailable. Your draft is preserved.")
+
+    def preview_version(self, event=None):
+        self.restore_button.configure(state="disabled")
+        self.session.history_review = None
+        index = self.versions.current()
+        if not 0 <= index < len(self.ancestors):
+            return
+        try:
+            body = self.session.preview_ancestor(self.ancestors[index]["id"])
+            self._show_preview(body)
+            if self.preview.get("1.0", "end-1c") != body:
+                self.session.history_review = None
+                raise HistoryError("Version cannot be represented exactly by this editor")
+            self.status.set("Earlier version preview. Restore creates a new version.")
+            if self.session.editable:
+                self.restore_button.configure(state="normal")
+        except (AccountError, HistoryError) as exc:
+            self.status.set(str(exc))
+            self._show_preview("Version unavailable. Your draft is preserved.")
+
+    def restore(self):
+        from tkinter import messagebox
+        if self.body() != self.session.body:
+            self.status.set("Save or discard your draft before restoring.")
+            return
+        if not messagebox.askyesno("Restore version?", "Create a new version from the previewed text?",
+                                   parent=self.root):
+            return
+        try:
+            self.session.restore(self.body(), confirmed=True)
+            self.text.delete("1.0", "end")
+            self.text.insert("1.0", self.session.body)
+            self.text.edit_reset()
+            self._clear_history()
+            self.save_button.configure(state="disabled")
+            self._show_preview("Restored as a new version. Previous versions remain available.")
+            self.status.set("Restored at project revision "+str(self.session.revision))
+        except (AccountError, HistoryError) as exc:
+            self._clear_history()
+            self.status.set(str(exc))
+            self._show_preview("Restore refused. Your draft is preserved.")
+
     def review(self):
+        self._clear_history()
         self.save_button.configure(state="disabled")
         try:
             result = self.session.review(self.body())
@@ -120,6 +227,7 @@ class DocumentEditor:
         self.save_button.configure(state="disabled")
         try:
             self.session.save(self.body())
+            self._clear_history()
             self.text.edit_reset()
             self._show_preview("Saved as a new version. Previous versions remain available.")
             self.status.set("Saved new version at project revision "+str(self.session.revision))

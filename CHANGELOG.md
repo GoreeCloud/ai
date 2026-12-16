@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added desktop document ancestor browsing, exact preview and confirmed non-destructive restoration.
 - Added an optional owner-local desktop document editor with reviewed non-destructive saves and read-only extraction display.
 - Added explicit bounded original-file retention, metadata inspection and digest-pinned exact-byte export for project documents.
 - Added revision- and digest-pinned portable text export for retained project documents, including extracted DOCX text.

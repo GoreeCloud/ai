@@ -92,3 +92,79 @@ def test_widget_readonly(store,root):
     assert str(editor.text.cget("state")) == "disabled"
     assert str(editor.review_button.cget("state")) == "disabled"
     assert str(editor.save_button.cget("state")) == "disabled"
+
+
+def test_session_restore_requires_review_clean_draft_and_confirmation(store):
+    accounts, project, documents, source = store
+    child = documents.revise_text("alpha",project,1,source,body="Latest")
+    session = DocumentSession(accounts,"alpha",project,2,child)
+    assert [v["id"] for v in session.history()["versions"]] == [child,source]
+    with pytest.raises(HistoryError):
+        session.restore("Latest",confirmed=True)
+    assert session.preview_ancestor(source) == "Café\r\nold 😀\n"
+    with pytest.raises(HistoryError):
+        session.restore("Latest")
+    with pytest.raises(HistoryError):
+        session.restore("Unsaved",confirmed=True)
+    restored = session.restore("Latest",confirmed=True)
+    assert session.body == "Café\r\nold 😀\n"
+    assert session.revision == 3
+    assert documents.read_source("alpha",project,child)["body"] == "Latest"
+    assert documents.lineage("alpha",project,restored)["parent"]["id"] == child
+
+
+def test_session_restore_stale_and_invalid_selection(store):
+    accounts, project, documents, source = store
+    child = documents.revise_text("alpha",project,1,source,body="Latest")
+    session = DocumentSession(accounts,"alpha",project,2,child)
+    with pytest.raises(HistoryError):
+        session.preview_ancestor(child)
+    session.preview_ancestor(source)
+    session.review("Draft")
+    with pytest.raises(HistoryError):
+        session.restore("Latest",confirmed=True)
+    session.preview_ancestor(source)
+    with pytest.raises(HistoryError,match="Review"):
+        session.save("Draft")
+    ProjectStore(accounts).rename("alpha",project,2,"Changed")
+    with pytest.raises(HistoryError):
+        session.restore("Latest",confirmed=True)
+    assert session.source == child
+    assert len(documents.inventory("alpha",project)["sources"]) == 2
+
+
+def test_widget_history_restore_and_draft_preservation(store,root,monkeypatch):
+    accounts, project, documents, source = store
+    child = documents.revise_text("alpha",project,1,source,body="Latest")
+    session = DocumentSession(accounts,"alpha",project,2,child)
+    editor = DocumentEditor(root,session)
+    editor.history_button.invoke()
+    assert len(editor.ancestors) == 1
+    editor.versions.current(0)
+    editor.preview_version()
+    assert editor.preview.get("1.0","end-1c") == "Café\r\nold 😀\n"
+    editor.text.insert("end-1c"," draft")
+    editor.restore_button.invoke()
+    assert editor.body() == "Latest draft"
+    assert session.revision == 2
+    editor.text.delete("1.0","end")
+    editor.text.insert("1.0","Latest")
+    monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:False)
+    editor.restore_button.invoke()
+    assert session.revision == 2
+    monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+    editor.restore_button.invoke()
+    assert editor.body() == session.body == "Café\r\nold 😀\n"
+    assert session.revision == 3
+    assert str(editor.restore_button.cget("state")) == "disabled"
+
+
+def test_widget_incomplete_history(store,root):
+    accounts, project, documents, source = store
+    child = documents.revise_text("alpha",project,1,source,body="Latest")
+    documents.remove("alpha",project,2,source)
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,3,child))
+    editor.history_button.invoke()
+    assert editor.ancestors == []
+    assert "incomplete" in editor.preview.get("1.0","end-1c")
+    assert str(editor.restore_button.cget("state")) == "disabled"
