@@ -107,7 +107,7 @@ def main(argv):
             q.add_argument("--label")
             q.add_argument("--endpoint")
             q.add_argument("--purpose",choices=PURPOSES)
-    for action in ("mcp-tools-preview","mcp-tools-record","mcp-tools-forget"):
+    for action in ("mcp-tools-status","mcp-tools-preview","mcp-tools-record","mcp-tools-forget"):
         q = sub.add_parser(action)
         q.add_argument("--id",required=True)
         q.add_argument("--project")
@@ -335,6 +335,8 @@ def main(argv):
             args=(a.id,a.project,a.agent,a.revision,a.connection)
             if a.action=="mcp-tools-forget":
                 review.forget_review(*args)
+            elif a.action=="mcp-tools-status":
+                print(json.dumps(review.status(*args), ensure_ascii=True))
             else:
                 raw=sys.stdin.buffer.read(MAX_MANIFEST_BYTES+1)
                 result=(review.preview(*args,raw) if a.action=="mcp-tools-preview"

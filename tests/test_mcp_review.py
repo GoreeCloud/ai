@@ -137,3 +137,78 @@ def test_noncanonical_stored_fingerprint_is_rejected(state, corruption):
         db.execute("UPDATE ai_mcp_tool_reviews SET fingerprints=?", (invalid,))
     with pytest.raises(HistoryError, match="fingerprint"):
         r.preview("alpha", p, g, 2, i, raw)
+
+
+def test_status_lifecycle_and_empty_inventory(state):
+    _, r, p, _, g, i = state
+    args = ("alpha", p, g)
+    missing = r.status(*args, 1, i)
+    assert missing == {
+        "revision": 1, "connection": i, "status": "unconnected",
+        "review_status": "unreviewed", "review_revision": None,
+        "manifest_digest": None, "tool_count": None,
+        "qualification": "not-assessed", "execution_available": False,
+    }
+    raw = manifest()
+    digest = r.preview(*args, 1, i, raw)["manifest_digest"]
+    r.record(*args, 1, i, raw, expected_digest=digest)
+    reviewed = r.status(*args, 2, i)
+    assert reviewed == missing | {
+        "revision": 2, "review_status": "current", "review_revision": 2,
+        "manifest_digest": digest, "tool_count": 0,
+    }
+    assert r.status(*args, 2, i) == reviewed
+    r.set_disabled(*args, 2, i, disabled=True)
+    assert r.status(*args, 3, i) == reviewed | {
+        "revision": 3, "status": "disabled", "review_status": "outdated",
+    }
+    r.forget_review(*args, 3, i)
+    assert r.status(*args, 4, i) == missing | {"revision": 4, "status": "disabled"}
+
+
+def test_status_minimal_scope_and_stale_revision(state):
+    _, r, p, other, g, i = state
+    raw = manifest(tool("private_tool_name", "Private description"))
+    args = ("alpha", p, g)
+    digest = r.preview(*args, 1, i, raw)["manifest_digest"]
+    r.record(*args, 1, i, raw, expected_digest=digest)
+    result = r.status(*args, 2, i)
+    assert result["tool_count"] == 1
+    assert set(result) == {"revision", "connection", "status", "review_status",
+                           "review_revision", "manifest_digest", "tool_count",
+                           "qualification", "execution_available"}
+    assert "private_tool_name" not in json.dumps(result)
+    for forbidden in [( "beta", p, g, 2, i), ("alpha", other, g, 2, i),
+                      ("alpha", p, None, 2, i), ("alpha", p, g, 1, i)]:
+        with pytest.raises(HistoryError):
+            r.status(*forbidden)
+    r.remove(*args, 2, i)
+    with pytest.raises(HistoryError):
+        r.status(*args, 3, i)
+
+
+@pytest.mark.parametrize("corruption", ["fingerprint", "future-revision"])
+def test_status_rejects_corrupt_review(state, corruption):
+    _, r, p, _, g, i = state
+    raw = manifest(tool("note"))
+    args = ("alpha", p, g)
+    digest = r.preview(*args, 1, i, raw)["manifest_digest"]
+    r.record(*args, 1, i, raw, expected_digest=digest)
+    with r.history._db() as db:
+        if corruption == "fingerprint":
+            db.execute("UPDATE ai_mcp_tool_reviews SET fingerprints='{}'")
+        else:
+            db.execute("UPDATE ai_mcp_tool_reviews SET definition_revision=999")
+    with pytest.raises(HistoryError, match="stored review"):
+        r.status(*args, 2, i)
+
+
+def test_status_cli_without_stdin(state, capsys):
+    a, _, p, _, g, i = state
+    with patch("goreecloud_ai.account_cli.sys.stdin", None):
+        assert main(["--state-dir", str(a.root), "mcp-tools-status", "--id", "alpha",
+                     "--project", p, "--agent", g, "--connection", i,
+                     "--revision", "1"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["review_status"] == "unreviewed"
+    assert not result["execution_available"]

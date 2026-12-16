@@ -117,6 +117,30 @@ class MCPToolReview(MCPProfiles):
             raise HistoryError("Invalid stored review fingerprint") from None
         return {"revision":revision,"manifest_digest":digest,"fingerprints":fingerprints}
 
+    def status(self, account, project, agent, revision, connection):
+        """Return minimal review metadata without reloading a manifest or advancing revisions."""
+        keys = self._scope_keys(account, project, agent)
+        connection = self.history._id(connection)
+        self._revision(revision)
+        with self.history._db() as db:
+            self._review_tables(db)
+            db.execute("BEGIN")
+            if self._scope_revision(db, keys) != revision:
+                raise HistoryError("MCP configuration changed; review current revision")
+            profile = self._read(db, keys, connection)
+            baseline = self._baseline(db, keys, connection)
+            if baseline is not None and baseline["revision"] > revision:
+                raise HistoryError("Invalid stored review revision")
+        return {
+            "revision": revision, "connection": connection, "status": profile["status"],
+            "review_status": ("unreviewed" if baseline is None else
+                              "current" if baseline["revision"] == revision else "outdated"),
+            "review_revision": None if baseline is None else baseline["revision"],
+            "manifest_digest": None if baseline is None else baseline["manifest_digest"],
+            "tool_count": None if baseline is None else len(baseline["fingerprints"]),
+            "qualification": "not-assessed", "execution_available": False,
+        }
+
     def preview(self,account,project,agent,revision,connection,raw):
         keys=self._scope_keys(account,project,agent)
         connection=self.history._id(connection)
