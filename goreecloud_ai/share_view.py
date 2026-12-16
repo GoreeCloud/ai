@@ -3,6 +3,7 @@ import html
 import json
 
 from .history import HistoryError, MAX_EXPORT_BYTES, MAX_PORTABLE_TEXT_BYTES
+from .chat_blocks import message_blocks
 from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES
 
 # Constant markup and CSS; no user-controlled attributes, URLs, or executable content.
@@ -28,6 +29,9 @@ h2 { font-size: .85rem; margin: 0 0 .35rem; }
   white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .user .message { background: color-mix(in srgb, CanvasText 6%, Canvas); }
 .assistant .message { border-color: transparent; padding-left: 0; }
+.code-label { font-size: .8rem; font-weight: 600; }
+pre { border: 1px solid GrayText; border-radius: .5rem; padding: .65rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+code { font-family: ui-monospace, monospace; }
 footer { border-top: 1px solid GrayText; padding-top: 1rem; font-size: .85rem; }
 @media print { main { max-width: none; padding: 0; } .message { color: black; background: white; } }
 </style>
@@ -89,8 +93,14 @@ def render_chat_copy(copy, *, theme="system"):
             if pbytes > MAX_PROMPT_BYTES or abytes > MAX_RESPONSE_BYTES or total > MAX_PORTABLE_TEXT_BYTES:
                 raise ValueError("Text limit exceeded")
             for role, label, text in (("user", "You", prompt), ("assistant", "AI", answer)):
-                parts.append(f'<section class="{role}"><h2>{label}</h2>'
-                             f'<div class="message">{_text(text)}</div></section>\n')
+                parts.append(f'<section class="{role}"><h2>{label}</h2><div class="message">')
+                for block in message_blocks(text):
+                    if block["type"] == "code":
+                        parts.append(f'<div class="code-label">{_text(block["language"])}</div>'
+                                     f'<pre><code>{_text(block["text"])}</code></pre>')
+                    else:
+                        parts.append(_text(block["text"]))
+                parts.append('</div></section>\n')
         parts.append(_FOOTER)
         result = "".join(parts)
         if len(result.encode("utf-8")) > MAX_HTML_BYTES:

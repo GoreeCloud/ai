@@ -100,3 +100,5 @@ Share a selected chat as a browser-readable offline file using `--format html` o
 Discover organized account or project settings using `settings-show` and `settings-search`. See [structured settings](docs/SETTINGS.md).
 
 Create independent personal or project AI agent profiles with `agent-create`; see [agent profiles](docs/AGENT-PROFILES.md). Definitions do not execute tasks or grant tools.
+
+Preview supported local documents, import and revise project text sources, inspect retrieved excerpts and request an explicit local RAG answer. See [documents and RAG](docs/DOCUMENTS-AND-RAG.md).

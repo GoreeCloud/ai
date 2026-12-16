@@ -4,12 +4,15 @@ import os
 from pathlib import Path
 import sys
 from .accounts import Account, AccountStore, AccountError
-from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
+from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS, MAX_RESPONSE_BYTES
 from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .share_view import render_chat_copy
 from .settings import SettingsRegistry, THEMES
 from .agents import AgentProfiles, OUTPUT_STYLES, MAX_AGENT_INSTRUCTIONS_BYTES
+from .document_sources import extract_document, MAX_DOCUMENT_BYTES, DocumentSources
+from .retrieval import ProjectRetrieval, MAX_QUERY_BYTES
+from .chat_blocks import message_blocks
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
@@ -55,6 +58,29 @@ def main(argv):
             q.add_argument("--output-style", choices=OUTPUT_STYLES)
             q.add_argument("--instructions-stdin", action="store_true",
                            help="Read reviewed instructions; empty input clears")
+
+    for action in ("document-preview", "project-document-import"):
+        q = sub.add_parser(action)
+        q.add_argument("--id", required=True)
+        q.add_argument("--filename", required=True, help="File basename; read document bytes from stdin")
+        if action == "project-document-import":
+            q.add_argument("--project", required=True)
+            q.add_argument("--revision", type=int, required=True)
+
+    for action in ("project-document-revise", "project-document-lineage",
+                   "project-retrieve", "project-rag-ask"):
+        q = sub.add_parser(action)
+        q.add_argument("--id", required=True)
+        q.add_argument("--project", required=True)
+        if action != "project-document-lineage":
+            q.add_argument("--revision", type=int, required=True)
+        if action.startswith("project-document-"):
+            q.add_argument("--source", required=True)
+        if action == "project-rag-ask":
+            q.add_argument("--confirm-send", action="store_true", required=True)
+
+    q = sub.add_parser("message-blocks", help="Parse inert chat text/code blocks from stdin")
+    q.add_argument("--id", required=True)
 
     q = sub.add_parser("project-chat-search", help="find saved project turns without exposing excerpts")
     q.add_argument("--id", required=True)
@@ -253,6 +279,41 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action == "message-blocks":
+            import json
+            store.get(a.id)
+            raw = sys.stdin.buffer.read(MAX_RESPONSE_BYTES+1)
+            if len(raw)>MAX_RESPONSE_BYTES:
+                raise HistoryError("Chat message exceeds rendering limit")
+            print(json.dumps({"blocks":message_blocks(raw.decode("utf-8"))},ensure_ascii=True))
+        elif a.action in ("document-preview","project-document-import"):
+            import json
+            store.get(a.id)
+            raw = sys.stdin.buffer.read(MAX_DOCUMENT_BYTES+1)
+            document = extract_document(a.filename,raw)
+            if a.action == "document-preview":
+                print(json.dumps(document,ensure_ascii=True))
+            else:
+                print(ProjectSources(store).add(a.id,a.project,a.revision,title=a.filename,
+                                                provenance="local-file:"+document["format"],body=document["body"]))
+        elif a.action in ("project-document-revise","project-document-lineage","project-retrieve","project-rag-ask"):
+            import json
+            if a.action == "project-document-revise":
+                raw = sys.stdin.buffer.read(MAX_SOURCE_BYTES+1)
+                if len(raw)>MAX_SOURCE_BYTES:
+                    raise HistoryError("Source text exceeds size limit")
+                print(DocumentSources(store).revise_text(a.id,a.project,a.revision,a.source,body=raw.decode("utf-8")))
+            elif a.action == "project-document-lineage":
+                print(json.dumps(DocumentSources(store).lineage(a.id,a.project,a.source),ensure_ascii=True))
+            else:
+                raw = sys.stdin.buffer.read(MAX_QUERY_BYTES+1)
+                if len(raw)>MAX_QUERY_BYTES:
+                    raise HistoryError("Retrieval query exceeds size limit")
+                query = raw.decode("utf-8")
+                retrieval = ProjectRetrieval(store)
+                result = (retrieval.retrieve(a.id,a.project,a.revision,query) if a.action=="project-retrieve"
+                          else retrieval.answer(a.id,a.project,a.revision,query,env=os.environ,confirm_send=a.confirm_send))
+                print(json.dumps(result,ensure_ascii=True))
         elif a.action.startswith("agent-"):
             import json
             agents = AgentProfiles(store)
