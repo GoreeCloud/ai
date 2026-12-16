@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 
 from .accounts import AccountError
-from .document_sources import DocumentSources, TEXT_SUFFIXES
+from .document_sources import DocumentSources, EDITABLE_FORMATS, MARKDOWN_FORMATS
 from .history import HistoryError
 from .document_navigation import (HIGHLIGHT_FORMATS, document_statistics, find_spans,
                                   replace_literal, syntax_spans)
@@ -65,7 +65,7 @@ class DocumentSession:
         self.title = selected["title"]
         self.provenance = selected["provenance"]
         self.body = selected["body"]
-        self.editable = selected["provenance"] in {"local-file:"+s[1:] for s in TEXT_SUFFIXES}
+        self.editable = selected["provenance"] in EDITABLE_FORMATS
         self.plan = None
         self.proposed = None
         self.history_review = None
@@ -159,7 +159,7 @@ class DocumentEditor:
         ttk.Checkbutton(viewing,text="Wrap lines",variable=self.wrap,
                         command=self.update_view).pack(side="left")
         self.monospace = tk.BooleanVar(value=session.provenance not in
-            {"local-file:txt","local-file:md","local-file:markdown","local-file:docx-text"}
+            (MARKDOWN_FORMATS | {"local-file:txt","local-authored:txt","local-file:docx-text"})
             and session.editable)
         ttk.Checkbutton(viewing,text="Monospace",variable=self.monospace,
                         command=self.update_view).pack(side="left",padx=8)
@@ -247,7 +247,7 @@ class DocumentEditor:
         self.markdown_button = ttk.Button(history_actions,text="Markdown preview",
                                             command=self.show_markdown)
         self.markdown_button.grid(row=1,column=0,columnspan=3,sticky="w",pady=(4,0))
-        if session.provenance not in {"local-file:md","local-file:markdown"}:
+        if session.provenance not in MARKDOWN_FORMATS:
             self.markdown_button.configure(state="disabled")
         self.ancestors = []
         self.preview = self._text_area(root, 7)
@@ -304,7 +304,7 @@ class DocumentEditor:
     def show_markdown(self):
         import tkinter as tk
         from tkinter import font,ttk
-        if self.session.provenance not in {"local-file:md","local-file:markdown"}:
+        if self.session.provenance not in MARKDOWN_FORMATS:
             return
         try:
             blocks = markdown_blocks(self.body())

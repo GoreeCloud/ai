@@ -21,6 +21,12 @@ TEXT_SUFFIXES = frozenset((".txt", ".md", ".markdown", ".html", ".htm", ".css",
                            ".js", ".ts", ".json", ".xml", ".csv", ".py", ".rs",
                            ".go", ".java", ".kt", ".sh", ".yaml", ".yml", ".toml",
                            ".sql", ".c", ".cpp", ".h"))
+AUTHORED_SUFFIXES = frozenset((".txt", ".md", ".markdown"))
+EDITABLE_FORMATS = frozenset("local-file:"+s[1:] for s in TEXT_SUFFIXES) | frozenset(
+    "local-authored:"+s[1:] for s in AUTHORED_SUFFIXES)
+MARKDOWN_FORMATS = frozenset(prefix+suffix for prefix in ("local-file:", "local-authored:")
+                             for suffix in ("md", "markdown"))
+
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
@@ -115,6 +121,22 @@ class DocumentSources(ProjectSources):
             content BLOB NOT NULL, digest TEXT NOT NULL,
             PRIMARY KEY(account,project,source),
             FOREIGN KEY(account,project,source) REFERENCES ai_project_sources(account,project,id) ON DELETE CASCADE)""")
+
+    @classmethod
+    def validate_authored(cls, filename, body):
+        cls._name(filename)
+        if "/" in filename or "\\" in filename:
+            raise HistoryError("Use a document filename, not a path")
+        suffix = PurePath(filename).suffix.lower()
+        if suffix not in AUTHORED_SUFFIXES:
+            raise HistoryError("New documents require .txt, .md or .markdown")
+        return suffix[1:], cls._body(body)
+
+    def create_document(self, account, project, revision, *, filename, body):
+        """Create project-native text without importing or inventing upload bytes."""
+        kind, _ = self.validate_authored(filename, body)
+        return self.add(account, project, revision, title=filename,
+                        provenance="local-authored:"+kind, body=body)
 
     def import_document(self, account, project, revision, *, filename, raw, retain_original=False):
         """Retain upload bytes only by explicit opt-in, atomically with text."""
@@ -227,8 +249,8 @@ class DocumentSources(ProjectSources):
     def _edit_parent(self, db, account, project, source, raw):
         from .project_sources import MAX_SOURCES, MAX_SOURCE_TOTAL
         old = self._selected_reference(db, account, project, source)
-        if old["provenance"] not in {"local-file:"+s[1:] for s in TEXT_SUFFIXES}:
-            raise HistoryError("Only imported text/code documents can be edited")
+        if old["provenance"] not in EDITABLE_FORMATS:
+            raise HistoryError("Only imported or locally authored text/code documents can be edited")
         count, total = db.execute(
             "SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) "
             "FROM ai_project_sources WHERE account=? AND project=?",
@@ -382,11 +404,11 @@ class DocumentSources(ProjectSources):
             if selected["sha256"] != expected_digest:
                 raise HistoryError("Document content changed; review current digest")
             provenance = selected["provenance"]
-            formats = {"local-file:"+s[1:]: s[1:] for s in TEXT_SUFFIXES}
+            formats = {provenance: provenance.split(":",1)[1] for provenance in EDITABLE_FORMATS}
             formats["local-file:docx-text"] = "docx-text"
             kind = formats.get(provenance)
             if kind is None:
-                raise HistoryError("Only imported documents can be exported as files")
+                raise HistoryError("Only imported or locally authored documents can be exported as files")
             raw = self._body(selected["body"])
         extension = "txt" if kind == "docx-text" else kind
         return {

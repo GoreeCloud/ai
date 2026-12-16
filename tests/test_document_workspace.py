@@ -273,3 +273,85 @@ def test_widget_sort_does_not_expand_truncated_results(workspace):
         assert workspace.revision == 17
     finally:
         root.destroy()
+
+
+def test_authored_document_version_export_and_scope(workspace):
+    a,p,d = workspace.account,workspace.project,workspace.documents
+    body = "\ufeffCafé\r\n# Heading 😀"
+    with pytest.raises(HistoryError):
+        workspace.create_document("draft.md",body,revision=0)
+    identifier = workspace.create_document("draft.md",body,revision=0,confirmed=True)
+    workspace.refresh()
+    session = workspace.open(identifier)
+    assert session.editable and session.provenance == "local-authored:md"
+    assert session.body == body
+    assert session.export_snapshot(body)["body"] == body
+    assert d.original_status(a,p,1,identifier)["original"] is None
+    session.review(body+"!")
+    child = session.save(body+"!")
+    assert session.provenance == "local-authored:md"
+    assert d.read_source(a,p,identifier)["body"] == body
+    assert d.read_source(a,p,child)["body"] == body+"!"
+    assert session.preview_ancestor(identifier) == body
+    assert session.restore(session.body,confirmed=True)
+    assert session.body == body
+    other = ProjectStore(workspace.accounts).create(a,"Other")
+    with pytest.raises(HistoryError):
+        WorkspaceSession(workspace.accounts,a,other).open(identifier)
+
+
+@pytest.mark.parametrize("filename,body",[
+    ("../x.txt","text"),("x\\\\y.md","text"),("x.docx","text"),(" x.md","text"),
+    ("x.md"," "),("x.txt","x"*16385),("x.txt","bad\x00text")])
+def test_authored_invalid_draft_refused(workspace,filename,body):
+    with pytest.raises(HistoryError):
+        workspace.create_document(filename,body,revision=0,confirmed=True)
+    assert workspace.refresh() == [] and workspace.revision == 0
+
+
+def test_authored_stale_revision_refused(workspace):
+    ProjectStore(workspace.accounts).rename(workspace.account,workspace.project,0,"Changed")
+    with pytest.raises(HistoryError):
+        workspace.create_document("x.txt","text",revision=0,confirmed=True)
+    assert workspace.refresh() == [] and workspace.revision == 1
+
+
+def test_widget_new_document_confirm_cancel_and_stale(workspace,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        view = DocumentWorkspace(root,workspace)
+        view.new_button.invoke()
+        view.new_filename.insert(0,"draft.md")
+        view.new_text.insert("1.0","# Draft\nCafé")
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:False)
+        view.new_save_button.invoke()
+        assert view.create_dialog is not None and not workspace.sources
+        def change(*args,**kwargs):
+            view.new_text.insert("end-1c","!")
+            return True
+        monkeypatch.setattr("tkinter.messagebox.askyesno",change)
+        view.new_save_button.invoke()
+        assert not workspace.sources and view.create_dialog is not None
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+        view.new_save_button.invoke()
+        assert view.create_dialog is None
+        identifier = view.tree.selection()[0]
+        assert workspace.open(identifier).body == "# Draft\nCafé!"
+        view.open_selected()
+        assert view.editor.markdown_button.instate(["!disabled"])
+        view.editor.close()
+        view.new_button.invoke()
+        view.new_filename.insert(0,"other.txt")
+        view.new_text.insert("1.0","unsaved")
+        ProjectStore(workspace.accounts).rename(workspace.account,workspace.project,1,"Changed")
+        view.new_save_button.invoke()
+        assert view.create_dialog is not None
+        assert view.new_text.get("1.0","end-1c") == "unsaved"
+        assert len(workspace.documents.inventory(workspace.account,workspace.project)["sources"]) == 1
+    finally:
+        root.destroy()
