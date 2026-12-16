@@ -17,6 +17,7 @@ accepts explicit document bytes on stdin (not arbitrary paths):
 - project-document-lineage --id PROFILE --project ID --source ID
 - project-document-history --id PROFILE --project ID --revision N --source ID
 - project-document-restore --id PROFILE --project ID --revision N --source ID --ancestor ID --expected-digest SHA256 --confirm-restore
+- project-document-export --id PROFILE --project ID --revision N --source ID --expected-digest SHA256
 - project-retrieve --id PROFILE --project ID --revision N
 - project-rag-ask --id PROFILE --project ID --revision N --confirm-send
 - message-blocks --id PROFILE
@@ -64,6 +65,21 @@ the ancestor's text; it does not overwrite, delete or reconnect any prior
 version. Scope, lineage, digest and capacity are rechecked atomically.
 Neither command reads stdin or contacts a provider. Deleted text cannot be
 recovered by this feature. There is no timestamp or automatic branch merge.
+
+Export a selected retained document using its reviewed source ID, workspace
+revision and content SHA-256 from inventory/history. The command emits a
+goreecloud-document-text-v1 JSON envelope with exact retained text, encoding,
+byte count, hash, source/export formats and a generic path-free filename.
+A client can save the body encoded as UTF-8 without adding a newline and
+verify the resulting bytes against the hash. TXT, Markdown and code retain
+their format; DOCX extraction exports TXT, not the original Word package.
+Initial import may have removed a UTF-8 BOM, so the hash describes retained
+text rather than original file bytes. Output contains no account, project,
+source ID, title, history, credentials or settings. No file path is written,
+no stdin consumed, no external transfer or workspace revision change.
+Treat exported HTML/code as inert data, not executable content. The user
+controls the destination and any subsequent sharing. This is local text
+export, not a binary document backup or complete project export.
 
 DOCX binary rewriting is not supported. Explicit removal follows existing
 source removal semantics. RAG excludes a version while a direct successor

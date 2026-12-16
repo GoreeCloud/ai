@@ -379,3 +379,73 @@ def test_version_history_cli_restore_no_stdin(state,capsys):
                           "--expected-digest",result["versions"][-1]["sha256"],"--confirm-restore"]) == 0
     restored = capsys.readouterr().out.strip()
     assert s.read_source("alpha",p,restored)["body"] == "First"
+
+
+@pytest.mark.parametrize("filename,raw,kind,extension", [
+    ("note.md", b"\xef\xbb\xbf# Caf\xc3\xa9\r\nlast", "md", "md"),
+    ("index.HTML", b"<script>literal</script>", "html", "html"),
+    ("example.py", b"print('hello')\n", "py", "py"),
+    ("word.docx", docx(XML), "docx-text", "txt"),
+])
+def test_document_export_exact_retained_text(state,filename,raw,kind,extension):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    document = extract_document(filename,raw)
+    identifier = s.add("alpha",p,0,title=filename,provenance="local-file:"+kind,body=document["body"])
+    expected = hashlib.sha256(document["body"].encode("utf-8")).hexdigest()
+    result = s.export_text("alpha",p,1,identifier,expected_digest=expected)
+    assert result == {
+        "schema":"goreecloud-document-text-v1", "source_format":kind,
+        "export_format":extension, "suggested_filename":"document."+extension,
+        "encoding":"utf-8", "original_binary":False, "sha256":expected,
+        "bytes":len(document["body"].encode("utf-8")), "body":document["body"],
+    }
+    assert s.inventory("alpha",p)["revision"] == 1
+
+
+def test_document_export_retained_version_not_latest(state):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.txt",provenance="local-file:txt",body="Private earlier version")
+    child = s.revise_text("alpha",p,1,original,body="New version")
+    digest = hashlib.sha256(b"Private earlier version").hexdigest()
+    result = s.export_text("alpha",p,2,original,expected_digest=digest)
+    assert result["body"] == "Private earlier version"
+    assert child not in json.dumps(result) and original not in json.dumps(result)
+    assert s.inventory("alpha",p)["revision"] == 2
+
+
+def test_document_export_rejects_scope_revision_digest_and_manual_source(state):
+    a,p,other,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.txt",provenance="local-file:txt",body="Original")
+    manual = s.add("alpha",p,1,title="Manual",provenance="Manual",body="Original")
+    digest = hashlib.sha256(b"Original").hexdigest()
+    for args,expected in [
+        (("alpha",p,1,original),digest),
+        (("alpha",other,0,original),digest),
+        (("beta",p,2,original),digest),
+        (("alpha",p,2,original),"0"*64),
+        (("alpha",p,2,manual),digest),
+    ]:
+        with pytest.raises(HistoryError):
+            s.export_text(*args,expected_digest=expected)
+    with s.history._db() as db:
+        db.execute("UPDATE ai_project_sources SET body='Drift' WHERE id=?",(original,))
+    with pytest.raises(HistoryError,match="digest mismatch"):
+        s.export_text("alpha",p,2,original,expected_digest=digest)
+    assert s.inventory("alpha",p)["revision"] == 2
+
+
+def test_document_export_cli_no_stdin(state,capsys):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    identifier = s.add("alpha",p,0,title="note.txt",provenance="local-file:txt",body="Café\r\n")
+    digest = hashlib.sha256("Café\r\n".encode()).hexdigest()
+    base = ["--state-dir",str(a.root),"project-document-export","--id","alpha",
+            "--project",p,"--revision","1","--source",identifier,"--expected-digest",digest]
+    with patch("goreecloud_ai.account_cli.sys.stdin",None):
+        assert main(base) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["body"] == "Café\r\n"
+    assert result["sha256"] == digest
