@@ -108,3 +108,5 @@ Use explicit native web search in unsaved chats or manage independently scoped c
 Browse the offline [MCP libraries](docs/MCP-LIBRARIES.md) with `python3 -m goreecloud_ai mcp-library`.
 
 Manage scoped MCP definitions with show, update, disable, restore and filtered inventory; see [connection management](docs/MCP-CONNECTION-MANAGEMENT.md).
+
+Review supplied MCP tool descriptions and compare manifest fingerprints offline; see [tool review](docs/MCP-TOOL-REVIEW.md).

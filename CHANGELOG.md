@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added offline scoped MCP tool manifest preview, digest-pinned review baselines and change detection without granting execution.
 - Added revision-checked MCP definition editing, disabling/restoration, qualification status, inventory filtering and scoped settings counts.
 - Added separate searchable offline third-party (100) and GoreeCloud (15) MCP catalogs, settings navigation metadata and scoped registration from catalog entries.
 - Added consent-gated native SearXNG search for unsaved chats and independently scoped custom MCP connection definitions.

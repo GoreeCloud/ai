@@ -16,6 +16,7 @@ from .chat_blocks import message_blocks
 from .web_search import search_web, search_prompt, MAX_SEARCH_QUERY_BYTES
 from .mcp_profiles import MCPProfiles, PURPOSES
 from .mcp_library import library_entry
+from .mcp_review import MCPToolReview, MAX_MANIFEST_BYTES
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
@@ -106,6 +107,16 @@ def main(argv):
             q.add_argument("--label")
             q.add_argument("--endpoint")
             q.add_argument("--purpose",choices=PURPOSES)
+    for action in ("mcp-tools-preview","mcp-tools-record","mcp-tools-forget"):
+        q = sub.add_parser(action)
+        q.add_argument("--id",required=True)
+        q.add_argument("--project")
+        q.add_argument("--agent")
+        q.add_argument("--connection",required=True)
+        q.add_argument("--revision",required=True,type=int)
+        if action=="mcp-tools-record":
+            q.add_argument("--expected-digest",required=True)
+            q.add_argument("--confirm-review",action="store_true",required=True)
     q = sub.add_parser("web-search",help="Explicit native web search, no MCP required")
     q.add_argument("--id",required=True)
     q.add_argument("--confirm-search",action="store_true",required=True)
@@ -318,6 +329,17 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("mcp-tools-"):
+            import json
+            review=MCPToolReview(store)
+            args=(a.id,a.project,a.agent,a.revision,a.connection)
+            if a.action=="mcp-tools-forget":
+                review.forget_review(*args)
+            else:
+                raw=sys.stdin.buffer.read(MAX_MANIFEST_BYTES+1)
+                result=(review.preview(*args,raw) if a.action=="mcp-tools-preview"
+                        else review.record(*args,raw,expected_digest=a.expected_digest))
+                print(json.dumps(result,ensure_ascii=True))
         elif a.action.startswith("mcp-"):
             import json
             profiles=MCPProfiles(store)
