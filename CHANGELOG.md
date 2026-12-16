@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Require graphical widget tests and zero skipped tests in Linux hosted validation.
 - Added passive JSON and HTML/HTM/XML syntax highlighting in the desktop editor.
 - Added visible logical line numbers, go-to-line and a passive native Markdown block preview.
 - Added bounded in-document literal find, next/previous navigation and passive Python syntax highlighting.
