@@ -9,7 +9,7 @@ from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
-from .project_chats import ProjectChats
+from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
 from .project_connections import ProjectConnections
 from .project_sources import ProjectSources, MAX_SOURCE_BYTES, MAX_SOURCE_QUERY_BYTES, MAX_SOURCE_RESULTS
 from .memory import MemoryStore, KINDS as MEMORY_KINDS, MAX_SNAPSHOT_BYTES, build_context_prompt
@@ -24,6 +24,11 @@ def main(argv):
     create.add_argument("--endpoint", required=True)
     create.add_argument("--model", required=True)
     sub.add_parser("list")
+    q = sub.add_parser("project-chat-search", help="find saved project turns without exposing excerpts")
+    q.add_argument("--id", required=True)
+    q.add_argument("--project", required=True)
+    q.add_argument("--revision", type=int, required=True, help="reviewed workspace revision")
+    q.add_argument("--limit", type=int, default=MAX_CHAT_SEARCH_RESULTS)
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
     chat.add_argument("--model-alias", help="Select a registered alternative model for this request")
@@ -37,6 +42,13 @@ def main(argv):
     chat.add_argument("--project-item",action="append",default=[],help="Select an immutable project item")
     chat.add_argument("--project-source",action="append",default=[],help="Explicitly include a reviewed project text source in this model request")
     chat.add_argument("--project-instructions",action="store_true",help="Include reviewed project instructions")
+    turn = sub.add_parser("project-chat-turn-show", help="review one saved turn at exact revisions")
+    turn.add_argument("--id", required=True)
+    turn.add_argument("--project", required=True)
+    turn.add_argument("--revision", type=int, required=True, help="reviewed workspace revision")
+    turn.add_argument("--project-conversation", required=True)
+    turn.add_argument("--conversation-revision", type=int, required=True)
+    turn.add_argument("--turn", type=int, required=True)
     for action in ("project-connection-add","project-connection-list","project-connection-remove",
                    "project-source-add","project-source-list","project-source-show","project-source-remove","project-source-search"):
         q=sub.add_parser(action)
@@ -57,14 +69,18 @@ def main(argv):
             q.add_argument("--provenance",required=True)
         if action in ("project-source-show","project-source-remove"):
             q.add_argument("--source",required=True)
-    for action in ("project-chat-create","project-chat-list","project-chat-show"):
+    for action in ("project-chat-create","project-chat-list","project-chat-show","project-chat-share-copy"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
         q.add_argument("--project",required=True)
         if action=="project-chat-create":
             q.add_argument("--revision",type=int,required=True)
-        if action=="project-chat-show":
+        if action in ("project-chat-show","project-chat-share-copy"):
             q.add_argument("--project-conversation",required=True)
+        if action=="project-chat-share-copy":
+            q.add_argument("--revision",type=int,required=True,help="reviewed project revision")
+            q.add_argument("--conversation-revision",type=int,required=True,help="reviewed project conversation revision")
+            q.add_argument("--turn",action="append",type=int,required=True,help="complete turn number, repeat to select more")
     for action in ("project-appearance-show", "project-appearance-set", "project-appearance-reset"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
@@ -178,7 +194,11 @@ def main(argv):
         elif a.action.startswith("project-"):
             import json
             projects=ProjectStore(store)
-            if a.action=="project-connection-add":
+            if a.action=="project-chat-turn-show":
+                result = ProjectChats(store).read_turn(
+                    a.id, a.project, a.revision, a.project_conversation, a.conversation_revision, a.turn)
+                print(json.dumps(result, ensure_ascii=True))
+            elif a.action=="project-connection-add":
                 print(ProjectConnections(store).add(a.id,a.project,a.revision,label=a.label,provider=a.provider,account_label=a.account_label))
             elif a.action=="project-connection-list":
                 print(json.dumps(ProjectConnections(store).inventory(a.id,a.project),ensure_ascii=True))
@@ -204,9 +224,20 @@ def main(argv):
                 print(ProjectChats(store).create_chat(a.id,a.project,a.revision))
             elif a.action=="project-chat-list":
                 print(json.dumps(ProjectChats(store).list_chats(a.id,a.project),ensure_ascii=True))
+            elif a.action=="project-chat-share-copy":
+                print(ProjectChats(store).share_project_copy(
+                    a.id,a.project,a.revision,a.project_conversation,a.conversation_revision,a.turn))
             elif a.action=="project-chat-show":
                 revision,records=ProjectChats(store).read_chat(a.id,a.project,a.project_conversation)
                 print(json.dumps({"revision":revision,"turns":records},ensure_ascii=True))
+            elif a.action=="project-chat-search":
+                raw = sys.stdin.buffer.read(MAX_CHAT_QUERY_BYTES + 3)
+                query = raw.removesuffix(b"\n").removesuffix(b"\r") if raw.endswith(b"\n") else raw
+                if len(query) > MAX_CHAT_QUERY_BYTES:
+                    raise HistoryError("Project conversation search query exceeds size limit")
+                result = ProjectChats(store).search_chats(
+                    a.id, a.project, a.revision, query.decode("utf-8"), limit=a.limit)
+                print(json.dumps(result, ensure_ascii=True))
             elif a.action=="project-create":
                 print(projects.create(a.id,a.name))
             elif a.action=="project-list":

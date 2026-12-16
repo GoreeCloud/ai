@@ -11,6 +11,8 @@ from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES, MAX_CONTEXT_TURNS
 MAX_CHATS = 16
 MAX_TURNS = 100
 MAX_CHAT_BYTES = 8 * 1024 * 1024
+MAX_CHAT_QUERY_BYTES = 256
+MAX_CHAT_SEARCH_RESULTS = 16
 
 
 class ProjectChats(ProjectStore):
@@ -26,6 +28,31 @@ class ProjectChats(ProjectStore):
         if row is None:
             raise HistoryError("Project conversation unavailable")
         return row[0]
+
+    def read_turn(self, account, project, project_revision, chat, chat_revision, sequence):
+        """Read one explicitly selected turn at the reviewed workspace and chat revisions."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        self._revision(project_revision)
+        self._revision(chat_revision)
+        if type(sequence) is not int or not 1 <= sequence <= MAX_TURNS:
+            raise HistoryError("Invalid project conversation turn number")
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            if self._require(db, account, project)[1] != project_revision:
+                raise HistoryError("Project changed; review current revision")
+            if self._chat_revision(db, account, project, chat) != chat_revision:
+                raise HistoryError("Project conversation changed; review current revision")
+            turn = db.execute(
+                "SELECT prompt,answer FROM project_chat_turns "
+                "WHERE account=? AND project=? AND chat=? AND seq=?",
+                (account, project, chat, sequence),
+            ).fetchone()
+            if turn is None:
+                raise HistoryError("Selected project conversation turn unavailable")
+            return {"revision": project_revision, "conversation_revision": chat_revision,
+                    "turn": {"sequence": sequence, "user": turn[0], "assistant": turn[1]}}
 
     def create_chat(self,account,project,revision):
         account,project=self._scope(account,project)
@@ -51,6 +78,52 @@ class ProjectChats(ProjectStore):
             rows=db.execute("SELECT id,revision FROM project_chats WHERE account=? AND project=? ORDER BY rowid DESC",(account,project)).fetchall()
             return [{"id":i,"revision":r} for i,r in rows]
 
+    def search_chats(self, account, project, project_revision, query, *, limit=MAX_CHAT_SEARCH_RESULTS):
+        """Find scoped turn references without returning text or replaying context."""
+        account, project = self._scope(account, project)
+        self._revision(project_revision)
+        if not isinstance(query, str) or not query.strip() or not query.isprintable():
+            raise HistoryError("Invalid project conversation search query")
+        try:
+            if len(query.encode("utf-8")) > MAX_CHAT_QUERY_BYTES:
+                raise HistoryError("Project conversation search query exceeds size limit")
+        except UnicodeError:
+            raise HistoryError("Invalid project conversation search encoding") from None
+        if type(limit) is not int or not 1 <= limit <= MAX_CHAT_SEARCH_RESULTS:
+            raise HistoryError("Invalid project conversation search result limit")
+
+        needle = query.casefold()
+        max_turns = MAX_CHATS * MAX_TURNS
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            _, current = self._require(db, account, project)
+            if current != project_revision:
+                raise HistoryError("Project changed; review current revision")
+            count, size = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(prompt AS BLOB)) + "
+                "length(CAST(answer AS BLOB))),0) FROM project_chat_turns WHERE account=? AND project=?",
+                (account, project),
+            ).fetchone()
+            if count > max_turns or size > MAX_CHAT_BYTES:
+                raise HistoryError("Project conversation search capacity exceeded")
+            rows = db.execute(
+                "SELECT t.chat,c.revision,t.seq,t.prompt,t.answer FROM project_chat_turns AS t "
+                "JOIN project_chats AS c ON (c.account,c.project,c.id)=(t.account,t.project,t.chat) "
+                "WHERE t.account=? AND t.project=? ORDER BY t.chat,t.seq LIMIT ?",
+                (account, project, max_turns),
+            )
+            matches = []
+            truncated = False
+            for chat, chat_revision, sequence, prompt, answer in rows:
+                if needle in prompt.casefold() or needle in answer.casefold():
+                    if len(matches) == limit:
+                        truncated = True
+                        break
+                    matches.append({"conversation": chat, "conversation_revision": chat_revision,
+                                    "sequence": sequence})
+            return {"revision": current, "matches": matches, "truncated": truncated}
+
     def read_chat(self,account,project,chat,limit=None):
         if limit is None:
             limit=MAX_TURNS
@@ -64,6 +137,27 @@ class ProjectChats(ProjectStore):
             revision=self._chat_revision(db,account,project,chat)
             rows=db.execute("SELECT seq,prompt,answer,provenance FROM project_chat_turns WHERE account=? AND project=? AND chat=? ORDER BY seq DESC LIMIT ?",(account,project,chat,limit)).fetchall()
             return revision,[{"sequence":seq,"user":p,"assistant":a,"provenance":json.loads(meta)} for seq,p,a,meta in reversed(rows)]
+
+    def share_project_copy(self, account, project, project_revision, chat, chat_revision, sequences):
+        """Export only selected turn text from one reviewed project snapshot."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        self._revision(project_revision)
+        chosen = self.history._copy_selection(chat_revision, sequences)
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            if self._require(db, account, project)[1] != project_revision:
+                raise HistoryError("Project changed; review current revision")
+            if self._chat_revision(db, account, project, chat) != chat_revision:
+                raise HistoryError("Project conversation changed; review current revision")
+            placeholders = ",".join("?" for _ in chosen)
+            rows = db.execute(
+                "SELECT seq,prompt,answer FROM project_chat_turns "
+                f"WHERE account=? AND project=? AND chat=? AND seq IN ({placeholders}) ORDER BY seq",
+                (account, project, chat, *chosen),
+            ).fetchall()
+            return self.history._encode_chat_copy(rows, chosen)
 
     def append_chat(self,account,project,project_revision,chat,chat_revision,prompt,answer,*,items=(),include_instructions=False,sources=(),requested_model,model_alias):
         account,project=self._scope(account,project)

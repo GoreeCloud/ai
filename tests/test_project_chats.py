@@ -133,3 +133,60 @@ def test_project_turn_capacity(workspace,monkeypatch):
     append(p,project,chat)
     with pytest.raises(HistoryError): append(p,project,chat,1)
     assert p.read_chat("personal",project,chat)[0]==1
+
+
+def test_cli_project_chat_selected_copy_roundtrip(workspace, capsys, monkeypatch):
+    a, p, project, chat = workspace
+    for i in range(3):
+        p.append_chat("personal", project, 1, chat, i, f"Question {i}", f"Answer {i}",
+                      requested_model="fixture", model_alias="default")
+    base = ["--state-dir", str(a.root)]
+    export = ["project-chat-share-copy", "--id", "personal", "--project", project,
+              "--project-conversation", chat, "--revision", "1", "--conversation-revision", "3",
+              "--turn", "3", "--turn", "1"]
+    with patch("goreecloud_ai.gateway.ModelGateway.chat") as inference:
+        assert main(base + export) == 0
+        raw = capsys.readouterr().out
+        assert json.loads(raw) == {"format": "goreecloud-ai-chat-copy", "version": 1,
+                                   "turns": [{"user": "Question 0", "assistant": "Answer 0"},
+                                             {"user": "Question 2", "assistant": "Answer 2"}]}
+        assert HistoryStore(a).list("goreecloud") == []
+        monkeypatch.setattr("goreecloud_ai.account_cli.sys.stdin", io.TextIOWrapper(io.BytesIO(raw.encode())))
+        assert main(base + ["history-import-copy", "--id", "goreecloud"]) == 0
+        received = capsys.readouterr().out.strip()
+        inference.assert_not_called()
+    assert HistoryStore(a).read("goreecloud", received) == (
+        2, [("Question 0", "Answer 0"), ("Question 2", "Answer 2")])
+    assert p.read_chat("personal", project, chat)[0] == 3
+
+
+def test_project_copy_rejects_wrong_scope_and_stale_revisions(workspace):
+    _, p, project, chat = workspace
+    append(p, project, chat)
+    other_project = p.create("personal", "Other")
+    for profile, workspace_id, project_rev, chat_rev in (
+        ("goreecloud", project, 1, 1),
+        ("personal", other_project, 0, 1),
+        ("personal", project, 0, 1),
+        ("personal", project, 1, 2),
+    ):
+        with pytest.raises(HistoryError):
+            p.share_project_copy(profile, workspace_id, project_rev, chat, chat_rev, [1])
+    assert p.read_chat("personal", project, chat)[0] == 1
+
+
+@pytest.mark.parametrize("selection", [[], [1, 1], [True], [0], [2], list(range(1, 22))])
+def test_project_copy_rejects_invalid_selection(workspace, selection):
+    _, p, project, chat = workspace
+    append(p, project, chat)
+    with pytest.raises(HistoryError, match="distinct complete turns"):
+        p.share_project_copy("personal", project, 1, chat, 1, selection)
+
+
+@pytest.mark.parametrize("bound", ["MAX_PORTABLE_TEXT_BYTES", "MAX_EXPORT_BYTES"])
+def test_project_copy_uses_shared_byte_limits(workspace, monkeypatch, bound):
+    _, p, project, chat = workspace
+    append(p, project, chat)
+    monkeypatch.setattr("goreecloud_ai.history." + bound, 1)
+    with pytest.raises(HistoryError, match="copy exceeds"):
+        p.share_project_copy("personal", project, 1, chat, 1, [1])
