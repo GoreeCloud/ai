@@ -163,8 +163,14 @@ keyword/string/comment/number highlighting using the standard Python
 tokenizer; no compilation or execution, including incomplete drafts.
 Annotations are bounded by the existing 16 KiB text limit, and find
 queries by 256 UTF-8 bytes. Text edits invalidate search results.
-Other languages, gutter line numbers and rich Markdown rendering remain
-future work.
+Logical line numbers follow the visible editor region (wrapped continuations
+are not numbered again), with an optional gutter and explicit go-to-line.
+Markdown documents have a separate read-only snapshot preview with native
+heading, list, quote and fenced-code block styling. This is a limited
+block-level subset: inline markup, links, images and raw HTML remain
+literal, never fetched, interpreted or activated. Preview does not mutate
+the draft, saved content or review selection. Other language highlighting
+and full Markdown rendering remain future work.
 DOCX extraction and other non-imported text remain read-only. HTML/code
 are literal text, never executed or rendered as active content. Save
 refuses stale revisions and modified/unreviewed drafts without discarding

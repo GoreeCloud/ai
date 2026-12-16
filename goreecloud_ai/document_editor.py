@@ -9,6 +9,7 @@ from .accounts import AccountError
 from .document_sources import DocumentSources, TEXT_SUFFIXES
 from .history import HistoryError
 from .document_navigation import find_spans, python_spans
+from .document_layout import LineNumberGutter, markdown_blocks
 
 
 def write_export(path, envelope):
@@ -179,7 +180,16 @@ class DocumentEditor:
         self.find_next = ttk.Button(navigation,text="Next",command=lambda:self.find(1))
         self.find_next.grid(row=0,column=4,padx=(4,0))
         self.find_status = tk.StringVar(value="")
-        ttk.Label(navigation,textvariable=self.find_status).grid(row=1,column=0,columnspan=5,sticky="w")
+        ttk.Label(navigation,textvariable=self.find_status).grid(row=1,column=0,columnspan=2,sticky="w")
+        self.line_query = tk.StringVar()
+        self.line_entry = ttk.Entry(navigation,textvariable=self.line_query,width=6)
+        self.line_entry.grid(row=1,column=3,sticky="e")
+        self.line_entry.bind("<Return>",lambda event:self.go_to_line())
+        self.goto_button = ttk.Button(navigation,text="Go to line",command=self.go_to_line)
+        self.goto_button.grid(row=1,column=4,sticky="e",padx=(4,0))
+        self.line_numbers = tk.BooleanVar(value=True)
+        ttk.Checkbutton(navigation,text="Line numbers",variable=self.line_numbers,
+                        command=self.update_view).grid(row=1,column=2,sticky="w")
         self.highlight = tk.BooleanVar(value=session.provenance=="local-file:py")
         self.highlight_button = ttk.Checkbutton(viewing,text="Python colors",variable=self.highlight,
                                                 command=self.update_highlight)
@@ -188,6 +198,7 @@ class DocumentEditor:
             self.highlight_button.configure(state="disabled")
         self.find_state = None
         self.text = self._text_area(root, 4, undo=True)
+        self.gutter = LineNumberGutter(self.text)
         self.text.insert("1.0", session.body)
         self.text.edit_reset()
         if self.body() != session.body:
@@ -219,6 +230,11 @@ class DocumentEditor:
         self.restore_button = ttk.Button(history_actions, text="Restore version", command=self.restore,
                                          state="disabled")
         self.restore_button.grid(row=0, column=2, padx=(8,0))
+        self.markdown_button = ttk.Button(history_actions,text="Markdown preview",
+                                            command=self.show_markdown)
+        self.markdown_button.grid(row=1,column=0,columnspan=3,sticky="w",pady=(4,0))
+        if session.provenance not in {"local-file:md","local-file:markdown"}:
+            self.markdown_button.configure(state="disabled")
         self.ancestors = []
         self.preview = self._text_area(root, 7)
         self._show_preview("Review changes before saving. Original versions are preserved.")
@@ -255,7 +271,68 @@ class DocumentEditor:
         for widget in (self.text,self.preview):
             widget.configure(wrap="word" if self.wrap.get() else "none",
                              font="TkFixedFont" if self.monospace.get() else "TkDefaultFont")
+        self.gutter.show(self.line_numbers.get())
         self.update_position()
+
+    def go_to_line(self):
+        value = self.line_query.get()
+        last = int(self.text.index("end-1c").split(".")[0])
+        if not value.isascii() or not value.isdecimal() or len(value)>8 or not 1<=int(value)<=last:
+            self.find_status.set(f"Enter a line from 1 to {last}")
+            return
+        self.text.mark_set("insert",f"{int(value)}.0")
+        self.text.see("insert")
+        self.text.focus_set()
+        self.update_position()
+        self.find_status.set(f"Moved to line {int(value)}")
+
+    def show_markdown(self):
+        import tkinter as tk
+        from tkinter import font,ttk
+        if self.session.provenance not in {"local-file:md","local-file:markdown"}:
+            return
+        try:
+            blocks = markdown_blocks(self.body())
+        except HistoryError as exc:
+            self.status.set(str(exc))
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Markdown preview · passive block layout")
+        dialog.transient(self.root)
+        dialog.minsize(480,320)
+        dialog.columnconfigure(0,weight=1)
+        dialog.rowconfigure(1,weight=1)
+        ttk.Label(dialog,text="Draft snapshot · links, images and HTML remain literal",
+                  wraplength=440).grid(row=0,column=0,sticky="w",padx=12,pady=8)
+        preview = self._text_area(dialog,1)
+        base = font.nametofont("TkDefaultFont").actual()
+        fonts = []
+        for level in range(1,7):
+            style = font.Font(root=dialog, family=base["family"],
+                              size=abs(base["size"])+max(0,7-level),weight="bold")
+            fonts.append(style)
+            preview.tag_configure("heading"+str(level),font=style,spacing1=6,spacing3=4)
+        preview.tag_configure("code",font="TkFixedFont",lmargin1=12,lmargin2=12)
+        preview.tag_configure("code_label",font="TkFixedFont",underline=True)
+        preview.tag_configure("quote",lmargin1=16,lmargin2=16)
+        preview.tag_configure("list",lmargin1=12,lmargin2=24)
+        for index,(kind,line) in enumerate(blocks):
+            preview.insert("end",line+("\n" if index+1<len(blocks) else ""),kind)
+        preview.configure(state="disabled")
+        # Hold named fonts for the dialog lifetime.
+        dialog.preview_fonts = fonts
+        dialog.preview_text = preview
+        # The workspace editor may already own a modal grab. Restore it
+        # when this nested passive preview closes.
+        previous = dialog.grab_current()
+        def close_preview():
+            dialog.destroy()
+            if previous is not None and previous.winfo_exists():
+                previous.grab_set()
+        dialog.protocol("WM_DELETE_WINDOW",close_preview)
+        ttk.Button(dialog,text="Close",command=close_preview).grid(row=2,column=0,pady=8)
+        dialog.grab_set()
+        return dialog
 
     def update_position(self,event=None):
         line,column = self.text.index("insert").split(".")
@@ -332,6 +409,7 @@ class DocumentEditor:
             self.clear_find()
             self.update_highlight()
             self.update_position()
+            self.gutter.schedule()
 
     def body(self):
         return self.text.get("1.0", "end-1c")
