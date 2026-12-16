@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added revision-checked selected-turn copies from project chats using the existing portable chat-copy format.
 - Clean-slate product documentation, local-only CLI gateway and selectively imported dense-vector codec.
 - Synthetic and retained upstream tests; no live inference, release or production deployment.
 
@@ -11,6 +12,7 @@
 - Added explicit opt-in bounded multi-turn conversational context for the selected owner-local conversation. Legacy unsaved and save-only requests retain single-turn behavior.
 
 - Added explicit conversation forking with lineage and independent continuation, plus bounded versioned JSON export.
+- Added revision-checked review of one saved project chat turn without disclosing other turns or provenance.
 
 - Added bounded process cache primitive and explicit owner-local saved-memory categories and commands. No automatic capture or model use.
 
@@ -51,3 +53,5 @@
 - Added revision-checked project instructions and explicit bounded project context in unsaved chat.
 
 - Added dedicated persistent project conversations with revision-checked completed turns and explicit context metadata.
+
+- Added local project conversation search returning only matching turn references and revisions.
