@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added a local graphical project document workspace with source browsing, editor launch and reviewed file import.
 - Added native save dialogs for exact retained text and original-file export, refusing overwrites and unsaved drafts.
 - Added desktop document ancestor browsing, exact preview and confirmed non-destructive restoration.
 - Added an optional owner-local desktop document editor with reviewed non-destructive saves and read-only extraction display.
