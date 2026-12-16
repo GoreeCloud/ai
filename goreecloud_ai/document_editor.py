@@ -8,6 +8,7 @@ import tempfile
 from .accounts import AccountError
 from .document_sources import DocumentSources, TEXT_SUFFIXES
 from .history import HistoryError
+from .document_navigation import find_spans, python_spans
 
 
 def write_export(path, envelope):
@@ -143,8 +144,8 @@ class DocumentEditor:
         root.title("GoreeCloud AI | Document editor (development)")
         root.minsize(560, 420)
         root.columnconfigure(0, weight=1)
-        root.rowconfigure(3, weight=3)
-        root.rowconfigure(6, weight=2)
+        root.rowconfigure(4, weight=3)
+        root.rowconfigure(7, weight=2)
         self.title = ttk.Label(root, text=session.title, wraplength=520)
         self.title.grid(row=0, column=0, sticky="ew", padx=12, pady=(12,4))
         self.status = tk.StringVar(value="Editable text" if session.editable else "Read-only extracted text")
@@ -162,7 +163,31 @@ class DocumentEditor:
                         command=self.update_view).pack(side="left",padx=8)
         self.position = tk.StringVar()
         ttk.Label(viewing,textvariable=self.position).pack(side="right")
-        self.text = self._text_area(root, 3, undo=True)
+        navigation = ttk.Frame(root)
+        navigation.grid(row=3,column=0,sticky="ew",padx=12,pady=4)
+        navigation.columnconfigure(1,weight=1)
+        ttk.Label(navigation,text="Find in document").grid(row=0,column=0,padx=(0,6))
+        self.find_query = tk.StringVar()
+        self.find_entry = ttk.Entry(navigation,textvariable=self.find_query)
+        self.find_entry.grid(row=0,column=1,sticky="ew")
+        self.find_entry.bind("<Return>",lambda event:self.find(1))
+        self.find_case = tk.BooleanVar(value=False)
+        ttk.Checkbutton(navigation,text="Match case",variable=self.find_case,
+                        command=self.clear_find).grid(row=0,column=2,padx=4)
+        self.find_previous = ttk.Button(navigation,text="Previous",command=lambda:self.find(-1))
+        self.find_previous.grid(row=0,column=3)
+        self.find_next = ttk.Button(navigation,text="Next",command=lambda:self.find(1))
+        self.find_next.grid(row=0,column=4,padx=(4,0))
+        self.find_status = tk.StringVar(value="")
+        ttk.Label(navigation,textvariable=self.find_status).grid(row=1,column=0,columnspan=5,sticky="w")
+        self.highlight = tk.BooleanVar(value=session.provenance=="local-file:py")
+        self.highlight_button = ttk.Checkbutton(viewing,text="Python colors",variable=self.highlight,
+                                                command=self.update_highlight)
+        self.highlight_button.pack(side="left")
+        if session.provenance!="local-file:py":
+            self.highlight_button.configure(state="disabled")
+        self.find_state = None
+        self.text = self._text_area(root, 4, undo=True)
         self.text.insert("1.0", session.body)
         self.text.edit_reset()
         if self.body() != session.body:
@@ -170,7 +195,7 @@ class DocumentEditor:
         if not session.editable:
             self.text.configure(state="disabled")
         actions = ttk.Frame(root)
-        actions.grid(row=4, column=0, sticky="ew", padx=12, pady=8)
+        actions.grid(row=5, column=0, sticky="ew", padx=12, pady=8)
         self.review_button = ttk.Button(actions, text="Review changes", command=self.review)
         self.review_button.pack(side="left", padx=(0,8))
         self.save_button = ttk.Button(actions, text="Save new version", command=self.save, state="disabled")
@@ -184,7 +209,7 @@ class DocumentEditor:
         if not session.editable:
             self.review_button.configure(state="disabled")
         history_actions = ttk.Frame(root)
-        history_actions.grid(row=5, column=0, sticky="ew", padx=12, pady=4)
+        history_actions.grid(row=6, column=0, sticky="ew", padx=12, pady=4)
         history_actions.columnconfigure(1, weight=1)
         self.history_button = ttk.Button(history_actions, text="Version history", command=self.load_history)
         self.history_button.grid(row=0, column=0, padx=(0,8))
@@ -195,12 +220,17 @@ class DocumentEditor:
                                          state="disabled")
         self.restore_button.grid(row=0, column=2, padx=(8,0))
         self.ancestors = []
-        self.preview = self._text_area(root, 6)
+        self.preview = self._text_area(root, 7)
         self._show_preview("Review changes before saving. Original versions are preserved.")
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.text.bind("<KeyRelease>",self.update_position,add="+")
         self.text.bind("<ButtonRelease-1>",self.update_position,add="+")
+        self._configure_annotations()
+        self.text.edit_modified(False)
+        self.text.bind("<<Modified>>",self._document_modified,add="+")
+        self.find_query.trace_add("write",lambda *args:self.clear_find())
         self.update_view()
+        self.update_highlight()
         self.text.focus_set()
 
     @staticmethod
@@ -230,6 +260,78 @@ class DocumentEditor:
     def update_position(self,event=None):
         line,column = self.text.index("insert").split(".")
         self.position.set(f"Line {line} · Column {int(column)+1}")
+
+    def _configure_annotations(self):
+        red,green,blue = self.text.winfo_rgb(self.text.cget("background"))
+        dark = (red*299+green*587+blue*114)/1000 < 32768
+        colors = (("#c6a4ff","#a6e3a1","#b8c4d4","#ffcc99") if dark else
+                  ("#663399","#17602b","#525f68","#884400"))
+        for name,color in zip(("keyword","string","comment","number"),colors):
+            self.text.tag_configure("syntax_"+name,foreground=color)
+        self.text.tag_configure("find_match",underline=True)
+        self.text.tag_configure("find_current",background=self.text.cget("selectbackground"),
+                                foreground=self.text.cget("selectforeground"))
+        self.text.tag_raise("find_current")
+        self.text.tag_raise("sel")
+
+    def _span_indices(self, start, end):
+        # Tk's '+ N chars' advances Unicode code points even on Tcl 8.6.
+        return (self.text.index(f"1.0 + {start} chars"),
+                self.text.index(f"1.0 + {end} chars"))
+
+    def clear_find(self):
+        self.find_state = None
+        for name in ("find_match","find_current"):
+            self.text.tag_remove(name,"1.0","end")
+        self.find_status.set("")
+
+    def find(self, direction):
+        body,query,case = self.body(),self.find_query.get(),self.find_case.get()
+        try:
+            spans,truncated = find_spans(body,query,match_case=case)
+        except HistoryError as exc:
+            self.clear_find()
+            self.find_status.set(str(exc))
+            return
+        previous = self.find_state
+        self.clear_find()
+        if not spans:
+            self.find_status.set("No matches")
+            return
+        key = (body,query,case)
+        index = ((previous[1]+direction)%len(spans) if previous and previous[0]==key
+                 else 0 if direction>0 else len(spans)-1)
+        for start,end in spans:
+            first,last = self._span_indices(start,end)
+            if self.text.get(first,last)==body[start:end]:
+                self.text.tag_add("find_match",first,last)
+        first,last = self._span_indices(*spans[index])
+        if self.text.get(first,last)!=body[spans[index][0]:spans[index][1]]:
+            self.clear_find()
+            self.find_status.set("Match cannot be represented exactly")
+            return
+        self.text.tag_add("find_current",first,last)
+        self.text.see(first)
+        self.find_state = (key,index)
+        self.find_status.set(f"Match {index+1} of {len(spans)}"+(" (more matches)" if truncated else ""))
+
+    def update_highlight(self):
+        for kind in ("keyword","string","comment","number"):
+            self.text.tag_remove("syntax_"+kind,"1.0","end")
+        if self.session.provenance!="local-file:py" or not self.highlight.get():
+            return
+        body = self.body()
+        for kind,start,end in python_spans(body):
+            first,last = self._span_indices(start,end)
+            if self.text.get(first,last)==body[start:end]:
+                self.text.tag_add("syntax_"+kind,first,last)
+
+    def _document_modified(self,event=None):
+        if self.text.edit_modified():
+            self.text.edit_modified(False)
+            self.clear_find()
+            self.update_highlight()
+            self.update_position()
 
     def body(self):
         return self.text.get("1.0", "end-1c")

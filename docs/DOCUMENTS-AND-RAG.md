@@ -155,7 +155,15 @@ editing and undo, shows the old/new replacement text on Review changes,
 and saves only the exact reviewed draft as a new source revision. Toggle
 word wrapping and monospace display and see the cursor's Tk line/column;
 horizontal scrolling is available. These view settings never change text.
-Syntax highlighting, gutter line numbers and rich Markdown rendering remain
+Find in document searches the current draft or read-only text literally,
+with optional match case, next/previous wraparound and up to 256 highlighted
+non-overlapping matches (more are labelled). No regular expression input,
+mutation or provider access. Python imports have optional passive
+keyword/string/comment/number highlighting using the standard Python
+tokenizer; no compilation or execution, including incomplete drafts.
+Annotations are bounded by the existing 16 KiB text limit, and find
+queries by 256 UTF-8 bytes. Text edits invalidate search results.
+Other languages, gutter line numbers and rich Markdown rendering remain
 future work.
 DOCX extraction and other non-imported text remain read-only. HTML/code
 are literal text, never executed or rendered as active content. Save

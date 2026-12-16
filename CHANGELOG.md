@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added bounded in-document literal find, next/previous navigation and passive Python syntax highlighting.
 - Added project document search and type filtering plus editor wrap, monospace and cursor position controls.
 - Added a local graphical project document workspace with source browsing, editor launch and reviewed file import.
 - Added native save dialogs for exact retained text and original-file export, refusing overwrites and unsaved drafts.

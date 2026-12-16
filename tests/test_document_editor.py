@@ -256,3 +256,39 @@ def test_widget_view_controls_preserve_exact_text(store,root):
     assert editor.position.get() == "Line 2 · Column 1"
     assert editor.body() == original
     assert documents.inventory("alpha",project)["revision"] == 1
+
+
+def test_widget_find_wrap_and_invalidate(store,root):
+    accounts,project,documents,source = store
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,1,source))
+    editor.text.delete("1.0","end")
+    editor.text.insert("1.0","😀 a.b A.B aXb")
+    root.update()
+    before = editor.body()
+    editor.find_query.set("a.b")
+    editor.find_next.invoke()
+    assert editor.find_status.get() == "Match 1 of 2"
+    assert editor.text.get(*editor.text.tag_ranges("find_current")) == "a.b"
+    editor.find_previous.invoke()
+    assert editor.text.get(*editor.text.tag_ranges("find_current")) == "A.B"
+    assert editor.body() == before
+    editor.text.insert("end-1c","!")
+    root.update()
+    assert not editor.text.tag_ranges("find_current")
+    assert editor.find_state is None
+    assert documents.inventory("alpha",project)["revision"] == 1
+
+
+def test_widget_python_annotations_do_not_modify_text(store,root):
+    accounts,project,documents,_ = store
+    body = 'x = "😀"; if True: # comment\n    n = 12'
+    source = documents.import_document("alpha",project,1,filename="code.py",raw=body.encode())
+    editor = DocumentEditor(root,DocumentSession(accounts,"alpha",project,2,source))
+    assert editor.body() == body
+    ranges = editor.text.tag_ranges("syntax_keyword")
+    assert [editor.text.get(a,b) for a,b in zip(ranges[::2],ranges[1::2])] == ["if","True"]
+    editor.highlight.set(False)
+    editor.update_highlight()
+    assert not editor.text.tag_ranges("syntax_keyword")
+    assert editor.body() == body
+    assert documents.inventory("alpha",project)["revision"] == 2
