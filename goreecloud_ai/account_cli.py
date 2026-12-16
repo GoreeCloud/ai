@@ -8,6 +8,7 @@ from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS
 from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
 from .share_view import render_chat_copy
+from .settings import SettingsRegistry, THEMES
 from .prompts import PromptLibrary, MAX_COPY_BYTES
 from .projects import ProjectStore, MAX_INSTRUCTION_BYTES, PROJECT_GLYPHS, DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR, build_project_prompt
 from .project_chats import ProjectChats, MAX_CHAT_QUERY_BYTES, MAX_CHAT_SEARCH_RESULTS
@@ -26,6 +27,17 @@ def main(argv):
     create.add_argument("--endpoint", required=True)
     create.add_argument("--model", required=True)
     sub.add_parser("list")
+    for action in ("settings-show", "settings-search", "settings-theme-set", "settings-theme-reset"):
+        q = sub.add_parser(action)
+        q.add_argument("--id", required=True)
+        q.add_argument("--project", help="Explicit independent project scope")
+        if action == "settings-search":
+            q.add_argument("--query", required=True)
+        if action in ("settings-theme-set", "settings-theme-reset"):
+            q.add_argument("--revision", type=int, required=True)
+        if action == "settings-theme-set":
+            q.add_argument("--theme", choices=THEMES, required=True)
+
     q = sub.add_parser("project-chat-search", help="find saved project turns without exposing excerpts")
     q.add_argument("--id", required=True)
     q.add_argument("--project", required=True)
@@ -223,6 +235,16 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action.startswith("settings-"):
+            import json
+            settings = SettingsRegistry(store)
+            if a.action == "settings-show":
+                print(json.dumps(settings.snapshot(a.id, a.project), ensure_ascii=True))
+            elif a.action == "settings-search":
+                print(json.dumps(settings.search(a.id, a.project, a.query), ensure_ascii=True))
+            else:
+                settings.set_theme(a.id, a.project, a.revision,
+                                   a.theme if a.action == "settings-theme-set" else "system")
         elif a.action.startswith("project-"):
             import json
             projects=ProjectStore(store)
@@ -269,7 +291,7 @@ def main(argv):
             elif a.action=="project-chat-share-copy":
                 copy = ProjectChats(store).share_project_copy(
                     a.id,a.project,a.revision,a.project_conversation,a.conversation_revision,a.turn)
-                print(render_chat_copy(copy) if a.format == "html" else copy)
+                print(render_chat_copy(copy, theme=SettingsRegistry(store).theme(a.id, a.project, a.revision)) if a.format == "html" else copy)
             elif a.action=="project-chat-show":
                 revision,records=ProjectChats(store).read_chat(a.id,a.project,a.project_conversation)
                 print(json.dumps({"revision":revision,"turns":records},ensure_ascii=True))
@@ -421,7 +443,7 @@ def main(argv):
                 print(history.import_chat_copy(a.id,sys.stdin.buffer.read(MAX_EXPORT_BYTES+1)))
             elif a.action == "history-share-copy":
                 copy = history.share_copy(a.id,a.conversation,a.revision,a.turn)
-                print(render_chat_copy(copy) if a.format == "html" else copy)
+                print(render_chat_copy(copy, theme=SettingsRegistry(store).theme(a.id)) if a.format == "html" else copy)
             elif a.action == "history-export":
                 print(history.export(a.id, a.conversation, include_models=a.include_models))
             else:
