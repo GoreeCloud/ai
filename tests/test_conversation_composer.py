@@ -343,3 +343,126 @@ def test_widget_partial_stream_remains_unsaved(workspace,monkeypatch):
         assert chats.read_chat("alpha",project,chat)[0]==1
     finally:
         root.destroy()
+
+
+def test_stop_before_transport(workspace):
+    from goreecloud_ai.conversation_composer import RequestControl, RequestStopped
+    accounts,chats,project,chat,received = workspace
+    service = ConversationComposer(accounts,"alpha",project)
+    plan=service.prepare(chat,1,1,"Question")
+    control=RequestControl()
+    assert control.stop()
+    with pytest.raises(RequestStopped):
+        service.send(plan,confirmed=True,control=control)
+    assert not received and chats.read_chat("alpha",project,chat)[0]==1
+
+
+def test_stop_on_stream_chunk_no_save(workspace):
+    from goreecloud_ai.conversation_composer import RequestControl, RequestStopped
+    accounts,chats,project,chat,received=workspace
+    service=ConversationComposer(accounts,"alpha",project)
+    plan=service.prepare(chat,1,1,"Question",streaming=True)
+    control=RequestControl()
+    chunks=[]
+    def stop(text):
+        chunks.append(text)
+        assert control.stop()
+    with pytest.raises(RequestStopped):
+        service.send(plan,confirmed=True,on_chunk=stop,control=control)
+    assert chunks==["Reply "]
+    assert len(received)==1 and chats.read_chat("alpha",project,chat)[0]==1
+
+
+def test_stop_during_complete_response_refuses_save(workspace,monkeypatch):
+    from goreecloud_ai.conversation_composer import RequestControl, RequestStopped
+    from goreecloud_ai.gateway import ModelGateway
+    accounts,chats,project,chat,received=workspace
+    service=ConversationComposer(accounts,"alpha",project)
+    control=RequestControl()
+    original=ModelGateway.chat
+    def interrupt(gateway,model,prompt):
+        result=original(gateway,model,prompt)
+        assert control.stop()
+        return result
+    monkeypatch.setattr(ModelGateway,"chat",interrupt)
+    with pytest.raises(RequestStopped):
+        service.send(service.prepare(chat,1,1,"Question"),confirmed=True,control=control)
+    assert len(received)==1 and chats.read_chat("alpha",project,chat)[0]==1
+
+
+def test_stop_too_late_at_atomic_save_boundary(workspace,monkeypatch):
+    from goreecloud_ai.conversation_composer import RequestControl
+    accounts,chats,project,chat,received=workspace
+    service=ConversationComposer(accounts,"alpha",project)
+    control=RequestControl()
+    append=service.chats.append_chat
+    def save(*args,**kwargs):
+        assert not control.stop()
+        return append(*args,**kwargs)
+    monkeypatch.setattr(service.chats,"append_chat",save)
+    assert service.send(service.prepare(chat,1,1,"Question"),confirmed=True,control=control)==2
+    assert not control.stop()
+    assert chats.read_chat("alpha",project,chat)[0]==2
+
+
+def test_widget_stop_and_refresh_preserve_draft(workspace,monkeypatch):
+    from threading import Event
+    from goreecloud_ai.gateway import ModelGateway
+    tk=pytest.importorskip("tkinter")
+    try:
+        root=tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    release=Event()
+    entered=Event()
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received=workspace
+        view=ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog=view.composer
+        dialog.text.insert("1.0","Keep draft 😀")
+        original=ModelGateway.chat
+        def delayed(gateway,model,prompt):
+            entered.set()
+            if not release.wait(5):
+                raise GatewayError("Fixture timeout")
+            return original(gateway,model,prompt)
+        monkeypatch.setattr(ModelGateway,"chat",delayed)
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+        dialog.send_button.invoke()
+        assert entered.wait(2)
+        dialog.stop_button.invoke()
+        assert "Stopping locally" in dialog.status.get()
+        assert dialog.refresh_button.instate(["disabled"])
+        release.set()
+        deadline=time.monotonic()+5
+        while dialog.busy and time.monotonic()<deadline:
+            root.update()
+            time.sleep(.01)
+        assert not dialog.busy
+        assert "no turn saved" in dialog.status.get()
+        assert dialog.draft()=="Keep draft 😀"
+        assert chats.read_chat("alpha",project,chat)[0]==1
+        chats.append_chat("alpha",project,1,chat,1,"Another","Reply",
+                          requested_model="general",model_alias="default")
+        chats.rename("alpha",project,1,"Changed")
+        dialog.history_count.set("1")
+        dialog.refresh_button.invoke()
+        assert dialog.project_revision==2 and dialog.chat_revision==2
+        assert dialog.history_count.get()=="0"
+        assert dialog.draft()=="Keep draft 😀"
+        assert "Conversation revision 2" in dialog.scope_label.cget("text")
+        dialog.send_button.invoke()
+        deadline=time.monotonic()+5
+        while view.composer is not None and time.monotonic()<deadline:
+            root.update()
+            time.sleep(.01)
+        assert view.composer is None
+        assert chats.read_chat("alpha",project,chat)[0]==3
+        assert received[-1][2]["messages"]==[{"role":"user","content":"Keep draft 😀"}]
+    finally:
+        release.set()
+        root.destroy()

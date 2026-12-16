@@ -98,9 +98,16 @@ transport, and a completed response is saved via the existing atomic append
 with both revision guards and requested-model provenance. A request may have
 been received even when saving fails. No automatic retry or cloud fallback.
 The network call runs on a worker thread, not the graphical event loop;
-closing the dialog during a request is disabled, not remote cancellation.
-Failures retain the in-session draft; refresh before retrying, and copy the
-draft before closing when a stale revision requires reopening. Optional streaming is off by default and requires explicit request confirmation.
+closing during a request remains disabled. Stop request cooperatively
+prevents persistence if accepted before the atomic save phase begins.
+The worker checks before transmission, at stream chunks and before save;
+a blocked transport may not return immediately. Stop cannot undo a save
+already in progress, recall transmitted text, or establish provider-side
+cancellation. Wait for the worker result before another request.
+Failures retain the in-session draft. Refresh target explicitly reloads
+both revisions, retains the exact draft, resets history selection to zero
+and requires fresh confirmation before sending. Refresh is disabled
+during active requests or confirmation. Optional streaming is off by default and requires explicit request confirmation.
 Configured project models must declare streaming; an unconfigured workspace
 uses the existing profile-default gateway behavior. Text-only SSE fragments
 appear in a passive provisional response preview on the graphical thread.
