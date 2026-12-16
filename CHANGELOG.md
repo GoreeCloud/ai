@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add explicit desktop project message composition and nonstreaming model request/save through the existing local gateway.
 - Create and branch saved project conversations from the desktop browser using explicit confirmation and atomic revision checks.
 - Add optional desktop project conversation browsing, literal search and revision-checked single-turn review.
 - Recover new-document drafts from concurrent project changes using explicit revision refresh and fresh confirmation.
