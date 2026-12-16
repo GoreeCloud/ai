@@ -72,6 +72,7 @@ def main(argv):
             q.add_argument("--revision", type=int, required=True)
 
     for action in ("project-document-edit-preview", "project-document-revise", "project-document-lineage",
+                   "project-document-history", "project-document-restore",
                    "project-retrieve", "project-rag-ask"):
         q = sub.add_parser(action)
         q.add_argument("--id", required=True)
@@ -82,6 +83,10 @@ def main(argv):
             q.add_argument("--source", required=True)
         if action == "project-document-revise":
             q.add_argument("--expected-plan", help="Exact reviewed document edit plan digest")
+        if action == "project-document-restore":
+            q.add_argument("--ancestor", required=True)
+            q.add_argument("--expected-digest", required=True)
+            q.add_argument("--confirm-restore", action="store_true", required=True)
         if action == "project-rag-ask":
             q.add_argument("--confirm-send", action="store_true", required=True)
 
@@ -390,7 +395,8 @@ def main(argv):
             else:
                 print(ProjectSources(store).add(a.id,a.project,a.revision,title=a.filename,
                                                 provenance="local-file:"+document["format"],body=document["body"]))
-        elif a.action in ("project-document-edit-preview","project-document-revise","project-document-lineage","project-retrieve","project-rag-ask"):
+        elif a.action in ("project-document-edit-preview","project-document-revise","project-document-lineage",
+                          "project-document-history","project-document-restore","project-retrieve","project-rag-ask"):
             import json
             if a.action in ("project-document-edit-preview", "project-document-revise"):
                 raw = sys.stdin.buffer.read(MAX_SOURCE_BYTES+1)
@@ -404,6 +410,11 @@ def main(argv):
                     print(documents.revise_text(a.id,a.project,a.revision,a.source,body=body,expected_plan=a.expected_plan))
             elif a.action == "project-document-lineage":
                 print(json.dumps(DocumentSources(store).lineage(a.id,a.project,a.source),ensure_ascii=True))
+            elif a.action == "project-document-history":
+                print(json.dumps(DocumentSources(store).version_history(a.id,a.project,a.revision,a.source),ensure_ascii=True))
+            elif a.action == "project-document-restore":
+                print(DocumentSources(store).restore_version(a.id,a.project,a.revision,a.source,a.ancestor,
+                      expected_digest=a.expected_digest,confirm_restore=a.confirm_restore))
             else:
                 raw = sys.stdin.buffer.read(MAX_QUERY_BYTES+1)
                 if len(raw)>MAX_QUERY_BYTES:

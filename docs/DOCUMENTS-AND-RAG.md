@@ -15,6 +15,8 @@ accepts explicit document bytes on stdin (not arbitrary paths):
 - project-document-edit-preview --id PROFILE --project ID --revision N --source ID
 - project-document-revise --id PROFILE --project ID --revision N --source ID [--expected-plan DIGEST]
 - project-document-lineage --id PROFILE --project ID --source ID
+- project-document-history --id PROFILE --project ID --revision N --source ID
+- project-document-restore --id PROFILE --project ID --revision N --source ID --ancestor ID --expected-digest SHA256 --confirm-restore
 - project-retrieve --id PROFILE --project ID --revision N
 - project-rag-ask --id PROFILE --project ID --revision N --confirm-send
 - message-blocks --id PROFILE
@@ -50,6 +52,19 @@ The digest binds the preview inputs, not identity or permission.
 
 Text/code revisions preserve the original source and record parent ID and
 digest. The revised copy uses a new source ID and consumes source quota.
+Version history lists the selected source and its retained direct ancestors,
+newest-to-oldest along that branch, with IDs, verified content hashes and byte
+counts (no document bodies or other branches). A missing parent is reported
+as an incomplete chain, not silently treated as the original version.
+Cycles, inconsistent parent hashes and oversized chains are refused.
+To restore a retained ancestor, select its ID and exact hash from history
+and explicitly confirm restoration at the reviewed workspace revision.
+The operation creates a new child of the selected current version, with
+the ancestor's text; it does not overwrite, delete or reconnect any prior
+version. Scope, lineage, digest and capacity are rechecked atomically.
+Neither command reads stdin or contacts a provider. Deleted text cannot be
+recovered by this feature. There is no timestamp or automatic branch merge.
+
 DOCX binary rewriting is not supported. Explicit removal follows existing
 source removal semantics. RAG excludes a version while a direct successor
 is retained; removing that successor can make its parent eligible again.
