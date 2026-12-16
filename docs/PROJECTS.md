@@ -52,7 +52,7 @@ Create/list/read project conversations in separate additive project-scoped table
 
 Use project-chat-create --project ID --revision N, project-chat-list --project ID, project-chat-show --project ID --project-conversation CHAT. With the existing accounts CLI, select --id PROFILE, private --state-dir, and chat --project-context ID REVISION --project-conversation CHAT; optionally --project-item ITEM (repeat), --project-instructions, --resume, --stream. Project instructions and copied items still require explicit selection on every request. Without selected items/instructions, a saved project request can use just the current prompt and optional recent turns of that project conversation. Replay is bounded by the existing eight-turn/32 KiB gateway constraints. No private-mode or personal history/memory combinations.
 
-Completed turns save the original user text, assistant response, requested model ID/alias and selected project revision/item IDs/instruction inclusion flag. Copied reference text and expanded prompt are not stored a second time. Metadata is not a full replay log or verified provider identity; previous instructions may have changed or selected items may be removed, and assistant output itself can contain selected material. Limits: 16 chats/project, 100 turns/chat, 8 MiB aggregate encoded turn payload including provenance per project (separate from snapshot quota). Logical limits only; not physical disk bounds. No deletion, project-chat branching, live collaboration, actual authenticated member grants or production migration. The tables are owner-local plaintext development state. Rollback by reviewed revert PR; additive tables should be preserved, not dropped. No production state modified.
+Completed turns save the original user text, assistant response, requested model ID/alias and selected project revision/item IDs/instruction inclusion flag. Copied reference text and expanded prompt are not stored a second time. Metadata is not a full replay log or verified provider identity; previous instructions may have changed or selected items may be removed, and assistant output itself can contain selected material. Limits: 16 chats/project, 100 turns/chat, 8 MiB aggregate encoded turn payload including provenance per project (separate from snapshot quota). Logical limits only; not physical disk bounds. No deletion, live collaboration, actual authenticated member grants or production migration. The tables are owner-local plaintext development state. Rollback by reviewed revert PR; additive tables should be preserved, not dropped. No production state modified.
 
 ## Local project conversation search
 
@@ -129,3 +129,30 @@ This is not remote cancellation: text already sent to the existing loopback
 provider cannot be recalled. No new endpoint, credential, provider discovery,
 model downloads, actual streaming qualification or authenticated isolation.
 The additive preference table should be preserved during rollback.
+
+
+## Project conversation branching
+
+Use the existing accounts CLI with an explicit local profile and private state
+directory. Review the current workspace and parent conversation revisions:
+
+- project-chat-fork --project ID --project-conversation PARENT --revision N --conversation-revision N --through N
+- project-chat-lineage --project ID --project-conversation CHILD
+
+Fork creates a new conversation within the same workspace, copying an explicit
+prefix of zero or more complete turns (up to 100). It preserves the original
+saved provenance without resolving or reattaching old references. The parent
+remains unchanged, and new turns in either conversation are independent.
+Lineage returns direct-parent ID, its revision at fork time, and prefix length,
+without message content. Existing chats have no parent metadata.
+
+Both reviewed revisions must match during the atomic fork transaction. Copied
+turns count toward the existing project byte quota and the child counts toward
+the existing chat limit. An unavailable prefix, stale revision, wrong scope or
+capacity failure creates no child and does not advance the workspace revision.
+Successful creation advances the workspace revision once.
+
+No model request, implicit source access, cross-project copy, automatic replay,
+in-place regeneration or authenticated collaboration. Explicit continuation
+uses the existing project chat commands with the child ID and fresh workspace
+revision. Preserve the additive lineage table during source rollback.

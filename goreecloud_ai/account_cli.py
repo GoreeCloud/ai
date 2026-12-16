@@ -70,6 +70,15 @@ def main(argv):
             q.add_argument("--provenance",required=True)
         if action in ("project-source-show","project-source-remove"):
             q.add_argument("--source",required=True)
+    for action in ("project-chat-fork", "project-chat-lineage"):
+        q = sub.add_parser(action)
+        q.add_argument("--id", required=True)
+        q.add_argument("--project", required=True)
+        q.add_argument("--project-conversation", required=True)
+        if action == "project-chat-fork":
+            q.add_argument("--revision", type=int, required=True)
+            q.add_argument("--conversation-revision", type=int, required=True)
+            q.add_argument("--through", type=int, required=True, help="Complete prefix length, including zero")
     for action in ("project-chat-create","project-chat-list","project-chat-show","project-chat-share-copy"):
         q=sub.add_parser(action)
         q.add_argument("--id",required=True)
@@ -230,6 +239,12 @@ def main(argv):
                 print(json.dumps(ProjectSources(store).read_source(a.id,a.project,a.source),ensure_ascii=True))
             elif a.action=="project-source-remove":
                 ProjectSources(store).remove(a.id,a.project,a.revision,a.source)
+            elif a.action == "project-chat-fork":
+                print(ProjectChats(store).fork_chat(a.id, a.project, a.revision,
+                      a.project_conversation, a.conversation_revision, a.through))
+            elif a.action == "project-chat-lineage":
+                print(json.dumps(ProjectChats(store).chat_lineage(
+                      a.id, a.project, a.project_conversation), ensure_ascii=True))
             elif a.action=="project-chat-create":
                 print(ProjectChats(store).create_chat(a.id,a.project,a.revision))
             elif a.action=="project-chat-list":

@@ -70,6 +70,88 @@ class ProjectChats(ProjectStore):
             db.execute("INSERT INTO project_chats VALUES(?,?,?,0)",(account,project,chat))
         return chat
 
+    @staticmethod
+    def _branch_table(db):
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS project_chat_branches ("
+            "account TEXT NOT NULL, project TEXT NOT NULL, child TEXT NOT NULL, "
+            "parent TEXT NOT NULL, parent_revision INTEGER NOT NULL, through_seq INTEGER NOT NULL, "
+            "PRIMARY KEY(account,project,child), "
+            "FOREIGN KEY(account,project,child) REFERENCES project_chats(account,project,id), "
+            "FOREIGN KEY(account,project,parent) REFERENCES project_chats(account,project,id))"
+        )
+
+    def fork_chat(self, account, project, project_revision, chat, chat_revision, through):
+        """Copy a reviewed complete prefix into a new chat in the same workspace."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        self._revision(project_revision)
+        self._revision(chat_revision)
+        if type(through) is not int or not 0 <= through <= min(chat_revision, MAX_TURNS):
+            raise HistoryError("Invalid project conversation branch prefix")
+        child = uuid.uuid4().hex
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._table(db)
+            self._branch_table(db)
+            if self._require(db, account, project)[1] != project_revision:
+                raise HistoryError("Project changed; review current revision")
+            if self._chat_revision(db, account, project, chat) != chat_revision:
+                raise HistoryError("Project conversation changed; review current revision")
+            if db.execute(
+                "SELECT COUNT(*) FROM project_chats WHERE account=? AND project=?",
+                (account, project),
+            ).fetchone()[0] >= MAX_CHATS:
+                raise HistoryError("Project conversation capacity reached")
+            rows = db.execute(
+                "SELECT seq, length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))"
+                "+length(CAST(provenance AS BLOB)) FROM project_chat_turns "
+                "WHERE account=? AND project=? AND chat=? AND seq<=? ORDER BY seq",
+                (account, project, chat, through),
+            ).fetchall()
+            if [row[0] for row in rows] != list(range(1, through + 1)):
+                raise HistoryError("Project conversation prefix unavailable")
+            total = db.execute(
+                "SELECT COALESCE(SUM(length(CAST(prompt AS BLOB))+length(CAST(answer AS BLOB))"
+                "+length(CAST(provenance AS BLOB))),0) FROM project_chat_turns "
+                "WHERE account=? AND project=?",
+                (account, project),
+            ).fetchone()[0]
+            if total + sum(row[1] for row in rows) > MAX_CHAT_BYTES:
+                raise HistoryError("Project conversation byte capacity reached")
+            self._advance(db, account, project, project_revision)
+            db.execute("INSERT INTO project_chats VALUES(?,?,?,?)",
+                       (account, project, child, through))
+            db.execute(
+                "INSERT INTO project_chat_turns(account,project,chat,seq,prompt,answer,provenance) "
+                "SELECT account,project,?,seq,prompt,answer,provenance FROM project_chat_turns "
+                "WHERE account=? AND project=? AND chat=? AND seq<=?",
+                (child, account, project, chat, through),
+            )
+            db.execute("INSERT INTO project_chat_branches VALUES(?,?,?,?,?,?)",
+                       (account, project, child, chat, chat_revision, through))
+        return child
+
+    def chat_lineage(self, account, project, chat):
+        """Return direct-parent metadata only, not conversation content."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        with self.history._db() as db:
+            self._table(db)
+            self._branch_table(db)
+            db.execute("BEGIN")
+            _, revision = self._require(db, account, project)
+            chat_revision = self._chat_revision(db, account, project, chat)
+            row = db.execute(
+                "SELECT parent,parent_revision,through_seq FROM project_chat_branches "
+                "WHERE account=? AND project=? AND child=?",
+                (account, project, chat),
+            ).fetchone()
+            return {"revision": revision, "conversation_revision": chat_revision,
+                    "parent": None if row is None else {
+                        "conversation": row[0], "conversation_revision": row[1],
+                        "through": row[2]}}
+
     def list_chats(self,account,project):
         account,project=self._scope(account,project)
         with self.history._db() as db:
