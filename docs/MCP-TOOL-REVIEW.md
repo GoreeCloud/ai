@@ -5,10 +5,15 @@ This feature is a review aid, not MCP transport, discovery, authentication,
 tool approval, schema enforcement or invocation. No network requests occur.
 
 The accounts CLI uses the existing private state directory and exact scope
-(--id, optionally --project and --agent), --connection and --revision from
-mcp-list. For preview and record, pass a complete JSON object containing only
+(--id, optionally --project and --agent), and --revision from
+mcp-list. Individual review commands also require --connection. For preview and record, pass a complete JSON object containing only
 a tools array via stdin.
 
+- mcp-tools-summary: show counts and per-connection review metadata for one
+  exact scope, in a single database snapshot. No manifest or connection
+  argument is required. Returns at most 32 connections in the same order as
+  the unfiltered definition inventory. Any corrupt review refuses the entire
+  summary; no partial or cross-scope result. Disabled definitions remain visible.
 - mcp-tools-status: show unreviewed, current or outdated review state, the
   recorded revision, manifest digest and tool count without reading stdin.
   An unreviewed connection has null review metadata; a reviewed empty

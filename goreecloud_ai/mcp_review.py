@@ -4,7 +4,7 @@ import json
 import re
 
 from .history import HistoryError
-from .mcp_profiles import MCPProfiles
+from .mcp_profiles import MCPProfiles, MAX_MCP_PROFILES
 
 MAX_MANIFEST_BYTES = 128 * 1024
 MAX_TOOLS = 64
@@ -129,8 +129,12 @@ class MCPToolReview(MCPProfiles):
                 raise HistoryError("MCP configuration changed; review current revision")
             profile = self._read(db, keys, connection)
             baseline = self._baseline(db, keys, connection)
-            if baseline is not None and baseline["revision"] > revision:
-                raise HistoryError("Invalid stored review revision")
+            return self._status_metadata(revision, connection, profile, baseline)
+
+    @staticmethod
+    def _status_metadata(revision, connection, profile, baseline):
+        if baseline is not None and baseline["revision"] > revision:
+            raise HistoryError("Invalid stored review revision")
         return {
             "revision": revision, "connection": connection, "status": profile["status"],
             "review_status": ("unreviewed" if baseline is None else
@@ -138,6 +142,35 @@ class MCPToolReview(MCPProfiles):
             "review_revision": None if baseline is None else baseline["revision"],
             "manifest_digest": None if baseline is None else baseline["manifest_digest"],
             "tool_count": None if baseline is None else len(baseline["fingerprints"]),
+            "qualification": "not-assessed", "execution_available": False,
+        }
+
+    def summary(self, account, project, agent, revision):
+        """Observe one bounded scope in a single database snapshot."""
+        keys = self._scope_keys(account, project, agent)
+        self._revision(revision)
+        with self.history._db() as db:
+            self._review_tables(db)
+            db.execute("BEGIN")
+            if self._scope_revision(db, keys) != revision:
+                raise HistoryError("MCP configuration changed; review current revision")
+            rows = db.execute(self._SELECT + " ORDER BY p.label,p.id LIMIT ?",
+                              (*keys, MAX_MCP_PROFILES + 1)).fetchall()
+            if len(rows) > MAX_MCP_PROFILES:
+                raise HistoryError("MCP definition capacity exceeded")
+            connections = []
+            counts = dict.fromkeys(("unreviewed", "current", "outdated"), 0)
+            for row in rows:
+                profile = self._record(row)
+                connection = self.history._id(profile["id"])
+                baseline = self._baseline(db, keys, connection)
+                status = self._status_metadata(revision, connection, profile, baseline)
+                counts[status["review_status"]] += 1
+                connections.append(status)
+        return {
+            "revision": revision, "revision_domain": "mcp-definitions",
+            "scope": "agent" if agent else "project" if project else "personal",
+            "review_counts": counts, "connections": connections,
             "qualification": "not-assessed", "execution_available": False,
         }
 
