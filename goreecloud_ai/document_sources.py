@@ -167,13 +167,21 @@ class DocumentSources(ProjectSources):
                             "old_text": previous[start:old_end], "new_text": body[start:new_end]},
         }
 
-    def revise_text(self, account, project, revision, source, *, body, expected_plan=None):
+    @staticmethod
+    def _insert_revision(db, account, project, old, body, digest):
         import uuid
+        identifier = uuid.uuid4().hex
+        db.execute("INSERT INTO ai_project_sources VALUES(?,?,?,?,?,?,?)",
+                   (account, project, identifier, old["title"], old["provenance"], body, digest))
+        db.execute("INSERT INTO ai_document_revisions VALUES(?,?,?,?,?)",
+                   (account, project, identifier, old["id"], old["sha256"]))
+        return identifier
+
+    def revise_text(self, account, project, revision, source, *, body, expected_plan=None):
         account,project = self._scope(account,project)
         source = self.history._id(source)
         self._revision(revision)
         raw = self._body(body)
-        identifier = uuid.uuid4().hex
         with self.history._db() as db:
             db.execute("BEGIN IMMEDIATE")
             self._lineage_table(db)
@@ -183,11 +191,78 @@ class DocumentSources(ProjectSources):
             if expected_plan is not None and expected_plan != self._edit_digest(
                     account, project, revision, source, old["sha256"], digest):
                 raise HistoryError("Document edit changed; preview again")
-            db.execute("INSERT INTO ai_project_sources VALUES(?,?,?,?,?,?,?)",
-                       (account,project,identifier,old["title"],old["provenance"],body,digest))
-            db.execute("INSERT INTO ai_document_revisions VALUES(?,?,?,?,?)",
-                       (account,project,identifier,source,old["sha256"]))
-        return identifier
+            return self._insert_revision(db, account, project, old, body, digest)
+
+    def _ancestry(self, db, account, project, source):
+        from .project_sources import MAX_SOURCES, MAX_SOURCE_TOTAL
+        versions, seen, total = [], set(), 0
+        expected = None
+        while True:
+            if source in seen or len(versions) >= MAX_SOURCES:
+                raise HistoryError("Invalid or oversized document lineage")
+            seen.add(source)
+            version = self._selected_reference(db, account, project, source)
+            total += len(self._body(version["body"]))
+            if total > MAX_SOURCE_TOTAL:
+                raise HistoryError("Document lineage exceeds source capacity")
+            if expected is not None and (version["sha256"] != expected
+                    or version["title"] != versions[0]["title"]
+                    or version["provenance"] != versions[0]["provenance"]):
+                raise HistoryError("Document lineage integrity mismatch")
+            versions.append(version)
+            row = db.execute(
+                "SELECT parent,parent_digest FROM ai_document_revisions "
+                "WHERE account=? AND project=? AND child=?",
+                (account, project, source)).fetchone()
+            if row is None:
+                return versions, None
+            parent, expected = row
+            self.history._id(parent)
+            if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+                raise HistoryError("Invalid document lineage digest")
+            if db.execute("SELECT 1 FROM ai_project_sources WHERE account=? AND project=? AND id=?",
+                          (account, project, parent)).fetchone() is None:
+                # A deleted parent is not a root or a recoverable version.
+                return versions, {"id": parent, "sha256": expected}
+            source = parent
+
+    def version_history(self, account, project, revision, source):
+        """Return only verified retained ancestors in one reviewed snapshot."""
+        account, project = self._scope(account, project)
+        source = self.history._id(source)
+        self._revision(revision)
+        with self.history._db() as db:
+            self._lineage_table(db)
+            db.execute("BEGIN")
+            _, current = self._require(db, account, project)
+            if current != revision:
+                raise HistoryError("Project changed; review current revision")
+            versions, missing = self._ancestry(db, account, project, source)
+        return {
+            "revision": revision, "source": source,
+            "versions": [{"id": v["id"], "sha256": v["sha256"],
+                          "bytes": len(v["body"].encode("utf-8"))} for v in versions],
+            "complete": missing is None, "missing_parent": missing,
+        }
+
+    def restore_version(self, account, project, revision, source, ancestor, *,
+                        expected_digest, confirm_restore=False):
+        if confirm_restore is not True:
+            raise HistoryError("Confirm document version restoration")
+        account, project = self._scope(account, project)
+        source, ancestor = self.history._id(source), self.history._id(ancestor)
+        self._revision(revision)
+        with self.history._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._lineage_table(db)
+            self._advance(db, account, project, revision)
+            versions, _ = self._ancestry(db, account, project, source)
+            selected = next((v for v in versions[1:] if v["id"] == ancestor), None)
+            if selected is None or selected["sha256"] != expected_digest:
+                raise HistoryError("Reviewed document ancestor unavailable or changed")
+            old = self._edit_parent(db, account, project, source, self._body(selected["body"]))
+            return self._insert_revision(db, account, project, old,
+                                         selected["body"], selected["sha256"])
 
     def lineage(self, account, project, source):
         account,project = self._scope(account,project)

@@ -278,3 +278,104 @@ def test_edit_preview_cli_reviewed_save(state,capsys):
     result = json.loads(run("project-document-edit-preview"))
     new = run("project-document-revise",("--expected-plan",result["plan_digest"]))
     assert s.read_source("alpha",p,new)["body"] == "New"
+
+
+def test_version_history_and_restore_retained_ancestor(state):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.md",provenance="local-file:md",body="First")
+    middle = s.revise_text("alpha",p,1,original,body="Second")
+    current = s.revise_text("alpha",p,2,middle,body="Third")
+    sibling = s.revise_text("alpha",p,3,original,body="Other branch")
+    result = s.version_history("alpha",p,4,current)
+    assert result["complete"] and result["missing_parent"] is None
+    assert [v["id"] for v in result["versions"]] == [current,middle,original]
+    assert all(set(v) == {"id","sha256","bytes"} for v in result["versions"])
+    digest = result["versions"][-1]["sha256"]
+    assert s.inventory("alpha",p)["revision"] == 4
+    with pytest.raises(HistoryError):
+        s.restore_version("alpha",p,4,current,sibling,expected_digest=digest,confirm_restore=True)
+    restored = s.restore_version("alpha",p,4,current,original,expected_digest=digest,confirm_restore=True)
+    assert s.read_source("alpha",p,restored)["body"] == "First"
+    assert s.read_source("alpha",p,current)["body"] == "Third"
+    assert s.lineage("alpha",p,restored)["parent"]["id"] == current
+    assert s.inventory("alpha",p)["revision"] == 5
+
+
+def test_version_history_missing_parent(state):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.md",provenance="local-file:md",body="First")
+    child = s.revise_text("alpha",p,1,original,body="Second")
+    digest = hashlib.sha256(b"First").hexdigest()
+    s.remove("alpha",p,2,original)
+    result = s.version_history("alpha",p,3,child)
+    assert not result["complete"]
+    assert result["missing_parent"] == {"id":original,"sha256":digest}
+    assert len(result["versions"]) == 1
+    with pytest.raises(HistoryError):
+        s.restore_version("alpha",p,3,child,original,expected_digest=digest,confirm_restore=True)
+    assert s.inventory("alpha",p)["revision"] == 3
+
+
+@pytest.mark.parametrize("corruption", ["cycle","digest","body","bad-parent"])
+def test_version_history_refuses_corruption(state,corruption):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.md",provenance="local-file:md",body="First")
+    child = s.revise_text("alpha",p,1,original,body="Second")
+    with s.history._db() as db:
+        if corruption == "cycle":
+            db.execute("UPDATE ai_document_revisions SET parent=?,parent_digest=? WHERE child=?",
+                       (child,hashlib.sha256(b"Second").hexdigest(),child))
+        elif corruption == "digest":
+            db.execute("UPDATE ai_document_revisions SET parent_digest=? WHERE child=?",("0"*64,child))
+        elif corruption == "bad-parent":
+            db.execute("UPDATE ai_document_revisions SET parent='bad' WHERE child=?",(child,))
+        else:
+            db.execute("UPDATE ai_project_sources SET body='Drift' WHERE id=?",(original,))
+    with pytest.raises(HistoryError):
+        s.version_history("alpha",p,2,child)
+    with pytest.raises(HistoryError):
+        s.restore_version("alpha",p,2,child,original,expected_digest=hashlib.sha256(b"First").hexdigest(),confirm_restore=True)
+    assert s.inventory("alpha",p)["revision"] == 2
+
+
+def test_version_restore_scope_consent_revision_digest_capacity(state,monkeypatch):
+    a,p,other,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.txt",provenance="local-file:txt",body="First")
+    child = s.revise_text("alpha",p,1,original,body="Second")
+    digest = hashlib.sha256(b"First").hexdigest()
+    for args in [("alpha",p,1,child),("alpha",other,0,child),("beta",p,2,child)]:
+        with pytest.raises(HistoryError):
+            s.version_history(*args)
+    for args,expected,confirm in [
+        (("alpha",p,2,child,original),digest,False),
+        (("alpha",p,1,child,original),digest,True),
+        (("alpha",other,0,child,original),digest,True),
+        (("beta",p,2,child,original),digest,True),
+        (("alpha",p,2,child,original),"0"*64,True),
+    ]:
+        with pytest.raises(HistoryError):
+            s.restore_version(*args,expected_digest=expected,confirm_restore=confirm)
+    monkeypatch.setattr("goreecloud_ai.project_sources.MAX_SOURCES",2)
+    with pytest.raises(HistoryError,match="capacity"):
+        s.restore_version("alpha",p,2,child,original,expected_digest=digest,confirm_restore=True)
+    assert s.inventory("alpha",p)["revision"] == 2
+
+
+def test_version_history_cli_restore_no_stdin(state,capsys):
+    a,p,_,_ = state
+    s = DocumentSources(a)
+    original = s.add("alpha",p,0,title="note.md",provenance="local-file:md",body="First")
+    child = s.revise_text("alpha",p,1,original,body="Second")
+    scope = ["--id","alpha","--project",p,"--source",child,"--revision","2"]
+    base = ["--state-dir",str(a.root)]
+    with patch("goreecloud_ai.account_cli.sys.stdin",None):
+        assert main(base+["project-document-history",*scope]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert main(base+["project-document-restore",*scope,"--ancestor",original,
+                          "--expected-digest",result["versions"][-1]["sha256"],"--confirm-restore"]) == 0
+    restored = capsys.readouterr().out.strip()
+    assert s.read_source("alpha",p,restored)["body"] == "First"
