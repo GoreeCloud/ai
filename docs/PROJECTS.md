@@ -100,8 +100,15 @@ been received even when saving fails. No automatic retry or cloud fallback.
 The network call runs on a worker thread, not the graphical event loop;
 closing the dialog during a request is disabled, not remote cancellation.
 Failures retain the in-session draft; refresh before retrying, and copy the
-draft before closing when a stale revision requires reopening. Nonstreaming
-only; no actual provider qualification, crash recovery or encryption implied.
+draft before closing when a stale revision requires reopening. Optional streaming is off by default and requires explicit request confirmation.
+Configured project models must declare streaming; an unconfigured workspace
+uses the existing profile-default gateway behavior. Text-only SSE fragments
+appear in a passive provisional response preview on the graphical thread.
+Only a normally completed stream (supported finish reason and explicit DONE)
+can save a turn. Failure leaves the draft and any partial preview unsaved,
+with no automatic retry or fallback. The existing gateway bounds response
+bytes and events. No actual provider qualification, crash recovery or
+encryption implied.
 
 ## Local project conversation search
 

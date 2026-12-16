@@ -1,3 +1,4 @@
+import gc
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
@@ -16,11 +17,26 @@ from goreecloud_ai.project_models import ProjectModels
 
 @pytest.fixture
 def workspace(tmp_path,monkeypatch):
+    # Tk finalizers from earlier destroyed test windows must run on the
+    # test's main thread before starting the fixture HTTP thread.
+    gc.collect()
     received = []
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             data = self.rfile.read(int(self.headers["Content-Length"]))
             received.append((self.path,self.headers.get("Authorization"),json.loads(data)))
+            if received[-1][2]["stream"]:
+                self.send_response(200)
+                self.send_header("Content-Type","text/event-stream")
+                self.end_headers()
+                for text in ("Reply ","😀"):
+                    event = {"choices":[{"index":0,"delta":{"content":text},"finish_reason":None}]}
+                    self.wfile.write(("data: "+json.dumps(event)+"\n\n").encode())
+                    self.wfile.flush()
+                    time.sleep(.03)
+                if received[-1][2]["messages"][-1]["content"] != "Incomplete":
+                    self.wfile.write(b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+                return
             response = json.dumps({"choices":[{"message":{"content":"Reply 😀"}}]}).encode()
             self.send_response(200)
             self.send_header("Content-Length",str(len(response)))
@@ -45,6 +61,7 @@ def workspace(tmp_path,monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+        gc.collect()
 
 
 def test_exact_reviewed_prompt_real_loopback_and_saved_provenance(workspace):
@@ -245,5 +262,84 @@ def test_widget_context_review_cancel_change_and_send(workspace,monkeypatch):
         assert view.composer is None
         assert len(received)==1 and len(received[0][2]["messages"])==3
         assert chats.read_chat("alpha",project,chat)[1][-1]["provenance"]["replayed_turns"]==[1]
+    finally:
+        root.destroy()
+
+
+def test_streaming_exact_context_and_completion(workspace):
+    accounts,chats,project,chat,received = workspace
+    ProjectModels(accounts).set_model("alpha",project,1,"project-stream",streaming=True)
+    service = ConversationComposer(accounts,"alpha",project)
+    plan = service.prepare(chat,2,1,"Follow-up",history_count=1,streaming=True)
+    chunks = []
+    def observe(text):
+        assert chats.read_chat("alpha",project,chat)[0]==1
+        chunks.append(text)
+    assert service.send(plan,confirmed=True,on_chunk=observe)==2
+    assert chunks==["Reply ","😀"]
+    assert received[0][2]=={"model":"project-stream","stream":True,"messages":[
+        {"role":"user","content":"Old private text"},
+        {"role":"assistant","content":"Old answer"},
+        {"role":"user","content":"Follow-up"}]}
+    assert chats.read_chat("alpha",project,chat)[1][-1]["assistant"]=="Reply 😀"
+
+
+def test_incomplete_stream_never_persists_or_falls_back(workspace):
+    accounts,chats,project,chat,received = workspace
+    service = ConversationComposer(accounts,"alpha",project)
+    plan = service.prepare(chat,1,1,"Incomplete",streaming=True)
+    chunks=[]
+    with pytest.raises(HistoryError,match="no turn confirmed"):
+        service.send(plan,confirmed=True,on_chunk=chunks.append)
+    assert chunks==["Reply ","😀"]
+    assert len(received)==1 and received[0][2]["stream"] is True
+    assert chats.read_chat("alpha",project,chat)[0]==1
+
+
+def test_stream_requires_project_declaration(workspace):
+    accounts,chats,project,chat,received = workspace
+    ProjectModels(accounts).set_model("alpha",project,1,"no-stream")
+    service = ConversationComposer(accounts,"alpha",project)
+    with pytest.raises(HistoryError,match="declaration"):
+        service.prepare(chat,2,1,"Question",streaming=True)
+    assert not received
+
+
+def test_widget_partial_stream_remains_unsaved(workspace,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root=tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received=workspace
+        view=ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog=view.composer
+        assert not dialog.streaming.get()
+        dialog.text.insert("1.0","Incomplete")
+        dialog.streaming.set(True)
+        def change(*args,**kwargs):
+            dialog.streaming.set(False)
+            return True
+        monkeypatch.setattr("tkinter.messagebox.askyesno",change)
+        dialog.send_button.invoke()
+        assert not received
+        dialog.streaming.set(True)
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+        dialog.send_button.invoke()
+        deadline=time.monotonic()+5
+        while dialog.busy and time.monotonic()<deadline:
+            root.update()
+            time.sleep(.01)
+        assert not dialog.busy
+        assert dialog.preview.get("1.0","end-1c")=="Reply 😀"
+        assert dialog.preview.cget("state")=="disabled"
+        assert "unsaved" in dialog.status.get()
+        assert dialog.draft()=="Incomplete"
+        assert chats.read_chat("alpha",project,chat)[0]==1
     finally:
         root.destroy()
