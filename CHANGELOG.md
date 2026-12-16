@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added revision- and digest-pinned portable text export for retained project documents, including extracted DOCX text.
 - Added revision-pinned document ancestor history and explicit non-destructive restoration of retained text.
 - Added scoped document edit previews with exact replacement spans and optional digest-pinned non-destructive save.
 - Added bounded revision-pinned MCP review summaries for one exact scope, with counts and minimal metadata.

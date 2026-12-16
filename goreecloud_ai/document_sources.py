@@ -264,6 +264,37 @@ class DocumentSources(ProjectSources):
             return self._insert_revision(db, account, project, old,
                                          selected["body"], selected["sha256"])
 
+    def export_text(self, account, project, revision, source, *, expected_digest):
+        """Export one reviewed retained document as passive portable text."""
+        account, project = self._scope(account, project)
+        source = self.history._id(source)
+        self._revision(revision)
+        with self.history._db() as db:
+            self._source_table(db)
+            db.execute("BEGIN")
+            _, current = self._require(db, account, project)
+            if current != revision:
+                raise HistoryError("Project changed; review current revision")
+            selected = self._selected_reference(db, account, project, source)
+            if selected["sha256"] != expected_digest:
+                raise HistoryError("Document content changed; review current digest")
+            provenance = selected["provenance"]
+            formats = {"local-file:"+s[1:]: s[1:] for s in TEXT_SUFFIXES}
+            formats["local-file:docx-text"] = "docx-text"
+            kind = formats.get(provenance)
+            if kind is None:
+                raise HistoryError("Only imported documents can be exported as files")
+            raw = self._body(selected["body"])
+        extension = "txt" if kind == "docx-text" else kind
+        return {
+            "schema": "goreecloud-document-text-v1",
+            "source_format": kind, "export_format": extension,
+            "suggested_filename": "document."+extension,
+            "encoding": "utf-8", "original_binary": False,
+            "sha256": selected["sha256"], "bytes": len(raw),
+            "body": selected["body"],
+        }
+
     def lineage(self, account, project, source):
         account,project = self._scope(account,project)
         source = self.history._id(source)
