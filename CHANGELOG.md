@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added atomic same-workspace conversation branching with preserved historical provenance and direct-parent lineage.
 - Added independent revision-checked project model preferences with explicit streaming declarations and saved-turn model scope.
 - Added revision-checked selected-turn copies from project chats using the existing portable chat-copy format.
 - Clean-slate product documentation, local-only CLI gateway and selectively imported dense-vector codec.

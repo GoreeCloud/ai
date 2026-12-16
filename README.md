@@ -90,3 +90,5 @@ Dedicated project conversations now support explicit saved complete and streamin
 Find saved project turns with `project-chat-search`, review only selected text with `project-chat-turn-show`, and export explicitly selected turns using `project-chat-share-copy`. Search returns references only. Review the output before sharing; no recipient is contacted. See [project conversation copies](docs/PROJECTS.md#selected-project-conversation-copies).
 
 Configure a project-specific model with `project-model-set`; inspect or clear it with `project-model-show` and `project-model-clear`. See [independent project model preference](docs/PROJECTS.md#independent-project-model-preference).
+
+Fork a reviewed project conversation prefix with `project-chat-fork` and inspect its direct-parent metadata with `project-chat-lineage`. See [project conversation branching](docs/PROJECTS.md#project-conversation-branching).
