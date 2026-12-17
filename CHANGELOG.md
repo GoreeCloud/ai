@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.9. Last edited: 2026-12-17T01:21:34+00:00.
+Internal document revision: rev.10. Last edited: 2026-12-17T01:28:57+00:00.
 
 ## Unreleased
+- Add independently persisted, scoped desktop project browser themes.
 - Preview and save independent desktop project appearance with vector glyphs and RGB colors.
 - Manage project-local non-executable connection definitions in the desktop browser.
 - Select saved project prompt and conversation copies in reviewed desktop requests.

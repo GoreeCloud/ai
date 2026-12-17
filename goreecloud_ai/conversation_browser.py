@@ -4,6 +4,7 @@ from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES
 from .history import HistoryError
 from .project_chats import ProjectChats
 from .project_connections import ProjectConnections, MAX_CONNECTIONS
+from .project_theme import ProjectTheme, BrowserTheme, ThemeDialog
 
 
 class ConversationSession:
@@ -11,6 +12,7 @@ class ConversationSession:
         self.accounts = accounts
         self.chats = ProjectChats(accounts)
         self.connections = ProjectConnections(accounts)
+        self.themes = ProjectTheme(accounts)
         self.account, self.project = account, project
         self.snapshot = None
         self.refresh()
@@ -24,6 +26,20 @@ class ConversationSession:
         if self.snapshot is None:
             raise HistoryError("Refresh project conversations")
         return self.snapshot
+
+    def project_theme(self):
+        revision = self._current()["revision"]
+        return revision,self.themes.read_theme(self.account,self.project,revision)
+
+    def change_theme(self,reviewed,theme,*,confirmed=False):
+        if confirmed is not True or self.project_theme()!=reviewed:
+            raise HistoryError("Confirm the current reviewed project theme")
+        theme = self.themes.validate(theme)
+        if theme==reviewed[1]:
+            return False
+        self.themes.set_theme(self.account,self.project,reviewed[0],theme)
+        self.snapshot = None
+        return True
 
     def project_appearance(self):
         snapshot = self._current()
@@ -168,6 +184,7 @@ class ConversationBrowser:
         self.provenance_dialog = None
         self.connection_dialog = None
         self.appearance_dialog = None
+        self.theme_dialog = None
         root.title("GoreeCloud AI | Project conversations (development)")
         root.minsize(700,580)
         root.columnconfigure(0,weight=1)
@@ -198,7 +215,9 @@ class ConversationBrowser:
         self.connections_button = ttk.Button(controls,text="Project connections",command=self.manage_connections)
         self.connections_button.grid(row=1,column=0,columnspan=2,sticky="w",pady=(6,0))
         self.appearance_button = ttk.Button(controls,text="Project appearance",command=self.manage_appearance)
-        self.appearance_button.grid(row=1,column=2,columnspan=2,sticky="e",pady=(6,0))
+        self.appearance_button.grid(row=1,column=2,sticky="e",pady=(6,0))
+        self.theme_button = ttk.Button(controls,text="Browser theme",command=self.manage_theme)
+        self.theme_button.grid(row=1,column=3,sticky="e",pady=(6,0))
         frame = ttk.Frame(root)
         frame.grid(row=3,column=0,sticky="nsew",padx=12)
         frame.columnconfigure(0,weight=1)
@@ -248,6 +267,7 @@ class ConversationBrowser:
         self.compare_button.grid(row=0,column=3,padx=(8,0))
         self.clear_related()
         self.clear_preview()
+        self.browser_theme = BrowserTheme(root)
         self.populate()
         root.protocol("WM_DELETE_WINDOW",self.close)
 
@@ -451,6 +471,23 @@ class ConversationBrowser:
             self.busy = False
             self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Provenance unavailable")
 
+    def manage_theme(self):
+        if self.busy:
+            return
+        import tkinter as tk
+        try:
+            reviewed = self.session.project_theme()
+            self.busy = True
+            def finished(changed):
+                self.theme_dialog = None
+                self.busy = False
+                if changed:
+                    self.refresh()
+            self.theme_dialog = ThemeDialog(self.root,self.session,reviewed,finished)
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            self.busy = False
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Theme editor unavailable")
+
     def manage_appearance(self):
         if self.busy:
             return
@@ -512,6 +549,10 @@ class ConversationBrowser:
         self.chats.delete(*self.chats.get_children())
         snapshot = self.session._current()
         self.scope.set(f"Profile {self.session.account} · {snapshot['name']} · Project revision {snapshot['revision']}")
+        try:
+            self.browser_theme.apply(self.session.project_theme()[1])
+        except (AccountError,HistoryError):
+            self.browser_theme.apply("system")
         from .project_appearance import draw_badge
         self.project_badge.delete("all")
         self.appearance_label.set("Appearance unavailable; refresh project.")
@@ -532,6 +573,7 @@ class ConversationBrowser:
         self.show_references([])
         self.chats.delete(*self.chats.get_children())
         self.scope.set("")
+        self.browser_theme.apply("system")
         self.project_badge.delete("all")
         self.appearance_label.set("")
         try:

@@ -540,3 +540,90 @@ def test_widget_project_appearance_preview_save_and_reset(data,monkeypatch):
         assert chats.read_chat("alpha",project,first)[0]==2
     finally:
         root.destroy()
+
+
+def test_project_browser_theme_independence_and_revision(data):
+    from goreecloud_ai.settings import SettingsRegistry
+    accounts,chats,project,first,_ = data
+    other = chats.create("alpha","Other")
+    settings = SettingsRegistry(accounts)
+    settings.set_theme("alpha",None,0,"dark")
+    settings.set_theme("alpha",project,2,"light")
+    session = ConversationSession(accounts,"alpha",project)
+    reviewed = session.project_theme()
+    assert reviewed == (3,"system")
+    with pytest.raises(HistoryError):
+        session.change_theme(reviewed,"dark")
+    with pytest.raises(HistoryError):
+        session.change_theme(reviewed,"invalid",confirmed=True)
+    assert session.change_theme(reviewed,"dark",confirmed=True)
+    session.refresh()
+    assert session.project_theme()==(4,"dark")
+    assert settings.theme("alpha",project)=="light"
+    assert settings.theme("alpha")=="dark"
+    assert ConversationSession(accounts,"alpha",other).project_theme()==(0,"system")
+    with pytest.raises(HistoryError):
+        session.themes.read_theme("beta",project,4)
+    with pytest.raises(HistoryError):
+        session.change_theme(reviewed,"light",confirmed=True)
+    assert not session.change_theme((4,"dark"),"dark",confirmed=True)
+    assert session.change_theme((4,"dark"),"system",confirmed=True)
+    session.refresh()
+    assert session.project_theme()==(5,"system")
+    assert chats.read_chat("alpha",project,first)[0]==2
+
+
+def test_widget_browser_theme_scoped_preview_save_reset(data,monkeypatch):
+    from tkinter import messagebox,ttk
+    from goreecloud_ai.project_theme import PALETTES
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,_,_ = data
+        other = chats.create("alpha","Other")
+        sibling = tk.Toplevel(root)
+        second = ConversationBrowser(sibling,ConversationSession(accounts,"alpha",other))
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        original_bg = view.user.cget("background")
+        sibling_bg = second.user.cget("background")
+        original_style = second.search_button.cget("style")
+        global_theme = ttk.Style(root).theme_use()
+        view.theme_button.invoke()
+        dialog = view.theme_dialog
+        dialog.choice.set("dark")
+        dialog.preview()
+        assert dialog.sample.cget("background")==PALETTES["dark"][0]
+        assert view.user.cget("background")==original_bg
+        monkeypatch.setattr(messagebox,"askyesno",lambda *a,**k:False)
+        dialog.save_button.invoke()
+        assert view.session.project_theme()==(2,"system")
+        def drift(*a,**k):
+            dialog.choice.set("light")
+            return True
+        monkeypatch.setattr(messagebox,"askyesno",drift)
+        dialog.save_button.invoke()
+        assert "changed" in dialog.status.get().lower()
+        assert view.session.project_theme()==(2,"system")
+        dialog.choice.set("dark")
+        monkeypatch.setattr(messagebox,"askyesno",lambda *a,**k:True)
+        dialog.save_button.invoke()
+        assert view.session.project_theme()==(3,"dark")
+        assert view.user.cget("background")==PALETTES["dark"][1]
+        assert view.user.cget("foreground")==PALETTES["dark"][2]
+        assert str(view.search_button.cget("style")).startswith("GCProjectDark.")
+        assert second.user.cget("background")==sibling_bg
+        assert second.search_button.cget("style")==original_style
+        assert ttk.Style(root).theme_use()==global_theme
+        view.theme_button.invoke()
+        dialog = view.theme_dialog
+        dialog.reset_button.invoke()
+        assert view.session.project_theme()==(3,"dark")
+        dialog.save_button.invoke()
+        assert view.session.project_theme()==(4,"system")
+        assert view.user.cget("background")==original_bg
+    finally:
+        root.destroy()

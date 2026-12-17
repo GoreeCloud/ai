@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.14. Last edited: 2026-12-17T01:21:34+00:00.
+Internal document revision: rev.15. Last edited: 2026-12-17T01:28:57+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -314,3 +314,7 @@ Open Project connections in the conversation browser to review, add or remove lo
 ## Desktop project appearance
 
 Open Project appearance in the project conversation browser. Edit the printable description, select one of twelve catalog glyphs, and enter a six-digit RGB color. Preview and Use defaults modify the unsaved editor only. Explicitly confirm Save appearance to apply at the reviewed revision. The header renders the original vector glyph against the selected color, with black or white foreground selected for contrast and a text label for glyph, RGB and description. No change to global or other project settings; no inference transmission, credentials or network. Stale revisions and invalid values refuse the change; unchanged settings do not advance the revision. Physical accessibility and platform qualification remain outstanding.
+
+## Independent desktop browser theme
+
+Browser theme selects System, Light or Dark for the current project conversation browser. Preview and reset are unsaved until confirmed. The project-local preference is independent of account and project offline HTML sharing themes; a separate additive table retains only non-system choices. Scoped Tk widget styles do not switch the global Tk theme or other windows. System restores the captured native widget defaults. Child dialogs and composer are not themed by this slice; native widget rendering and physical accessibility need platform qualification. No inference, external traffic or content changes.
