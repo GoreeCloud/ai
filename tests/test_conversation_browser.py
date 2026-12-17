@@ -292,3 +292,68 @@ def test_widget_related_navigation_clears_preview_and_refuses_stale(data):
         assert view.user.get("1.0","end-1c") == ""
     finally:
         root.destroy()
+
+
+def test_saved_provenance_scope_and_staleness(data):
+    accounts,chats,project,first,_ = data
+    session = ConversationSession(accounts,"alpha",project)
+    ref = session.references(first)[0]
+    assert session.provenance(ref) == {"requested_model":"fixture","model_alias":"default",
+        "project_revision":2,"instructions_included":False,"item_ids":[]}
+    with pytest.raises(HistoryError):
+        chats.turn_provenance("beta",project,2,first,2,1)
+    other = chats.create("alpha","Other")
+    with pytest.raises(HistoryError):
+        chats.turn_provenance("alpha",other,0,first,2,1)
+    chats.append_chat("alpha",project,2,first,2,"New","Answer",requested_model="other",
+                      model_alias="default",replayed_turns=(1,2))
+    with pytest.raises(HistoryError,match="changed"):
+        session.provenance(ref)
+    session.refresh()
+    assert session.provenance(session.references(first)[-1])["replayed_turns"] == [1,2]
+    chats.rename("alpha",project,2,"Changed")
+    with pytest.raises(HistoryError,match="changed"):
+        session.provenance(session.references(first)[0])
+
+
+def test_saved_provenance_allowlist_and_invalid_data(data):
+    accounts,chats,project,first,_ = data
+    import json
+    with chats.history._db() as db:
+        db.execute("UPDATE project_chat_turns SET provenance=? WHERE account=? AND project=? AND chat=? AND seq=1",
+                   (json.dumps({"unexpected":"not displayed"}),"alpha",project,first))
+    assert chats.turn_provenance("alpha",project,2,first,2,1)=={}
+    with chats.history._db() as db:
+        db.execute("UPDATE project_chat_turns SET provenance=? WHERE account=? AND project=? AND chat=? AND seq=1",
+                   (json.dumps({"source_refs":[{"id":"x","sha256":"not a digest"}]}),"alpha",project,first))
+    with pytest.raises(HistoryError,match="invalid"):
+        chats.turn_provenance("alpha",project,2,first,2,1)
+
+
+def test_widget_saved_provenance_read_only(data):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,first,_ = data
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(first)
+        root.update()
+        view.turns.selection_set(view.turns.get_children()[0])
+        assert view.provenance_button.instate(["disabled"])
+        view.review_button.invoke()
+        root.update()
+        view.provenance_button.invoke()
+        dialog,body = view.provenance_dialog
+        assert body.cget("state")=="disabled"
+        text=body.get("1.0","end-1c")
+        assert 'requested model: "fixture"' in text and "source refs: Not recorded" in text
+        assert "Straße" not in text and "Answer" not in text
+        next(w for w in dialog.children.values() if w.winfo_class()=="TButton").invoke()
+        assert view.provenance_dialog is None and not view.busy
+        assert view.user.get("1.0","end-1c")=="Straße 😀"
+    finally:
+        root.destroy()

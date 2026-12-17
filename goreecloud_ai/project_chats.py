@@ -362,6 +362,93 @@ class ProjectChats(ProjectStore):
                     "original_revision":original_revision,"alternative_revision":alternative_revision,
                     "project_revision":project_revision}
 
+    def turn_provenance(self, account, project, project_revision, chat, chat_revision, sequence):
+        """Read only saved request metadata, not current settings or source bodies."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        self._revision(project_revision)
+        self._revision(chat_revision)
+        if type(sequence) is not int or not 1 <= sequence <= min(chat_revision, MAX_TURNS):
+            raise HistoryError("Invalid provenance turn")
+        with self.history._db() as db:
+            self._table(db)
+            db.execute("BEGIN")
+            if self._require(db,account,project)[1] != project_revision:
+                raise HistoryError("Project changed; refresh before inspection")
+            if self._chat_revision(db,account,project,chat) != chat_revision:
+                raise HistoryError("Conversation changed; refresh before inspection")
+            row = db.execute(
+                "SELECT provenance FROM project_chat_turns WHERE account=? AND project=? AND chat=? AND seq=?",
+                (account,project,chat,sequence)).fetchone()
+            if row is None:
+                raise HistoryError("Saved turn unavailable")
+            try:
+                raw = row[0]
+                if not isinstance(raw,str) or len(raw.encode("utf-8")) > MAX_PROMPT_BYTES:
+                    raise ValueError()
+                meta = json.loads(raw)
+                if not isinstance(meta,dict):
+                    raise ValueError()
+                result = {}
+                if "requested_model" in meta or "model_alias" in meta:
+                    model = HistoryStore._provenance(meta.get("requested_model"),meta.get("model_alias"))
+                    if model is None:
+                        raise ValueError()
+                    result.update(model)
+                if "model_scope" in meta:
+                    if meta["model_scope"] != "project" or result.get("model_alias") != "project-default":
+                        raise ValueError()
+                    result["model_scope"] = "project"
+                if "project_revision" in meta:
+                    revision = meta["project_revision"]
+                    self._revision(revision)
+                    if revision > project_revision:
+                        raise ValueError()
+                    result["project_revision"] = revision
+                if "instructions_included" in meta:
+                    if type(meta["instructions_included"]) is not bool:
+                        raise ValueError()
+                    result["instructions_included"] = meta["instructions_included"]
+                if "item_ids" in meta:
+                    ids = meta["item_ids"]
+                    if not isinstance(ids,list) or len(ids)>MAX_CONTEXT_ITEMS:
+                        raise ValueError()
+                    result["item_ids"] = [self.history._id(i) for i in ids]
+                if "source_refs" in meta:
+                    refs = meta["source_refs"]
+                    if not isinstance(refs,list) or len(refs)+len(result.get("item_ids",[]))>MAX_CONTEXT_ITEMS:
+                        raise ValueError()
+                    result["source_refs"] = []
+                    for ref in refs:
+                        if (not isinstance(ref,dict) or set(ref)!={"id","sha256"}
+                                or not isinstance(ref["sha256"],str)
+                                or not re.fullmatch(r"[0-9a-f]{64}",ref["sha256"])):
+                            raise ValueError()
+                        result["source_refs"].append({"id":self.history._id(ref["id"]),"sha256":ref["sha256"]})
+                if "replayed_turns" in meta:
+                    turns = meta["replayed_turns"]
+                    if (not isinstance(turns,list) or len(turns)>MAX_CONTEXT_TURNS or len(turns)>=sequence
+                            or any(type(n) is not int for n in turns)
+                            or turns != list(range(sequence-len(turns),sequence))):
+                        raise ValueError()
+                    result["replayed_turns"] = turns
+                if "regenerated_from" in meta:
+                    ref = meta["regenerated_from"]
+                    if not isinstance(ref,dict) or set(ref)!={"conversation","conversation_revision","sequence"}:
+                        raise ValueError()
+                    self._revision(ref["conversation_revision"])
+                    if type(ref["sequence"]) is not int or not 1<=ref["sequence"]<=ref["conversation_revision"]<=MAX_TURNS:
+                        raise ValueError()
+                    result["regenerated_from"] = {"conversation":self.history._id(ref["conversation"]),
+                        "conversation_revision":ref["conversation_revision"],"sequence":ref["sequence"]}
+                if "history_requested" in meta:
+                    if type(meta["history_requested"]) is not bool:
+                        raise ValueError()
+                    result["history_requested"] = meta["history_requested"]
+            except (ValueError,UnicodeError,RecursionError,HistoryError):
+                raise HistoryError("Saved provenance is invalid or unavailable") from None
+            return result
+
     def browse_snapshot(self, account, project):
         """Return bounded metadata only from one consistent workspace snapshot."""
         account, project = self._scope(account, project)
