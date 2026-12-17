@@ -263,11 +263,23 @@ def tagged(n, tag): return n.get("resource-id","").split("/")[-1]==tag
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"explicit destination selector",down))
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "destination project filter",down))
-call("shell","input","text","aLpHa")
+call("shell","input","text","NoSuchDestination")
+wait_node(lambda n:n.get("text")=="No matching destination projects.",
+          "unmatched destination",down)
+assert not any(n.get("resource-id","").split("/")[-1].startswith("home-destination-option-")
+               for n in workspace_nodes()), "Unexpected selectable destination"
+tap(wait_node(lambda n:tagged(n,"home-clear-destination-filter"),
+              "clear unmatched destination filter",up))
 def destination(n, name):
     return (n.get("resource-id","").split("/")[-1].startswith("home-destination-option-") and
             n.get("clickable")=="true" and
             any(child.get("text")==name for child in n.iter("node")))
+wait_node(lambda n:destination(n,"QA Alpha"),"clear restores first destination",down)
+wait_node(lambda n:destination(n,"QA Beta"),"clear restores second destination",down)
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "filter remains reachable after clear",up))
+call("shell","input","text","aLpHa")
+print("PASS: clear destination filter restores both options without selecting one")
 alpha=wait_node(lambda n:destination(n,"QA Alpha"),
                 "mixed-case search reveals the matching destination",down)
 assert not any(destination(n,"QA Beta") for n in workspace_nodes())
