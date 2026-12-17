@@ -278,7 +278,7 @@ tap(wait_node(lambda n:n.get("text")=="Confirm","confirm landing save"))
 wait_node(lambda n:n.get("text")=="Landing synthetic draft" and n.get("class")!="android.widget.EditText","saved landing draft in selected project",down)
 print("PASS: conversation home saves a draft in its explicitly selected project")
 tap(wait_node(lambda n:n.get("text")=="Project settings","open visual project settings",up))
-wait_node(lambda n:n.get("content-desc")=="Folder icon" or n.get("content-desc")=="Brain icon","visual glyph grid",down)
+wait_node(lambda n:tagged(n,"appearance-glyph-folder") and n.get("content-desc")=="Folder icon","visual glyph grid",down)
 def selected_appearance(tag, label, description, swipe=None):
     try:
         return wait_node(lambda n:tagged(n,tag) and n.get("content-desc")==label and
@@ -294,6 +294,7 @@ def selected_appearance(tag, label, description, swipe=None):
 tap(wait_node(lambda n:tagged(n,"appearance-glyph-code") and n.get("clickable")=="true",
               "select visual code glyph",up))
 selected_appearance("appearance-glyph-code","Code icon","selected code glyph semantics")
+wait_node(lambda n:tagged(n,"appearance-glyph-brain") and n.get("checked")=="false" and n.get("selected")=="false","previous glyph deselected")
 Path(os.environ["QA_OUT"],"visual-glyph-picker.png").write_bytes(call("exec-out","screencap","-p"))
 tap(wait_node(lambda n:tagged(n,"appearance-color-teal") and n.get("clickable")=="true","select visual teal color",down))
 selected_appearance("appearance-color-teal","Teal color","selected color semantics")

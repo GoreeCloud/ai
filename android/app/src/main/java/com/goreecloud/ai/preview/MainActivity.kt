@@ -4,10 +4,15 @@ import android.database.sqlite.SQLiteException
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
@@ -20,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -29,8 +35,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import com.goreecloud.ui.material3.GoreeExpressiveSegments
@@ -102,6 +111,12 @@ class MainActivity : ComponentActivity() {
         val dark = when (p?.theme) { "dark" -> true; "light" -> false; else -> systemDark }
         val accent = Color(android.graphics.Color.parseColor(p?.color ?: "#2563EB"))
         val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        SideEffect {
+            val transparent = android.graphics.Color.TRANSPARENT
+            val bars = if (dark) SystemBarStyle.dark(transparent)
+                else SystemBarStyle.light(transparent, transparent)
+            enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        }
         GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion) {
             Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
@@ -196,7 +211,7 @@ class MainActivity : ComponentActivity() {
         val dirty = prompt.isNotEmpty()
         BackHandler(enabled = dirty) { leave(true) { finish() } }
         LazyColumn(Modifier.fillMaxSize().testTag("conversation-home"),
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -205,23 +220,10 @@ class MainActivity : ComponentActivity() {
                     TextButton(onClick = { leave(dirty) { home(true) } },
                         modifier = Modifier.testTag("open-projects")) { Glyph("folder"); Spacer(Modifier.width(6.dp)); Text("Projects") }
                 }
-                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlyphTile("spark", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 56)
                     Text("What would you like to work on?", style = MaterialTheme.typography.titleLarge,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Text("Your space for ideas and conversations.", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Recent projects", style = MaterialTheme.typography.titleMedium)
-                    if (projects.isEmpty()) {
-                        Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { leave(dirty) { home(true) } }) { Glyph("plus"); Text("Create your first project") }
-                    } else {
-                        projects.take(3).forEach { item -> ProjectTile(item) { leave(dirty) { open(item.id) } } }
-                        if (projects.size > 3) TextButton(onClick = { leave(dirty) { home(true) } }) { Text("Browse projects (" + projects.size + ")") }
-                    }
                 }
             }
             item {
@@ -273,6 +275,19 @@ class MainActivity : ComponentActivity() {
                         }
                         Text("Local drafts only. AI responses are not connected.", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+            }
+
+            item {
+                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Recent projects", style = MaterialTheme.typography.titleMedium)
+                    if (projects.isEmpty()) {
+                        Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { leave(dirty) { home(true) } }) { Glyph("plus"); Text("Create your first project") }
+                    } else {
+                        projects.take(3).forEach { item -> ProjectTile(item) { leave(dirty) { open(item.id) } } }
+                        if (projects.size > 3) TextButton(onClick = { leave(dirty) { home(true) } }) { Text("Browse projects (" + projects.size + ")") }
                     }
                 }
             }
@@ -413,44 +428,56 @@ class MainActivity : ComponentActivity() {
             Column { Text("Project icon", style = MaterialTheme.typography.titleSmall)
                 Text(glyph.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall) }
         }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         WorkspaceRules.GLYPHS.toList().chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { option ->
-                    val selected = option == glyph
-                    Surface(shape = RoundedCornerShape(16.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.weight(1f).heightIn(min = 60.dp).selectable(selected, role = Role.RadioButton, onClick = { onGlyph(option) })
-                            .testTag("appearance-glyph-$option")
-                            .semantics {
-                                contentDescription = option.replaceFirstChar { it.uppercase() } + " icon"
-                                toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
-                            }) {
+                    val isSelected = option == glyph
+                    val label = option.replaceFirstChar { it.uppercase() }
+                    val shape = RoundedCornerShape(16.dp)
+                    val action = { onGlyph(option) }
+                    Box(Modifier.weight(1f).heightIn(min = 60.dp).clip(shape)
+                        .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
+                        .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                        .selectable(isSelected, role = Role.RadioButton, onClick = action)
+                        .clearAndSetSemantics {
+                            testTag = "appearance-glyph-$option"
+                            contentDescription = "$label icon"
+                            role = Role.RadioButton
+                            selected = isSelected
+                            onClick { action(); true }
+                        }, contentAlignment = Alignment.Center) {
                         Column(Modifier.padding(vertical = 8.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Glyph(option, tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Glyph(option, tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(option.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                         }
                     }
                 }
             }
         }
+        }
         Text("Project color", style = MaterialTheme.typography.titleSmall)
         val palette = listOf("Slate" to "#64748B", "Blue" to "#2563EB", "Teal" to "#0D9488",
             "Green" to "#15803D", "Violet" to "#7C3AED", "Rose" to "#BE185D", "Amber" to "#B45309", "Sky" to "#0369A1")
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         palette.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { (label, hex) ->
-                    val selected = color.equals(hex, ignoreCase = true)
-                    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.weight(1f).heightIn(min = 58.dp)
-                            .selectable(selected, role = Role.RadioButton, onClick = { onColor(hex) })
-                            .testTag("appearance-color-${label.lowercase()}")
-                            .semantics {
-                                contentDescription = "$label color"
-                                toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
-                            }) {
+                    val isSelected = color.equals(hex, ignoreCase = true)
+                    val shape = RoundedCornerShape(14.dp)
+                    val action = { onColor(hex) }
+                    Box(Modifier.weight(1f).heightIn(min = 58.dp).clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                        .selectable(isSelected, role = Role.RadioButton, onClick = action)
+                        .clearAndSetSemantics {
+                            testTag = "appearance-color-${label.lowercase()}"
+                            contentDescription = "$label color"
+                            role = Role.RadioButton
+                            selected = isSelected
+                            onClick { action(); true }
+                        }, contentAlignment = Alignment.Center) {
                         Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Surface(color = accentColor(hex), shape = RoundedCornerShape(50), modifier = Modifier.size(28.dp)) {}
                             Text(label, style = MaterialTheme.typography.labelSmall)
@@ -458,6 +485,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
         }
         Field("Custom color (#RRGGBB)", color, 7, onChange = onColor)
         Text("Theme", style = MaterialTheme.typography.titleSmall)

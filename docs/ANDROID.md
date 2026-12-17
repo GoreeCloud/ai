@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.8. Last edited: 2026-12-17.
+Internal document revision: rev.9. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -111,3 +111,7 @@ The default landing presents a local draft composer, explicit project selection,
 ## Build 6 visual workspace correction
 
 Founder rejected build 5 visual quality. Build 6 changes hierarchy, compact header, bottom-aligned local composer when content fits; scrollable fallback for compact screens and IME, graphical project cards, original native vector glyphs, visual glyph/color selection, shared theme segments and persistent settings save action. No schema, package, permission or signing identity change. Offline-only remains explicit. Fresh hosted QA exercises selected icon/color persistence and captures synthetic screen evidence. Upgrade baseline is the delivered build-5 source. Passing CI is not visual acceptance: inspect actual screenshots and obtain founder acceptance before claiming UI quality.
+
+## Build 6 runtime corrections
+
+The hosted 320x640 screenshots and accessibility trees revealed a split icon label/checkable state and poor system bar contrast in a dark project. The composer was below the first viewport. The corrected implementation uses a single labeled, selectable radio node per appearance option, moves the composer before recent projects, removes the repeated decorative glyph, and synchronizes system bar appearance with the current project/system theme. The test requires the same accessible node to expose its label and selected state, and verifies the old selection clears. This is a source correction pending rendered verification. No data migration, new permission, package or version change.
