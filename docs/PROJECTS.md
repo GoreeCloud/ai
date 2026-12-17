@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.6. Last edited: 2026-12-17T00:22:43+00:00.
+Internal document revision: rev.7. Last edited: 2026-12-17T00:31:28+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -262,3 +262,13 @@ already have been sent: review and refresh before sending. Checkpoints survive
 reopening and successful sends until explicitly removed. They are not exported,
 synced or automatically restored, and removal is logical, not secure erasure.
 Use synthetic data only; this is not authenticated or encrypted storage.
+
+## Direct conversation lineage navigation
+
+Select a saved project conversation and choose Find related, then select
+a direct parent or child branch and choose Open related. Each reference shows
+the copied prefix length; zero means no preceding complete turns. The related
+conversation's current revision must match the reviewed project inventory.
+Opening it clears the old turn preview and requires explicit turn review.
+This is read-only metadata navigation, not a comparison of response contents,
+a recursive family tree, a model request, or an authenticated sharing feature.

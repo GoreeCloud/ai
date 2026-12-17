@@ -257,6 +257,47 @@ class ProjectChats(ProjectStore):
                         "conversation": row[0], "conversation_revision": row[1],
                         "through": row[2]}}
 
+    def related_chats(self, account, project, chat, project_revision, chat_revision):
+        """Return direct lineage references only at the reviewed revisions."""
+        account, project = self._scope(account, project)
+        chat = self.history._id(chat)
+        self._revision(project_revision)
+        self._revision(chat_revision)
+        with self.history._db() as db:
+            self._table(db)
+            self._branch_table(db)
+            db.execute("BEGIN")
+            if self._require(db, account, project)[1] != project_revision:
+                raise HistoryError("Project changed; refresh before navigation")
+            if self._chat_revision(db, account, project, chat) != chat_revision:
+                raise HistoryError("Conversation changed; refresh before navigation")
+            rows = db.execute(
+                "SELECT child,parent,parent_revision,through_seq FROM project_chat_branches "
+                "WHERE account=? AND project=? AND (child=? OR parent=?) "
+                "ORDER BY child LIMIT ?", (account,project,chat,chat,MAX_CHATS+1)
+            ).fetchall()
+            if len(rows) >= MAX_CHATS:
+                raise HistoryError("Related conversation capacity exceeded")
+            relations = []
+            for child,parent,previous,through in rows:
+                self.history._id(child)
+                self.history._id(parent)
+                child_revision = self._chat_revision(db,account,project,child)
+                current_parent = self._chat_revision(db,account,project,parent)
+                if (child == parent or type(previous) is not int or type(through) is not int
+                        or not 0 <= through <= min(previous,child_revision)
+                        or not previous <= current_parent <= MAX_TURNS
+                        or not child_revision <= MAX_TURNS):
+                    raise HistoryError("Conversation lineage is inconsistent")
+                is_parent = child == chat
+                relations.append({
+                    "relation": "parent" if is_parent else "branch",
+                    "conversation": parent if is_parent else child,
+                    "conversation_revision": current_parent if is_parent else child_revision,
+                    "parent_revision": previous, "through": through,
+                })
+            return sorted(relations,key=lambda item:(item["relation"] != "parent",item["conversation"]))
+
     def browse_snapshot(self, account, project):
         """Return bounded metadata only from one consistent workspace snapshot."""
         account, project = self._scope(account, project)
