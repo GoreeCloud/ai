@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.2. Last edited: 2026-12-17T00:31:28+00:00.
+Internal document revision: rev.3. Last edited: 2026-12-17T00:38:51+00:00.
 
 ## Unreleased
+- Compare exact saved original and regenerated responses in a read-only desktop dialog.
 - Navigate direct parent and child project conversations using reviewed lineage references.
 - Add explicit owner-local desktop prompt checkpoints with scoped recovery and compare-and-swap replacement/removal.
 - Regenerate a reviewed desktop conversation response into an independent branch with explicit model confirmation and cooperative stop.

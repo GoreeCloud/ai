@@ -298,6 +298,70 @@ class ProjectChats(ProjectStore):
                 })
             return sorted(relations,key=lambda item:(item["relation"] != "parent",item["conversation"]))
 
+    def compare_regeneration(self, account, project, project_revision, original,
+                             original_revision, alternative, alternative_revision):
+        """Read an exact direct regeneration pair in one consistent snapshot."""
+        account, project = self._scope(account, project)
+        original, alternative = self.history._id(original), self.history._id(alternative)
+        for revision in (project_revision, original_revision, alternative_revision):
+            self._revision(revision)
+        if original == alternative:
+            raise HistoryError("Select a distinct regenerated conversation")
+        with self.history._db() as db:
+            self._table(db)
+            self._branch_table(db)
+            db.execute("BEGIN")
+            if self._require(db, account, project)[1] != project_revision:
+                raise HistoryError("Project changed; refresh before comparison")
+            if (self._chat_revision(db, account, project, original) != original_revision or
+                    self._chat_revision(db, account, project, alternative) != alternative_revision):
+                raise HistoryError("Conversation changed; refresh before comparison")
+            branch = db.execute(
+                "SELECT parent_revision,through_seq FROM project_chat_branches "
+                "WHERE account=? AND project=? AND child=? AND parent=?",
+                (account,project,alternative,original)).fetchone()
+            if branch is None:
+                raise HistoryError("Select a direct regenerated branch")
+            previous, through = branch
+            if (type(previous) is not int or type(through) is not int or
+                    not 0 <= through < previous <= original_revision <= MAX_TURNS or
+                    not through < alternative_revision <= MAX_TURNS):
+                raise HistoryError("No comparable regenerated turn")
+            seq = through + 1
+            rows = []
+            for chat in (original, alternative):
+                row = db.execute(
+                    "SELECT prompt,answer,provenance FROM project_chat_turns "
+                    "WHERE account=? AND project=? AND chat=? AND seq=?",
+                    (account,project,chat,seq)).fetchone()
+                if row is None:
+                    raise HistoryError("Comparable turn unavailable")
+                prompt, answer, meta = row
+                try:
+                    if (not isinstance(meta,str) or len(meta.encode("utf-8")) > MAX_PROMPT_BYTES
+                            or not isinstance(prompt,str) or not isinstance(answer,str)
+                            or not prompt.strip() or "\x00" in prompt or "\x00" in answer
+                            or len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES
+                            or len(answer.encode("utf-8")) > MAX_RESPONSE_BYTES):
+                        raise ValueError()
+                    provenance = json.loads(meta)
+                    if not isinstance(provenance,dict):
+                        raise ValueError()
+                except (ValueError, UnicodeError, RecursionError):
+                    raise HistoryError("Invalid comparable turn data") from None
+                rows.append((prompt,answer,provenance))
+            source, child = rows
+            expected = {"conversation":original,"conversation_revision":previous,"sequence":seq}
+            lineage = child[2].get("regenerated_from")
+            if (not isinstance(lineage,dict) or type(lineage.get("sequence")) is not int
+                    or type(lineage.get("conversation_revision")) is not int
+                    or lineage != expected or source[0] != child[0]):
+                raise HistoryError("No verified regeneration pair")
+            return {"sequence":seq,"prompt":source[0],"original":source[1],
+                    "alternative":child[1],"original_id":original,"alternative_id":alternative,
+                    "original_revision":original_revision,"alternative_revision":alternative_revision,
+                    "project_revision":project_revision}
+
     def browse_snapshot(self, account, project):
         """Return bounded metadata only from one consistent workspace snapshot."""
         account, project = self._scope(account, project)

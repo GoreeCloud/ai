@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.2. Last edited: 2026-12-17T00:31:28+00:00.
+Internal document revision: rev.3. Last edited: 2026-12-17T00:38:51+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -116,3 +116,5 @@ Inspect scoped MCP review summaries and individual review status without a manif
 Desktop project conversations support explicit local prompt checkpoints that survive closing and reopening. Draft text is plaintext, development-only, and saved only after confirmation; restoring never transmits it. See [draft checkpoints](docs/PROJECTS.md#explicit-desktop-draft-checkpoints).
 
 Desktop project conversation browsing includes read-only direct parent/branch navigation. See [lineage navigation](docs/PROJECTS.md#direct-conversation-lineage-navigation).
+
+Desktop users can explicitly compare saved original and regenerated responses side by side. See [response comparison](docs/PROJECTS.md#compare-saved-regenerated-responses).

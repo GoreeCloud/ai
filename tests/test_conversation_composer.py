@@ -779,3 +779,80 @@ def test_widget_durable_draft_explicit_reopen(workspace,monkeypatch):
         assert chats.read_chat("alpha",project,chat)[0] == 1 and not received
     finally:
         root.destroy()
+
+
+def test_compare_regeneration_exact_pair_and_stale_revisions(workspace):
+    accounts,chats,project,chat,received = workspace
+    chats.append_chat("alpha",project,1,chat,1,"Question 😀","Original answer",
+                      requested_model="general",model_alias="default")
+    service = ConversationComposer(accounts,"alpha",project)
+    child = service.regenerate(service.prepare_regeneration(chat,1,2,2),confirmed=True)
+    session = ConversationSession(accounts,"alpha",project)
+    result = session.compare_related(chat,session.related(chat)[0])
+    assert result == {"sequence":2,"prompt":"Question 😀","original":"Original answer",
+                      "alternative":"Reply 😀","original_id":chat,"alternative_id":child,
+                      "original_revision":2,"alternative_revision":2,"project_revision":2}
+    assert session.compare_related(child,session.related(child)[0]) == result
+    assert len(received) == 1
+    accounts.add(Account("beta","Beta","http://127.0.0.1:8080","general"))
+    with pytest.raises(HistoryError):
+        chats.compare_regeneration("beta",project,2,chat,2,child,2)
+    other = chats.create("alpha","Other")
+    with pytest.raises(HistoryError):
+        chats.compare_regeneration("alpha",other,0,chat,2,child,2)
+    chats.append_chat("alpha",project,2,child,2,"Later","Not included",
+                      requested_model="general",model_alias="default")
+    with pytest.raises(HistoryError,match="changed"):
+        chats.compare_regeneration("alpha",project,2,chat,2,child,2)
+    session.refresh()
+    assert session.compare_related(chat,session.related(chat)[0])["alternative"] == "Reply 😀"
+    chats.rename("alpha",project,2,"Changed")
+    with pytest.raises(HistoryError,match="changed"):
+        session.compare_related(chat,session.related(chat)[0])
+    assert len(received) == 1
+
+
+def test_compare_refuses_ordinary_branch_and_inconsistent_provenance(workspace):
+    accounts,chats,project,chat,received = workspace
+    child = chats.fork_chat("alpha",project,1,chat,1,0)
+    chats.append_chat("alpha",project,2,child,0,"Old private text","Other answer",
+                      requested_model="general",model_alias="default")
+    with pytest.raises(HistoryError,match="regeneration pair"):
+        chats.compare_regeneration("alpha",project,2,chat,1,child,1)
+    service = ConversationComposer(accounts,"alpha",project)
+    regenerated = service.regenerate(service.prepare_regeneration(chat,2,1,1),confirmed=True)
+    with chats.history._db() as db:
+        db.execute("UPDATE project_chat_turns SET prompt=? WHERE account=? AND project=? AND chat=? AND seq=1",
+                   ("Different prompt","alpha",project,regenerated))
+    with pytest.raises(HistoryError,match="regeneration pair"):
+        chats.compare_regeneration("alpha",project,3,chat,1,regenerated,1)
+    assert len(received) == 1
+
+
+def test_widget_response_comparison_read_only(workspace):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received = workspace
+        service = ConversationComposer(accounts,"alpha",project)
+        child = service.regenerate(service.prepare_regeneration(chat,1,1,1),confirmed=True)
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(child)
+        root.update()
+        view.related_button.invoke()
+        view.compare_button.invoke()
+        dialog,prompt,original,alternative = view.comparison
+        assert prompt.get("1.0","end-1c") == "Old private text"
+        assert original.get("1.0","end-1c") == "Old answer"
+        assert alternative.get("1.0","end-1c") == "Reply 😀"
+        assert all(w.cget("state") == "disabled" for w in (prompt,original,alternative))
+        dialog.children[next(k for k,w in dialog.children.items() if w.winfo_class()=="TButton")].invoke()
+        assert view.comparison is None and not view.busy
+        assert view.chats.selection() == (child,) and len(received) == 1
+        assert len(chats.list_chats("alpha",project)) == 2
+    finally:
+        root.destroy()

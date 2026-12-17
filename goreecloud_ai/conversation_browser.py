@@ -43,6 +43,16 @@ class ConversationSession:
             raise HistoryError("Related conversation changed; refresh project")
         return relations
 
+    def compare_related(self, chat, relation):
+        snapshot = self._current()
+        if relation not in self.related(chat):
+            raise HistoryError("Related selection changed; refresh project")
+        revisions = {c["id"]:c["revision"] for c in snapshot["chats"]}
+        target = relation["conversation"]
+        original, alternative = (target,chat) if relation["relation"] == "parent" else (chat,target)
+        return self.chats.compare_regeneration(self.account,self.project,snapshot["revision"],
+                                                original,revisions[original],alternative,revisions[alternative])
+
     def search(self, query):
         snapshot = self._current()
         result = self.chats.search_chats(self.account,self.project,snapshot["revision"],query)
@@ -97,6 +107,7 @@ class ConversationBrowser:
         self.busy = False
         self.composer = None
         self.regeneration = None
+        self.comparison = None
         root.title("GoreeCloud AI | Project conversations (development)")
         root.minsize(700,580)
         root.columnconfigure(0,weight=1)
@@ -160,6 +171,8 @@ class ConversationBrowser:
         self.related_choice.grid(row=0,column=1,sticky="ew",padx=8)
         self.open_related_button = ttk.Button(navigation,text="Open related",command=self.open_related)
         self.open_related_button.grid(row=0,column=2)
+        self.compare_button = ttk.Button(navigation,text="Compare responses",command=self.compare_related)
+        self.compare_button.grid(row=0,column=3,padx=(8,0))
         self.clear_related()
         self.clear_preview()
         self.populate()
@@ -211,6 +224,7 @@ class ConversationBrowser:
         self.related_choice.configure(values=())
         self.related_choice.set("")
         self.open_related_button.configure(state="disabled")
+        self.compare_button.configure(state="disabled")
 
     def show_related(self):
         if self.busy:
@@ -229,6 +243,7 @@ class ConversationBrowser:
             if refs:
                 self.related_choice.current(0)
                 self.open_related_button.configure(state="normal")
+                self.compare_button.configure(state="normal")
             self.status.set(f"{len(refs)} direct related conversations. Select one to open.")
         except (AccountError,HistoryError) as exc:
             self.status.set(str(exc))
@@ -252,6 +267,64 @@ class ConversationBrowser:
         except (AccountError,HistoryError) as exc:
             self.clear_related()
             self.status.set(str(exc))
+
+    def compare_related(self):
+        if self.busy:
+            return
+        import tkinter as tk
+        from tkinter import ttk
+        from .document_editor import DocumentEditor
+        dialog = None
+        try:
+            index = self.related_choice.current()
+            if (self.chats.selection() != (self.related_source,) or
+                    not 0 <= index < len(self.related_refs)):
+                raise HistoryError("Select a current related conversation")
+            if self.session.related(self.related_source) != self.related_refs:
+                raise HistoryError("Related conversations changed; refresh project")
+            result = self.session.compare_related(self.related_source,self.related_refs[index])
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Compare saved responses")
+            dialog.transient(self.root)
+            dialog.minsize(720,450)
+            dialog.columnconfigure(0,weight=1)
+            dialog.rowconfigure(2,weight=1)
+            dialog.rowconfigure(3,weight=3)
+            ttk.Label(dialog,text=f"Turn {result['sequence']} · Project revision {result['project_revision']} · Read-only snapshot").grid(row=0,column=0,sticky="w",padx=12,pady=8)
+            ttk.Label(dialog,text="Shared saved prompt").grid(row=1,column=0,sticky="w",padx=12)
+            prompt = DocumentEditor._text_area(dialog,2)
+            self._set_text(prompt,result["prompt"])
+            panels = ttk.Frame(dialog)
+            panels.grid(row=3,column=0,sticky="nsew")
+            panels.rowconfigure(0,weight=1)
+            responses = []
+            for column,key,label in ((0,"original","Original"),(1,"alternative","Regenerated")):
+                panels.columnconfigure(column,weight=1,uniform="comparison")
+                panel = ttk.Frame(panels)
+                panel.grid(row=0,column=column,sticky="nsew")
+                panel.columnconfigure(0,weight=1)
+                panel.rowconfigure(1,weight=1)
+                ttk.Label(panel,text=f"{label}\n{result[key+'_id']}\nRevision {result[key+'_revision']}",wraplength=340).grid(row=0,column=0,sticky="w",padx=12)
+                response = DocumentEditor._text_area(panel,1)
+                self._set_text(response,result[key])
+                responses.append(response)
+            def close():
+                self.comparison = None
+                self.busy = False
+                dialog.destroy()
+            ttk.Button(dialog,text="Close comparison",command=close).grid(row=4,column=0,sticky="e",padx=12,pady=8)
+            dialog.protocol("WM_DELETE_WINDOW",close)
+            self.comparison = (dialog,prompt,*responses)
+            self.busy = True
+            dialog.grab_set()
+            dialog.focus_set()
+            self.status.set("Comparing two saved responses. No request sent.")
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            if dialog is not None:
+                dialog.destroy()
+            self.comparison = None
+            self.busy = False
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Comparison unavailable")
 
     def show_references(self,refs):
         self.clear_related()

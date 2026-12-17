@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.7. Last edited: 2026-12-17T00:31:28+00:00.
+Internal document revision: rev.8. Last edited: 2026-12-17T00:38:51+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -272,3 +272,14 @@ conversation's current revision must match the reviewed project inventory.
 Opening it clears the old turn preview and requires explicit turn review.
 This is read-only metadata navigation, not a comparison of response contents,
 a recursive family tree, a model request, or an authenticated sharing feature.
+
+## Compare saved regenerated responses
+
+Find related on either a direct regenerated branch or its original conversation,
+select the other conversation, and choose Compare responses. The read-only
+dialog displays the shared prompt and original and regenerated answers side by
+side. Both current revisions, direct lineage, the stored regeneration reference
+and exact prompt equality must match in one database snapshot. Ordinary forks,
+missing turns and stale selections are refused. Comparison uses saved text
+only; no model request, context replay, export, data modification or automated
+quality judgment. This is a local snapshot, not authenticated sharing.
