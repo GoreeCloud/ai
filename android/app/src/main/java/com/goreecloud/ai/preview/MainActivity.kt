@@ -318,7 +318,12 @@ class MainActivity : ComponentActivity() {
                                     } else selectedId = item.id
                                 }, modifier = Modifier.fillMaxWidth().testTag("home-destination-option-" + item.id)) {
                                     Glyph(item.glyph); Spacer(Modifier.width(8.dp))
-                                    Text(item.name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (selectedId == item.id) Text("Current destination",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                             if (matching.size > 8) Text("Refine your search to see more projects.",

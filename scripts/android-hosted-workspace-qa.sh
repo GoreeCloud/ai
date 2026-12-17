@@ -295,6 +295,10 @@ assert any(n.get("text")=="Your draft text is kept while you choose." for n in p
 assert not any(tagged(n,"home-draft-editor") or tagged(n,"home-save-draft") for n in picker_nodes)
 assert not any(n.get("text")=="Recent projects" for n in picker_nodes), "Duplicate navigation inside project picker"
 assert sum(n.get("text")=="QA Alpha" for n in picker_nodes)==1, "Expected one visible QA Alpha option"
+assert any(destination(n,"QA Alpha") and any(c.get("text")=="Current destination" for c in n.iter("node"))
+           for n in picker_nodes), "Current destination label missing from selected row"
+assert not any(destination(n,"QA Beta") and any(c.get("text")=="Current destination" for c in n.iter("node"))
+               for n in picker_nodes), "Unselected row marked current"
 Path(os.environ["QA_OUT"],"focused-destination-picker.png").write_bytes(call("exec-out","screencap","-p"))
 call("shell","input","keyevent","KEYCODE_BACK")
 time.sleep(.5)
