@@ -26,6 +26,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -117,15 +120,27 @@ class MainActivity : ComponentActivity() {
             val transparent = android.graphics.Color.TRANSPARENT
             val bars = if (dark) SystemBarStyle.dark(transparent)
                 else SystemBarStyle.light(transparent, transparent)
-            enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = SystemBarStyle.dark(transparent))
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
+                isAppearanceLightNavigationBars = false
             }
         }
         GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion) {
             Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+                val navigation = WindowInsets.navigationBars
+                Column(Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    // Paint under the OS buttons rather than relying on a navigation-bar color
+                    // that edge-to-edge Android can ignore.
+                    val scrim = Color(0xFF20252D)
+                    val bottom = navigation.getBottom(this).toFloat().coerceIn(0f, size.height)
+                    val left = navigation.getLeft(this, layoutDirection).toFloat().coerceIn(0f, size.width)
+                    val right = navigation.getRight(this, layoutDirection).toFloat().coerceIn(0f, size.width)
+                    if (bottom > 0f) drawRect(scrim, Offset(0f, size.height - bottom), Size(size.width, bottom))
+                    if (left > 0f) drawRect(scrim, size = Size(left, size.height))
+                    if (right > 0f) drawRect(scrim, Offset(size.width - right, 0f), Size(right, size.height))
+                }.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                     val enlarged = LocalDensity.current.fontScale > 1.2f
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
