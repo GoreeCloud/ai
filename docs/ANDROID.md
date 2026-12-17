@@ -1,11 +1,11 @@
 # Native Android development preview
 
-Internal document revision: rev.2. Last edited: 2026-12-17.
+Internal document revision: rev.3. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
-SDK Java implementation in `android/`, not an import of the retired client.
+Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.0-dev, min API 26, target/compile API 36.
+production package. Version 0.1.2-dev (code 3), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 
@@ -17,17 +17,13 @@ device transfer are excluded. Input and record counts are bounded. No
 Internet permission or provider routes, credentials, real AI replies, sync,
 MCP execution, account authentication or cloud fallback. Only synthetic test
 data until encryption, authentication and recovery are qualified. Glyphs are
-labels in this initial slice, not the desktop graphical catalog. Unsaved text
-can be lost on system activity recreation/back navigation. No migration of
+labels in this initial slice, not the desktop graphical catalog. Navigation and back actions confirm discard of unsaved edits; system activity recreation can still discard unsaved text. Only the selected project ID is restored, not unsaved private content. No migration of
 legacy state or production installation.
 
 ## Build and validation
 
-Use a reviewed JDK 21, Gradle 8.13, Android Gradle Plugin 8.13.2,
-SDK 36 and build tools 36.0.0. Native SDK widgets, no third-party runtime
-dependencies; JUnit 4.13.2 for host tests only. Build plugin dependency graph
-and SDK provenance/vulnerability qualification remain open for release.
-From the Android directory:
+Use JDK 21, Gradle 9.4.1, AGP 9.2.0, Kotlin Compose plugin 2.4.21, SDK 37.1, and the source-linked GC UI expressive adapter. Pin Compose 1.13.0, Material 3 1.5.0 and Activity Compose 1.13.0 following the existing GC UI interop fixture; JUnit 4.13.2 for host tests. AGP warns that SDK 37.1 is beyond its tested 37.0 range; do not suppress or treat that warning as release qualification. Dependency integrity, license notices and vulnerability review remain open.
+Before building, obtain a clean checkout of GoreeCloud/gc-ui at 2733f0eaa16f0c43b745a9042550d68c1ab07ef6 and set GC_UI_SOURCE to its absolute path. CI checks the revision and generated tokens. From the Android directory:
 
 ```sh
 gradle --offline --max-workers=2 --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
@@ -56,3 +52,9 @@ recognition at small sizes on API 26 and API 33+ devices before promotion.
 Rollback through a protected revert of the icon resource changes; no data
 migration is necessary. This is original vector source, not a licensed
 third-party asset or evidence of qualified GoreeCloud UI integration.
+
+## Compose migration
+
+The Compose activity replaces the previous SDK-widget UI while retaining the package, SQLite database name and schema, validation and icon resources. Project colors and appearances feed the shared expressive theme; wallpaper-derived colors remain off. The app reads the Android animator setting for reduced-motion selection at composition. Project and draft lists are lazy. Explicit draft saves, scoped deletion, stale-revision rejection and settings review remain. Rollback via protected source revert; do not downgrade a device or remove its data. Existing independently signed 0.1.1-dev installations require compatible signing/recovery qualification. No Android runtime, accessibility, full MIPS or release compliance is established by compilation alone.
+
+The Compose dependency graph adds the AndroidX package-local signature-only dynamic receiver guard. CI requires that exact declaration and request and rejects all platform permissions and any additional permission. No Internet permission is introduced.

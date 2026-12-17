@@ -1,0 +1,229 @@
+package com.goreecloud.ai.preview
+
+import android.database.sqlite.SQLiteException
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+
+/** Offline preview: no implicit context, network access or synthetic replies. */
+class MainActivity : ComponentActivity() {
+    private lateinit var store: WorkspaceStore
+    private var project by mutableStateOf<WorkspaceStore.Project?>(null)
+    private var projects by mutableStateOf(emptyList<WorkspaceStore.Project>())
+    private var drafts by mutableStateOf(emptyList<WorkspaceStore.Draft>())
+    private var settings by mutableStateOf(false)
+    private var error by mutableStateOf<String?>(null)
+    private data class Review(val title: String, val message: String, val action: () -> Unit)
+    private var review by mutableStateOf<Review?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = WorkspaceStore(this)
+        safely {
+            val id = savedInstanceState?.getLong("project", -1L) ?: -1L
+            if (id < 0) home() else open(id)
+        }
+        setContent { Workspace() }
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("project", project?.id ?: -1L)
+        super.onSaveInstanceState(outState)
+    }
+    override fun onDestroy() {
+        if (::store.isInitialized) store.close()
+        super.onDestroy()
+    }
+    private fun safely(action: () -> Unit) {
+        try { action() }
+        catch (e: IllegalArgumentException) { error = e.message ?: "Review input." }
+        catch (_: SQLiteException) { error = "Local workspace unavailable. Reopen before retrying." }
+        catch (_: IllegalStateException) { error = "Local workspace unavailable. Reopen before retrying." }
+    }
+    private fun home() {
+        val loaded = store.projects()
+        projects = loaded
+        project = null
+        drafts = emptyList()
+        settings = false
+    }
+    private fun open(id: Long) {
+        val loaded = store.read(id)
+        val saved = store.drafts(id)
+        project = loaded
+        drafts = saved
+        settings = false
+    }
+    private fun confirm(title: String, message: String, action: () -> Unit) {
+        review = Review(title, message, action)
+    }
+    private fun leave(dirty: Boolean, action: () -> Unit) {
+        if (dirty) confirm("Discard unsaved edits?", "Only explicitly saved content is retained.", action)
+        else safely(action)
+    }
+
+    @Composable private fun Workspace() {
+        val p = project
+        val systemDark = isSystemInDarkTheme()
+        val dark = when (p?.theme) { "dark" -> true; "light" -> false; else -> systemDark }
+        val accent = Color(android.graphics.Color.parseColor(p?.color ?: "#2563EB"))
+        val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
+                    Text("GoreeCloud AI", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
+                    Text("Development preview · Offline", style = MaterialTheme.typography.labelLarge)
+                    Text("Synthetic data only. No AI requests are sent.", style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 12.dp))
+                    HorizontalDivider()
+                    if (p == null) HomeScreen()
+                    else key(p.id, p.revision, settings) {
+                        if (settings) SettingsScreen(p) else ProjectScreen(p)
+                    }
+                }
+            }
+            review?.let { r ->
+                AlertDialog(onDismissRequest = { review = null },
+                    title = { Text(r.title) }, text = { Text(r.message) },
+                    confirmButton = { TextButton(onClick = { review = null; safely(r.action) }) { Text("Confirm") } },
+                    dismissButton = { TextButton(onClick = { review = null }) { Text("Cancel") } })
+            }
+            error?.let { message ->
+                AlertDialog(onDismissRequest = { error = null }, title = { Text("Review workspace") },
+                    text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
+            }
+        }
+    }
+    @Composable private fun Field(label: String, value: String, limit: Int,
+                                  multiline: Boolean = false, onChange: (String) -> Unit) {
+        OutlinedTextField(value = value, onValueChange = { if (it.length <= limit) onChange(it) },
+            label = { Text(label) }, singleLine = !multiline, minLines = if (multiline) 3 else 1,
+            maxLines = if (multiline) 6 else 1, modifier = Modifier.fillMaxWidth())
+    }
+    @Composable private fun HomeScreen() {
+        var name by remember { mutableStateOf("") }
+        BackHandler(enabled = name.isNotEmpty()) { leave(true) { finish() } }
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 16.dp)) {
+            item {
+                Text("Your local projects", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(8.dp))
+                Field("New project name", name, 128) { name = it }
+                Button(onClick = { safely { open(store.create(name)) } }, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Create project")
+                }
+            }
+            if (projects.isEmpty()) item { Text("No projects yet. Create one to begin.") }
+            items(projects, key = { it.id }) { p ->
+                OutlinedButton(onClick = { leave(name.isNotEmpty()) { open(p.id) } }, modifier = Modifier.fillMaxWidth()) {
+                    Text(p.name + " · " + p.glyph)
+                }
+            }
+        }
+    }
+    @Composable private fun ProjectScreen(p: WorkspaceStore.Project) {
+        var prompt by remember { mutableStateOf("") }
+        BackHandler { leave(prompt.isNotEmpty(), ::home) }
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 16.dp)) {
+            item {
+                TextButton(onClick = { leave(prompt.isNotEmpty(), ::home) }) { Text("All projects") }
+                Text(p.name, style = MaterialTheme.typography.headlineSmall)
+                Text(p.glyph + " · " + p.theme, style = MaterialTheme.typography.labelLarge)
+                Text(p.description.ifEmpty { "No description" })
+                Text("Model preference: " + p.model.ifEmpty { "Not set" })
+                OutlinedButton(onClick = { leave(prompt.isNotEmpty()) { settings = true } }) { Text("Project settings") }
+            }
+            item {
+                HorizontalDivider()
+                Text("Local conversation drafts", style = MaterialTheme.typography.titleLarge)
+                Field("New draft (not sent)", prompt, 32768, true) { prompt = it }
+                Button(onClick = {
+                    safely {
+                        val value = WorkspaceRules.text(prompt, 32768, true)
+                        confirm("Save local draft?", "This text remains in the selected project. No request is sent.") {
+                            store.saveDraft(p.id, value)
+                            prompt = ""
+                            drafts = store.drafts(p.id)
+                        }
+                    }
+                }, modifier = Modifier.padding(top = 8.dp)) { Text("Save draft locally") }
+            }
+            if (drafts.isEmpty()) item { Text("No saved drafts.") }
+            items(drafts, key = { it.id }) { draft ->
+                Text(draft.text, style = MaterialTheme.typography.bodyLarge)
+                TextButton(onClick = {
+                    confirm("Remove saved draft?", "This removes the local record, not a secure erase guarantee.") {
+                        store.removeDraft(p.id, draft.id)
+                        drafts = store.drafts(p.id)
+                    }
+                }) { Text("Remove saved draft") }
+                HorizontalDivider()
+            }
+        }
+    }
+    @Composable private fun Choice(label: String, values: Array<String>, value: String, onChange: (String) -> Unit) {
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("$label: $value") }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                values.forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { expanded = false; onChange(option) })
+                }
+            }
+        }
+    }
+    @Composable private fun SettingsScreen(p: WorkspaceStore.Project) {
+        var name by remember { mutableStateOf(p.name) }
+        var description by remember { mutableStateOf(p.description) }
+        var instructions by remember { mutableStateOf(p.instructions) }
+        var model by remember { mutableStateOf(p.model) }
+        var glyph by remember { mutableStateOf(p.glyph) }
+        var color by remember { mutableStateOf(p.color) }
+        var theme by remember { mutableStateOf(p.theme) }
+        val dirty = name != p.name || description != p.description || instructions != p.instructions ||
+            model != p.model || glyph != p.glyph || color != p.color || theme != p.theme
+        val cancel = { leave(dirty) { settings = false } }
+        BackHandler(onBack = cancel)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(onClick = cancel) { Text("Back to project") }
+            Text("Project settings", style = MaterialTheme.typography.titleLarge)
+            Field("Name", name, 128) { name = it }
+            Field("Description", description, 2048, true) { description = it }
+            Field("Saved instructions (not sent)", instructions, 16384, true) { instructions = it }
+            Field("Model preference (not connected)", model, 128) { model = it }
+            Choice("Glyph", WorkspaceRules.GLYPHS, glyph) { glyph = it }
+            Field("Accent color (#RRGGBB)", color, 7) { color = it }
+            Choice("Theme", WorkspaceRules.THEMES, theme) { theme = it }
+            Button(enabled = dirty, onClick = {
+                safely {
+                    val n = WorkspaceRules.name(name)
+                    val de = WorkspaceRules.text(description, 2048, false)
+                    val ins = WorkspaceRules.text(instructions, 16384, false)
+                    val m = WorkspaceRules.text(model, 128, false)
+                    val gl = WorkspaceRules.glyph(glyph)
+                    val co = WorkspaceRules.color(color)
+                    val th = WorkspaceRules.theme(theme)
+                    confirm("Save this project's settings?", "Name: $n · Glyph: $gl · Color: $co · Theme: $th. Instructions and model preference remain local.") {
+                        store.update(p.id, p.revision, n, de, ins, m, gl, co, th)
+                        open(p.id)
+                    }
+                }
+            }) { Text("Review and save settings") }
+        }
+    }
+}
