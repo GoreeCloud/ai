@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.9. Last edited: 2026-12-17T00:46:05+00:00.
+Internal document revision: rev.10. Last edited: 2026-12-17T00:51:30+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -294,3 +294,7 @@ recorded. The current profile model and current sources are never used to fill
 historical gaps. Account/project and turn revisions are checked; invalid metadata
 is refused. No source body, credential, automatic request, export or data change.
 Local metadata is not provider attestation or a complete replay log.
+
+## Explicit desktop project instructions
+
+The desktop composer offers an unchecked Include saved project instructions control. Selected instructions are wrapped by the existing project-context builder and reviewed in the exact outgoing message preview, with any selected history. The combined byte limit applies. The original prompt and instruction-inclusion flag are saved, not the contextualized wrapper. Revision or request changes deny transmission or persistence as appropriate. Refresh, model changes and draft restoration reset instruction selection. Sources, item copies and tools are not automatically included.

@@ -12,6 +12,7 @@ from .history import HistoryError, HistoryStore
 from .project_chats import ProjectChats, MAX_TURNS
 from .project_models import ProjectModels
 from .project_drafts import ProjectDrafts
+from .projects import build_project_prompt
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,12 @@ class SendPlan:
     prompt: str
     context: tuple = ()
     streaming: bool = False
+    include_instructions: bool = False
+    contextual_prompt: str | None = None
+
+    @property
+    def request_prompt(self):
+        return self.prompt if self.contextual_prompt is None else self.contextual_prompt
 
 
 @dataclass(frozen=True)
@@ -151,7 +158,7 @@ class ConversationComposer:
             self.models.set_model(self.account,self.project,reviewed.revision,model,streaming=streaming)
         return True
 
-    def prepare(self, chat, project_revision, chat_revision, prompt, *, history_count=0, streaming=False):
+    def prepare(self, chat, project_revision, chat_revision, prompt, *, history_count=0, streaming=False, include_instructions=False):
         self.chats._revision(project_revision)
         self.chats._revision(chat_revision)
         if not isinstance(prompt,str) or not prompt.strip() or "\x00" in prompt:
@@ -180,8 +187,16 @@ class ConversationComposer:
         model = preference.effective_model
         alias = "project-default" if preference.model is not None else "default"
         HistoryStore._provenance(model,alias)
+        if type(include_instructions) is not bool:
+            raise HistoryError("Invalid project instruction selection")
+        contextual_prompt = None
+        if include_instructions:
+            selected_context = self.chats.select_context(self.account,self.project,project_revision,include_instructions=True)
+            if "\x00" in selected_context["instructions"]:
+                raise HistoryError("Invalid project instruction text")
+            contextual_prompt = build_project_prompt(prompt,selected_context)
         context = []
-        remaining = MAX_PROMPT_BYTES - len(prompt.encode("utf-8"))
+        remaining = MAX_PROMPT_BYTES - len((contextual_prompt if contextual_prompt is not None else prompt).encode("utf-8"))
         for sequence in range(chat_revision-history_count+1,chat_revision+1):
             turn = self.chats.read_turn(self.account,self.project,project_revision,
                                         chat,chat_revision,sequence)["turn"]
@@ -195,7 +210,7 @@ class ConversationComposer:
             if remaining < 0:
                 raise HistoryError("Prompt and selected history exceed 32 KiB; select fewer turns")
             context.append((user,assistant))
-        return SendPlan(profile,self.project,project_revision,chat,chat_revision,model,alias,prompt,tuple(context),streaming)
+        return SendPlan(profile,self.project,project_revision,chat,chat_revision,model,alias,prompt,tuple(context),streaming,include_instructions,contextual_prompt)
 
     def send(self, plan, *, confirmed=False, on_chunk=None, control=None):
         if confirmed is not True or not isinstance(plan,SendPlan) or plan.project != self.project:
@@ -209,18 +224,19 @@ class ConversationComposer:
     def _send(self, plan, on_chunk, control):
         control.check()
         if self.prepare(plan.chat,plan.project_revision,plan.chat_revision,plan.prompt,
-                        history_count=len(plan.context),streaming=plan.streaming) != plan:
+                        history_count=len(plan.context),streaming=plan.streaming,
+                        include_instructions=plan.include_instructions) != plan:
             raise HistoryError("Reviewed profile or model changed; review again")
         control.check()
         gateway = plan.profile.gateway(os.environ)
-        # Only the exact reviewed, bounded suffix is sent; no implicit
-        # sources/instructions, tools or fallback.
+        # Only exact reviewed messages are sent, including opt-in instructions.
+        # No implicit source bodies, tools or fallback.
         try:
             control.check()
             if plan.streaming:
                 fragments = []
                 total = 0
-                with closing(gateway.stream_chat_with_history(plan.model,plan.prompt,plan.context)) as stream:
+                with closing(gateway.stream_chat_with_history(plan.model,plan.request_prompt,plan.context)) as stream:
                     for chunk in stream:
                         control.check()
                         if not isinstance(chunk,str) or "\x00" in chunk:
@@ -234,8 +250,8 @@ class ConversationComposer:
                         control.check()
                 answer = "".join(fragments)
             else:
-                answer = (gateway.chat_with_history(plan.model,plan.prompt,plan.context)
-                          if plan.context else gateway.chat(plan.model,plan.prompt))
+                answer = (gateway.chat_with_history(plan.model,plan.request_prompt,plan.context)
+                          if plan.context else gateway.chat(plan.model,plan.request_prompt))
             control.check()
             if (not isinstance(answer,str) or "\x00" in answer or
                     len(answer.encode("utf-8")) > MAX_RESPONSE_BYTES):
@@ -247,6 +263,7 @@ class ConversationComposer:
                 plan.chat,plan.chat_revision,plan.prompt,answer,
                 requested_model=plan.model,model_alias=plan.alias,
                 project_model=plan.alias=="project-default",
+                include_instructions=plan.include_instructions,
                 replayed_turns=tuple(range(plan.chat_revision-len(plan.context)+1,plan.chat_revision+1)))
         except RequestStopped:
             raise
@@ -330,10 +347,15 @@ class ComposerDialog:
             values=[str(n) for n in range(min(chat_revision,MAX_CONTEXT_TURNS)+1)],
             state="readonly",width=4)
         self.history_choice.pack(side="left",padx=8)
-        ttk.Label(options,text="0 = prompt only").pack(side="left")
+        ttk.Label(options,text="0 = no history").pack(side="left")
         self.streaming = tk.BooleanVar(value=False)
         self.stream_choice = ttk.Checkbutton(options,text="Stream",variable=self.streaming)
         self.stream_choice.pack(side="left",padx=8)
+        instruction_frame = ttk.Frame(root)
+        instruction_frame.grid(row=9,column=0,sticky="ew",padx=12,pady=(0,8))
+        self.include_instructions = tk.BooleanVar(value=False)
+        self.instructions_choice = ttk.Checkbutton(instruction_frame,text="Include saved project instructions for this request",variable=self.include_instructions)
+        self.instructions_choice.pack(side="left")
         self.text = DocumentEditor._text_area(root,3,undo=True)
         ttk.Label(root,text="Response preview (provisional until saved)").grid(row=4,column=0,sticky="w",padx=12)
         self.preview = DocumentEditor._text_area(root,5)
@@ -387,7 +409,7 @@ class ComposerDialog:
                             f"Saved at project revision {saved.project_revision}, "
                             f"conversation revision {saved.chat_revision}. "
                             "It may have been sent previously or the conversation may have changed. "
-                            "History and streaming will reset; review the target before sending.")
+                            "History, instructions and streaming will reset; review the target before sending.")
             else:
                 question = ("Remove this saved checkpoint? Current editor text is unchanged. "
                             "This is logical removal, not secure erasure.")
@@ -405,6 +427,7 @@ class ComposerDialog:
                 self.text.delete("1.0","end")
                 self.text.insert("1.0",saved.prompt)
                 self.history_count.set("0")
+                self.include_instructions.set(False)
                 self.streaming.set(False)
                 self.status.set("Draft restored; refresh target and review before sending. No request sent.")
             else:
@@ -503,7 +526,7 @@ class ComposerDialog:
             self.refresh_target()
             if self.model_snapshot is not None:
                 self.streaming.set(False)
-                self.status.set("Project model updated. Draft retained; history and streaming reset. Review before sending.")
+                self.status.set("Project model updated. Draft retained; history, instructions and streaming reset. Review before sending.")
             else:
                 self.status.set("Model change saved; refresh target to verify. Do not repeat the change.")
 
@@ -520,10 +543,11 @@ class ComposerDialog:
             self.model_snapshot = preference
             self._show_model(preference)
             self.history_count.set("0")
+            self.include_instructions.set(False)
             self.streaming.set(False)
             self.history_choice.configure(values=[str(n) for n in range(min(self.chat_revision,MAX_CONTEXT_TURNS)+1)])
             self.scope_label.configure(text=self.scope_text())
-            self.status.set("Target refreshed; draft retained. Model reloaded; history and streaming reset. Review before sending.")
+            self.status.set("Target refreshed; draft retained. Model reloaded; history, instructions and streaming reset. Review before sending.")
         except (AccountError,HistoryError) as exc:
             self.model_snapshot = None
             self.model_label.configure(text="Current model unverified; refresh target.")
@@ -551,9 +575,12 @@ class ComposerDialog:
         messages = []
         for user, assistant in plan.context:
             messages.extend([{"role":"user","content":user},{"role":"assistant","content":assistant}])
-        messages.append({"role":"user","content":plan.prompt})
+        messages.append({"role":"user","content":plan.request_prompt})
         body = json.dumps(messages,ensure_ascii=True,indent=2)
         preview.insert("1.0",body)
+        if preview.get("1.0","end-1c") != body:
+            review.destroy()
+            raise HistoryError("Exact request preview unavailable")
         preview.configure(state="disabled")
         approved = False
         def finish(value):
@@ -591,30 +618,37 @@ class ComposerDialog:
                 raise HistoryError("Model preference changed; refresh before sending")
             count = int(self.history_count.get())
             plan = self.service.prepare(self.chat,self.project_revision,self.chat_revision,self.draft(),
-                                        history_count=count,streaming=self.streaming.get())
+                                        history_count=count,streaming=self.streaming.get(),
+                                        include_instructions=self.include_instructions.get())
             if plan.profile != preference.profile or plan.model != preference.effective_model:
                 raise HistoryError("Model changed; refresh before sending")
             context_bytes = sum(len(user.encode("utf-8"))+len(assistant.encode("utf-8"))
                                 for user,assistant in plan.context)
             detail = (f"Include complete turns {plan.chat_revision-count+1}–{plan.chat_revision} "
                       f"({context_bytes} UTF-8 bytes). Review the exact messages below. " if count
-                      else "Only this prompt is sent. ")
+                      else "No earlier conversation turns are sent. ")
+            if plan.include_instructions:
+                detail += "Include saved project instructions in the exact contextualized message below. "
+            elif not count:
+                detail += "Only this prompt is sent. "
             question = (f"Send this exact prompt ({len(plan.prompt.encode('utf-8'))} UTF-8 bytes) "
                         f"to {plan.profile.endpoint} using {plan.model} ({plan.alias})?\n"
                         + detail + ("Streaming response. " if plan.streaming else "Complete response. ")
                         + "The response and prompt will be saved in this conversation. "
                         "The local service may forward or retain the request.")
-            approved = (self._confirm_context(plan,question) if count else
+            approved = (self._confirm_context(plan,question) if count or plan.include_instructions else
                         messagebox.askyesno("Confirm model request",question,parent=self.root))
             if not approved:
                 return
             if (self.draft() != plan.prompt or self.history_count.get() != str(count)
+                    or self.include_instructions.get() != plan.include_instructions
                     or self.streaming.get() != plan.streaming
                     or self.model_snapshot is not preference or self._model_draft() != selected_model):
                 raise HistoryError("Draft or context selection changed; review again")
             self.text.configure(state="disabled")
             self.history_choice.configure(state="disabled")
             self.stream_choice.configure(state="disabled")
+            self.instructions_choice.configure(state="disabled")
             self.preview.configure(state="normal")
             self.preview.delete("1.0","end")
             self.preview.configure(state="disabled")
@@ -640,6 +674,7 @@ class ComposerDialog:
                 self.text.configure(state="normal")
                 self.history_choice.configure(state="readonly")
                 self.stream_choice.configure(state="normal")
+                self.instructions_choice.configure(state="normal")
                 self.refresh_button.configure(state="normal")
                 self._model_controls("normal")
                 self.stop_button.configure(state="disabled")
@@ -673,6 +708,7 @@ class ComposerDialog:
             self.text.configure(state="normal")
             self.history_choice.configure(state="readonly")
             self.stream_choice.configure(state="normal")
+            self.instructions_choice.configure(state="normal")
             self.send_button.configure(state="normal")
             return
         self.root.destroy()
