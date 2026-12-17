@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
         var selectedId by remember { mutableStateOf<Long?>(null) }
         var expanded by remember { mutableStateOf(false) }
         val chosen = projects.firstOrNull { it.id == selectedId }
+        val focus = LocalFocusManager.current
         val dirty = prompt.isNotEmpty()
         BackHandler(enabled = dirty) { leave(true) { finish() } }
         LazyColumn(Modifier.fillMaxSize().testTag("conversation-home"),
@@ -187,6 +188,10 @@ class MainActivity : ComponentActivity() {
                                         })
                                     }
                                 }
+                            }
+                            if (chosen != null) {
+                                TextButton(onClick = { selectedId = null; focus.clearFocus() },
+                                    modifier = Modifier.testTag("home-clear-project")) { Text("Clear project selection") }
                             }
                             Field("Write a draft (not sent)", prompt, 32768, true, Modifier.testTag("home-draft-editor")) { prompt = it }
                             Button(enabled = chosen != null && prompt.isNotBlank(), onClick = {
