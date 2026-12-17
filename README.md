@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.3. Last edited: 2026-12-17T00:38:51+00:00.
+Internal document revision: rev.4. Last edited: 2026-12-17T00:46:05+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -118,3 +118,5 @@ Desktop project conversations support explicit local prompt checkpoints that sur
 Desktop project conversation browsing includes read-only direct parent/branch navigation. See [lineage navigation](docs/PROJECTS.md#direct-conversation-lineage-navigation).
 
 Desktop users can explicitly compare saved original and regenerated responses side by side. See [response comparison](docs/PROJECTS.md#compare-saved-regenerated-responses).
+
+Review saved model and context metadata through the desktop provenance inspector. See [request provenance](docs/PROJECTS.md#saved-request-provenance-inspection).

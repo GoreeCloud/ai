@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.8. Last edited: 2026-12-17T00:38:51+00:00.
+Internal document revision: rev.9. Last edited: 2026-12-17T00:46:05+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -283,3 +283,14 @@ and exact prompt equality must match in one database snapshot. Ordinary forks,
 missing turns and stale selections are refused. Comparison uses saved text
 only; no model request, context replay, export, data modification or automated
 quality judgment. This is a local snapshot, not authenticated sharing.
+
+## Saved request provenance inspection
+
+Review a saved conversation turn and choose Inspect provenance. The read-only
+dialog displays recorded model and context metadata, including saved source
+identifiers/digests, instruction inclusion, replayed turn numbers and regeneration
+references where present. Unknown fields are omitted; missing fields say Not
+recorded. The current profile model and current sources are never used to fill
+historical gaps. Account/project and turn revisions are checked; invalid metadata
+is refused. No source body, credential, automatic request, export or data change.
+Local metadata is not provider attestation or a complete replay log.

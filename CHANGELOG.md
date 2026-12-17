@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.3. Last edited: 2026-12-17T00:38:51+00:00.
+Internal document revision: rev.4. Last edited: 2026-12-17T00:46:05+00:00.
 
 ## Unreleased
+- Inspect saved project conversation model and context provenance without replaying data.
 - Compare exact saved original and regenerated responses in a read-only desktop dialog.
 - Navigate direct parent and child project conversations using reviewed lineage references.
 - Add explicit owner-local desktop prompt checkpoints with scoped recovery and compare-and-swap replacement/removal.

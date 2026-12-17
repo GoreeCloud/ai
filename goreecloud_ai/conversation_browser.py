@@ -53,6 +53,13 @@ class ConversationSession:
         return self.chats.compare_regeneration(self.account,self.project,snapshot["revision"],
                                                 original,revisions[original],alternative,revisions[alternative])
 
+    def provenance(self, ref):
+        snapshot = self._current()
+        if ref not in self.references(ref["conversation"]):
+            raise HistoryError("Select a retained conversation turn")
+        return self.chats.turn_provenance(self.account,self.project,snapshot["revision"],
+                    ref["conversation"],ref["conversation_revision"],ref["sequence"])
+
     def search(self, query):
         snapshot = self._current()
         result = self.chats.search_chats(self.account,self.project,snapshot["revision"],query)
@@ -108,6 +115,7 @@ class ConversationBrowser:
         self.composer = None
         self.regeneration = None
         self.comparison = None
+        self.provenance_dialog = None
         root.title("GoreeCloud AI | Project conversations (development)")
         root.minsize(700,580)
         root.columnconfigure(0,weight=1)
@@ -162,6 +170,8 @@ class ConversationBrowser:
         self.regenerate_stop = ttk.Button(alternatives,text="Stop regeneration",
                                          command=self.stop_regeneration,state="disabled")
         self.regenerate_stop.pack(side="left",padx=8)
+        self.provenance_button = ttk.Button(alternatives,text="Inspect provenance",command=self.inspect_provenance,state="disabled")
+        self.provenance_button.pack(side="left")
         navigation = ttk.Frame(root)
         navigation.grid(row=10,column=0,sticky="ew",padx=12,pady=(0,8))
         navigation.columnconfigure(1,weight=1)
@@ -215,6 +225,7 @@ class ConversationBrowser:
         self.reviewed = None
         self.fork_button.configure(state="disabled")
         self.regenerate_button.configure(state="disabled")
+        self.provenance_button.configure(state="disabled")
         self._set_text(self.user,"")
         self._set_text(self.assistant,"")
 
@@ -325,6 +336,57 @@ class ConversationBrowser:
             self.comparison = None
             self.busy = False
             self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Comparison unavailable")
+
+    def inspect_provenance(self):
+        if self.busy:
+            return
+        import tkinter as tk
+        from tkinter import ttk
+        import json
+        from .document_editor import DocumentEditor
+        dialog = None
+        selection = self.turns.selection()
+        if selection != self.reviewed or len(selection)!=1 or selection[0] not in self.refs:
+            self.status.set("Review a saved turn before inspecting provenance.")
+            return
+        try:
+            ref = self.refs[selection[0]]
+            metadata = self.session.provenance(ref)
+            # An explicit allowlist is returned by the store; missing keys
+            # are not reconstructed from today's settings.
+            fields = ("requested_model","model_alias","model_scope","project_revision",
+                      "instructions_included","item_ids","source_refs","replayed_turns",
+                      "regenerated_from","history_requested")
+            body = "\n\n".join(f"{key.replace('_',' ')}: " +
+                (json.dumps(metadata[key],ensure_ascii=True,indent=2) if key in metadata else "Not recorded")
+                for key in fields)
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Saved request provenance")
+            dialog.transient(self.root)
+            dialog.minsize(620,460)
+            dialog.columnconfigure(0,weight=1)
+            dialog.rowconfigure(1,weight=1)
+            ttk.Label(dialog,text=f"Turn {ref['sequence']} · Conversation {ref['conversation']}\n"
+                "Saved local request metadata only. Not provider attestation or a complete replay log.",
+                wraplength=580).grid(row=0,column=0,sticky="w",padx=12,pady=8)
+            text = DocumentEditor._text_area(dialog,1)
+            self._set_text(text,body)
+            def close():
+                self.provenance_dialog = None
+                self.busy = False
+                dialog.destroy()
+            ttk.Button(dialog,text="Close",command=close).grid(row=2,column=0,sticky="e",padx=12,pady=8)
+            dialog.protocol("WM_DELETE_WINDOW",close)
+            self.provenance_dialog = (dialog,text)
+            self.busy = True
+            dialog.grab_set()
+            dialog.focus_set()
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            if dialog is not None:
+                dialog.destroy()
+            self.provenance_dialog = None
+            self.busy = False
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Provenance unavailable")
 
     def show_references(self,refs):
         self.clear_related()
@@ -590,6 +652,7 @@ class ConversationBrowser:
             self.reviewed = selection
             self.fork_button.configure(state="normal")
             self.regenerate_button.configure(state="normal")
+            self.provenance_button.configure(state="normal")
             self.status.set(f"Saved turn {ref['sequence']} · conversation revision {ref['conversation_revision']}")
         except (AccountError,HistoryError,tk.TclError) as exc:
             self.clear_preview()
