@@ -13,13 +13,13 @@ public final class WorkspaceUpgradeTest {
         assertEquals("com.goreecloud.ai.preview", context.getPackageName());
         assertEquals("Unexpected installed application version", expectedVersion,
                 context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionCode);
-        assertEquals("disposable-build4-to-build5",
+        assertEquals("disposable-build5-to-build6",
                 InstrumentationRegistry.getArguments().getString("gcUpgradeFixture"));
         return context;
     }
 
-    @Test public void seedBuild4() throws Exception {
-        Context context = target(4);
+    @Test public void seedBuild5() throws Exception {
+        Context context = target(5);
         assertFalse("Refuse to seed an existing database",
                 context.getDatabasePath("workspace.db").exists());
         try (WorkspaceStore store = new WorkspaceStore(context)) {
@@ -38,8 +38,8 @@ public final class WorkspaceUpgradeTest {
         }
     }
 
-    @Test public void verifyBuild5() throws Exception {
-        Context context = target(5);
+    @Test public void verifyBuild6() throws Exception {
+        Context context = target(6);
         assertTrue("Upgrade lost the existing database",
                 context.getDatabasePath("workspace.db").isFile());
         try (WorkspaceStore store = new WorkspaceStore(context)) {

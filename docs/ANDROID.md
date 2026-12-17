@@ -1,11 +1,11 @@
 # Native Android development preview
 
-Internal document revision: rev.7. Last edited: 2026-12-17.
+Internal document revision: rev.8. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.4-dev (code 5), min API 26, target API 36, compile SDK 37.1.
+production package. Version 0.1.5-dev (code 6), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 
@@ -107,3 +107,7 @@ CI checks out exact previously delivered build-3 source 597a00721e866a5dd61aa8e1
 ## Build 5 conversation-oriented home
 
 The default landing presents a local draft composer, explicit project selection, offline preview status and navigation to the existing project workspace. New users create a project before saving. Drafts never send requests; changing a selected destination with text requires confirmation, and leaving unsaved text requires discard confirmation. The prior storage schema and package/signing contract remain unchanged. Hosted fresh-install tests navigate from Home to Projects and exercise local draft save; the upgrade test now pins delivered build-4 source 40e9f180c0799429e2d849e3c560152c14258e2e and verifies a normal upgrade to build 5. The prior build-3 to build-4 hosted pass is historical evidence, not a substitute for the new gate. Real inference, global conversations and MCP connections remain unimplemented.
+
+## Build 6 visual workspace correction
+
+Founder rejected build 5 visual quality. Build 6 changes hierarchy, compact header, bottom-aligned local composer when content fits; scrollable fallback for compact screens and IME, graphical project cards, original native vector glyphs, visual glyph/color selection, shared theme segments and persistent settings save action. No schema, package, permission or signing identity change. Offline-only remains explicit. Fresh hosted QA exercises selected icon/color persistence and captures synthetic screen evidence. Upgrade baseline is the delivered build-5 source. Passing CI is not visual acceptance: inspect actual screenshots and obtain founder acceptance before claiming UI quality.

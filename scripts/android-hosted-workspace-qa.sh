@@ -45,8 +45,8 @@ if [[ "$mode" == upgrade ]]; then
   tools="$ANDROID_HOME/build-tools/36.0.0"
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='4' versionName='0.1.3-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='6' versionName='0.1.5-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -63,7 +63,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build4-to-build5 \
+      -e gcUpgradeFixture disposable-build5-to-build6 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -71,12 +71,12 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install "$baseline"
   [[ "$(installed_hash)" == "$(sha256sum "$baseline" | cut -d' ' -f1)" ]]
   "$adb" -s "$serial" install "$test_apk"
-  verify_upgrade_test seedBuild4
+  verify_upgrade_test seedBuild5
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild5
+  verify_upgrade_test verifyBuild6
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -144,6 +144,7 @@ for _ in range(10):
         if nav is not None:
             assert any("What would you like to work on?" in x for x in labels)
             assert any("Offline preview" in x for x in labels)
+            Path(os.environ["QA_OUT"],"home-screen.png").write_bytes(call("exec-out","screencap","-p"))
             x1,y1,x2,y2=map(int,re.findall(r"\d+",nav.get("bounds","")))
             call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
             time.sleep(1)
@@ -268,6 +269,22 @@ wait_node(lambda n:n.get("text")=="Save local draft?","landing save confirmation
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm landing save"))
 wait_node(lambda n:n.get("text")=="Landing synthetic draft" and n.get("class")!="android.widget.EditText","saved landing draft in selected project",down)
 print("PASS: conversation home saves a draft in its explicitly selected project")
+tap(wait_node(lambda n:n.get("text")=="Project settings","open visual project settings",up))
+wait_node(lambda n:n.get("content-desc")=="Folder icon" or n.get("content-desc")=="Brain icon","visual glyph grid",down)
+tap(wait_node(lambda n:n.get("content-desc")=="Code icon","select visual code glyph",up))
+wait_node(lambda n:n.get("content-desc")=="Code icon" and (n.get("selected")=="true" or n.get("checked")=="true"),"selected code glyph semantics")
+Path(os.environ["QA_OUT"],"visual-glyph-picker.png").write_bytes(call("exec-out","screencap","-p"))
+tap(wait_node(lambda n:n.get("content-desc")=="Teal color","select visual teal color",down))
+wait_node(lambda n:n.get("content-desc")=="Teal color" and (n.get("selected")=="true" or n.get("checked")=="true"),"selected color semantics")
+Path(os.environ["QA_OUT"],"visual-color-picker.png").write_bytes(call("exec-out","screencap","-p"))
+tap(wait_node(lambda n:tagged(n,"project-settings-save") and n.get("enabled")=="true","persistent settings action"))
+wait_node(lambda n:n.get("text")=="Save this project's settings?","appearance save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm appearance save"))
+wait_node(lambda n:n.get("text")=="QA Alpha","return to saved project",up)
+tap(wait_node(lambda n:n.get("text")=="Project settings","reopen visual settings",up))
+wait_node(lambda n:n.get("content-desc")=="Code icon" and (n.get("selected")=="true" or n.get("checked")=="true"),"persisted code glyph",down)
+wait_node(lambda n:n.get("content-desc")=="Teal color" and (n.get("selected")=="true" or n.get("checked")=="true"),"persisted teal color",down)
+print("PASS: graphical appearance selection persists after reopening settings")
 
 
 PY_UI
