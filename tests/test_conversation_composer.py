@@ -1025,3 +1025,103 @@ def test_widget_source_picker_and_review_cancel(workspace,monkeypatch):
         assert dialog.source_ids == () and dialog.draft()=="Question"
     finally:
         root.destroy()
+
+
+@pytest.mark.parametrize("streaming",[False,True])
+def test_selected_items_mixed_context_and_provenance(workspace,streaming):
+    from goreecloud_ai.prompts import PromptLibrary
+    from goreecloud_ai.history import HistoryStore
+    from goreecloud_ai.project_sources import ProjectSources
+    from goreecloud_ai.projects import build_project_prompt
+    accounts,chats,project,chat,received = workspace
+    library = PromptLibrary(accounts)
+    prompt = library.add("alpha","Selected prompt","Reference 😀")
+    first = chats.copy_prompt("alpha",project,1,prompt,0)
+    history = HistoryStore(accounts)
+    conversation = history.create("alpha")
+    history.append("alpha",conversation,0,"Selected question","Selected answer")
+    history.append("alpha",conversation,1,"Excluded question","Excluded answer")
+    second = chats.copy_chat("alpha",project,2,conversation,2,[1],"Reviewed chat")
+    sources = ProjectSources(accounts)
+    source = sources.add("alpha",project,3,title="Source",provenance="Fixture",body="Saved source")
+    chats.set_instructions("alpha",project,4,"Be concise")
+    library.edit("alpha",prompt,0,"Changed prompt","Changed body")
+    service = ConversationComposer(accounts,"alpha",project)
+    assert service.prepare(chat,5,1,"Question").request_prompt == "Question"
+    plan = service.prepare(chat,5,1,"Question",item_ids=(first,second),source_ids=(source,),
+                           include_instructions=True,history_count=1,streaming=streaming)
+    expected = build_project_prompt("Question",chats.select_context("alpha",project,5,
+                items=(first,second),sources=(source,),include_instructions=True))
+    assert plan.request_prompt == expected
+    assert "Reference 😀" in expected and "Selected answer" in expected
+    assert "Changed body" not in expected and "Excluded answer" not in expected
+    service.send(plan,confirmed=True)
+    assert received[0][2]["messages"] == [{"role":"user","content":"Old private text"},
+        {"role":"assistant","content":"Old answer"},{"role":"user","content":expected}]
+    saved = chats.read_chat("alpha",project,chat)[1][-1]
+    assert saved["user"] == "Question"
+    assert saved["provenance"]["item_ids"] == [first,second]
+    assert saved["provenance"]["source_refs"][0]["id"] == source
+    assert received[0][2]["stream"] is streaming
+
+
+def test_item_selection_scope_budget_and_staleness(workspace):
+    from goreecloud_ai.prompts import PromptLibrary
+    from goreecloud_ai.project_sources import ProjectSources
+    accounts,chats,project,chat,received = workspace
+    prompt = PromptLibrary(accounts).add("alpha","Fixture","Reference")
+    item = chats.copy_prompt("alpha",project,1,prompt,0)
+    other = chats.create("alpha","Other")
+    foreign = chats.copy_prompt("alpha",other,0,prompt,0)
+    source = ProjectSources(accounts).add("alpha",project,2,title="Source",provenance="Fixture",body="Body")
+    service = ConversationComposer(accounts,"alpha",project)
+    assert [r["id"] for r in service.item_inventory(3)] == [item]
+    for ids,source_ids in (((foreign,),()),((item,item),()),((item,)*4,(source,))):
+        with pytest.raises(HistoryError):
+            service.prepare(chat,3,1,"Question",item_ids=ids,source_ids=source_ids)
+    with pytest.raises(HistoryError):
+        service.prepare(chat,3,1,"x"*32760,item_ids=(item,))
+    plan = service.prepare(chat,3,1,"Question",item_ids=(item,))
+    chats.remove_item("alpha",project,3,item)
+    with pytest.raises(HistoryError,match="changed"):
+        service.send(plan,confirmed=True)
+    assert not received and chats.read_chat("alpha",project,chat)[0] == 1
+
+
+def test_widget_item_picker_cancel_and_reset(workspace,monkeypatch):
+    from goreecloud_ai.prompts import PromptLibrary
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received = workspace
+        prompt = PromptLibrary(accounts).add("alpha","Selected prompt","Saved reference")
+        first = chats.copy_prompt("alpha",project,1,prompt,0)
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog = view.composer
+        assert dialog.item_ids == ()
+        def choose():
+            picker = next(w for w in dialog.root.winfo_children() if isinstance(w,tk.Toplevel))
+            children = [c for w in picker.winfo_children() for c in w.winfo_children()]
+            next(w for w in children if isinstance(w,tk.Listbox)).selection_set(0)
+            next(w for w in children if w.winfo_class()=="TButton" and w.cget("text")=="Use selected items").invoke()
+        dialog.root.after(20,choose)
+        dialog.item_button.invoke()
+        assert dialog.item_ids == (first,)
+        dialog.text.insert("1.0","Question")
+        def deny(plan,question):
+            assert "Saved reference" in plan.request_prompt
+            return False
+        monkeypatch.setattr(dialog,"_confirm_context",deny)
+        dialog.send_button.invoke()
+        assert not received
+        dialog.refresh_target()
+        assert dialog.item_ids == () and dialog.draft()=="Question"
+    finally:
+        root.destroy()
