@@ -41,8 +41,25 @@ jobs:
           packages: platform-tools
       - run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
       - name: Build and validate Android
+        id: android_build
         working-directory: android
-        run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+        run: gradle --no-daemon --stacktrace --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Diagnose Compose plugin resolution
+        if: ${{ failure() && steps.android_build.outcome == 'failure' }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n "s/.*id 'org.jetbrains.kotlin.plugin.compose' version '\([^']*\)'.*/\1/p" android/build.gradle)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          marker="org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/$version/org.jetbrains.kotlin.plugin.compose.gradle.plugin-$version.pom"
+          implementation="org/jetbrains/kotlin/compose-compiler-gradle-plugin/$version/compose-compiler-gradle-plugin-$version.pom"
+          probe() {
+            local status exit_code=0
+            status="$(curl --silent --location --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 12 --output /dev/null --write-out '%{http_code}' "$2")" || exit_code=$?
+            printf '%s: HTTP %s (curl exit %s)\n' "$1" "${status:-000}" "$exit_code"
+          }
+          probe 'Maven Central marker' "https://repo.maven.apache.org/maven2/$marker"
+          probe 'Maven Central implementation' "https://repo.maven.apache.org/maven2/$implementation"
+          probe 'Gradle Plugin Portal marker' "https://plugins.gradle.org/m2/$marker"
       - name: Require unit-test execution and validate APK boundary
         run: |
           set -euo pipefail
