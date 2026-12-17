@@ -157,24 +157,25 @@ class MainActivity : ComponentActivity() {
         val visibleDrafts = if (draftQuery.isEmpty()) drafts else drafts.filter {
             it.text.contains(draftQuery, ignoreCase = true)
         }
+        val draftDirty = prompt != (editingDraft?.text ?: "")
         fun resetEditor() { prompt = ""; editingDraft = null }
         fun loadDraft(draft: WorkspaceStore.Draft, edit: Boolean) {
             val load = { prompt = draft.text; editingDraft = if (edit) draft else null }
-            if (prompt.isNotEmpty() && prompt != draft.text) {
+            if (draftDirty && prompt != draft.text) {
                 confirm("Replace the unsaved draft?",
                     "The current editor text will be replaced. Saved drafts stay unchanged.", load)
             } else load()
         }
-        BackHandler { leave(prompt.isNotEmpty(), ::home) }
+        BackHandler { leave(draftDirty, ::home) }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 16.dp)) {
             item {
-                TextButton(onClick = { leave(prompt.isNotEmpty(), ::home) }) { Text("All projects") }
+                TextButton(onClick = { leave(draftDirty, ::home) }) { Text("All projects") }
                 Text(p.name, style = MaterialTheme.typography.headlineSmall)
                 Text(p.glyph + " · " + p.theme, style = MaterialTheme.typography.labelLarge)
                 Text(p.description.ifEmpty { "No description" })
                 Text("Model preference: " + p.model.ifEmpty { "Not set" })
-                OutlinedButton(onClick = { leave(prompt.isNotEmpty()) { settings = true } }) { Text("Project settings") }
+                OutlinedButton(onClick = { leave(draftDirty) { settings = true } }) { Text("Project settings") }
             }
             item {
                 HorizontalDivider()
@@ -183,7 +184,7 @@ class MainActivity : ComponentActivity() {
                 if (selected != null) Text("Editing a saved draft")
                 Field(if (selected == null) "New draft (not sent)" else "Edit saved draft (not sent)",
                     prompt, 32768, true) { prompt = it }
-                Button(onClick = {
+                Button(enabled = draftDirty && prompt.isNotBlank(), onClick = {
                     safely {
                         val value = WorkspaceRules.text(prompt, 32768, true)
                         confirm(if (selected == null) "Save local draft?" else "Update saved draft?",

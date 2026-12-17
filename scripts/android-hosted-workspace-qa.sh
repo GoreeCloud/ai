@@ -130,6 +130,8 @@ wait_node(draft_field_contains_seed,"saved draft still copies after clearing",up
 print("PASS: cancel preserves editor text and confirmed clear preserves saved draft")
 tap(wait_node(lambda n:n.get("text")=="Edit saved draft","edit saved draft action",down))
 wait_node(lambda n:n.get("text")=="Editing a saved draft","edit mode banner",up)
+wait_node(lambda n:n.get("text")=="Update draft locally" and n.get("enabled")=="false",
+          "unchanged draft cannot be resaved",down)
 tap(wait_node(draft_field_contains_seed,"saved text prefilled for edit",up))
 call("shell","input","keyevent","KEYCODE_MOVE_END")
 call("shell","input","text","%sedited")
@@ -148,6 +150,10 @@ tap(wait_node(lambda n:n.get("text")=="Clear draft filter","clear draft filter a
 wait_node(lambda n:n.get("text")=="Synthetic Beta draft edited" and
           n.get("class")!="android.widget.EditText","clear reveals saved draft again",down)
 print("PASS: saved draft filter and clear restore the saved row")
+tap(wait_node(lambda n:n.get("text")=="Edit saved draft","reopen saved draft",down))
+tap(wait_node(lambda n:n.get("text")=="All projects","leave unchanged edit",up))
+wait_node(lambda n:n.get("text")=="Your local projects","unchanged edit exits without a discard dialog",up)
+print("PASS: unchanged edit disables update and exits without discarding")
 
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/compose-workspace.png"
