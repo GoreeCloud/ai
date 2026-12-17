@@ -1,7 +1,7 @@
 name: Android development verification
 on:
   push:
-    branches: [main]
+    branches: [main, test/android-visual-review-matrix]
   pull_request:
     branches: [main]
 permissions:

@@ -278,20 +278,34 @@ tap(wait_node(lambda n:n.get("text")=="Confirm","confirm landing save"))
 wait_node(lambda n:n.get("text")=="Landing synthetic draft" and n.get("class")!="android.widget.EditText","saved landing draft in selected project",down)
 print("PASS: conversation home saves a draft in its explicitly selected project")
 tap(wait_node(lambda n:n.get("text")=="Project settings","open visual project settings",up))
-wait_node(lambda n:n.get("content-desc")=="Folder icon" or n.get("content-desc")=="Brain icon","visual glyph grid",down)
-tap(wait_node(lambda n:n.get("content-desc")=="Code icon","select visual code glyph",up))
-wait_node(lambda n:n.get("content-desc")=="Code icon" and (n.get("selected")=="true" or n.get("checked")=="true"),"selected code glyph semantics")
+wait_node(lambda n:tagged(n,"appearance-glyph-folder") and n.get("content-desc")=="Folder icon","visual glyph grid",down)
+def selected_appearance(tag, label, description, swipe=None):
+    try:
+        return wait_node(lambda n:tagged(n,tag) and n.get("content-desc")==label and
+                         (n.get("selected")=="true" or n.get("checked")=="true"),description,swipe)
+    except SystemExit:
+        try:
+            call("shell","uiautomator","dump",remote)
+            Path(os.environ["QA_OUT"],"appearance-selection-failure.xml").write_bytes(call("exec-out","cat",remote))
+            Path(os.environ["QA_OUT"],"appearance-selection-failure.png").write_bytes(call("exec-out","screencap","-p"))
+        except (OSError,subprocess.SubprocessError):
+            pass
+        raise
+tap(wait_node(lambda n:tagged(n,"appearance-glyph-code") and n.get("clickable")=="true",
+              "select visual code glyph",up))
+selected_appearance("appearance-glyph-code","Code icon","selected code glyph semantics")
+wait_node(lambda n:tagged(n,"appearance-glyph-brain") and n.get("checked")=="false" and n.get("selected")=="false","previous glyph deselected")
 Path(os.environ["QA_OUT"],"visual-glyph-picker.png").write_bytes(call("exec-out","screencap","-p"))
-tap(wait_node(lambda n:n.get("content-desc")=="Teal color","select visual teal color",down))
-wait_node(lambda n:n.get("content-desc")=="Teal color" and (n.get("selected")=="true" or n.get("checked")=="true"),"selected color semantics")
+tap(wait_node(lambda n:tagged(n,"appearance-color-teal") and n.get("clickable")=="true","select visual teal color",down))
+selected_appearance("appearance-color-teal","Teal color","selected color semantics")
 Path(os.environ["QA_OUT"],"visual-color-picker.png").write_bytes(call("exec-out","screencap","-p"))
 tap(wait_node(lambda n:tagged(n,"project-settings-save") and n.get("enabled")=="true","persistent settings action"))
 wait_node(lambda n:n.get("text")=="Save this project's settings?","appearance save confirmation")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm appearance save"))
 wait_node(lambda n:n.get("text")=="QA Alpha","return to saved project",up)
 tap(wait_node(lambda n:n.get("text")=="Project settings","reopen visual settings",up))
-wait_node(lambda n:n.get("content-desc")=="Code icon" and (n.get("selected")=="true" or n.get("checked")=="true"),"persisted code glyph",down)
-wait_node(lambda n:n.get("content-desc")=="Teal color" and (n.get("selected")=="true" or n.get("checked")=="true"),"persisted teal color",down)
+selected_appearance("appearance-glyph-code","Code icon","persisted code glyph",down)
+selected_appearance("appearance-color-teal","Teal color","persisted teal color",down)
 print("PASS: graphical appearance selection persists after reopening settings")
 # Visual evidence only: the entire script is admitted solely on a fresh
 # GitHub-hosted emulator. Never run these configuration changes on a phone.
@@ -305,6 +319,8 @@ def capture_review(name, required):
         assert 0<=x1<x2<=width and 0<=y1<y2<=height, (tag, matches[0].get("bounds"))
     image=call("exec-out","screencap","-p")
     assert image[:8]==b"\x89PNG\r\n\x1a\n"
+    import struct
+    assert struct.unpack(">II",image[16:24])==(width,height)
     target=Path(os.environ["QA_OUT"])
     (target/(name+".png")).write_bytes(image)
     (target/(name+".xml")).write_bytes(call("exec-out","cat",remote))
@@ -324,7 +340,9 @@ try:
     for mode,scale in (("light","1.0"),("dark","1.0"),("light-large-text","1.5")):
         night="yes" if mode=="dark" else "no"
         call("shell","cmd","uimode","night",night)
-        (Path(os.environ["QA_OUT"])/(mode+"-night-mode.txt")).write_bytes(call("shell","cmd","uimode","night"))
+        receipt=call("shell","cmd","uimode","night")
+        assert receipt.decode().strip().endswith(night), receipt
+        (Path(os.environ["QA_OUT"])/(mode+"-night-mode.txt")).write_bytes(receipt)
         call("shell","settings","put","system","font_scale",scale)
         assert float(call("shell","settings","get","system","font_scale").decode().strip())==float(scale)
         call("shell","am","force-stop",pkg)
@@ -332,6 +350,8 @@ try:
         assert "Status: ok" in launch, launch
         wait_node(lambda n:tagged(n,"open-projects"),mode+" home navigation",up)
         capture_review(mode+"-home",["open-projects"])
+        if scale=="1.0":
+            assert any(tagged(n,"home-draft-editor") for n in workspace_nodes()), "Composer not in first viewport"
         wait_node(lambda n:tagged(n,"home-draft-editor"),mode+" composer reachable",down)
         capture_review(mode+"-composer",["home-draft-editor"])
         tap(wait_node(lambda n:tagged(n,"open-projects"),mode+" projects navigation",up))
@@ -340,10 +360,10 @@ try:
         tap(wait_node(lambda n:n.get("text")=="Project settings",mode+" settings navigation",up))
         wait_node(lambda n:tagged(n,"project-settings-save"),mode+" settings action reachable")
         capture_review(mode+"-settings",["project-settings-save"])
-        wait_node(lambda n:n.get("content-desc")=="Code icon",mode+" appearance selection reachable",down)
-        capture_review(mode+"-glyphs",[])
-        wait_node(lambda n:n.get("content-desc")=="Teal color",mode+" color selection reachable",down)
-        capture_review(mode+"-colors",[])
+        selected_appearance("appearance-glyph-code","Code icon",mode+" persisted icon reachable",down)
+        capture_review(mode+"-glyphs",["appearance-glyph-code"])
+        selected_appearance("appearance-color-teal","Teal color",mode+" persisted color reachable",down)
+        capture_review(mode+"-colors",["appearance-color-teal"])
         print("PASS: "+mode+" visual capture and control reachability")
 finally:
     if original_font=="null":
@@ -351,7 +371,6 @@ finally:
     else:
         call("shell","settings","put","system","font_scale",original_font)
     call("shell","cmd","uimode","night","no")
-
 
 
 PY_UI
