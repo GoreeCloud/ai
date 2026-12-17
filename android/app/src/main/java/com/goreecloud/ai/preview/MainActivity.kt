@@ -151,6 +151,12 @@ class MainActivity : ComponentActivity() {
     @Composable private fun ProjectScreen(p: WorkspaceStore.Project) {
         var prompt by remember { mutableStateOf("") }
         var editingDraft by remember { mutableStateOf<WorkspaceStore.Draft?>(null) }
+        var draftFilter by remember { mutableStateOf("") }
+        val focus = LocalFocusManager.current
+        val draftQuery = draftFilter.trim()
+        val visibleDrafts = if (draftQuery.isEmpty()) drafts else drafts.filter {
+            it.text.contains(draftQuery, ignoreCase = true)
+        }
         fun resetEditor() { prompt = ""; editingDraft = null }
         fun loadDraft(draft: WorkspaceStore.Draft, edit: Boolean) {
             val load = { prompt = draft.text; editingDraft = if (edit) draft else null }
@@ -196,7 +202,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
             if (drafts.isEmpty()) item { Text("No saved drafts.") }
-            items(drafts, key = { it.id }) { draft ->
+            else item {
+                Column {
+                    Field("Filter saved drafts", draftFilter, 128) { draftFilter = it }
+                    if (draftFilter.isNotEmpty()) {
+                        TextButton(onClick = { draftFilter = ""; focus.clearFocus() }) { Text("Clear draft filter") }
+                    }
+                    if (visibleDrafts.isEmpty()) Text("No matching saved drafts.")
+                }
+            }
+            items(visibleDrafts, key = { it.id }) { draft ->
                 Text(draft.text, style = MaterialTheme.typography.bodyLarge)
                 TextButton(onClick = { loadDraft(draft, false) }) { Text("Copy to draft editor") }
                 TextButton(onClick = { loadDraft(draft, true) }) { Text("Edit saved draft") }

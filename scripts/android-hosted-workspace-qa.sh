@@ -141,6 +141,13 @@ tap(wait_node(lambda n:n.get("text")=="Confirm","confirm update"))
 wait_node(lambda n:n.get("text")=="Synthetic Beta draft edited" and
           n.get("class")!="android.widget.EditText","updated saved row",down)
 print("PASS: saved draft edited in place through the local composer")
+tap(wait_node(lambda n:n.get("text")=="Filter saved drafts","saved draft filter field",up))
+call("shell","input","text","NoSuchDraft")
+wait_node(lambda n:n.get("text")=="No matching saved drafts.","empty saved draft filter results",down)
+tap(wait_node(lambda n:n.get("text")=="Clear draft filter","clear draft filter action",up))
+wait_node(lambda n:n.get("text")=="Synthetic Beta draft edited" and
+          n.get("class")!="android.widget.EditText","clear reveals saved draft again",down)
+print("PASS: saved draft filter and clear restore the saved row")
 
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/compose-workspace.png"
