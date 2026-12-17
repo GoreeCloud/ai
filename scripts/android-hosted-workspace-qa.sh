@@ -261,16 +261,39 @@ tap(wait_node(lambda n:n.get("text")=="Home","return to landing",up))
 wait_node(lambda n:n.get("text")=="New conversation draft","conversation landing",down)
 def tagged(n, tag): return n.get("resource-id","").split("/")[-1]==tag
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"explicit destination selector",down))
-tap(wait_node(lambda n:n.get("text")=="QA Alpha","select separate project"))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "destination project filter",down))
+call("shell","input","text","aLpHa")
+def destination(n, name):
+    return (n.get("resource-id","").split("/")[-1].startswith("home-destination-option-") and
+            n.get("clickable")=="true" and
+            any(child.get("text")==name for child in n.iter("node")))
+alpha=wait_node(lambda n:destination(n,"QA Alpha"),
+                "mixed-case search reveals the matching destination",down)
+assert not any(destination(n,"QA Beta") for n in workspace_nodes())
+tap(alpha)
+print("PASS: home destination search narrows choices before explicit selection")
 tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText","landing composer",down))
 call("shell","input","text","Landing%ssynthetic%sdraft")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker with pending draft",down))
+wait_node(lambda n:tagged(n,"home-close-destination-picker"),"explicit close project picker",down)
+call("shell","input","keyevent","KEYCODE_BACK")
+time.sleep(.5)
+assert not any(tagged(n,"home-close-destination-picker") for n in workspace_nodes())
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker after Android Back",up))
+tap(wait_node(lambda n:tagged(n,"home-close-destination-picker"),"close picker explicitly",down))
+wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
+          "both dismiss paths preserve draft text",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
+          "dismissal preserves explicitly selected destination",down)
+print("PASS: dismissing destination picker preserves the draft and selected project")
 tap(wait_node(lambda n:tagged(n,"home-clear-project"),"clear destination without discarding text",down))
 wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
           "clear project preserves the home draft",up)
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
           "saving disabled until explicit destination chosen",down)
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reselect project after clear",up))
-tap(wait_node(lambda n:n.get("text")=="QA Alpha","select destination for preserved text"))
+tap(wait_node(lambda n:destination(n,"QA Alpha"),"select destination for preserved text",down))
 print("PASS: clearing the home destination preserves text and blocks save until reselected")
 tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save landing draft",down))
 wait_node(lambda n:n.get("text")=="Save local draft?","landing save confirmation")
