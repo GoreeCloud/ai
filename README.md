@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.9. Last edited: 2026-12-17T01:21:34+00:00.
+Internal document revision: rev.10. Last edited: 2026-12-17T01:28:57+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -130,3 +130,5 @@ Desktop composition supports explicit selection of saved project prompt and conv
 The desktop project browser supports reviewed local connection definition management. See [project connections](docs/PROJECTS.md#desktop-project-connection-definitions).
 
 Desktop project browsers render independent project glyphs, colors and descriptions with reviewed editing and reset controls. See [project appearance](docs/PROJECTS.md#desktop-project-appearance).
+
+The project conversation browser has independent system, light and dark display preferences. See [browser theme](docs/PROJECTS.md#independent-desktop-browser-theme).
