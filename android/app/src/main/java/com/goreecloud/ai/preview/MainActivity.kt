@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
         var prompt by remember { mutableStateOf("") }
         var selectedId by remember { mutableStateOf<Long?>(null) }
         var expanded by remember { mutableStateOf(false) }
+        var destinationFilter by remember { mutableStateOf("") }
         val chosen = projects.firstOrNull { it.id == selectedId }
         val focus = LocalFocusManager.current
         val dirty = prompt.isNotEmpty()
@@ -263,25 +264,40 @@ class MainActivity : ComponentActivity() {
                             colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-                        Box {
-                            OutlinedButton(onClick = { if (projects.isEmpty()) leave(dirty) { home(true) } else expanded = true },
-                                modifier = Modifier.fillMaxWidth().testTag("home-draft-project")) {
-                                Glyph("folder"); Spacer(Modifier.width(8.dp))
-                                Text(chosen?.let { "Project: " + it.name } ?: if (projects.isEmpty()) "Create a project" else "Choose a project",
-                                    modifier = Modifier.weight(1f), maxLines = 2)
-                                Glyph("chevron")
+                        OutlinedButton(onClick = {
+                            if (projects.isEmpty()) leave(dirty) { home(true) }
+                            else {
+                                focus.clearFocus()
+                                destinationFilter = ""
+                                expanded = !expanded
                             }
-                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                projects.forEach { item ->
-                                    DropdownMenuItem(text = { Text(item.name) }, leadingIcon = { Glyph(item.glyph) }, onClick = {
-                                        expanded = false
-                                        if (dirty && selectedId != item.id && selectedId != null) {
-                                            confirm("Change draft destination?",
-                                                "Your text will be kept. Saving it will use the newly selected project.") { selectedId = item.id }
-                                        } else selectedId = item.id
-                                    })
+                        }, modifier = Modifier.fillMaxWidth().testTag("home-draft-project")) {
+                            Glyph("folder"); Spacer(Modifier.width(8.dp))
+                            Text(chosen?.let { "Project: " + it.name } ?: if (projects.isEmpty()) "Create a project" else "Choose a project",
+                                modifier = Modifier.weight(1f), maxLines = 2)
+                            Glyph("chevron")
+                        }
+                        if (expanded) {
+                            Field("Filter destination projects", destinationFilter, 128,
+                                modifier = Modifier.testTag("home-destination-filter")) { destinationFilter = it }
+                            val matching = projects.filter { it.name.contains(destinationFilter.trim(), ignoreCase = true) }
+                            if (matching.isEmpty()) Text("No matching destination projects.")
+                            matching.take(8).forEach { item ->
+                                TextButton(onClick = {
+                                    expanded = false
+                                    destinationFilter = ""
+                                    focus.clearFocus()
+                                    if (dirty && selectedId != item.id && selectedId != null) {
+                                        confirm("Change draft destination?",
+                                            "Your text will be kept. Saving it will use the newly selected project.") { selectedId = item.id }
+                                    } else selectedId = item.id
+                                }, modifier = Modifier.fillMaxWidth().testTag("home-destination-option-" + item.id)) {
+                                    Glyph(item.glyph); Spacer(Modifier.width(8.dp))
+                                    Text(item.name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
+                            if (matching.size > 8) Text("Refine your search to see more projects.",
+                                style = MaterialTheme.typography.bodySmall)
                         }
                         if (chosen != null) {
                             TextButton(onClick = { selectedId = null; focus.clearFocus() },

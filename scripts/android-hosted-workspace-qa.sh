@@ -261,7 +261,16 @@ tap(wait_node(lambda n:n.get("text")=="Home","return to landing",up))
 wait_node(lambda n:n.get("text")=="New conversation draft","conversation landing",down)
 def tagged(n, tag): return n.get("resource-id","").split("/")[-1]==tag
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"explicit destination selector",down))
-tap(wait_node(lambda n:n.get("text")=="QA Alpha","select separate project"))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "destination project filter",down))
+call("shell","input","text","aLpHa")
+def destination(n):
+    return n.get("resource-id","").split("/")[-1].startswith("home-destination-option-")
+alpha=wait_node(lambda n:destination(n) and "QA Alpha" in n.get("text",""),
+                "mixed-case search reveals the matching destination",down)
+assert not any(destination(n) and "QA Beta" in n.get("text","") for n in workspace_nodes())
+tap(alpha)
+print("PASS: home destination search narrows choices before explicit selection")
 tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText","landing composer",down))
 call("shell","input","text","Landing%ssynthetic%sdraft")
 tap(wait_node(lambda n:tagged(n,"home-clear-project"),"clear destination without discarding text",down))
@@ -270,7 +279,7 @@ wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" i
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
           "saving disabled until explicit destination chosen",down)
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reselect project after clear",up))
-tap(wait_node(lambda n:n.get("text")=="QA Alpha","select destination for preserved text"))
+tap(wait_node(lambda n:destination(n) and "QA Alpha" in n.get("text",""),"select destination for preserved text",down))
 print("PASS: clearing the home destination preserves text and blocks save until reselected")
 tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save landing draft",down))
 wait_node(lambda n:n.get("text")=="Save local draft?","landing save confirmation")
