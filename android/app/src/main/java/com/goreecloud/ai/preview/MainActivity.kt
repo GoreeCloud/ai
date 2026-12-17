@@ -307,7 +307,10 @@ class MainActivity : ComponentActivity() {
                                     Text("Clear destination filter")
                                 }
                             }
-                            val matching = projects.filter { it.name.contains(destinationFilter.trim(), ignoreCase = true) }
+                            val searchTerms = destinationFilter.split(' ', '\t', '\n', '\r').filter { it.isNotBlank() }
+                            val matching = projects.filter { candidate ->
+                                searchTerms.all { candidate.name.contains(it, ignoreCase = true) }
+                            }
                             if (matching.isEmpty()) Text("No matching destination projects.")
                             matching.take(8).forEach { item ->
                                 TextButton(onClick = {
