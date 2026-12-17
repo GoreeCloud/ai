@@ -11,6 +11,7 @@ from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES, MAX_CON
 from .history import HistoryError, HistoryStore
 from .project_chats import ProjectChats, MAX_TURNS
 from .project_models import ProjectModels
+from .project_drafts import ProjectDrafts
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ class ConversationComposer:
         self.accounts, self.account, self.project = accounts, account, project
         self.chats = ProjectChats(accounts)
         self.models = ProjectModels(accounts)
+        self.drafts = ProjectDrafts(accounts)
 
     def model_preference(self, revision):
         self.chats._revision(revision)
@@ -347,9 +349,71 @@ class ComposerDialog:
         self.refresh_button = ttk.Button(actions,text="Refresh target",command=self.refresh_target)
         self.refresh_button.pack(side="left")
         ttk.Button(actions,text="Close",command=self.cancel).pack(side="left",padx=8)
+        checkpoints = ttk.Frame(root)
+        checkpoints.grid(row=8,column=0,sticky="ew",padx=12,pady=(0,8))
+        self.save_draft_button = ttk.Button(checkpoints,text="Save local draft",command=lambda:self._draft_action("save"))
+        self.save_draft_button.pack(side="left")
+        self.restore_draft_button = ttk.Button(checkpoints,text="Restore saved draft",command=lambda:self._draft_action("restore"))
+        self.restore_draft_button.pack(side="left",padx=8)
+        self.remove_draft_button = ttk.Button(checkpoints,text="Remove saved draft",command=lambda:self._draft_action("remove"))
+        self.remove_draft_button.pack(side="left")
         root.protocol("WM_DELETE_WINDOW",self.cancel)
         root.grab_set()
         self.text.focus_set()
+
+    def _draft_action(self, action):
+        """Checkpoints are explicit; they never alter a request or history."""
+        from tkinter import messagebox
+        if self.busy:
+            return
+        store = self.service.drafts
+        scope = (self.service.account, self.service.project, self.chat)
+        self.busy = True
+        try:
+            saved = store.read(*scope)
+            prompt = self.draft()
+            revisions = (self.project_revision, self.chat_revision)
+            if action == "save":
+                question = ("Replace the existing saved checkpoint? " if saved else
+                            "Save this prompt as a local checkpoint? ")
+                question += ("Draft text is stored as plaintext in the private OS-user database. "
+                             "Use synthetic data only. It is retained until explicitly removed, "
+                             "even after sending. No model request is sent.")
+            elif saved is None:
+                self.status.set("No saved draft for this conversation.")
+                return
+            elif action == "restore":
+                question = ("Replace the current editor text with this saved checkpoint? "
+                            f"Saved at project revision {saved.project_revision}, "
+                            f"conversation revision {saved.chat_revision}. "
+                            "It may have been sent previously or the conversation may have changed. "
+                            "History and streaming will reset; review the target before sending.")
+            else:
+                question = ("Remove this saved checkpoint? Current editor text is unchanged. "
+                            "This is logical removal, not secure erasure.")
+            if not messagebox.askyesno("Confirm draft action",question,parent=self.root):
+                return
+            if self.draft() != prompt or revisions != (self.project_revision,self.chat_revision):
+                raise HistoryError("Draft selection changed; review again")
+            if action == "save":
+                store.save(*scope,*revisions,prompt,
+                           expected_token=saved.token if saved else None,confirmed=True)
+                self.status.set("Local draft saved. It remains until explicitly removed.")
+            elif action == "restore":
+                if store.read(*scope) != saved:
+                    raise HistoryError("Saved draft changed; review again")
+                self.text.delete("1.0","end")
+                self.text.insert("1.0",saved.prompt)
+                self.history_count.set("0")
+                self.streaming.set(False)
+                self.status.set("Draft restored; refresh target and review before sending. No request sent.")
+            else:
+                store.remove(*scope,expected_token=saved.token,confirmed=True)
+                self.status.set("Saved draft removed; current editor unchanged.")
+        except (AccountError,HistoryError) as exc:
+            self.status.set(str(exc))
+        finally:
+            self.busy = False
 
     def draft(self):
         return self.text.get("1.0","end-1c")
@@ -358,7 +422,7 @@ class ComposerDialog:
         from tkinter import messagebox
         if self.busy:
             return
-        if self.draft() and not messagebox.askyesno("Discard draft?","Discard the unsent draft?",parent=self.root):
+        if self.draft() and not messagebox.askyesno("Discard draft?","Discard the editor text? Any explicitly saved checkpoint remains.",parent=self.root):
             return
         self.root.destroy()
         self.on_close(None)

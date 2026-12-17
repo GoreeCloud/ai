@@ -699,3 +699,83 @@ def test_widget_regeneration_review_cancel_and_save(workspace,monkeypatch):
         assert len(received)==1
     finally:
         root.destroy()
+
+
+def test_durable_draft_scope_revisions_and_compare_and_swap(workspace):
+    from goreecloud_ai.project_drafts import ProjectDrafts
+    accounts,chats,project,chat,received = workspace
+    store = ProjectDrafts(accounts)
+    assert store.read("alpha",project,chat) is None
+    with pytest.raises(HistoryError):
+        store.save("alpha",project,chat,1,1,"draft",expected_token=None)
+    one = store.save("alpha",project,chat,1,1,"Café\n😀",expected_token=None,confirmed=True)
+    reopened = ProjectDrafts(AccountStore(accounts.root))
+    assert reopened.read("alpha",project,chat) == one
+    other = chats.create("alpha","Other")
+    other_chat = chats.create_chat("alpha",other,0)
+    assert reopened.read("alpha",other,other_chat) is None
+    accounts.add(Account("beta","Beta","http://127.0.0.1:8080","general"))
+    with pytest.raises(HistoryError):
+        reopened.read("beta",project,chat)
+    with pytest.raises(HistoryError):
+        store.save("alpha",project,chat,1,1,"overwrite",expected_token=None,confirmed=True)
+    two = store.save("alpha",project,chat,1,1,"updated",expected_token=one.token,confirmed=True)
+    with pytest.raises(HistoryError):
+        store.remove("alpha",project,chat,expected_token=one.token,confirmed=True)
+    chats.rename("alpha",project,1,"Renamed")
+    with pytest.raises(HistoryError):
+        store.save("alpha",project,chat,1,1,"stale",expected_token=two.token,confirmed=True)
+    assert store.read("alpha",project,chat) == two
+    store.remove("alpha",project,chat,expected_token=two.token,confirmed=True)
+    assert store.read("alpha",project,chat) is None
+    assert chats.read_chat("alpha",project,chat)[0] == 1
+    assert not received
+
+
+@pytest.mark.parametrize("prompt",[" ", "x"*32769, "bad\x00text", "\ud800"])
+def test_durable_draft_invalid_prompt(workspace,prompt):
+    accounts,_,project,chat,received = workspace
+    store = ConversationComposer(accounts,"alpha",project).drafts
+    with pytest.raises(HistoryError):
+        store.save("alpha",project,chat,1,1,prompt,expected_token=None,confirmed=True)
+    assert store.read("alpha",project,chat) is None and not received
+
+
+def test_widget_durable_draft_explicit_reopen(workspace,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received = workspace
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog = view.composer
+        dialog.text.insert("1.0","Draft 😀")
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:False)
+        dialog.save_draft_button.invoke()
+        assert dialog.service.drafts.read("alpha",project,chat) is None
+        monkeypatch.setattr("tkinter.messagebox.askyesno",lambda *a,**kw:True)
+        dialog.save_draft_button.invoke()
+        dialog.cancel()
+        assert view.composer is None
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog = view.composer
+        assert dialog.draft() == ""
+        dialog.history_count.set("1")
+        dialog.streaming.set(True)
+        dialog.restore_draft_button.invoke()
+        assert dialog.draft() == "Draft 😀"
+        assert dialog.history_count.get() == "0" and not dialog.streaming.get()
+        dialog.remove_draft_button.invoke()
+        assert dialog.draft() == "Draft 😀"
+        assert dialog.service.drafts.read("alpha",project,chat) is None
+        assert chats.read_chat("alpha",project,chat)[0] == 1 and not received
+    finally:
+        root.destroy()

@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.5. Last edited: 2026-12-14T16:00:17+00:00.
+Internal document revision: rev.6. Last edited: 2026-12-17T00:22:43+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -249,3 +249,16 @@ inference succeeds.
 Use project-chat-regenerate --project ID --project-conversation PARENT --revision N --conversation-revision N --turn N --confirm-send with the existing explicit profile and private state directory. Review the selected prompt and model first. Add --resume only to authorize sending earlier saved turns (the existing gateway limits apply: at most eight complete turns and 32 KiB of combined text). No old selected answer, later turns, automatically reattached source documents, instructions, personal memory, or other workspaces are sent. Earlier transcript text may itself contain sensitive source-derived material.
 
 The current configured project model is used; an unconfigured project uses the account default. This complete-response-only operation creates an independent branch containing the preceding complete prefix and a new response to the saved user prompt, with explicit regenerated-from and requested-history provenance. It returns only the new conversation ID. The original is unchanged. Both revisions and capacity are checked before transport and again before the atomic branch-and-turn write. An inference failure or stale revision creates no branch. Text already transmitted to the existing numeric loopback provider cannot be recalled. No external fallback, streaming regeneration, automatic reference replay, authenticated isolation or qualified provider is claimed.
+
+## Explicit desktop draft checkpoints
+
+Save local draft, Restore saved draft and Remove saved draft operate on one
+bounded prompt checkpoint per existing profile/project/conversation. Saving is
+explicit, with a plaintext storage warning; replacing or deleting a checkpoint
+requires confirmation and the exact observed token. Stale target revisions
+refuse saves. Restoring replaces editor text only, resets history and streaming,
+and never sends a request. A checkpoint can predate the current conversation or
+already have been sent: review and refresh before sending. Checkpoints survive
+reopening and successful sends until explicitly removed. They are not exported,
+synced or automatically restored, and removal is logical, not secure erasure.
+Use synthetic data only; this is not authenticated or encrypted storage.
