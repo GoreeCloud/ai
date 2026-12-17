@@ -47,9 +47,10 @@ fi
 "$adb" -s "$serial" shell am force-stop "$pkg"
 "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/launch.txt"
 grep -F 'Status: ok' "$out/launch.txt"
-export QA_ADB="$adb" QA_SERIAL="$serial"
+export QA_ADB="$adb" QA_SERIAL="$serial" QA_OUT="$out"
 python3 - <<'PY_UI'
 import os, re, subprocess, time, xml.etree.ElementTree as ET
+from pathlib import Path
 adb=[os.environ["QA_ADB"],"-s",os.environ["QA_SERIAL"]]
 pkg="com.goreecloud.ai.preview"
 remote="/sdcard/gcai-runtime-qa.xml"
@@ -86,6 +87,14 @@ def wait_node(predicate, description, swipe=None):
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(1)
+    # This disposable fixture contains only synthetic data. Capture the actual
+    # accessibility tree on failure rather than guessing at selector semantics.
+    try:
+        call("shell","uiautomator","dump",remote)
+        Path(os.environ["QA_OUT"],"failed-ui.xml").write_bytes(call("exec-out","cat",remote))
+        Path(os.environ["QA_OUT"],"failed-ui.png").write_bytes(call("exec-out","screencap","-p"))
+    except (subprocess.SubprocessError, OSError):
+        pass
     raise SystemExit("Workspace UI not verified: "+description)
 
 def tap(node):
@@ -130,14 +139,22 @@ wait_node(draft_field_contains_seed,"saved draft still copies after clearing",up
 print("PASS: cancel preserves editor text and confirmed clear preserves saved draft")
 tap(wait_node(lambda n:n.get("text")=="Edit saved draft","edit saved draft action",down))
 wait_node(lambda n:n.get("text")=="Editing a saved draft","edit mode banner",up)
-wait_node(lambda n:n.get("text")=="Update draft locally" and n.get("enabled")=="false",
-          "unchanged draft cannot be resaved",down)
+wait_node(lambda n:n.get("text")=="No unsaved changes",
+          "unchanged edit state",down)
+def draft_save_control(n):
+    return n.get("resource-id","").split("/")[-1]=="draft-save-action"
+disabled=wait_node(lambda n:draft_save_control(n) and n.get("enabled")=="false",
+                   "unchanged draft cannot be resaved",down)
+tap(disabled)
+wait_node(lambda n:draft_save_control(n) and n.get("enabled")=="false",
+          "disabled update remains disabled after tap")
+assert not any(n.get("text")=="Update saved draft?" for n in workspace_nodes()), "Disabled update opened confirmation"
 tap(wait_node(draft_field_contains_seed,"saved text prefilled for edit",up))
 call("shell","input","keyevent","KEYCODE_MOVE_END")
 call("shell","input","text","%sedited")
 wait_node(lambda n:n.get("class")=="android.widget.EditText" and
           "Synthetic Beta draft edited" in n.get("text",""),"updated safety fixture in editor",up)
-tap(wait_node(lambda n:n.get("text")=="Update draft locally","update action",down))
+tap(wait_node(lambda n:draft_save_control(n) and n.get("enabled")=="true","enabled update action",down))
 wait_node(lambda n:n.get("text")=="Update saved draft?","update confirmation")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm update"))
 wait_node(lambda n:n.get("text")=="Synthetic Beta draft edited" and

@@ -14,9 +14,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 
@@ -76,6 +80,7 @@ class MainActivity : ComponentActivity() {
         else safely(action)
     }
 
+    @OptIn(ExperimentalComposeUiApi::class)
     @Composable private fun Workspace() {
         val p = project
         val systemDark = isSystemInDarkTheme()
@@ -83,7 +88,7 @@ class MainActivity : ComponentActivity() {
         val accent = Color(android.graphics.Color.parseColor(p?.color ?: "#2563EB"))
         val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
                     Text("GoreeCloud AI", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
                     Text("Development preview · Offline", style = MaterialTheme.typography.labelLarge)
@@ -181,7 +186,10 @@ class MainActivity : ComponentActivity() {
                 HorizontalDivider()
                 Text("Local conversation drafts", style = MaterialTheme.typography.titleLarge)
                 val selected = editingDraft
-                if (selected != null) Text("Editing a saved draft")
+                if (selected != null) {
+                    Text("Editing a saved draft")
+                    if (!draftDirty) Text("No unsaved changes", style = MaterialTheme.typography.bodySmall)
+                }
                 Field(if (selected == null) "New draft (not sent)" else "Edit saved draft (not sent)",
                     prompt, 32768, true) { prompt = it }
                 Button(enabled = draftDirty && prompt.isNotBlank(), onClick = {
@@ -195,7 +203,7 @@ class MainActivity : ComponentActivity() {
                             drafts = store.drafts(p.id)
                         }
                     }
-                }, modifier = Modifier.padding(top = 8.dp)) { Text(if (selected == null) "Save draft locally" else "Update draft locally") }
+                }, modifier = Modifier.padding(top = 8.dp).testTag("draft-save-action")) { Text(if (selected == null) "Save draft locally" else "Update draft locally") }
                 if (prompt.isNotEmpty() || selected != null) {
                     TextButton(onClick = {
                         confirm("Clear the draft editor?", "Saved drafts will stay unchanged.") { resetEditor() }

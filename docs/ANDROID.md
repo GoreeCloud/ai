@@ -1,11 +1,11 @@
 # Native Android development preview
 
-Internal document revision: rev.4. Last edited: 2026-12-17.
+Internal document revision: rev.5. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.2-dev (code 3), min API 26, target API 36, compile SDK 37.1.
+production package. Version 0.1.3-dev (code 4), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 
@@ -95,3 +95,7 @@ or downgrade to make a test pass.
 Record each check as passed, failed, or not run, with its exact APK digest.
 The hosted emulator test does not establish physical accessibility,
 compatible upgrade behavior, or byte identity with a separately built APK.
+
+## Build 4 development candidate
+
+The next distinct founder-test artifact uses version code 4 and 0.1.3-dev. Do not overwrite the delivered build 3 or infer signer compatibility from version metadata. The unchanged-draft editor explicitly displays its clean state; the hosted test targets the save/update control itself through a stable Compose accessibility resource ID, checks disabled and enabled states, and verifies a disabled tap does not open confirmation. Failure captures are restricted to the disposable synthetic emulator. This is a candidate change, not a runtime pass or a delivered artifact.
