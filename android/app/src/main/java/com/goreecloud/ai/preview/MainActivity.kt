@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -116,16 +118,24 @@ class MainActivity : ComponentActivity() {
             val bars = if (dark) SystemBarStyle.dark(transparent)
                 else SystemBarStyle.light(transparent, transparent)
             enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
         }
         GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion) {
             Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+                    val enlarged = LocalDensity.current.fontScale > 1.2f
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         GlyphTile("spark", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 36)
-                        Text("GoreeCloud AI", style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f), maxLines = 2)
-                        Surface(shape = RoundedCornerShape(12.dp),
+                        Column(Modifier.weight(1f)) {
+                            Text("GoreeCloud AI", style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                            if (enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!enlarged) Surface(shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                             Text("Offline preview", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelSmall)
@@ -429,7 +439,8 @@ class MainActivity : ComponentActivity() {
                 Text(glyph.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall) }
         }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        WorkspaceRules.GLYPHS.toList().chunked(4).forEach { row ->
+        val columns = if (LocalDensity.current.fontScale > 1.2f) 2 else 4
+        WorkspaceRules.GLYPHS.toList().chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { option ->
                     val isSelected = option == glyph
@@ -461,7 +472,8 @@ class MainActivity : ComponentActivity() {
         val palette = listOf("Slate" to "#64748B", "Blue" to "#2563EB", "Teal" to "#0D9488",
             "Green" to "#15803D", "Violet" to "#7C3AED", "Rose" to "#BE185D", "Amber" to "#B45309", "Sky" to "#0369A1")
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        palette.chunked(4).forEach { row ->
+        val columns = if (LocalDensity.current.fontScale > 1.2f) 2 else 4
+        palette.chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { (label, hex) ->
                     val isSelected = color.equals(hex, ignoreCase = true)
@@ -506,7 +518,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(onBack = cancel)
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = cancel) { Glyph("back"); Text("Back to project") }
+                IconButton(onClick = cancel, modifier = Modifier.semantics { contentDescription = "Back to project" }) { Glyph("back") }
                 Text("Project settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),

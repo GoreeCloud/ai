@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.9. Last edited: 2026-12-17.
+Internal document revision: rev.10. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -115,6 +115,10 @@ Founder rejected build 5 visual quality. Build 6 changes hierarchy, compact head
 ## Build 6 runtime corrections
 
 The hosted 320x640 screenshots and accessibility trees revealed a split icon label/checkable state and poor system bar contrast in a dark project. The composer was below the first viewport. The corrected implementation uses a single labeled, selectable radio node per appearance option, moves the composer before recent projects, removes the repeated decorative glyph, and synchronizes system bar appearance with the current project/system theme. The test requires the same accessible node to expose its label and selected state, and verifies the old selection clears. This is a source correction pending rendered verification. No data migration, new permission, package or version change.
+
+## Adaptive appearance review correction
+
+Both hosted runtime and 15-state review matrix passed on corrected source 9123b15/7752205. Actual renders still showed mid-word app title wrapping at 1.5x font, narrow glyph labels and poor light-mode navigation-button contrast. The adaptive correction stacks offline status below the brand at enlarged font sizes, uses two-column appearance grids above 1.2x font scale, gives settings title full remaining width via labeled icon navigation, and explicitly sets Android window-insets icon appearance. These changes require another actual render and runtime review. No new version or data change.
 
 ## Rendered visual review matrix
 
