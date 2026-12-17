@@ -111,6 +111,24 @@ wait_node(lambda n:n.get("class")=="android.widget.EditText" and
           "Synthetic Beta draft" in n.get("text",""),"saved draft copied into editor",up)
 print("PASS: saved draft copied into editable composer")
 
+def draft_field_contains_seed(n):
+    return n.get("class")=="android.widget.EditText" and "Synthetic Beta draft" in n.get("text","")
+
+def open_clear_editor_dialog():
+    tap(wait_node(lambda n:n.get("text")=="Clear draft editor","clear editor action",down))
+    wait_node(lambda n:n.get("text")=="Clear the draft editor?","clear editor confirmation")
+
+open_clear_editor_dialog()
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel clear"))
+wait_node(draft_field_contains_seed,"cancel preserves editor text",up)
+open_clear_editor_dialog()
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm clear"))
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and
+          not draft_field_contains_seed(n),"confirmed clear empties editor",up)
+tap(wait_node(lambda n:n.get("text")=="Copy to draft editor","saved draft survives clear",down))
+wait_node(draft_field_contains_seed,"saved draft still copies after clearing",up)
+print("PASS: cancel preserves editor text and confirmed clear preserves saved draft")
+
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/compose-workspace.png"
 printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"

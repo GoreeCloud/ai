@@ -175,6 +175,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }, modifier = Modifier.padding(top = 8.dp)) { Text("Save draft locally") }
+                if (prompt.isNotEmpty()) {
+                    TextButton(onClick = {
+                        confirm("Clear the draft editor?", "Saved drafts will stay unchanged.") { prompt = "" }
+                    }) { Text("Clear draft editor") }
+                }
             }
             if (drafts.isEmpty()) item { Text("No saved drafts.") }
             items(drafts, key = { it.id }) { draft ->
