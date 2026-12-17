@@ -447,3 +447,96 @@ def test_widget_project_connection_definition_management(data,monkeypatch):
         assert chats.read_chat("alpha",project,first)[0]==2
     finally:
         root.destroy()
+
+
+def test_project_appearance_review_scope_and_reset(data):
+    from goreecloud_ai.projects import DEFAULT_PROJECT_GLYPH, DEFAULT_PROJECT_COLOR
+    accounts,chats,project,first,_ = data
+    other = chats.create("alpha","Other")
+    session = ConversationSession(accounts,"alpha",project)
+    defaults = session.project_appearance()
+    assert defaults == {"revision":2,"description":"","glyph":DEFAULT_PROJECT_GLYPH,"color":DEFAULT_PROJECT_COLOR}
+    with pytest.raises(HistoryError):
+        session.change_appearance(defaults,("Research notes","book","#aabbcc"))
+    with pytest.raises(HistoryError):
+        session.change_appearance(defaults,("Research notes","unknown","#aabbcc"),confirmed=True)
+    assert session.change_appearance(defaults,("Research notes","book","#aabbcc"),confirmed=True)
+    assert session.snapshot is None
+    session.refresh()
+    saved = session.project_appearance()
+    assert saved == {"revision":3,"description":"Research notes","glyph":"book","color":"#AABBCC"}
+    assert chats.appearance("alpha",other)["color"]==DEFAULT_PROJECT_COLOR
+    with pytest.raises(HistoryError,match="changed"):
+        session.change_appearance(defaults,("","folder","#64748B"),confirmed=True)
+    assert session.change_appearance(saved,("Research notes","book","#aabbcc"),confirmed=True) is False
+    assert session.project_appearance()==saved
+    assert session.change_appearance(saved,("",DEFAULT_PROJECT_GLYPH,DEFAULT_PROJECT_COLOR),confirmed=True)
+    session.refresh()
+    assert session.project_appearance()==dict(defaults,revision=4)
+    assert chats.read_chat("alpha",project,first)[0]==2
+
+
+def test_project_appearance_stale_review(data):
+    accounts,chats,project,_,_ = data
+    session = ConversationSession(accounts,"alpha",project)
+    reviewed = session.project_appearance()
+    chats.rename("alpha",project,2,"Changed")
+    with pytest.raises(HistoryError,match="changed"):
+        session.change_appearance(reviewed,("Notes","heart","#FFFFFF"),confirmed=True)
+    assert chats.appearance("alpha",project)["description"]==""
+
+
+def test_widget_project_appearance_preview_save_and_reset(data,monkeypatch):
+    from tkinter import messagebox
+    from goreecloud_ai.project_appearance import draw_badge, PATHS
+    from goreecloud_ai.projects import PROJECT_GLYPHS
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,first,_ = data
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        assert set(PATHS)==set(PROJECT_GLYPHS)
+        for glyph in PROJECT_GLYPHS:
+            for color,ink in (("#000000","#FFFFFF"),("#FFFFFF","#000000")):
+                draw_badge(view.project_badge,glyph,color)
+                assert view.project_badge.itemcget("swatch","fill")==color
+                assert view.project_badge.find_withtag("glyph")
+                assert all(view.project_badge.itemcget(i,"fill")==ink for i in view.project_badge.find_withtag("glyph"))
+        view.appearance_button.invoke()
+        dialog = view.appearance_dialog
+        dialog.description.set("Notes")
+        dialog.glyph.set("book")
+        dialog.color.set("#aabbcc")
+        dialog.preview()
+        assert dialog.preview_text.get()=="book · #AABBCC"
+        assert dialog.badge.itemcget("swatch","fill")=="#AABBCC"
+        assert view.session.project_appearance()["revision"]==2
+        monkeypatch.setattr(messagebox,"askyesno",lambda *a,**k:False)
+        dialog.save_button.invoke()
+        assert view.session.project_appearance()["revision"]==2
+        def drift(*a,**k):
+            dialog.glyph.set("heart")
+            return True
+        monkeypatch.setattr(messagebox,"askyesno",drift)
+        dialog.save_button.invoke()
+        assert "changed" in dialog.status.get().lower()
+        assert view.session.project_appearance()["revision"]==2
+        monkeypatch.setattr(messagebox,"askyesno",lambda *a,**k:True)
+        dialog.save_button.invoke()
+        assert view.appearance_dialog is None and not view.busy
+        assert view.appearance_label.get()=="heart · #AABBCC · Notes"
+        assert view.project_badge.itemcget("swatch","fill")=="#AABBCC"
+        view.appearance_button.invoke()
+        dialog = view.appearance_dialog
+        dialog.reset_button.invoke()
+        assert view.session.project_appearance()["glyph"]=="heart"
+        dialog.save_button.invoke()
+        assert view.appearance_label.get()=="folder · #64748B"
+        assert view.session.snapshot["revision"]==4
+        assert chats.read_chat("alpha",project,first)[0]==2
+    finally:
+        root.destroy()

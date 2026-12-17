@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.8. Last edited: 2026-12-17T01:11:55+00:00.
+Internal document revision: rev.9. Last edited: 2026-12-17T01:21:34+00:00.
 
 ## Unreleased
+- Preview and save independent desktop project appearance with vector glyphs and RGB colors.
 - Manage project-local non-executable connection definitions in the desktop browser.
 - Select saved project prompt and conversation copies in reviewed desktop requests.
 - Select saved project sources explicitly for reviewed desktop requests.
