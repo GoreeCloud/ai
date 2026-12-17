@@ -97,6 +97,14 @@ size=call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height=map(int,re.search(r"(\d+)x(\d+)$",size).groups())
 down=(str(width//2),str(height*3//4),str(width//2),str(height*2//5),"350")
 up=(down[0],down[3],down[2],down[1],down[4])
+
+tap(wait_node(lambda n:n.get("class")=="android.widget.EditText",
+              "project filter field"))
+call("shell","input","text","NoSuchProject")
+wait_node(lambda n:n.get("text")=="No matching projects.","filtered empty result",down)
+tap(wait_node(lambda n:n.get("text")=="Clear filter","clear filter control",up))
+wait_node(lambda n:n.get("text","").startswith("QA Alpha"),"clear restores first project",down)
+print("PASS: project name filter and clear restore project list")
 tap(wait_node(lambda n:n.get("text","").startswith("QA Beta"),"open fixture project"))
 tap(wait_node(lambda n:n.get("text")=="Copy to draft editor","copy action",down))
 wait_node(lambda n:n.get("class")=="android.widget.EditText" and

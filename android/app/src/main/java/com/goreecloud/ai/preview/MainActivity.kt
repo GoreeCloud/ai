@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 
@@ -115,19 +116,32 @@ class MainActivity : ComponentActivity() {
     }
     @Composable private fun HomeScreen() {
         var name by remember { mutableStateOf("") }
+        var search by remember { mutableStateOf("") }
+        val focus = LocalFocusManager.current
+        val query = search.trim()
+        val visible = if (query.isEmpty()) projects else projects.filter {
+            it.name.contains(query, ignoreCase = true)
+        }
         BackHandler(enabled = name.isNotEmpty()) { leave(true) { finish() } }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 16.dp)) {
             item {
                 Text("Your local projects", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
+                if (projects.isNotEmpty()) {
+                    Field("Filter projects by name", search, 128) { search = it }
+                    if (search.isNotEmpty()) {
+                        TextButton(onClick = { search = ""; focus.clearFocus() }) { Text("Clear filter") }
+                    }
+                }
                 Field("New project name", name, 128) { name = it }
                 Button(onClick = { safely { open(store.create(name)) } }, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Create project")
                 }
             }
             if (projects.isEmpty()) item { Text("No projects yet. Create one to begin.") }
-            items(projects, key = { it.id }) { p ->
+            if (projects.isNotEmpty() && visible.isEmpty()) item { Text("No matching projects.") }
+            items(visible, key = { it.id }) { p ->
                 OutlinedButton(onClick = { leave(name.isNotEmpty()) { open(p.id) } }, modifier = Modifier.fillMaxWidth()) {
                     Text(p.name + " · " + p.glyph)
                 }
