@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.11. Last edited: 2026-12-17T01:35:39+00:00.
+Internal document revision: rev.12. Last edited: 2026-12-17T06:18:10+00:00.
 
 ## Unreleased
+- Introduce native Android offline workspace preview with independent project settings, local saved drafts and Android build validation.
 - Preserve project theme continuity across composer and project-owned dialogs.
 - Add independently persisted, scoped desktop project browser themes.
 - Preview and save independent desktop project appearance with vector glyphs and RGB colors.

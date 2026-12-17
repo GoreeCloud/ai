@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.11. Last edited: 2026-12-17T01:35:39+00:00.
+Internal document revision: rev.12. Last edited: 2026-12-17T06:18:10+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -134,3 +134,5 @@ Desktop project browsers render independent project glyphs, colors and descripti
 The project conversation browser has independent system, light and dark display preferences. See [browser theme](docs/PROJECTS.md#independent-desktop-browser-theme).
 
 Project browser themes extend to its composer and application-owned dialogs.
+
+Android is the first client build target, followed by web and Linux. The [native Android offline development preview](docs/ANDROID.md) is a separate application with local project settings and saved drafts, no inference or provider connectivity.

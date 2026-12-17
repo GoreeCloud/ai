@@ -1,0 +1,5 @@
+GoreeCloud AI
+Copyright 2026 GoreeCloud
+
+Original GoreeCloud code is licensed Apache-2.0.
+Selected pgvector-python files are licensed MIT by Andrew Kane; see engines/pgvector_python/LICENSE.txt and IMPORTS.md.
