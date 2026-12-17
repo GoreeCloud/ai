@@ -263,24 +263,23 @@ def tagged(n, tag): return n.get("resource-id","").split("/")[-1]==tag
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"explicit destination selector",down))
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "destination project filter",down))
-# A nonexistent destination must not offer a selectable fallback.
 call("shell","input","text","NoSuchDestination")
 wait_node(lambda n:n.get("text")=="No matching destination projects.",
-          "destination search empty state",down)
+          "unmatched destination",down)
 assert not any(n.get("resource-id","").split("/")[-1].startswith("home-destination-option-")
-               for n in workspace_nodes()), "An unmatched search offered a destination"
-tap(wait_node(lambda n:tagged(n,"home-close-destination-picker"),
-              "close unmatched destination search",up))
-tap(wait_node(lambda n:tagged(n,"home-draft-project"),
-              "reopen after unmatched destination search",up))
-tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
-              "destination search after reopening",down))
-call("shell","input","text","aLpHa")
-print("PASS: unmatched destination search is empty and reopening resets its filter")
+               for n in workspace_nodes()), "Unexpected selectable destination"
+tap(wait_node(lambda n:tagged(n,"home-clear-destination-filter"),
+              "clear unmatched destination filter",up))
 def destination(n, name):
     return (n.get("resource-id","").split("/")[-1].startswith("home-destination-option-") and
             n.get("clickable")=="true" and
             any(child.get("text")==name for child in n.iter("node")))
+wait_node(lambda n:destination(n,"QA Alpha"),"clear restores first destination",down)
+wait_node(lambda n:destination(n,"QA Beta"),"clear restores second destination",down)
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "filter remains reachable after clear",up))
+call("shell","input","text","aLpHa")
+print("PASS: clear destination filter restores both options without selecting one")
 alpha=wait_node(lambda n:destination(n,"QA Alpha"),
                 "mixed-case search reveals the matching destination",down)
 assert not any(destination(n,"QA Beta") for n in workspace_nodes())
@@ -290,6 +289,11 @@ tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="androi
 call("shell","input","text","Landing%ssynthetic%sdraft")
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker with pending draft",down))
 wait_node(lambda n:tagged(n,"home-close-destination-picker"),"explicit close project picker",down)
+picker_nodes=workspace_nodes()
+assert any(tagged(n,"home-destination-filter") for n in picker_nodes)
+assert any(n.get("text")=="Your draft text is kept while you choose." for n in picker_nodes)
+assert not any(tagged(n,"home-draft-editor") or tagged(n,"home-save-draft") for n in picker_nodes)
+Path(os.environ["QA_OUT"],"focused-destination-picker.png").write_bytes(call("exec-out","screencap","-p"))
 call("shell","input","keyevent","KEYCODE_BACK")
 time.sleep(.5)
 assert not any(tagged(n,"home-close-destination-picker") for n in workspace_nodes())
@@ -394,10 +398,14 @@ try:
         # changing the selected destination. Use synthetic project names only.
         tap(wait_node(lambda n:tagged(n,"home-draft-project"),
                       mode+" expand destination picker",down))
-        wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
-                  mode+" destination filter reachable",down)
+        picker_filter=wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+                                mode+" destination filter in view without scrolling")
+        first_choice=wait_node(lambda n:destination(n,"QA Alpha"),mode+" first destination in view without scrolling")
+        # This 320x640 three-button fixture reserves the final 32 px for the OS bar.
+        if (width,height)==(320,640):
+            for node in (picker_filter,first_choice):
+                assert int(re.findall(r"\d+",node.get("bounds",""))[-1])<=height-32, node.attrib
         capture_review(mode+"-destination-picker",["home-destination-filter"])
-        wait_node(lambda n:destination(n,"QA Alpha"),mode+" destination option reachable",down)
         tap(wait_node(lambda n:tagged(n,"home-close-destination-picker"),
                       mode+" close destination picker",up))
         wait_node(lambda n:tagged(n,"home-draft-project"),mode+" destination selector restored",up)
@@ -419,7 +427,6 @@ finally:
     else:
         call("shell","settings","put","system","font_scale",original_font)
     call("shell","cmd","uimode","night","no")
-
 
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/compose-workspace.png"
