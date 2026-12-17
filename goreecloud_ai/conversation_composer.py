@@ -434,6 +434,8 @@ class ComposerDialog:
         self.remove_draft_button = ttk.Button(checkpoints,text="Remove saved draft",command=lambda:self._draft_action("remove"))
         self.remove_draft_button.pack(side="left")
         root.protocol("WM_DELETE_WINDOW",self.cancel)
+        from .project_theme import apply_child_theme
+        apply_child_theme(parent,root)
         root.grab_set()
         self.text.focus_set()
 
@@ -524,6 +526,8 @@ class ComposerDialog:
             ttk.Button(buttons,text=f"Use selected {kind}",command=accept).pack(side="left")
             ttk.Button(buttons,text="Cancel",command=review.destroy).pack(side="left",padx=8)
             review.protocol("WM_DELETE_WINDOW",review.destroy)
+            from .project_theme import apply_child_theme
+            apply_child_theme(self.root,review)
             review.grab_set()
             listing.focus_set()
             self.root.wait_window(review)
@@ -752,6 +756,8 @@ class ComposerDialog:
         ttk.Button(buttons,text="Send reviewed request",command=lambda:finish(True)).pack(side="left")
         ttk.Button(buttons,text="Cancel",command=lambda:finish(False)).pack(side="left",padx=8)
         review.protocol("WM_DELETE_WINDOW",lambda:finish(False))
+        from .project_theme import apply_child_theme
+        apply_child_theme(self.root,review)
         review.grab_set()
         preview.focus_set()
         self.root.wait_window(review)

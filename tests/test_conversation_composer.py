@@ -1125,3 +1125,50 @@ def test_widget_item_picker_cancel_and_reset(workspace,monkeypatch):
         assert dialog.item_ids == () and dialog.draft()=="Question"
     finally:
         root.destroy()
+
+
+def test_themed_composer_and_nested_review(workspace):
+    from goreecloud_ai.project_theme import PALETTES
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received = workspace
+        session = ConversationSession(accounts,"alpha",project)
+        session.change_theme(session.project_theme(),"dark",confirmed=True)
+        session.refresh()
+        view = ConversationBrowser(root,session)
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog = view.composer
+        assert dialog.root.gc_project_theme=="dark"
+        assert dialog.text.cget("background")==PALETTES["dark"][1]
+        assert dialog.preview.cget("foreground")==PALETTES["dark"][2]
+        observations = []
+        def cancel_picker():
+            picker = next(w for w in dialog.root.winfo_children() if isinstance(w,tk.Toplevel))
+            try:
+                listing = next(c for w in picker.winfo_children() for c in w.winfo_children() if isinstance(c,tk.Listbox))
+                observations.append((picker.gc_project_theme,listing.cget("background")))
+            finally:
+                picker.destroy()
+        dialog.root.after(20,cancel_picker)
+        dialog.source_button.invoke()
+        assert observations==[("dark",PALETTES["dark"][1])]
+        plan = dialog.service.prepare(chat,2,1,"Question")
+        def cancel_review():
+            review = next(w for w in dialog.root.winfo_children() if isinstance(w,tk.Toplevel))
+            try:
+                observations.append((review.gc_project_theme,review.cget("background")))
+            finally:
+                review.destroy()
+        dialog.root.after(20,cancel_review)
+        assert dialog._confirm_context(plan,"Review")==False
+        assert observations[-1]==("dark",PALETTES["dark"][0])
+        assert not received
+    finally:
+        root.destroy()

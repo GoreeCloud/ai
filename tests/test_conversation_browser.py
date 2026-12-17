@@ -627,3 +627,54 @@ def test_widget_browser_theme_scoped_preview_save_reset(data,monkeypatch):
         assert view.user.cget("background")==original_bg
     finally:
         root.destroy()
+
+
+def test_project_child_theme_continuity(data):
+    from tkinter import ttk
+    from goreecloud_ai.project_theme import PALETTES
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,first,_ = data
+        session = ConversationSession(accounts,"alpha",project)
+        session.change_theme(session.project_theme(),"dark",confirmed=True)
+        session.refresh()
+        view = ConversationBrowser(root,session)
+        native = ttk.Style(root).theme_use()
+        view.appearance_button.invoke()
+        dialog = view.appearance_dialog
+        assert dialog.root.gc_project_theme=="dark"
+        assert dialog.root.cget("background")==PALETTES["dark"][0]
+        dialog.close()
+        view.connections_button.invoke()
+        dialog = view.connection_dialog
+        assert dialog.root.gc_project_theme=="dark"
+        assert str(dialog.rows.cget("style")).startswith("GCProjectDark.")
+        dialog.close()
+        view.theme_button.invoke()
+        dialog = view.theme_dialog
+        assert dialog.root.gc_project_theme=="dark"
+        dialog.choice.set("light")
+        dialog.preview()
+        assert dialog.sample.cget("background")==PALETTES["light"][0]
+        assert view.root.gc_project_theme=="dark"
+        dialog.close()
+        view.chats.selection_set(first)
+        root.update()
+        view.select_chat()
+        turn = view.turns.get_children()[0]
+        view.turns.selection_set(turn)
+        view.review()
+        view.provenance_button.invoke()
+        dialog,body = view.provenance_dialog
+        assert dialog.gc_project_theme=="dark"
+        assert body.cget("background")==PALETTES["dark"][1]
+        next(w for w in dialog.winfo_children() if w.winfo_class()=="TButton").invoke()
+        assert not view.busy
+        assert ttk.Style(root).theme_use()==native
+    finally:
+        root.destroy()

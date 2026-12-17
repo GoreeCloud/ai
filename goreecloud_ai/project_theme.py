@@ -1,4 +1,4 @@
-"""Independent desktop browser theme; no global Tk theme changes."""
+"""Independent project window themes; no global Tk theme changes."""
 from .projects import ProjectStore
 from .history import HistoryError
 
@@ -94,10 +94,24 @@ class BrowserTheme:
                     self.style.configure(name+".Heading",background=bg,foreground=fg)
                 widget.configure(style=name)
             else:
-                values={"background":surface if widget.winfo_class()=="Text" else bg,
+                values={"background":surface if widget.winfo_class() in ("Text","Listbox","Entry") else bg,
                         "foreground":fg,"insertbackground":fg,"selectbackground":selection,
                         "selectforeground":selected_text}
                 widget.configure(**{key:values[key] for key in original})
+        self.root.gc_project_theme = theme
+
+
+def apply_child_theme(parent,child):
+    """Explicitly inherit one reviewed parent window's effective display mode."""
+    import tkinter as tk
+    theme = getattr(parent,"gc_project_theme","system")
+    styles = BrowserTheme(child)
+    try:
+        styles.apply(theme)
+    except tk.TclError:
+        # A platform-specific styling failure must not disable consent or editing.
+        styles.apply("system")
+    return styles
 
 
 class ThemeDialog:
@@ -109,7 +123,7 @@ class ThemeDialog:
         self.root = root = tk.Toplevel(parent)
         root.title("Project browser theme")
         root.transient(parent)
-        ttk.Label(root,text="Desktop browser only · Offline HTML exports and global settings are unchanged.").pack(padx=12,pady=8)
+        ttk.Label(root,text="Project windows only · Offline HTML exports and global settings are unchanged.").pack(padx=12,pady=8)
         self.choice = tk.StringVar(value=reviewed[1])
         self.selector = ttk.Combobox(root,textvariable=self.choice,values=THEMES,state="readonly")
         self.selector.pack(fill="x",padx=12)
@@ -128,6 +142,7 @@ class ThemeDialog:
         ttk.Button(buttons,text="Cancel",command=self.close).pack(side="left",padx=4)
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.selector.bind("<<ComboboxSelected>>",lambda event:self.preview())
+        apply_child_theme(parent,root)
         self.preview()
         root.grab_set()
 
