@@ -256,7 +256,7 @@ class MainActivity : ComponentActivity() {
                     TextButton(onClick = { leave(dirty) { home(true) } },
                         modifier = Modifier.testTag("open-projects")) { Glyph("folder"); Spacer(Modifier.width(6.dp)); Text("Projects") }
                 }
-                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                if (!expanded) Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("What would you like to work on?", style = MaterialTheme.typography.titleLarge,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -266,30 +266,34 @@ class MainActivity : ComponentActivity() {
                 Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("New conversation draft", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
-                        TextField(value = prompt, onValueChange = { if (it.length <= 32768) prompt = it },
-                            placeholder = { Text("Write a draft…") }, minLines = 2, maxLines = 5,
-                            modifier = Modifier.fillMaxWidth().testTag("home-draft-editor"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-                        OutlinedButton(onClick = {
-                            if (projects.isEmpty()) leave(dirty) { home(true) }
-                            else if (expanded) closeDestinationPicker()
-                            else {
-                                focus.clearFocus()
-                                keyboard?.hide()
-                                destinationFilter = ""
-                                expanded = true
+                        if (!expanded) {
+                            Text("New conversation draft", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                            TextField(value = prompt, onValueChange = { if (it.length <= 32768) prompt = it },
+                                placeholder = { Text("Write a draft…") }, minLines = 2, maxLines = 5,
+                                modifier = Modifier.fillMaxWidth().testTag("home-draft-editor"),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                            OutlinedButton(onClick = {
+                                if (projects.isEmpty()) leave(dirty) { home(true) }
+                                else {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    destinationFilter = ""
+                                    expanded = true
+                                }
+                            }, modifier = Modifier.fillMaxWidth().testTag("home-draft-project")) {
+                                Glyph("folder"); Spacer(Modifier.width(8.dp))
+                                Text(chosen?.let { "Project: " + it.name } ?: if (projects.isEmpty()) "Create a project" else "Choose a project",
+                                    modifier = Modifier.weight(1f), maxLines = 2)
+                                Glyph("chevron")
                             }
-                        }, modifier = Modifier.fillMaxWidth().testTag("home-draft-project")) {
-                            Glyph("folder"); Spacer(Modifier.width(8.dp))
-                            Text(chosen?.let { "Project: " + it.name } ?: if (projects.isEmpty()) "Create a project" else "Choose a project",
-                                modifier = Modifier.weight(1f), maxLines = 2)
-                            Glyph("chevron")
                         }
                         if (expanded) {
+                            Text("Choose a project", style = MaterialTheme.typography.titleMedium)
+                            if (dirty) Text("Your draft text is kept while you choose.",
+                                style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = closeDestinationPicker,
                                 modifier = Modifier.testTag("home-close-destination-picker")) { Text("Close project picker") }
                             Field("Filter destination projects", destinationFilter, 128,
@@ -320,23 +324,25 @@ class MainActivity : ComponentActivity() {
                             if (matching.size > 8) Text("Refine your search to see more projects.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (chosen != null) {
-                            TextButton(onClick = { selectedId = null; focus.clearFocus() },
-                                modifier = Modifier.testTag("home-clear-project")) { Text("Clear project selection") }
-                        }
-                        Button(enabled = chosen != null && prompt.isNotBlank(), onClick = {
-                            safely {
-                                val target = chosen ?: return@safely
-                                val value = WorkspaceRules.text(prompt, 32768, true)
-                                confirm("Save local draft?", "This draft stays in " + target.name + ". No request is sent.") {
-                                    store.saveDraft(target.id, value); prompt = ""; open(target.id)
-                                }
+                        if (!expanded) {
+                            if (chosen != null) {
+                                TextButton(onClick = { selectedId = null; focus.clearFocus() },
+                                    modifier = Modifier.testTag("home-clear-project")) { Text("Clear project selection") }
                             }
-                        }, modifier = Modifier.fillMaxWidth().testTag("home-save-draft")) {
-                            Glyph("save"); Spacer(Modifier.width(8.dp)); Text("Save draft locally")
+                            Button(enabled = chosen != null && prompt.isNotBlank(), onClick = {
+                                safely {
+                                    val target = chosen ?: return@safely
+                                    val value = WorkspaceRules.text(prompt, 32768, true)
+                                    confirm("Save local draft?", "This draft stays in " + target.name + ". No request is sent.") {
+                                        store.saveDraft(target.id, value); prompt = ""; open(target.id)
+                                    }
+                                }
+                            }, modifier = Modifier.fillMaxWidth().testTag("home-save-draft")) {
+                                Glyph("save"); Spacer(Modifier.width(8.dp)); Text("Save draft locally")
+                            }
+                            Text("Local drafts only. AI responses are not connected.", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
                         }
-                        Text("Local drafts only. AI responses are not connected.", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
