@@ -293,6 +293,8 @@ picker_nodes=workspace_nodes()
 assert any(tagged(n,"home-destination-filter") for n in picker_nodes)
 assert any(n.get("text")=="Your draft text is kept while you choose." for n in picker_nodes)
 assert not any(tagged(n,"home-draft-editor") or tagged(n,"home-save-draft") for n in picker_nodes)
+assert not any(n.get("text")=="Recent projects" for n in picker_nodes), "Duplicate navigation inside project picker"
+assert sum(n.get("text")=="QA Alpha" for n in picker_nodes)==1, "Expected one visible QA Alpha option"
 Path(os.environ["QA_OUT"],"focused-destination-picker.png").write_bytes(call("exec-out","screencap","-p"))
 call("shell","input","keyevent","KEYCODE_BACK")
 time.sleep(.5)

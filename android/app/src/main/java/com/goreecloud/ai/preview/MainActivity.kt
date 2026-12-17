@@ -347,7 +347,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            item {
+            if (!expanded) item {
                 Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Recent projects", style = MaterialTheme.typography.titleMedium)
                     if (projects.isEmpty()) {
