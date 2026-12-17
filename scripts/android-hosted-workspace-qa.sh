@@ -293,6 +293,65 @@ tap(wait_node(lambda n:n.get("text")=="Project settings","reopen visual settings
 wait_node(lambda n:n.get("content-desc")=="Code icon" and (n.get("selected")=="true" or n.get("checked")=="true"),"persisted code glyph",down)
 wait_node(lambda n:n.get("content-desc")=="Teal color" and (n.get("selected")=="true" or n.get("checked")=="true"),"persisted teal color",down)
 print("PASS: graphical appearance selection persists after reopening settings")
+# Visual evidence only: the entire script is admitted solely on a fresh
+# GitHub-hosted emulator. Never run these configuration changes on a phone.
+# Preserve the existing interaction assertions and add representative renders.
+def capture_review(name, required):
+    nodes=workspace_nodes()
+    for tag in required:
+        matches=[n for n in nodes if tagged(n,tag)]
+        assert matches, "Missing visible control: "+tag
+        x1,y1,x2,y2=map(int,re.findall(r"\d+",matches[0].get("bounds","")))
+        assert 0<=x1<x2<=width and 0<=y1<y2<=height, (tag, matches[0].get("bounds"))
+    image=call("exec-out","screencap","-p")
+    assert image[:8]==b"\x89PNG\r\n\x1a\n"
+    target=Path(os.environ["QA_OUT"])
+    (target/(name+".png")).write_bytes(image)
+    (target/(name+".xml")).write_bytes(call("exec-out","cat",remote))
+
+# QA Alpha was seeded with an explicit dark theme. Change it to System
+# through the real settings UI so all review states inherit the test mode.
+tap(wait_node(lambda n:n.get("text")=="System","system appearance selection",down))
+tap(wait_node(lambda n:tagged(n,"project-settings-save") and n.get("enabled")=="true",
+              "save system appearance"))
+wait_node(lambda n:n.get("text")=="Save this project's settings?","system appearance confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm system appearance"))
+wait_node(lambda n:n.get("text")=="QA Alpha","return to project after theme save",up)
+original_font=call("shell","settings","get","system","font_scale").decode().strip()
+# System appearance is intentionally selected only on the synthetic fixture.
+# Its entire AVD is destroyed by the parent script on exit.
+try:
+    for mode,scale in (("light","1.0"),("dark","1.0"),("light-large-text","1.5")):
+        night="yes" if mode=="dark" else "no"
+        call("shell","cmd","uimode","night",night)
+        (Path(os.environ["QA_OUT"])/(mode+"-night-mode.txt")).write_bytes(call("shell","cmd","uimode","night"))
+        call("shell","settings","put","system","font_scale",scale)
+        assert float(call("shell","settings","get","system","font_scale").decode().strip())==float(scale)
+        call("shell","am","force-stop",pkg)
+        launch=call("shell","am","start","-W","-n",pkg+"/.MainActivity").decode()
+        assert "Status: ok" in launch, launch
+        wait_node(lambda n:tagged(n,"open-projects"),mode+" home navigation",up)
+        capture_review(mode+"-home",["open-projects"])
+        wait_node(lambda n:tagged(n,"home-draft-editor"),mode+" composer reachable",down)
+        capture_review(mode+"-composer",["home-draft-editor"])
+        tap(wait_node(lambda n:tagged(n,"open-projects"),mode+" projects navigation",up))
+        wait_node(lambda n:n.get("text")=="Your local projects",mode+" project list")
+        tap(wait_node(lambda n:n.get("text","").startswith("QA Alpha"),mode+" open fixture project",down))
+        tap(wait_node(lambda n:n.get("text")=="Project settings",mode+" settings navigation",up))
+        wait_node(lambda n:tagged(n,"project-settings-save"),mode+" settings action reachable")
+        capture_review(mode+"-settings",["project-settings-save"])
+        wait_node(lambda n:n.get("content-desc")=="Code icon",mode+" appearance selection reachable",down)
+        capture_review(mode+"-glyphs",[])
+        wait_node(lambda n:n.get("content-desc")=="Teal color",mode+" color selection reachable",down)
+        capture_review(mode+"-colors",[])
+        print("PASS: "+mode+" visual capture and control reachability")
+finally:
+    if original_font=="null":
+        call("shell","settings","delete","system","font_scale")
+    else:
+        call("shell","settings","put","system","font_scale",original_font)
+    call("shell","cmd","uimode","night","no")
+
 
 
 PY_UI

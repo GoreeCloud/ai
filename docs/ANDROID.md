@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.8. Last edited: 2026-12-17.
+Internal document revision: rev.9. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -16,8 +16,8 @@ project-scoped; settings use revision-checked updates. Android backup and
 device transfer are excluded. Input and record counts are bounded. No
 Internet permission or provider routes, credentials, real AI replies, sync,
 MCP execution, account authentication or cloud fallback. Only synthetic test
-data until encryption, authentication and recovery are qualified. Glyphs are
-labels in this initial slice, not the desktop graphical catalog. Navigation and back actions confirm discard of unsaved edits; system activity recreation can still discard unsaved text. Only the selected project ID is restored, not unsaved private content. No migration of
+data until encryption, authentication and recovery are qualified. Build 6 provides twelve original graphical glyphs, retaining the existing
+stored glyph identifiers; it does not yet expose the desktop catalog. Navigation and back actions confirm discard of unsaved edits; system activity recreation can still discard unsaved text. Only the selected project ID is restored, not unsaved private content. No migration of
 legacy state or production installation.
 
 ## Build and validation
@@ -111,3 +111,7 @@ The default landing presents a local draft composer, explicit project selection,
 ## Build 6 visual workspace correction
 
 Founder rejected build 5 visual quality. Build 6 changes hierarchy, compact header, bottom-aligned local composer when content fits; scrollable fallback for compact screens and IME, graphical project cards, original native vector glyphs, visual glyph/color selection, shared theme segments and persistent settings save action. No schema, package, permission or signing identity change. Offline-only remains explicit. Fresh hosted QA exercises selected icon/color persistence and captures synthetic screen evidence. Upgrade baseline is the delivered build-5 source. Passing CI is not visual acceptance: inspect actual screenshots and obtain founder acceptance before claiming UI quality.
+
+## Rendered visual review matrix
+
+The founder's mandatory professional visual-quality audit and VFS require real source-bound renders, not merely passing compilation or a generated mockup. The disposable fresh-install gate additionally captures home, composer, project settings, glyph and color states at system light/default text, dark/default text and light/1.5x system font scale. It checks visible control bounds and reachability, not pixel-perfect reference fidelity, contrast certification or TalkBack. All screenshots and accessibility XML are synthetic runner evidence; no personal data or physical device is used. The existing runtime interaction and compatible-upgrade gates remain required. Inspect every rendered state before declaring visual acceptance; record actual dimensions, theme/font configuration, clipping, hierarchy, control contrast, glyph recognition, and any remaining defects. The matrix uses the hosted emulator viewport; physical API37, tablet, keyboard, and full VFS matched-reference acceptance remain separate. This is test infrastructure only and does not warrant a new APK version.
