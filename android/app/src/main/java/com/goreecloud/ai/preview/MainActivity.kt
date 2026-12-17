@@ -294,6 +294,15 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.testTag("home-close-destination-picker")) { Text("Close project picker") }
                             Field("Filter destination projects", destinationFilter, 128,
                                 modifier = Modifier.testTag("home-destination-filter")) { destinationFilter = it }
+                            if (destinationFilter.isNotEmpty()) {
+                                TextButton(onClick = {
+                                    destinationFilter = ""
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                }, modifier = Modifier.testTag("home-clear-destination-filter")) {
+                                    Text("Clear destination filter")
+                                }
+                            }
                             val matching = projects.filter { it.name.contains(destinationFilter.trim(), ignoreCase = true) }
                             if (matching.isEmpty()) Text("No matching destination projects.")
                             matching.take(8).forEach { item ->
