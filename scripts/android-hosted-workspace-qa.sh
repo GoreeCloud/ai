@@ -263,7 +263,20 @@ def tagged(n, tag): return n.get("resource-id","").split("/")[-1]==tag
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"explicit destination selector",down))
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "destination project filter",down))
+# A nonexistent destination must not offer a selectable fallback.
+call("shell","input","text","NoSuchDestination")
+wait_node(lambda n:n.get("text")=="No matching destination projects.",
+          "destination search empty state",down)
+assert not any(n.get("resource-id","").split("/")[-1].startswith("home-destination-option-")
+               for n in workspace_nodes()), "An unmatched search offered a destination"
+tap(wait_node(lambda n:tagged(n,"home-close-destination-picker"),
+              "close unmatched destination search",up))
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),
+              "reopen after unmatched destination search",up))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "destination search after reopening",down))
 call("shell","input","text","aLpHa")
+print("PASS: unmatched destination search is empty and reopening resets its filter")
 def destination(n, name):
     return (n.get("resource-id","").split("/")[-1].startswith("home-destination-option-") and
             n.get("clickable")=="true" and
@@ -377,6 +390,18 @@ try:
             assert any(tagged(n,"home-draft-editor") for n in workspace_nodes()), "Composer not in first viewport"
         wait_node(lambda n:tagged(n,"home-draft-editor"),mode+" composer reachable",down)
         capture_review(mode+"-composer",["home-draft-editor"])
+        # Capture the expanded picker without invoking the keyboard or
+        # changing the selected destination. Use synthetic project names only.
+        tap(wait_node(lambda n:tagged(n,"home-draft-project"),
+                      mode+" expand destination picker",down))
+        wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+                  mode+" destination filter reachable",down)
+        capture_review(mode+"-destination-picker",["home-destination-filter"])
+        wait_node(lambda n:destination(n,"QA Alpha"),mode+" destination option reachable",down)
+        tap(wait_node(lambda n:tagged(n,"home-close-destination-picker"),
+                      mode+" close destination picker",up))
+        wait_node(lambda n:tagged(n,"home-draft-project"),mode+" destination selector restored",up)
+        assert not any(tagged(n,"home-destination-filter") for n in workspace_nodes()), "Picker did not close"
         tap(wait_node(lambda n:tagged(n,"open-projects"),mode+" projects navigation",up))
         wait_node(lambda n:n.get("text")=="Your local projects",mode+" project list")
         tap(wait_node(lambda n:n.get("text","").startswith("QA Alpha"),mode+" open fixture project",down))
