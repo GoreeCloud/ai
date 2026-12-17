@@ -264,6 +264,14 @@ tap(wait_node(lambda n:tagged(n,"home-draft-project"),"explicit destination sele
 tap(wait_node(lambda n:n.get("text")=="QA Alpha","select separate project"))
 tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText","landing composer",down))
 call("shell","input","text","Landing%ssynthetic%sdraft")
+tap(wait_node(lambda n:tagged(n,"home-clear-project"),"clear destination without discarding text",down))
+wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
+          "clear project preserves the home draft",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
+          "saving disabled until explicit destination chosen",down)
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reselect project after clear",up))
+tap(wait_node(lambda n:n.get("text")=="QA Alpha","select destination for preserved text"))
+print("PASS: clearing the home destination preserves text and blocks save until reselected")
 tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save landing draft",down))
 wait_node(lambda n:n.get("text")=="Save local draft?","landing save confirmation")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm landing save"))
