@@ -926,3 +926,102 @@ def test_widget_project_instructions_review_and_reset(workspace,monkeypatch):
         assert "changed" in dialog.status.get().lower() and not received
     finally:
         root.destroy()
+
+
+@pytest.mark.parametrize("streaming",[False,True])
+def test_selected_sources_exact_request_and_provenance(workspace,streaming):
+    from goreecloud_ai.project_sources import ProjectSources
+    from goreecloud_ai.projects import build_project_prompt
+    accounts,chats,project,chat,received = workspace
+    sources = ProjectSources(accounts)
+    first = sources.add("alpha",project,1,title="Selected",provenance="Fixture",body="Selected source 😀")
+    sources.add("alpha",project,2,title="Unselected",provenance="Fixture",body="Unselected private text")
+    chats.set_instructions("alpha",project,3,"Be concise")
+    service = ConversationComposer(accounts,"alpha",project)
+    plain = service.prepare(chat,4,1,"Question")
+    assert plain.request_prompt == "Question"
+    plan = service.prepare(chat,4,1,"Question",source_ids=(first,),include_instructions=True,
+                           history_count=1,streaming=streaming)
+    reference = sources.read_source("alpha",project,first)
+    reference.pop("revision")
+    expected = build_project_prompt("Question",{"instructions":"Be concise",
+        "references":[{"kind":"source","copy":reference}]})
+    assert plan.request_prompt == expected
+    service.send(plan,confirmed=True)
+    assert received[0][2]["messages"] == [{"role":"user","content":"Old private text"},
+        {"role":"assistant","content":"Old answer"},{"role":"user","content":expected}]
+    assert received[0][2]["stream"] is streaming
+    saved = chats.read_chat("alpha",project,chat)[1][-1]
+    assert saved["user"] == "Question"
+    assert saved["provenance"]["source_refs"] == [{"id":first,"sha256":reference["sha256"]}]
+    assert saved["provenance"]["instructions_included"] is True
+    assert "Unselected private text" not in expected
+
+
+def test_source_selection_scope_digest_and_revision(workspace):
+    from goreecloud_ai.project_sources import ProjectSources
+    from dataclasses import replace
+    accounts,chats,project,chat,received = workspace
+    sources = ProjectSources(accounts)
+    first = sources.add("alpha",project,1,title="First",provenance="Fixture",body="Original")
+    other = chats.create("alpha","Other")
+    foreign = sources.add("alpha",other,0,title="Foreign",provenance="Fixture",body="Outside")
+    service = ConversationComposer(accounts,"alpha",project)
+    assert [r["id"] for r in service.source_inventory(2)] == [first]
+    for ids in ((foreign,),(first,first),(first,)*5):
+        with pytest.raises(HistoryError):
+            service.prepare(chat,2,1,"Question",source_ids=ids)
+    plan = service.prepare(chat,2,1,"Question",source_ids=(first,))
+    with pytest.raises(HistoryError):
+        service.send(replace(plan,source_refs=((first,"0"*64),)),confirmed=True)
+    with chats.history._db() as db:
+        db.execute("UPDATE ai_project_sources SET body=? WHERE account=? AND project=? AND id=?",
+                   ("Altered","alpha",project,first))
+    with pytest.raises(HistoryError,match="digest"):
+        service.send(plan,confirmed=True)
+    assert not received
+    with chats.history._db() as db:
+        db.execute("UPDATE ai_project_sources SET body=? WHERE account=? AND project=? AND id=?",
+                   ("Original","alpha",project,first))
+    sources.remove("alpha",project,2,first)
+    with pytest.raises(HistoryError,match="changed"):
+        service.send(plan,confirmed=True)
+    assert not received
+
+
+def test_widget_source_picker_and_review_cancel(workspace,monkeypatch):
+    from goreecloud_ai.project_sources import ProjectSources
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received = workspace
+        first = ProjectSources(accounts).add("alpha",project,1,title="Selected",provenance="Fixture",body="Saved text")
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog = view.composer
+        assert dialog.source_ids == ()
+        def choose():
+            picker = next(w for w in dialog.root.winfo_children() if isinstance(w,tk.Toplevel))
+            children = [c for w in picker.winfo_children() for c in w.winfo_children()]
+            next(w for w in children if isinstance(w,tk.Listbox)).selection_set(0)
+            next(w for w in children if w.winfo_class()=="TButton" and w.cget("text")=="Use selected sources").invoke()
+        dialog.root.after(20,choose)
+        dialog.source_button.invoke()
+        assert dialog.source_ids == (first,)
+        dialog.text.insert("1.0","Question")
+        def deny(plan,question):
+            assert "Saved text" in plan.request_prompt
+            return False
+        monkeypatch.setattr(dialog,"_confirm_context",deny)
+        dialog.send_button.invoke()
+        assert not received
+        dialog.refresh_target()
+        assert dialog.source_ids == () and dialog.draft()=="Question"
+    finally:
+        root.destroy()

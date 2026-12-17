@@ -12,7 +12,8 @@ from .history import HistoryError, HistoryStore
 from .project_chats import ProjectChats, MAX_TURNS
 from .project_models import ProjectModels
 from .project_drafts import ProjectDrafts
-from .projects import build_project_prompt
+from .projects import build_project_prompt, MAX_CONTEXT_ITEMS
+from .project_sources import ProjectSources, MAX_SOURCES
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class SendPlan:
     streaming: bool = False
     include_instructions: bool = False
     contextual_prompt: str | None = None
+    source_refs: tuple = ()
 
     @property
     def request_prompt(self):
@@ -100,6 +102,7 @@ class ConversationComposer:
         self.chats = ProjectChats(accounts)
         self.models = ProjectModels(accounts)
         self.drafts = ProjectDrafts(accounts)
+        self.sources = ProjectSources(accounts)
 
     def model_preference(self, revision):
         self.chats._revision(revision)
@@ -158,7 +161,17 @@ class ConversationComposer:
             self.models.set_model(self.account,self.project,reviewed.revision,model,streaming=streaming)
         return True
 
-    def prepare(self, chat, project_revision, chat_revision, prompt, *, history_count=0, streaming=False, include_instructions=False):
+    def source_inventory(self, revision):
+        self.chats._revision(revision)
+        result = self.sources.inventory(self.account,self.project)
+        if result["revision"] != revision:
+            raise HistoryError("Project changed; refresh before selecting sources")
+        if len(result["sources"]) > MAX_SOURCES:
+            raise HistoryError("Project source capacity exceeded")
+        return result["sources"]
+
+    def prepare(self, chat, project_revision, chat_revision, prompt, *, history_count=0,
+                streaming=False, include_instructions=False, source_ids=()):
         self.chats._revision(project_revision)
         self.chats._revision(chat_revision)
         if not isinstance(prompt,str) or not prompt.strip() or "\x00" in prompt:
@@ -189,9 +202,16 @@ class ConversationComposer:
         HistoryStore._provenance(model,alias)
         if type(include_instructions) is not bool:
             raise HistoryError("Invalid project instruction selection")
+        if not isinstance(source_ids,(list,tuple)) or len(source_ids)>MAX_CONTEXT_ITEMS:
+            raise HistoryError("Select at most four saved sources")
+        source_ids = tuple(self.chats.history._id(identifier) for identifier in source_ids)
         contextual_prompt = None
-        if include_instructions:
-            selected_context = self.chats.select_context(self.account,self.project,project_revision,include_instructions=True)
+        source_refs = ()
+        if include_instructions or source_ids:
+            selected_context = self.chats.select_context(self.account,self.project,project_revision,
+                include_instructions=include_instructions,sources=source_ids)
+            source_refs = tuple((r["copy"]["id"],r["copy"]["sha256"])
+                                for r in selected_context["references"])
             if "\x00" in selected_context["instructions"]:
                 raise HistoryError("Invalid project instruction text")
             contextual_prompt = build_project_prompt(prompt,selected_context)
@@ -210,7 +230,7 @@ class ConversationComposer:
             if remaining < 0:
                 raise HistoryError("Prompt and selected history exceed 32 KiB; select fewer turns")
             context.append((user,assistant))
-        return SendPlan(profile,self.project,project_revision,chat,chat_revision,model,alias,prompt,tuple(context),streaming,include_instructions,contextual_prompt)
+        return SendPlan(profile,self.project,project_revision,chat,chat_revision,model,alias,prompt,tuple(context),streaming,include_instructions,contextual_prompt,source_refs)
 
     def send(self, plan, *, confirmed=False, on_chunk=None, control=None):
         if confirmed is not True or not isinstance(plan,SendPlan) or plan.project != self.project:
@@ -225,8 +245,9 @@ class ConversationComposer:
         control.check()
         if self.prepare(plan.chat,plan.project_revision,plan.chat_revision,plan.prompt,
                         history_count=len(plan.context),streaming=plan.streaming,
-                        include_instructions=plan.include_instructions) != plan:
-            raise HistoryError("Reviewed profile or model changed; review again")
+                        include_instructions=plan.include_instructions,
+                        source_ids=tuple(identifier for identifier,_ in plan.source_refs)) != plan:
+            raise HistoryError("Reviewed request changed; review again")
         control.check()
         gateway = plan.profile.gateway(os.environ)
         # Only exact reviewed messages are sent, including opt-in instructions.
@@ -264,6 +285,7 @@ class ConversationComposer:
                 requested_model=plan.model,model_alias=plan.alias,
                 project_model=plan.alias=="project-default",
                 include_instructions=plan.include_instructions,
+                sources=tuple({"id":identifier,"sha256":digest} for identifier,digest in plan.source_refs),
                 replayed_turns=tuple(range(plan.chat_revision-len(plan.context)+1,plan.chat_revision+1)))
         except RequestStopped:
             raise
@@ -356,6 +378,15 @@ class ComposerDialog:
         self.include_instructions = tk.BooleanVar(value=False)
         self.instructions_choice = ttk.Checkbutton(instruction_frame,text="Include saved project instructions for this request",variable=self.include_instructions)
         self.instructions_choice.pack(side="left")
+        self.source_ids = ()
+        source_frame = ttk.Frame(root)
+        source_frame.grid(row=10,column=0,sticky="ew",padx=12,pady=(0,8))
+        self.source_button = ttk.Button(source_frame,text="Choose saved sources",command=self.choose_sources)
+        self.source_button.pack(side="left")
+        self.source_label = ttk.Label(source_frame,text="No sources selected")
+        self.source_label.pack(side="left",padx=8)
+        self.clear_sources_button = ttk.Button(source_frame,text="Clear",command=self.clear_sources)
+        self.clear_sources_button.pack(side="left")
         self.text = DocumentEditor._text_area(root,3,undo=True)
         ttk.Label(root,text="Response preview (provisional until saved)").grid(row=4,column=0,sticky="w",padx=12)
         self.preview = DocumentEditor._text_area(root,5)
@@ -383,6 +414,79 @@ class ComposerDialog:
         root.grab_set()
         self.text.focus_set()
 
+    def _set_sources(self, identifiers):
+        self.source_ids = tuple(identifiers)
+        count = len(self.source_ids)
+        self.source_label.configure(text=f"{count} source(s) selected" if count else "No sources selected")
+
+    def clear_sources(self):
+        if not self.busy:
+            self._set_sources(())
+
+    def choose_sources(self):
+        """Select metadata from this project; source bodies are reviewed only at send."""
+        if self.busy:
+            return
+        import tkinter as tk
+        from tkinter import ttk
+        review = None
+        self.busy = True
+        try:
+            revision = self.project_revision
+            inventory = self.service.source_inventory(revision)
+            review = tk.Toplevel(self.root)
+            review.title("Choose saved project sources")
+            review.transient(self.root)
+            review.minsize(620,360)
+            review.columnconfigure(0,weight=1)
+            review.rowconfigure(1,weight=1)
+            ttk.Label(review,text="Select up to four sources. Their exact saved text will appear in request review. No request is sent here.",wraplength=560).grid(row=0,column=0,sticky="w",padx=12,pady=8)
+            frame = ttk.Frame(review)
+            frame.grid(row=1,column=0,sticky="nsew",padx=12)
+            frame.columnconfigure(0,weight=1)
+            frame.rowconfigure(0,weight=1)
+            listing = tk.Listbox(frame,selectmode="multiple",exportselection=False)
+            listing.grid(row=0,column=0,sticky="nsew")
+            scroll = ttk.Scrollbar(frame,orient="vertical",command=listing.yview)
+            scroll.grid(row=0,column=1,sticky="ns")
+            listing.configure(yscrollcommand=scroll.set)
+            horizontal = ttk.Scrollbar(frame,orient="horizontal",command=listing.xview)
+            horizontal.grid(row=1,column=0,sticky="ew")
+            listing.configure(xscrollcommand=horizontal.set)
+            for index,item in enumerate(inventory):
+                listing.insert("end",f"{item['title']} | {item['provenance']} | {item['bytes']} bytes | {item['id']}")
+                if item["id"] in self.source_ids:
+                    listing.selection_set(index)
+            note = tk.StringVar(value="")
+            ttk.Label(review,textvariable=note,wraplength=560).grid(row=2,column=0,sticky="w",padx=12)
+            def accept():
+                indices = listing.curselection()
+                if len(indices)>MAX_CONTEXT_ITEMS:
+                    note.set("Select at most four sources.")
+                    return
+                try:
+                    if self.project_revision != revision or self.service.source_inventory(revision) != inventory:
+                        raise HistoryError("Project sources changed; refresh and select again")
+                    self._set_sources(inventory[i]["id"] for i in indices)
+                    review.destroy()
+                except (AccountError,HistoryError) as exc:
+                    note.set(str(exc))
+            buttons = ttk.Frame(review)
+            buttons.grid(row=3,column=0,sticky="w",padx=12,pady=8)
+            ttk.Button(buttons,text="Use selected sources",command=accept).pack(side="left")
+            ttk.Button(buttons,text="Cancel",command=review.destroy).pack(side="left",padx=8)
+            review.protocol("WM_DELETE_WINDOW",review.destroy)
+            review.grab_set()
+            listing.focus_set()
+            self.root.wait_window(review)
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Source selection unavailable")
+        finally:
+            if review is not None and review.winfo_exists():
+                review.destroy()
+            self.root.grab_set()
+            self.busy = False
+
     def _draft_action(self, action):
         """Checkpoints are explicit; they never alter a request or history."""
         from tkinter import messagebox
@@ -409,7 +513,7 @@ class ComposerDialog:
                             f"Saved at project revision {saved.project_revision}, "
                             f"conversation revision {saved.chat_revision}. "
                             "It may have been sent previously or the conversation may have changed. "
-                            "History, instructions and streaming will reset; review the target before sending.")
+                            "History, instructions, sources and streaming will reset; review the target before sending.")
             else:
                 question = ("Remove this saved checkpoint? Current editor text is unchanged. "
                             "This is logical removal, not secure erasure.")
@@ -428,6 +532,7 @@ class ComposerDialog:
                 self.text.insert("1.0",saved.prompt)
                 self.history_count.set("0")
                 self.include_instructions.set(False)
+                self._set_sources(())
                 self.streaming.set(False)
                 self.status.set("Draft restored; refresh target and review before sending. No request sent.")
             else:
@@ -526,7 +631,7 @@ class ComposerDialog:
             self.refresh_target()
             if self.model_snapshot is not None:
                 self.streaming.set(False)
-                self.status.set("Project model updated. Draft retained; history, instructions and streaming reset. Review before sending.")
+                self.status.set("Project model updated. Draft retained; history, instructions, sources and streaming reset. Review before sending.")
             else:
                 self.status.set("Model change saved; refresh target to verify. Do not repeat the change.")
 
@@ -544,10 +649,11 @@ class ComposerDialog:
             self._show_model(preference)
             self.history_count.set("0")
             self.include_instructions.set(False)
+            self._set_sources(())
             self.streaming.set(False)
             self.history_choice.configure(values=[str(n) for n in range(min(self.chat_revision,MAX_CONTEXT_TURNS)+1)])
             self.scope_label.configure(text=self.scope_text())
-            self.status.set("Target refreshed; draft retained. Model reloaded; history, instructions and streaming reset. Review before sending.")
+            self.status.set("Target refreshed; draft retained. Model reloaded; history, instructions, sources and streaming reset. Review before sending.")
         except (AccountError,HistoryError) as exc:
             self.model_snapshot = None
             self.model_label.configure(text="Current model unverified; refresh target.")
@@ -619,7 +725,7 @@ class ComposerDialog:
             count = int(self.history_count.get())
             plan = self.service.prepare(self.chat,self.project_revision,self.chat_revision,self.draft(),
                                         history_count=count,streaming=self.streaming.get(),
-                                        include_instructions=self.include_instructions.get())
+                                        include_instructions=self.include_instructions.get(),source_ids=self.source_ids)
             if plan.profile != preference.profile or plan.model != preference.effective_model:
                 raise HistoryError("Model changed; refresh before sending")
             context_bytes = sum(len(user.encode("utf-8"))+len(assistant.encode("utf-8"))
@@ -629,19 +735,22 @@ class ComposerDialog:
                       else "No earlier conversation turns are sent. ")
             if plan.include_instructions:
                 detail += "Include saved project instructions in the exact contextualized message below. "
-            elif not count:
+            if plan.source_refs:
+                detail += f"Include exact saved text from {len(plan.source_refs)} selected source(s). "
+            if not count and not plan.include_instructions and not plan.source_refs:
                 detail += "Only this prompt is sent. "
             question = (f"Send this exact prompt ({len(plan.prompt.encode('utf-8'))} UTF-8 bytes) "
                         f"to {plan.profile.endpoint} using {plan.model} ({plan.alias})?\n"
                         + detail + ("Streaming response. " if plan.streaming else "Complete response. ")
                         + "The response and prompt will be saved in this conversation. "
                         "The local service may forward or retain the request.")
-            approved = (self._confirm_context(plan,question) if count or plan.include_instructions else
+            approved = (self._confirm_context(plan,question) if count or plan.include_instructions or plan.source_refs else
                         messagebox.askyesno("Confirm model request",question,parent=self.root))
             if not approved:
                 return
             if (self.draft() != plan.prompt or self.history_count.get() != str(count)
                     or self.include_instructions.get() != plan.include_instructions
+                    or self.source_ids != tuple(identifier for identifier,_ in plan.source_refs)
                     or self.streaming.get() != plan.streaming
                     or self.model_snapshot is not preference or self._model_draft() != selected_model):
                 raise HistoryError("Draft or context selection changed; review again")
@@ -649,6 +758,8 @@ class ComposerDialog:
             self.history_choice.configure(state="disabled")
             self.stream_choice.configure(state="disabled")
             self.instructions_choice.configure(state="disabled")
+            self.source_button.configure(state="disabled")
+            self.clear_sources_button.configure(state="disabled")
             self.preview.configure(state="normal")
             self.preview.delete("1.0","end")
             self.preview.configure(state="disabled")
@@ -675,6 +786,8 @@ class ComposerDialog:
                 self.history_choice.configure(state="readonly")
                 self.stream_choice.configure(state="normal")
                 self.instructions_choice.configure(state="normal")
+                self.source_button.configure(state="normal")
+                self.clear_sources_button.configure(state="normal")
                 self.refresh_button.configure(state="normal")
                 self._model_controls("normal")
                 self.stop_button.configure(state="disabled")
@@ -709,6 +822,8 @@ class ComposerDialog:
             self.history_choice.configure(state="readonly")
             self.stream_choice.configure(state="normal")
             self.instructions_choice.configure(state="normal")
+            self.source_button.configure(state="normal")
+            self.clear_sources_button.configure(state="normal")
             self.send_button.configure(state="normal")
             return
         self.root.destroy()

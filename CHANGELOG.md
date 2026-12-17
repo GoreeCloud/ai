@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.5. Last edited: 2026-12-17T00:51:30+00:00.
+Internal document revision: rev.6. Last edited: 2026-12-17T00:59:05+00:00.
 
 ## Unreleased
+- Select saved project sources explicitly for reviewed desktop requests.
 - Include saved project instructions explicitly in reviewed desktop requests.
 - Inspect saved project conversation model and context provenance without replaying data.
 - Compare exact saved original and regenerated responses in a read-only desktop dialog.
