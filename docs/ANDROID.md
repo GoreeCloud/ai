@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.3. Last edited: 2026-12-17.
+Internal document revision: rev.4. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -62,3 +62,36 @@ The Compose dependency graph adds the AndroidX package-local signature-only dyna
 ## Disposable runtime test gate
 
 The hosted Android job builds an instrumentation APK and creates an isolated API 36 emulator on a fresh GitHub-hosted runner. It rejects any pre-existing device or application installation. The synthetic test exercises actual SQLite project isolation, revision conflicts, scoped draft deletion, invalid inputs and persistence after closing/reopening. The runtime script verifies the installed APK digest, instrumentation success, force-stop/relaunch and both synthetic project labels through Android accessibility XML. The screenshot contains only synthetic data; it is not evidence of visual approval. Never run against a personal installation. No production data or new app permission is introduced. Local compilation is not a runtime pass.
+
+## Physical-device acceptance (not run in CI)
+
+Use a spare device dedicated to QA and synthetic data. Before installing,
+record the device model/API, APK SHA-256, source revision, package ID, version
+code, and signing-certificate SHA-256. A clean-install check requires the
+preview package to be absent. Stop if an existing install is newer,
+differently signed, or of unknown provenance. Do not uninstall, clear data,
+or downgrade to make a test pass.
+
+- **TalkBack and large text:** On the project list, create and open a test
+  project using TalkBack. Check that controls announce useful labels, focus
+  follows the visual order, and confirmation dialogs announce their purpose.
+  Cancel a pending action and check that focus returns to a usable control.
+  Repeat at the largest supported text size and verify controls remain
+  reachable without relying on color alone.
+- **Offline and project isolation:** In airplane mode, make two synthetic
+  projects with different appearances. In the first, use **Save draft
+  locally**; verify the draft is absent in the second. Cancel a pending
+  **Remove saved draft** action and verify it remains. Relaunch, confirm the
+  saved state persists, and verify **Project settings** still show separate
+  values. Unsaved text restoration is not part of this check.
+- **Compatible upgrade (separate run):** Begin with a verified build 2
+  installation that contains only synthetic projects and drafts. Verify the
+  build 3 package ID and signing certificate match build 2 and the version
+  code increases. Use the normal in-place update, then verify the projects,
+  drafts, and appearance settings are retained. If compatible artifacts are
+  unavailable or the platform rejects the update, report it as blocked;
+  do not bypass the installer or alter signing keys.
+
+Record each check as passed, failed, or not run, with its exact APK digest.
+The hosted emulator test does not establish physical accessibility,
+compatible upgrade behavior, or byte identity with a separately built APK.
