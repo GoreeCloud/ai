@@ -1,5 +1,8 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#172033" android:pathData="M0,0h48v48h-48z"/>
-    <path android:fillColor="#DBEAFE" android:pathData="M24,6L29,19L42,24L29,29L24,42L19,29L6,24L19,19Z"/>
-</vector>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background>
+        <shape android:shape="rectangle">
+            <solid android:color="#172033"/>
+        </shape>
+    </background>
+    <foreground android:drawable="@drawable/ic_ai_mark"/>
+</adaptive-icon>
