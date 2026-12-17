@@ -75,7 +75,7 @@ jobs:
           declarations = [n for n in manifest if n.tag == "permission"]
           assert len(declarations) == 1
           assert declarations[0].get(a + "name") == guard
-          assert declarations[0].get(a + "protectionLevel") == "signature"
+          assert declarations[0].get(a + "protectionLevel") in ("signature", "0x2", "0x00000002", "2")
           app = manifest.find("application")
           assert app is not None and app.get(a + "allowBackup") == "false"
           assert app.get(a + "usesCleartextTraffic") == "false"
