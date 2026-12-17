@@ -237,7 +237,7 @@ class MainActivity : ComponentActivity() {
         val focus = LocalFocusManager.current
         val dirty = prompt.isNotEmpty()
         val keyboard = LocalSoftwareKeyboardController.current
-        val closeDestinationPicker = {
+        val closeDestinationPicker: () -> Unit = {
             expanded = false
             destinationFilter = ""
             focus.clearFocus()
