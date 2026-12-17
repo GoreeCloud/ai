@@ -166,7 +166,7 @@ class ProjectChats(ProjectStore):
         return prompt, turns, preference["model"]
 
     def regenerate_chat(self, account, project, project_revision, chat, chat_revision,
-                        sequence, *, resume=False, env):
+                        sequence, *, resume=False, env, reviewed=None, control=None):
         """Create a completed replacement branch, or no branch on failure."""
         account, project = self._scope(account, project)
         chat = self.history._id(chat)
@@ -176,6 +176,10 @@ class ProjectChats(ProjectStore):
             raise HistoryError("Invalid project regeneration turn")
         if type(resume) is not bool:
             raise HistoryError("Invalid project regeneration context option")
+        if reviewed is not None and resume:
+            raise HistoryError("Reviewed regeneration permits only the selected prompt")
+        if control is not None:
+            control.check()
         profile = self.history.accounts.get(account)
         with self.history._db() as db:
             self._table(db)
@@ -185,6 +189,8 @@ class ProjectChats(ProjectStore):
                 db, account, project, project_revision, chat, chat_revision, sequence, resume)
             model = profile.model if preference is None else preference
             alias = "default" if preference is None else "project-default"
+            if reviewed is not None and (profile,prompt,model) != reviewed:
+                raise HistoryError("Reviewed regeneration prompt or model changed")
             provenance = {
                 "project_revision": project_revision, "item_ids": [], "instructions_included": False,
                 **HistoryStore._provenance(model, alias),
@@ -200,9 +206,13 @@ class ProjectChats(ProjectStore):
                              extra_bytes=len(prompt.encode("utf-8")) + len(meta.encode("utf-8")))
         # No transaction is held across inference. The existing transport owns
         # context bounds, model validation, timeouts and loopback admission.
+        if control is not None:
+            control.check()
         gateway = profile.gateway(env)
         answer = gateway.chat_with_history(model, prompt, turns) if resume else gateway.chat(model, prompt)
-        if not isinstance(answer, str) or len(answer.encode("utf-8")) > MAX_RESPONSE_BYTES:
+        if control is not None:
+            control.check()
+        if not isinstance(answer, str) or "\x00" in answer or len(answer.encode("utf-8")) > MAX_RESPONSE_BYTES:
             raise HistoryError("Invalid project regeneration response")
         size = sum(len(value.encode("utf-8")) for value in (prompt, answer, meta))
         child = uuid.uuid4().hex
@@ -217,6 +227,8 @@ class ProjectChats(ProjectStore):
                 raise HistoryError("Project regeneration selection changed; no branch saved")
             self._check_fork(db, account, project, project_revision, chat,
                              chat_revision, sequence - 1, extra_bytes=size)
+            if control is not None:
+                control.begin_save()
             self._write_fork(db, account, project, project_revision, chat,
                              chat_revision, sequence - 1, child)
             db.execute("UPDATE project_chats SET revision=? WHERE account=? AND project=? AND id=?",
