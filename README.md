@@ -1,5 +1,7 @@
 # GoreeCloud AI
 
+Internal document revision: rev.1. Last edited: 2026-12-17T00:24:48+00:00.
+
 **Your intelligence. Your data. Your control.**
 
 A clean-slate, local-first intelligence workspace for self-hosted personal and family use. Original application and API contracts, independently maintained backend imports.
@@ -110,3 +112,5 @@ Browse the offline [MCP libraries](docs/MCP-LIBRARIES.md) with `python3 -m goree
 Manage scoped MCP definitions with show, update, disable, restore and filtered inventory; see [connection management](docs/MCP-CONNECTION-MANAGEMENT.md).
 
 Inspect scoped MCP review summaries and individual review status without a manifest, review supplied tool descriptions and compare manifest fingerprints offline; see [tool review](docs/MCP-TOOL-REVIEW.md).
+
+Desktop project conversations support explicit local prompt checkpoints that survive closing and reopening. Draft text is plaintext, development-only, and saved only after confirmation; restoring never transmits it. See [draft checkpoints](docs/PROJECTS.md#explicit-desktop-draft-checkpoints).

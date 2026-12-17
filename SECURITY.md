@@ -1,5 +1,7 @@
 # Security
 
+Internal document revision: rev.1. Last edited: 2026-12-17T00:23:46+00:00.
+
 Development-only. Do not expose this client or a model server publicly. Use a separately authenticated operator-owned loopback inference server. The CLI accepts a protected environment token, never logs prompts or token, rejects non-loopback endpoints, does not use HTTP proxy or redirects, limits payload sizes and does not execute model output. Loopback does not guarantee process identity or protect against hostile local processes. HTTP is allowed only on numeric loopback; protect the host and qualify the runtime before use. No live MIPS security or multiuser access claim.
 
 Report suspected vulnerabilities privately to the repository owner via an authorized channel; do not publish credentials or personal data. No production release until exact dependency/advisory, isolation, privacy, recovery and authorization checks are completed.
@@ -30,3 +32,14 @@ Use explicitly selected minimized snapshot copies. No authenticated project memb
 Project context is opt-in, revision-checked and bounded, with copied text treated as untrusted user-level reference data. Private, saved-conversation and memory-assisted modes cannot combine with project context in this implementation. No provider-retention guarantee or authenticated sharing.
 
 Dedicated project conversation records are scoped by local profile and project. Completed turns require unchanged workspace and conversation revisions. Selected context IDs and model requests are metadata, not provider attestation or a full replay log. No personal history/memory blending, encrypted storage, or authenticated collaboration.
+
+## Explicit desktop draft checkpoints
+
+Saving a draft is optional and explicitly confirmed. Only bounded prompt text
+and local scope/revision identifiers are stored; no provider credentials,
+context selections, response previews or automatic inference. The existing
+private OS-user SQLite boundary is plaintext and is not authenticated
+multiuser isolation. A saved checkpoint remains until explicit logical
+removal, even after sending, and may contain previously sent text. Restoring
+does not send anything or restore old context permissions. Use synthetic data
+only until encryption, retention, backup/recovery and Identity qualification.
