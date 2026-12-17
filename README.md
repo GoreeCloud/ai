@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.6. Last edited: 2026-12-17T00:59:05+00:00.
+Internal document revision: rev.7. Last edited: 2026-12-17T01:04:57+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -124,3 +124,5 @@ Review saved model and context metadata through the desktop provenance inspector
 Desktop composition supports explicit per-request inclusion of saved project instructions with an exact outgoing-message review. See [project instructions](docs/PROJECTS.md#explicit-desktop-project-instructions).
 
 Desktop composition supports explicit saved project source selection and exact outgoing request review. See [project sources](docs/PROJECTS.md#explicit-desktop-project-sources).
+
+Desktop composition supports explicit selection of saved project prompt and conversation copies. See [project items](docs/PROJECTS.md#explicit-desktop-project-items).

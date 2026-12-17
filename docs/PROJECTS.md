@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.11. Last edited: 2026-12-17T00:59:05+00:00.
+Internal document revision: rev.12. Last edited: 2026-12-17T01:04:57+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -302,3 +302,7 @@ The desktop composer offers an unchecked Include saved project instructions cont
 ## Explicit desktop project sources
 
 Choose saved sources in the desktop composer to include up to four sources from the current project. Nothing is selected by default; choosing a source displays metadata only. The exact selected source text and any opted-in instructions and history appear in outgoing-message review. Combined byte limits apply. Saved turns retain the original prompt and source IDs/digests, not an independent context archive. Scope, revisions and digests are revalidated before transport and save. Refresh, model changes and draft restoration reset selection. No external fetching, automatic retrieval or tool use is introduced.
+
+## Explicit desktop project items
+
+Choose saved items to include existing prompt and conversation copies from the current project. The item and source pickers share a four-reference limit. Exact selected copies are reviewed as untrusted reference data, with optional instructions and history; no live conversation or original prompt library retrieval occurs. Saved request provenance records the item identifiers alongside source digests. Refresh, model changes and draft restoration clear both selections. No implicit attachment or external retrieval is introduced.
