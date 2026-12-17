@@ -330,6 +330,15 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         if (!expanded) {
+                            if (dirty) {
+                                TextButton(onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    confirm("Clear this draft?", "Only the text in this editor will be cleared. Saved drafts and the selected project stay unchanged.") {
+                                        prompt = ""
+                                    }
+                                }, modifier = Modifier.testTag("home-clear-draft-text")) { Text("Clear draft text") }
+                            }
                             if (chosen != null) {
                                 TextButton(onClick = { selectedId = null; focus.clearFocus() },
                                     modifier = Modifier.testTag("home-clear-project")) { Text("Clear project selection") }
