@@ -314,11 +314,17 @@ class MainActivity : ComponentActivity() {
                             if (matching.isEmpty()) Text("No matching destination projects.")
                             matching.take(8).forEach { item ->
                                 TextButton(onClick = {
-                                    closeDestinationPicker()
+                                    val assignDestination = {
+                                        selectedId = item.id
+                                        closeDestinationPicker()
+                                    }
                                     if (dirty && selectedId != item.id && selectedId != null) {
+                                        focus.clearFocus()
+                                        keyboard?.hide()
                                         confirm("Change draft destination?",
-                                            "Your text will be kept. Saving it will use the newly selected project.") { selectedId = item.id }
-                                    } else selectedId = item.id
+                                            "Your text will be kept. Saving it will use the newly selected project.",
+                                            assignDestination)
+                                    } else assignDestination()
                                 }, modifier = Modifier.fillMaxWidth().testTag("home-destination-option-" + item.id)) {
                                     Glyph(item.glyph); Spacer(Modifier.width(8.dp))
                                     Column(Modifier.weight(1f)) {

@@ -331,6 +331,22 @@ wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" i
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
           "dismissal preserves explicitly selected destination",down)
 print("PASS: dismissing destination picker preserves the draft and selected project")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker to change destination",up))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "filter new destination",up))
+call("shell","input","text","Beta")
+tap(wait_node(lambda n:destination(n,"QA Beta"),"request destination change",down))
+wait_node(lambda n:n.get("text")=="Change draft destination?","destination change confirmation")
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel destination change"))
+wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("text")=="Beta",
+          "cancel leaves the picker and search intact",up)
+tap(wait_node(lambda n:destination(n,"QA Beta"),"retry destination change without retyping",down))
+wait_node(lambda n:n.get("text")=="Change draft destination?","retry destination confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm destination change"))
+wait_node(lambda n:n.get("text")=="Project: QA Beta","confirmed destination is selected",up)
+wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
+          "confirmation preserves unsaved text",up)
+print("PASS: cancel preserves filtered choices; confirmation changes only the destination")
 tap(wait_node(lambda n:tagged(n,"home-clear-project"),"clear destination without discarding text",down))
 wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
           "clear project preserves the home draft",up)
