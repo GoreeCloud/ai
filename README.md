@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.4. Last edited: 2026-12-17T00:46:05+00:00.
+Internal document revision: rev.5. Last edited: 2026-12-17T00:51:30+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -120,3 +120,5 @@ Desktop project conversation browsing includes read-only direct parent/branch na
 Desktop users can explicitly compare saved original and regenerated responses side by side. See [response comparison](docs/PROJECTS.md#compare-saved-regenerated-responses).
 
 Review saved model and context metadata through the desktop provenance inspector. See [request provenance](docs/PROJECTS.md#saved-request-provenance-inspection).
+
+Desktop composition supports explicit per-request inclusion of saved project instructions with an exact outgoing-message review. See [project instructions](docs/PROJECTS.md#explicit-desktop-project-instructions).

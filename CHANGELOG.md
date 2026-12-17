@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.4. Last edited: 2026-12-17T00:46:05+00:00.
+Internal document revision: rev.5. Last edited: 2026-12-17T00:51:30+00:00.
 
 ## Unreleased
+- Include saved project instructions explicitly in reviewed desktop requests.
 - Inspect saved project conversation model and context provenance without replaying data.
 - Compare exact saved original and regenerated responses in a read-only desktop dialog.
 - Navigate direct parent and child project conversations using reviewed lineage references.

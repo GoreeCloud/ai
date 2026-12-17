@@ -856,3 +856,73 @@ def test_widget_response_comparison_read_only(workspace):
         assert len(chats.list_chats("alpha",project)) == 2
     finally:
         root.destroy()
+
+
+def test_project_instructions_opt_in_and_exact_saved_prompt(workspace):
+    from goreecloud_ai.projects import build_project_prompt
+    accounts,chats,project,chat,received = workspace
+    chats.set_instructions("alpha",project,1,"Use concise language.")
+    service = ConversationComposer(accounts,"alpha",project)
+    plain = service.prepare(chat,2,1,"Question")
+    assert plain.request_prompt == plain.prompt == "Question"
+    plan = service.prepare(chat,2,1,"Question",include_instructions=True)
+    expected = build_project_prompt("Question",{"instructions":"Use concise language.","references":[]})
+    assert plan.request_prompt == expected
+    service.send(plan,confirmed=True)
+    assert received[0][2]["messages"] == [{"role":"user","content":expected}]
+    saved = chats.read_chat("alpha",project,chat)[1][-1]
+    assert saved["user"] == "Question"
+    assert saved["provenance"]["instructions_included"] is True
+
+
+def test_project_instructions_missing_stale_and_over_budget(workspace):
+    accounts,chats,project,chat,received = workspace
+    service = ConversationComposer(accounts,"alpha",project)
+    with pytest.raises(HistoryError):
+        service.prepare(chat,1,1,"Question",include_instructions=True)
+    chats.set_instructions("alpha",project,1,"Use concise language.")
+    with pytest.raises(HistoryError,match="size limit"):
+        service.prepare(chat,2,1,"x"*32760,include_instructions=True)
+    plan = service.prepare(chat,2,1,"Question",include_instructions=True)
+    chats.set_instructions("alpha",project,2,"Changed.")
+    with pytest.raises(HistoryError,match="changed"):
+        service.send(plan,confirmed=True)
+    assert not received and chats.read_chat("alpha",project,chat)[0] == 1
+
+
+def test_widget_project_instructions_review_and_reset(workspace,monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,chat,received = workspace
+        chats.set_instructions("alpha",project,1,"Use concise language.")
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(chat)
+        root.update()
+        view.compose_button.invoke()
+        dialog = view.composer
+        assert not dialog.include_instructions.get()
+        dialog.text.insert("1.0","Question")
+        dialog.include_instructions.set(True)
+        reviewed = []
+        def deny(plan,question):
+            reviewed.append(plan.request_prompt)
+            return False
+        monkeypatch.setattr(dialog,"_confirm_context",deny)
+        dialog.send_button.invoke()
+        assert "Use concise language." in reviewed[0] and not received
+        dialog.refresh_target()
+        assert not dialog.include_instructions.get() and dialog.draft()=="Question"
+        dialog.include_instructions.set(True)
+        def change(plan,question):
+            dialog.include_instructions.set(False)
+            return True
+        monkeypatch.setattr(dialog,"_confirm_context",change)
+        dialog.send_button.invoke()
+        assert "changed" in dialog.status.get().lower() and not received
+    finally:
+        root.destroy()
