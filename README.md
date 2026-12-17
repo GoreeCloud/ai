@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.7. Last edited: 2026-12-17T01:04:57+00:00.
+Internal document revision: rev.8. Last edited: 2026-12-17T01:11:55+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -126,3 +126,5 @@ Desktop composition supports explicit per-request inclusion of saved project ins
 Desktop composition supports explicit saved project source selection and exact outgoing request review. See [project sources](docs/PROJECTS.md#explicit-desktop-project-sources).
 
 Desktop composition supports explicit selection of saved project prompt and conversation copies. See [project items](docs/PROJECTS.md#explicit-desktop-project-items).
+
+The desktop project browser supports reviewed local connection definition management. See [project connections](docs/PROJECTS.md#desktop-project-connection-definitions).

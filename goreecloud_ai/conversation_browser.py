@@ -3,12 +3,14 @@ from .accounts import AccountError
 from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES
 from .history import HistoryError
 from .project_chats import ProjectChats
+from .project_connections import ProjectConnections, MAX_CONNECTIONS
 
 
 class ConversationSession:
     def __init__(self, accounts, account, project):
         self.accounts = accounts
         self.chats = ProjectChats(accounts)
+        self.connections = ProjectConnections(accounts)
         self.account, self.project = account, project
         self.snapshot = None
         self.refresh()
@@ -22,6 +24,34 @@ class ConversationSession:
         if self.snapshot is None:
             raise HistoryError("Refresh project conversations")
         return self.snapshot
+
+    def connection_inventory(self):
+        snapshot = self._current()
+        inventory = self.connections.inventory(self.account,self.project)
+        if inventory["revision"] != snapshot["revision"]:
+            raise HistoryError("Project changed; refresh before reviewing connections")
+        if len(inventory["connections"]) > MAX_CONNECTIONS:
+            raise HistoryError("Project connection capacity exceeded")
+        return inventory
+
+    def change_connection(self, reviewed, *, values=None, identifier=None, confirmed=False):
+        if confirmed is not True or (values is None) == (identifier is None):
+            raise HistoryError("Confirm one reviewed connection definition change")
+        if self.connection_inventory() != reviewed:
+            raise HistoryError("Connection inventory changed; refresh and review again")
+        revision = reviewed["revision"]
+        if identifier is not None:
+            if not any(row["id"] == identifier for row in reviewed["connections"]):
+                raise HistoryError("Select a connection in this project")
+            self.connections.remove(self.account,self.project,revision,identifier)
+            result = identifier
+        else:
+            label,provider,account_label = self.connections._values(*values)
+            result = self.connections.add(self.account,self.project,revision,
+                label=label,provider=provider,account_label=account_label)
+        # The write is committed; caller must refresh before another mutation.
+        self.snapshot = None
+        return result
 
     def references(self, chat):
         snapshot = self._current()
@@ -116,6 +146,7 @@ class ConversationBrowser:
         self.regeneration = None
         self.comparison = None
         self.provenance_dialog = None
+        self.connection_dialog = None
         root.title("GoreeCloud AI | Project conversations (development)")
         root.minsize(700,580)
         root.columnconfigure(0,weight=1)
@@ -136,6 +167,8 @@ class ConversationBrowser:
         self.search_button = ttk.Button(controls,text="Search",command=self.search)
         self.search_button.grid(row=0,column=2,padx=4)
         ttk.Button(controls,text="Refresh project",command=self.refresh).grid(row=0,column=3)
+        self.connections_button = ttk.Button(controls,text="Project connections",command=self.manage_connections)
+        self.connections_button.grid(row=1,column=0,columnspan=4,sticky="w",pady=(6,0))
         frame = ttk.Frame(root)
         frame.grid(row=3,column=0,sticky="nsew",padx=12)
         frame.columnconfigure(0,weight=1)
@@ -387,6 +420,29 @@ class ConversationBrowser:
             self.provenance_dialog = None
             self.busy = False
             self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Provenance unavailable")
+
+    def manage_connections(self):
+        """Manage local labels only; no transport, credentials or executable grants."""
+        if self.busy:
+            return
+        from .connection_manager import ConnectionDialog
+        import tkinter as tk
+        try:
+            reviewed = self.session.connection_inventory()
+            self.busy = True
+            def finished(changed):
+                self.connection_dialog = None
+                self.busy = False
+                if changed:
+                    self.refresh()
+                    if self.session.snapshot is None:
+                        self.status.set("Definition changed; refresh to verify. Do not repeat the change.")
+                    else:
+                        self.status.set("Project connection definition changed. No live connection was made.")
+            self.connection_dialog = ConnectionDialog(self.root,self.session,reviewed,finished)
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            self.busy = False
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Connection manager unavailable")
 
     def show_references(self,refs):
         self.clear_related()

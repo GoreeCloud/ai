@@ -357,3 +357,93 @@ def test_widget_saved_provenance_read_only(data):
         assert view.user.get("1.0","end-1c")=="Straße 😀"
     finally:
         root.destroy()
+
+
+def test_project_connection_session_scoped_review_and_changes(data):
+    from goreecloud_ai.project_connections import ProjectConnections
+    accounts,chats,project,first,_ = data
+    store = ProjectConnections(accounts)
+    other = chats.create("alpha","Other")
+    foreign = store.add("alpha",other,0,label="Other",provider="Fixture",account_label="Other account")
+    session = ConversationSession(accounts,"alpha",project)
+    initial = session.connection_inventory()
+    assert initial == {"revision":2,"connections":[]}
+    with pytest.raises(HistoryError):
+        session.change_connection(initial,values=("Docs","Fixture","Read only"))
+    with pytest.raises(HistoryError):
+        session.change_connection(initial,identifier=foreign,confirmed=True)
+    with pytest.raises(HistoryError):
+        session.change_connection(initial,values=("Docs","https://example.invalid","Read only"),confirmed=True)
+    identifier = session.change_connection(initial,values=("Docs","Fixture","Read only"),confirmed=True)
+    assert session.snapshot is None
+    session.refresh()
+    reviewed = session.connection_inventory()
+    assert reviewed["connections"] == [{"id":identifier,"label":"Docs","provider":"Fixture",
+                "account_label":"Read only","status":"unconnected","execution_available":False}]
+    with pytest.raises(HistoryError,match="changed"):
+        session.change_connection(initial,identifier=identifier,confirmed=True)
+    with pytest.raises(HistoryError):
+        session.change_connection(reviewed,values=("Docs","Fixture","Different"),confirmed=True)
+    assert session.connection_inventory() == reviewed
+    session.change_connection(reviewed,identifier=identifier,confirmed=True)
+    session.refresh()
+    assert session.connection_inventory()=={"revision":4,"connections":[]}
+    assert store.inventory("alpha",other)["connections"][0]["id"]==foreign
+    assert chats.read_chat("alpha",project,first)[0]==2
+
+
+def test_connection_review_refuses_external_revision_change(data):
+    accounts,chats,project,_,_ = data
+    session = ConversationSession(accounts,"alpha",project)
+    initial = session.connection_inventory()
+    chats.rename("alpha",project,2,"Changed")
+    with pytest.raises(HistoryError,match="changed"):
+        session.change_connection(initial,values=("Docs","Fixture","Read only"),confirmed=True)
+    assert session.connections.inventory("alpha",project)=={"revision":3,"connections":[]}
+
+
+def test_widget_project_connection_definition_management(data,monkeypatch):
+    from tkinter import messagebox
+    from unittest.mock import patch
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,first,_ = data
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        with patch("goreecloud_ai.gateway.http.client.HTTPConnection") as transport:
+            view.connections_button.invoke()
+            dialog = view.connection_dialog
+            assert view.busy and not dialog.rows.get_children()
+            for entry,value in zip(dialog.entries,("Docs","Fixture","Read only")):
+                entry.insert(0,value)
+            monkeypatch.setattr(messagebox,"askyesno",lambda *a,**k:False)
+            dialog.add_button.invoke()
+            assert view.session.connection_inventory()["connections"]==[]
+            def change(*a,**k):
+                dialog.entries[0].delete(0,"end")
+                dialog.entries[0].insert(0,"Changed")
+                return True
+            monkeypatch.setattr(messagebox,"askyesno",change)
+            dialog.add_button.invoke()
+            assert "changed" in dialog.status.get().lower()
+            assert view.session.connection_inventory()["connections"]==[]
+            monkeypatch.setattr(messagebox,"askyesno",lambda *a,**k:True)
+            dialog.add_button.invoke()
+            assert view.connection_dialog is None and not view.busy
+            assert view.session.snapshot["revision"]==3
+            view.connections_button.invoke()
+            dialog = view.connection_dialog
+            row = dialog.rows.get_children()[0]
+            assert dialog.rows.item(row,"values")==("Changed","Fixture","Read only","Unconnected")
+            dialog.rows.selection_set(row)
+            dialog.remove_button.invoke()
+            assert view.connection_dialog is None and not view.busy
+            assert view.session.connection_inventory()=={"revision":4,"connections":[]}
+            transport.assert_not_called()
+        assert chats.read_chat("alpha",project,first)[0]==2
+    finally:
+        root.destroy()
