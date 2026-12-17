@@ -166,6 +166,15 @@ class MainActivity : ComponentActivity() {
             items(drafts, key = { it.id }) { draft ->
                 Text(draft.text, style = MaterialTheme.typography.bodyLarge)
                 TextButton(onClick = {
+                    if (prompt.isEmpty()) prompt = draft.text
+                    else if (prompt != draft.text) {
+                        confirm("Replace the unsaved draft?",
+                            "Load a copy into the editor. The saved draft stays unchanged.") {
+                            prompt = draft.text
+                        }
+                    }
+                }) { Text("Copy to draft editor") }
+                TextButton(onClick = {
                     confirm("Remove saved draft?", "This removes the local record, not a secure erase guarantee.") {
                         store.removeDraft(p.id, draft.id)
                         drafts = store.drafts(p.id)

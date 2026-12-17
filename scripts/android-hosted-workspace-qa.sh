@@ -70,6 +70,39 @@ for _ in range(10):
 else:
     raise SystemExit("Fresh Compose launch or persisted fixture projects not verified")
 print("PASS: real SQLite persistence, fresh Android launch and both project labels")
+def workspace_nodes():
+    call("shell","uiautomator","dump",remote)
+    return [n for n in ET.fromstring(call("exec-out","cat",remote)).iter("node")
+            if n.get("package")==pkg]
+
+def wait_node(predicate, description, swipe=None):
+    for _ in range(8):
+        try:
+            node=next((n for n in workspace_nodes() if predicate(n)),None)
+            if node is not None:
+                return node
+            if swipe:
+                call("shell","input","swipe",*swipe)
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise SystemExit("Workspace UI not verified: "+description)
+
+def tap(node):
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
+    assert x2>x1 and y2>y1
+    call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+
+size=call("shell","wm","size").decode().strip().splitlines()[-1]
+width,height=map(int,re.search(r"(\d+)x(\d+)$",size).groups())
+down=(str(width//2),str(height*3//4),str(width//2),str(height*2//5),"350")
+up=(down[0],down[3],down[2],down[1],down[4])
+tap(wait_node(lambda n:n.get("text","").startswith("QA Beta"),"open fixture project"))
+tap(wait_node(lambda n:n.get("text")=="Copy to draft editor","copy action",down))
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and
+          "Synthetic Beta draft" in n.get("text",""),"saved draft copied into editor",up)
+print("PASS: saved draft copied into editable composer")
+
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/compose-workspace.png"
 printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"
