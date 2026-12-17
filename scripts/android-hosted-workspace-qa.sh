@@ -275,6 +275,18 @@ tap(alpha)
 print("PASS: home destination search narrows choices before explicit selection")
 tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText","landing composer",down))
 call("shell","input","text","Landing%ssynthetic%sdraft")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker with pending draft",down))
+wait_node(lambda n:tagged(n,"home-close-destination-picker"),"explicit close project picker",down)
+call("shell","input","keyevent","KEYCODE_BACK")
+time.sleep(.5)
+assert not any(tagged(n,"home-close-destination-picker") for n in workspace_nodes())
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker after Android Back",up))
+tap(wait_node(lambda n:tagged(n,"home-close-destination-picker"),"close picker explicitly",down))
+wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
+          "both dismiss paths preserve draft text",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
+          "dismissal preserves explicitly selected destination",down)
+print("PASS: dismissing destination picker preserves the draft and selected project")
 tap(wait_node(lambda n:tagged(n,"home-clear-project"),"clear destination without discarding text",down))
 wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
           "clear project preserves the home draft",up)

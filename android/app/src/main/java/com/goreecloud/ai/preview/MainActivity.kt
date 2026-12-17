@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.testTag
@@ -235,7 +236,16 @@ class MainActivity : ComponentActivity() {
         val chosen = projects.firstOrNull { it.id == selectedId }
         val focus = LocalFocusManager.current
         val dirty = prompt.isNotEmpty()
-        BackHandler(enabled = dirty) { leave(true) { finish() } }
+        val keyboard = LocalSoftwareKeyboardController.current
+        val closeDestinationPicker = {
+            expanded = false
+            destinationFilter = ""
+            focus.clearFocus()
+            keyboard?.hide()
+        }
+        BackHandler(enabled = expanded || dirty) {
+            if (expanded) closeDestinationPicker() else leave(true) { finish() }
+        }
         LazyColumn(Modifier.fillMaxSize().testTag("conversation-home"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
@@ -266,10 +276,12 @@ class MainActivity : ComponentActivity() {
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                         OutlinedButton(onClick = {
                             if (projects.isEmpty()) leave(dirty) { home(true) }
+                            else if (expanded) closeDestinationPicker()
                             else {
                                 focus.clearFocus()
+                                keyboard?.hide()
                                 destinationFilter = ""
-                                expanded = !expanded
+                                expanded = true
                             }
                         }, modifier = Modifier.fillMaxWidth().testTag("home-draft-project")) {
                             Glyph("folder"); Spacer(Modifier.width(8.dp))
@@ -278,15 +290,15 @@ class MainActivity : ComponentActivity() {
                             Glyph("chevron")
                         }
                         if (expanded) {
+                            TextButton(onClick = closeDestinationPicker,
+                                modifier = Modifier.testTag("home-close-destination-picker")) { Text("Close project picker") }
                             Field("Filter destination projects", destinationFilter, 128,
                                 modifier = Modifier.testTag("home-destination-filter")) { destinationFilter = it }
                             val matching = projects.filter { it.name.contains(destinationFilter.trim(), ignoreCase = true) }
                             if (matching.isEmpty()) Text("No matching destination projects.")
                             matching.take(8).forEach { item ->
                                 TextButton(onClick = {
-                                    expanded = false
-                                    destinationFilter = ""
-                                    focus.clearFocus()
+                                    closeDestinationPicker()
                                     if (dirty && selectedId != item.id && selectedId != null) {
                                         confirm("Change draft destination?",
                                             "Your text will be kept. Saving it will use the newly selected project.") { selectedId = item.id }
