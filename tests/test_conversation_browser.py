@@ -221,3 +221,74 @@ def test_widget_branch_selection_change_during_confirm(data,monkeypatch):
         assert view.user.get("1.0","end-1c") == ""
     finally:
         root.destroy()
+
+
+def test_related_metadata_scope_and_stale_revisions(data):
+    accounts,chats,project,first,empty = data
+    child = chats.fork_chat("alpha",project,2,first,2,1)
+    grandchild = chats.fork_chat("alpha",project,3,child,1,1)
+    session = ConversationSession(accounts,"alpha",project)
+    assert session.related(empty) == []
+    assert session.related(first) == [{"relation":"branch","conversation":child,
+        "conversation_revision":1,"parent_revision":2,"through":1}]
+    refs = session.related(child)
+    assert [r["conversation"] for r in refs] == [first,grandchild]
+    assert [r["relation"] for r in refs] == ["parent","branch"]
+    with pytest.raises(HistoryError):
+        chats.related_chats("beta",project,first,4,2)
+    other = chats.create("alpha","Other")
+    outside = chats.create_chat("alpha",other,0)
+    with pytest.raises(HistoryError):
+        session.related(outside)
+    chats.append_chat("alpha",project,4,child,1,"new","answer",
+                      requested_model="fixture",model_alias="default")
+    with pytest.raises(HistoryError,match="changed"):
+        session.related(first)
+    session.refresh()
+    assert session.related(first)[0]["conversation_revision"] == 2
+    chats.rename("alpha",project,4,"Changed")
+    with pytest.raises(HistoryError,match="changed"):
+        session.related(first)
+
+
+def test_widget_related_navigation_clears_preview_and_refuses_stale(data):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No graphical display")
+    try:
+        root.withdraw()
+        accounts,chats,project,first,empty = data
+        child = chats.fork_chat("alpha",project,2,first,2,1)
+        view = ConversationBrowser(root,ConversationSession(accounts,"alpha",project))
+        view.chats.selection_set(first)
+        root.update()
+        view.turns.selection_set(view.turns.get_children()[0])
+        view.review_button.invoke()
+        root.update()
+        assert view.user.get("1.0","end-1c")
+        view.related_button.invoke()
+        assert view.related_refs[0]["conversation"] == child
+        view.open_related_button.invoke()
+        root.update()
+        assert view.chats.selection() == (child,)
+        assert view.user.get("1.0","end-1c") == ""
+        view.related_button.invoke()
+        assert view.related_refs[0]["conversation"] == first
+        chats.append_chat("alpha",project,3,first,2,"new","answer",
+                          requested_model="fixture",model_alias="default")
+        view.open_related_button.invoke()
+        assert view.chats.selection() == (child,)
+        assert "changed" in view.status.get().lower()
+        view.refresh()
+        root.update()
+        view.chats.selection_set(child)
+        root.update()
+        view.related_button.invoke()
+        view.open_related_button.invoke()
+        root.update()
+        assert view.chats.selection() == (first,)
+        assert view.user.get("1.0","end-1c") == ""
+    finally:
+        root.destroy()

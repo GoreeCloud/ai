@@ -31,6 +31,18 @@ class ConversationSession:
         return [{"conversation":chat,"conversation_revision":item["revision"],"sequence":n}
                 for n in item["turns"]]
 
+    def related(self, chat):
+        snapshot = self._current()
+        item = next((c for c in snapshot["chats"] if c["id"] == chat),None)
+        if item is None:
+            raise HistoryError("Select a conversation from this project")
+        relations = self.chats.related_chats(self.account,self.project,chat,
+                                             snapshot["revision"],item["revision"])
+        inventory = {c["id"]:c["revision"] for c in snapshot["chats"]}
+        if any(inventory.get(r["conversation"]) != r["conversation_revision"] for r in relations):
+            raise HistoryError("Related conversation changed; refresh project")
+        return relations
+
     def search(self, query):
         snapshot = self._current()
         result = self.chats.search_chats(self.account,self.project,snapshot["revision"],query)
@@ -139,6 +151,16 @@ class ConversationBrowser:
         self.regenerate_stop = ttk.Button(alternatives,text="Stop regeneration",
                                          command=self.stop_regeneration,state="disabled")
         self.regenerate_stop.pack(side="left",padx=8)
+        navigation = ttk.Frame(root)
+        navigation.grid(row=10,column=0,sticky="ew",padx=12,pady=(0,8))
+        navigation.columnconfigure(1,weight=1)
+        self.related_button = ttk.Button(navigation,text="Find related",command=self.show_related)
+        self.related_button.grid(row=0,column=0)
+        self.related_choice = ttk.Combobox(navigation,state="readonly")
+        self.related_choice.grid(row=0,column=1,sticky="ew",padx=8)
+        self.open_related_button = ttk.Button(navigation,text="Open related",command=self.open_related)
+        self.open_related_button.grid(row=0,column=2)
+        self.clear_related()
         self.clear_preview()
         self.populate()
         root.protocol("WM_DELETE_WINDOW",self.close)
@@ -183,7 +205,56 @@ class ConversationBrowser:
         self._set_text(self.user,"")
         self._set_text(self.assistant,"")
 
+    def clear_related(self):
+        self.related_source = None
+        self.related_refs = []
+        self.related_choice.configure(values=())
+        self.related_choice.set("")
+        self.open_related_button.configure(state="disabled")
+
+    def show_related(self):
+        if self.busy:
+            return
+        self.clear_related()
+        selected = self.chats.selection()
+        if len(selected) != 1:
+            self.status.set("Select a conversation before finding related conversations.")
+            return
+        try:
+            refs = self.session.related(selected[0])
+            self.related_source,self.related_refs = selected[0],refs
+            labels = [f"{r['relation'].title()} · {r['conversation']} · prefix {r['through']}"
+                      for r in refs]
+            self.related_choice.configure(values=labels)
+            if refs:
+                self.related_choice.current(0)
+                self.open_related_button.configure(state="normal")
+            self.status.set(f"{len(refs)} direct related conversations. Select one to open.")
+        except (AccountError,HistoryError) as exc:
+            self.status.set(str(exc))
+
+    def open_related(self):
+        if self.busy:
+            return
+        try:
+            index = self.related_choice.current()
+            if (self.chats.selection() != (self.related_source,) or
+                    not 0 <= index < len(self.related_refs)):
+                raise HistoryError("Select a current related conversation")
+            if self.session.related(self.related_source) != self.related_refs:
+                raise HistoryError("Related conversations changed; refresh project")
+            target = self.related_refs[index]["conversation"]
+            if not self.chats.exists(target):
+                raise HistoryError("Related conversation unavailable; refresh project")
+            self.chats.selection_set(target)
+            self.chats.see(target)
+            self.select_chat()
+        except (AccountError,HistoryError) as exc:
+            self.clear_related()
+            self.status.set(str(exc))
+
     def show_references(self,refs):
+        self.clear_related()
         self.clear_preview()
         self.refs = {}
         self.turns.delete(*self.turns.get_children())

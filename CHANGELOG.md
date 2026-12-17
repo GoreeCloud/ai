@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.1. Last edited: 2026-12-17T00:22:43+00:00.
+Internal document revision: rev.2. Last edited: 2026-12-17T00:31:28+00:00.
 
 ## Unreleased
+- Navigate direct parent and child project conversations using reviewed lineage references.
 - Add explicit owner-local desktop prompt checkpoints with scoped recovery and compare-and-swap replacement/removal.
 - Regenerate a reviewed desktop conversation response into an independent branch with explicit model confirmation and cooperative stop.
 - Add independent native project model switching and explicit profile-default restoration in the desktop composer.
