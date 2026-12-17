@@ -25,6 +25,26 @@ class ConversationSession:
             raise HistoryError("Refresh project conversations")
         return self.snapshot
 
+    def project_appearance(self):
+        snapshot = self._current()
+        appearance = self.chats.appearance(self.account,self.project)
+        if appearance["revision"] != snapshot["revision"]:
+            raise HistoryError("Project changed; refresh before reviewing appearance")
+        return appearance
+
+    def change_appearance(self, reviewed, values, *, confirmed=False):
+        if confirmed is not True:
+            raise HistoryError("Confirm the reviewed project appearance")
+        if self.project_appearance() != reviewed:
+            raise HistoryError("Project appearance changed; refresh and review again")
+        description,glyph,color = self.chats._validate_appearance(*values)
+        if (description,glyph,color) == (reviewed["description"],reviewed["glyph"],reviewed["color"]):
+            return False
+        self.chats.set_appearance(self.account,self.project,reviewed["revision"],
+                                 description=description,glyph=glyph,color=color)
+        self.snapshot = None
+        return True
+
     def connection_inventory(self):
         snapshot = self._current()
         inventory = self.connections.inventory(self.account,self.project)
@@ -147,6 +167,7 @@ class ConversationBrowser:
         self.comparison = None
         self.provenance_dialog = None
         self.connection_dialog = None
+        self.appearance_dialog = None
         root.title("GoreeCloud AI | Project conversations (development)")
         root.minsize(700,580)
         root.columnconfigure(0,weight=1)
@@ -155,7 +176,14 @@ class ConversationBrowser:
         root.rowconfigure(8,weight=2)
         self.status = tk.StringVar()
         self.scope = tk.StringVar()
-        ttk.Label(root,textvariable=self.scope,wraplength=650).grid(row=0,column=0,sticky="w",padx=12,pady=6)
+        header = ttk.Frame(root)
+        header.grid(row=0,column=0,sticky="ew",padx=12,pady=6)
+        header.columnconfigure(1,weight=1)
+        self.project_badge = tk.Canvas(header,width=36,height=36,highlightthickness=0)
+        self.project_badge.grid(row=0,column=0,rowspan=2,padx=(0,8),sticky="nw")
+        ttk.Label(header,textvariable=self.scope,wraplength=590).grid(row=0,column=1,sticky="w")
+        self.appearance_label = tk.StringVar(value="")
+        ttk.Label(header,textvariable=self.appearance_label,wraplength=590).grid(row=1,column=1,sticky="w")
         ttk.Label(root,textvariable=self.status,wraplength=650).grid(row=1,column=0,sticky="w",padx=12)
         controls = ttk.Frame(root)
         controls.grid(row=2,column=0,sticky="ew",padx=12,pady=6)
@@ -168,7 +196,9 @@ class ConversationBrowser:
         self.search_button.grid(row=0,column=2,padx=4)
         ttk.Button(controls,text="Refresh project",command=self.refresh).grid(row=0,column=3)
         self.connections_button = ttk.Button(controls,text="Project connections",command=self.manage_connections)
-        self.connections_button.grid(row=1,column=0,columnspan=4,sticky="w",pady=(6,0))
+        self.connections_button.grid(row=1,column=0,columnspan=2,sticky="w",pady=(6,0))
+        self.appearance_button = ttk.Button(controls,text="Project appearance",command=self.manage_appearance)
+        self.appearance_button.grid(row=1,column=2,columnspan=2,sticky="e",pady=(6,0))
         frame = ttk.Frame(root)
         frame.grid(row=3,column=0,sticky="nsew",padx=12)
         frame.columnconfigure(0,weight=1)
@@ -421,6 +451,28 @@ class ConversationBrowser:
             self.busy = False
             self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Provenance unavailable")
 
+    def manage_appearance(self):
+        if self.busy:
+            return
+        from .project_appearance import AppearanceDialog
+        import tkinter as tk
+        try:
+            reviewed = self.session.project_appearance()
+            self.busy = True
+            def finished(changed):
+                self.appearance_dialog = None
+                self.busy = False
+                if changed:
+                    self.refresh()
+                    if self.session.snapshot is None:
+                        self.status.set("Appearance saved; refresh to verify. Do not repeat the change.")
+                    else:
+                        self.status.set("Project appearance saved locally.")
+            self.appearance_dialog = AppearanceDialog(self.root,self.session,reviewed,finished)
+        except (AccountError,HistoryError,tk.TclError) as exc:
+            self.busy = False
+            self.status.set(str(exc) if isinstance(exc,(AccountError,HistoryError)) else "Appearance editor unavailable")
+
     def manage_connections(self):
         """Manage local labels only; no transport, credentials or executable grants."""
         if self.busy:
@@ -460,6 +512,16 @@ class ConversationBrowser:
         self.chats.delete(*self.chats.get_children())
         snapshot = self.session._current()
         self.scope.set(f"Profile {self.session.account} · {snapshot['name']} · Project revision {snapshot['revision']}")
+        from .project_appearance import draw_badge
+        self.project_badge.delete("all")
+        self.appearance_label.set("Appearance unavailable; refresh project.")
+        try:
+            appearance = self.session.project_appearance()
+            draw_badge(self.project_badge,appearance["glyph"],appearance["color"])
+            self.appearance_label.set(f"{appearance['glyph']} · {appearance['color']}"+
+                (f" · {appearance['description']}" if appearance["description"] else ""))
+        except (AccountError,HistoryError):
+            pass
         for item in snapshot["chats"]:
             self.chats.insert("","end",iid=item["id"],values=(item["id"],len(item["turns"])))
         self.status.set(f"{len(snapshot['chats'])} saved conversations. Select one or search.")
@@ -470,6 +532,8 @@ class ConversationBrowser:
         self.show_references([])
         self.chats.delete(*self.chats.get_children())
         self.scope.set("")
+        self.project_badge.delete("all")
+        self.appearance_label.set("")
         try:
             self.session.refresh()
             self.populate()

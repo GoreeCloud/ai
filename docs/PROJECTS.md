@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.13. Last edited: 2026-12-17T01:11:55+00:00.
+Internal document revision: rev.14. Last edited: 2026-12-17T01:21:34+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -310,3 +310,7 @@ Choose saved items to include existing prompt and conversation copies from the c
 ## Desktop project connection definitions
 
 Open Project connections in the conversation browser to review, add or remove local connection definitions at the current project revision. Each definition has three non-secret labels. Confirm each change, and reopen the refreshed inventory after a committed write. No credentials, endpoint, provider grant, MCP connection, discovery or execution is created. Removal deletes only the local definition, not provider authorization. The local account label is not a verified identity. Use synthetic labels only until the authorized connector and identity contracts are qualified.
+
+## Desktop project appearance
+
+Open Project appearance in the project conversation browser. Edit the printable description, select one of twelve catalog glyphs, and enter a six-digit RGB color. Preview and Use defaults modify the unsaved editor only. Explicitly confirm Save appearance to apply at the reviewed revision. The header renders the original vector glyph against the selected color, with black or white foreground selected for contrast and a text label for glyph, RGB and description. No change to global or other project settings; no inference transmission, credentials or network. Stale revisions and invalid values refuse the change; unchanged settings do not advance the revision. Physical accessibility and platform qualification remain outstanding.
