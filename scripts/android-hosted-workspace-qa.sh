@@ -7,20 +7,25 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 adb="$ANDROID_HOME/platform-tools/adb"
 emu="$ANDROID_HOME/emulator/emulator"
-serial=emulator-5556
-avd=GoreeCloud_AI_QA_API36
+mode="${1:-fresh}"
+case "$mode" in
+  fresh) serial=emulator-5556; avd=GoreeCloud_AI_QA_API36 ;;
+  upgrade) serial=emulator-5558; avd=GoreeCloud_AI_Upgrade_API36 ;;
+  *) echo "Unknown fixture mode"; exit 2 ;;
+esac
 pkg=com.goreecloud.ai.preview
 apk=android/app/build/outputs/apk/debug/app-debug.apk
 test_apk=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 out="$RUNNER_TEMP/gcai-android-runtime-evidence"
+if [[ "$mode" == upgrade ]]; then out="$RUNNER_TEMP/gcai-android-upgrade-evidence"; fi
 mkdir -m 700 "$out"
 test -s "$apk"; test -s "$test_apk"
 "$adb" start-server
 [[ -z "$("$adb" devices | tail -n +2 | tr -d '[:space:]')" ]]
-export ANDROID_AVD_HOME="$RUNNER_TEMP/gcai-android-runtime-avds"
+export ANDROID_AVD_HOME="$RUNNER_TEMP/gcai-android-$mode-avds"
 mkdir -m 700 "$ANDROID_AVD_HOME"
 printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$avd" -k 'system-images;android-36;default;x86_64'
-"$emu" -avd "$avd" -port 5556 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu software -memory 2048 -cores 2 > "$out/emulator.log" 2>&1 &
+"$emu" -avd "$avd" -port "${serial#emulator-}" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu software -memory 2048 -cores 2 > "$out/emulator.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
 booted=false
@@ -33,13 +38,76 @@ done
 [[ "$("$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 [[ "$("$adb" -s "$serial" emu avd name | head -1 | tr -d '\r')" == "$avd" ]]
 [[ -z "$("$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')" ]]
+if [[ "$mode" == upgrade ]]; then
+  : "${GC_UPGRADE_BASELINE_APK:?}"
+  baseline="$GC_UPGRADE_BASELINE_APK"
+  test -s "$baseline"
+  tools="$ANDROID_HOME/build-tools/36.0.0"
+  "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
+  "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='3' versionName='0.1.2-dev'" "$out/baseline-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='4' versionName='0.1.3-dev'" "$out/candidate-badging.txt"
+  for f in "$baseline" "$apk" "$test_apk"; do
+    "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
+  done > "$out/signers.txt"
+  [[ "$(wc -l < "$out/signers.txt")" == 3 ]]
+  [[ "$(sort -u "$out/signers.txt" | wc -l)" == 1 ]]
+  sha256sum "$baseline" "$apk" "$test_apk" > "$out/apk-sha256.txt"
+  installed_hash() {
+    local installed
+    installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
+    [[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
+    "$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1
+  }
+  verify_upgrade_test() {
+    local method="$1"
+    "$adb" -s "$serial" shell am instrument -w -r \
+      -e class "$pkg.WorkspaceUpgradeTest#$method" \
+      -e gcUpgradeFixture disposable-build3-to-build4 \
+      "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
+    grep -F 'OK (1 test)' "$out/$method.txt"
+    if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
+  }
+  "$adb" -s "$serial" install "$baseline"
+  [[ "$(installed_hash)" == "$(sha256sum "$baseline" | cut -d' ' -f1)" ]]
+  "$adb" -s "$serial" install "$test_apk"
+  verify_upgrade_test seedBuild3
+  "$adb" -s "$serial" shell am force-stop "$pkg"
+  "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
+  grep -Fx Success "$out/upgrade-install.txt"
+  [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
+  verify_upgrade_test verifyBuild4
+  "$adb" -s "$serial" shell am force-stop "$pkg"
+  "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
+  grep -F 'Status: ok' "$out/upgrade-launch.txt"
+  export QA_ADB="$adb" QA_SERIAL="$serial"
+  python3 - <<'PY_UPGRADE'
+import os, subprocess, time, xml.etree.ElementTree as ET
+adb=[os.environ["QA_ADB"],"-s",os.environ["QA_SERIAL"]]
+remote="/sdcard/gcai-upgrade-qa.xml"
+for _ in range(10):
+    try:
+        subprocess.check_output(adb+["shell","uiautomator","dump",remote],timeout=30)
+        nodes=ET.fromstring(subprocess.check_output(adb+["exec-out","cat",remote],timeout=30))
+        labels=[n.get("text","") for n in nodes.iter("node") if n.get("package")=="com.goreecloud.ai.preview"]
+        assert any("Upgrade Alpha" in x for x in labels) and any("Upgrade Beta" in x for x in labels)
+        break
+    except (AssertionError,subprocess.SubprocessError,ET.ParseError):
+        time.sleep(2)
+else:
+    raise SystemExit("Upgraded workspace labels not visible")
+print("PASS: same-signer normal upgrade retains both project records, settings and drafts")
+PY_UPGRADE
+  "$adb" -s "$serial" exec-out screencap -p > "$out/upgraded-workspace.png"
+  exit 0
+fi
 "$adb" -s "$serial" install "$apk"
 "$adb" -s "$serial" install "$test_apk"
 expected="$(sha256sum "$apk" | cut -d' ' -f1)"
 installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
 [[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
 [[ "$("$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1)" == "$expected" ]]
-"$adb" -s "$serial" shell am instrument -w -r "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.txt"
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.WorkspaceRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.txt"
 grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
   echo 'Instrumentation reported a failure'; exit 1

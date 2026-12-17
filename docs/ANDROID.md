@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.5. Last edited: 2026-12-17.
+Internal document revision: rev.6. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -99,3 +99,7 @@ compatible upgrade behavior, or byte identity with a separately built APK.
 ## Build 4 development candidate
 
 The next distinct founder-test artifact uses version code 4 and 0.1.3-dev. Do not overwrite the delivered build 3 or infer signer compatibility from version metadata. The unchanged-draft editor explicitly displays its clean state; the hosted test targets the save/update control itself through a stable Compose accessibility resource ID, checks disabled and enabled states, and verifies a disabled tap does not open confirmation. Failure captures are restricted to the disposable synthetic emulator. This is a candidate change, not a runtime pass or a delivered artifact.
+
+## Hosted same-signer upgrade gate
+
+CI checks out exact previously delivered build-3 source 597a00721e866a5dd61aa8e15bddd7ffa99df5ce in a separate directory and builds it with the disposable runner's debug signer. A second isolated API 36 emulator starts only after the fresh-install gate. The package, version codes, all three signing certificate digests and installed APK hashes are checked. Instrumentation seeds two synthetic projects with distinct settings and drafts while build 3 is installed; the normal in-place build 4 update is followed by readback of all stored fields, IDs, revisions, cross-project denial and actual workspace launch. No clearing, downgrade or uninstall is permitted. This qualifies the tested source-pair and runner signing identity only, not the separately signed OpenCloud binaries, an actual phone or arbitrary historical builds. Do not publish another APK solely for test-infrastructure changes.
