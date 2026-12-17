@@ -10,7 +10,7 @@ jobs:
   android:
     name: Android development verification
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       GC_UI_SOURCE: ${{ github.workspace }}/.gc-ui
     steps:
@@ -42,7 +42,7 @@ jobs:
       - run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
       - name: Build and validate Android
         working-directory: android
-        run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+        run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - name: Require unit-test execution and validate APK boundary
         run: |
           set -euo pipefail
@@ -96,3 +96,26 @@ jobs:
           path: ${{ runner.temp }}/gcai-android-preview/
           retention-days: 7
           if-no-files-found: error
+
+      - name: Prepare disposable hosted Android emulator
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test -c /dev/kvm
+          if ! [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-36;default;x86_64" "emulator"
+      - name: Verify real Android workspace runtime
+        env:
+          GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
+        run: bash scripts/android-hosted-workspace-qa.sh
+      - name: Retain synthetic runtime evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: goreecloud-ai-android-runtime-evidence
+          path: ${{ runner.temp }}/gcai-android-runtime-evidence/
+          if-no-files-found: warn
+          retention-days: 7

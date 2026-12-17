@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Fresh GitHub-hosted VM only. Never target existing or physical devices.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted &&
+   "${GC_HOSTED_ANDROID_QA_ACK:-}" == ephemeral-github-runner-only ]]
+: "${ANDROID_HOME:?}" "${RUNNER_TEMP:?}"
+cd "$(dirname "$0")/.."
+adb="$ANDROID_HOME/platform-tools/adb"
+emu="$ANDROID_HOME/emulator/emulator"
+serial=emulator-5556
+avd=GoreeCloud_AI_QA_API36
+pkg=com.goreecloud.ai.preview
+apk=android/app/build/outputs/apk/debug/app-debug.apk
+test_apk=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+out="$RUNNER_TEMP/gcai-android-runtime-evidence"
+mkdir -m 700 "$out"
+test -s "$apk"; test -s "$test_apk"
+"$adb" start-server
+[[ -z "$("$adb" devices | tail -n +2 | tr -d '[:space:]')" ]]
+export ANDROID_AVD_HOME="$RUNNER_TEMP/gcai-android-runtime-avds"
+mkdir -m 700 "$ANDROID_AVD_HOME"
+printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$avd" -k 'system-images;android-36;default;x86_64'
+"$emu" -avd "$avd" -port 5556 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu software -memory 2048 -cores 2 > "$out/emulator.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+booted=false
+for attempt in $(seq 1 90); do
+  kill -0 "$pid"
+  if [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then booted=true; break; fi
+  sleep 3
+done
+[[ "$booted" == true ]]
+[[ "$("$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+[[ "$("$adb" -s "$serial" emu avd name | head -1 | tr -d '\r')" == "$avd" ]]
+[[ -z "$("$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')" ]]
+"$adb" -s "$serial" install "$apk"
+"$adb" -s "$serial" install "$test_apk"
+expected="$(sha256sum "$apk" | cut -d' ' -f1)"
+installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
+[[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
+[[ "$("$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1)" == "$expected" ]]
+"$adb" -s "$serial" shell am instrument -w -r "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.txt"
+grep -F 'OK (1 test)' "$out/instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
+  echo 'Instrumentation reported a failure'; exit 1
+fi
+"$adb" -s "$serial" shell am force-stop "$pkg"
+"$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/launch.txt"
+grep -F 'Status: ok' "$out/launch.txt"
+export QA_ADB="$adb" QA_SERIAL="$serial"
+python3 - <<'PY_UI'
+import os, re, subprocess, time, xml.etree.ElementTree as ET
+adb=[os.environ["QA_ADB"],"-s",os.environ["QA_SERIAL"]]
+pkg="com.goreecloud.ai.preview"
+remote="/sdcard/gcai-runtime-qa.xml"
+def call(*args):
+    return subprocess.check_output(adb+list(args),timeout=30)
+for _ in range(10):
+    try:
+        rows=[r for r in call("shell","dumpsys","activity","activities").decode().splitlines() if "topResumedActivity=" in r]
+        assert any(pkg+"/" in r and "MainActivity" in r for r in rows)
+        call("shell","uiautomator","dump",remote)
+        tree=ET.fromstring(call("exec-out","cat",remote))
+        labels=[n.get("text","") for n in tree.iter("node") if n.get("package")==pkg]
+        assert any("GoreeCloud AI" in x for x in labels)
+        assert any("QA Alpha" in x for x in labels) and any("QA Beta" in x for x in labels)
+        break
+    except (AssertionError,subprocess.SubprocessError,ET.ParseError):
+        time.sleep(2)
+else:
+    raise SystemExit("Fresh Compose launch or persisted fixture projects not verified")
+print("PASS: real SQLite persistence, fresh Android launch and both project labels")
+PY_UI
+"$adb" -s "$serial" exec-out screencap -p > "$out/compose-workspace.png"
+printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"

@@ -1,0 +1,48 @@
+package com.goreecloud.ai.preview;
+
+import android.content.Context;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/** Real SQLite fixture. Never run against an existing workspace database. */
+public final class WorkspaceRuntimeTest {
+    @Test public void freshWorkspacePersistsAndRejectsCrossProjectChanges() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertFalse("Requires a fresh disposable app installation",
+                context.getDatabasePath("workspace.db").exists());
+        long alpha, beta, draft;
+        try (WorkspaceStore store = new WorkspaceStore(context)) {
+            assertTrue(store.projects().isEmpty());
+            alpha = store.create("QA Alpha");
+            beta = store.create("QA Beta");
+            store.update(alpha, 0, "QA Alpha", "Synthetic description",
+                    "Synthetic instructions", "local-test-model", "brain", "#224466", "dark");
+            store.update(beta, 0, "QA Beta", "", "", "", "book", "#668844", "light");
+            assertThrows(IllegalArgumentException.class, () ->
+                    store.update(alpha, 0, "Stale", "", "", "", "folder", "#123456", "system"));
+            store.saveDraft(alpha, "Synthetic Alpha draft");
+            store.saveDraft(beta, "Synthetic Beta draft");
+            draft = store.drafts(alpha).get(0).id;
+            assertThrows(IllegalArgumentException.class, () -> store.removeDraft(beta, draft));
+            assertThrows(IllegalArgumentException.class, () -> store.saveDraft(alpha, " "));
+            assertThrows(IllegalArgumentException.class, () -> store.saveDraft(Long.MAX_VALUE, "No such project"));
+            assertEquals("Synthetic Alpha draft", store.drafts(alpha).get(0).text);
+            assertEquals("Synthetic Beta draft", store.drafts(beta).get(0).text);
+        }
+        try (WorkspaceStore reopened = new WorkspaceStore(context)) {
+            assertEquals(2, reopened.projects().size());
+            assertEquals(1, reopened.read(alpha).revision);
+            assertEquals("Synthetic instructions", reopened.read(alpha).instructions);
+            assertEquals("local-test-model", reopened.read(alpha).model);
+            assertEquals("brain", reopened.read(alpha).glyph);
+            assertEquals("#224466", reopened.read(alpha).color);
+            assertEquals("dark", reopened.read(alpha).theme);
+            assertEquals("", reopened.read(beta).instructions);
+            assertEquals("light", reopened.read(beta).theme);
+            reopened.removeDraft(alpha, draft);
+            assertTrue(reopened.drafts(alpha).isEmpty());
+            assertEquals("Synthetic Beta draft", reopened.drafts(beta).get(0).text);
+        }
+    }
+}
