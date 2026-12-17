@@ -343,6 +343,15 @@ class MainActivity : ComponentActivity() {
                                 TextButton(onClick = { selectedId = null; focus.clearFocus() },
                                     modifier = Modifier.testTag("home-clear-project")) { Text("Clear project selection") }
                             }
+                            if (chosen == null && prompt.isNotBlank()) {
+                                Text(
+                                    if (projects.isEmpty()) "Create a project before saving this draft."
+                                    else "Choose a project to save this draft.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(start = 6.dp).testTag("home-draft-destination-hint")
+                                )
+                            }
                             Button(enabled = chosen != null && prompt.isNotBlank(), onClick = {
                                 safely {
                                     val target = chosen ?: return@safely

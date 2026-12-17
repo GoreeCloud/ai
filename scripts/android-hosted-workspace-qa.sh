@@ -330,9 +330,13 @@ wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" i
           "clear project preserves the home draft",up)
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
           "saving disabled until explicit destination chosen",down)
+wait_node(lambda n:tagged(n,"home-draft-destination-hint") and n.get("text")=="Choose a project to save this draft.",
+          "explain why draft save is disabled",down)
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reselect project after clear",up))
 tap(wait_node(lambda n:destination(n,"QA Alpha"),"select destination for preserved text",down))
-print("PASS: clearing the home destination preserves text and blocks save until reselected")
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","reselecting enables draft save",down)
+assert not any(tagged(n,"home-draft-destination-hint") for n in workspace_nodes()), "Destination hint remained after selection"
+print("PASS: clearing the destination preserves text and explains how to re-enable save")
 tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save landing draft",down))
 wait_node(lambda n:n.get("text")=="Save local draft?","landing save confirmation")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm landing save"))
