@@ -284,10 +284,11 @@ wait_node(lambda n:n.get("text")=="No matching destination projects.",
 tap(wait_node(lambda n:tagged(n,"home-clear-destination-filter"),"clear multiword miss",up))
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "refocus destination filter",up))
-call("shell","input","text","aLpHa%s%sQa")
+call("shell","input","text","DeScRiPtIoN%s%saLpHa%sQa")
 print("PASS: clear destination filter restores both options without selecting one")
 alpha=wait_node(lambda n:destination(n,"QA Alpha"),
-                "mixed-case, reversed words with extra whitespace reveal the matching destination",down)
+                "mixed-case words across project name and description reveal only the matching destination",down)
+assert any(child.get("text")=="Synthetic description" for child in alpha.iter("node")), "Project description missing from matching option"
 assert not any(destination(n,"QA Beta") for n in workspace_nodes())
 tap(alpha)
 print("PASS: home destination search narrows choices before explicit selection")

@@ -309,7 +309,10 @@ class MainActivity : ComponentActivity() {
                             }
                             val searchTerms = destinationFilter.split(' ', '\t', '\n', '\r').filter { it.isNotBlank() }
                             val matching = projects.filter { candidate ->
-                                searchTerms.all { candidate.name.contains(it, ignoreCase = true) }
+                                searchTerms.all { term ->
+                                    candidate.name.contains(term, ignoreCase = true) ||
+                                        candidate.description.contains(term, ignoreCase = true)
+                                }
                             }
                             if (matching.isEmpty()) Text("No matching destination projects.")
                             matching.take(8).forEach { item ->
@@ -329,6 +332,10 @@ class MainActivity : ComponentActivity() {
                                     Glyph(item.glyph); Spacer(Modifier.width(8.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (item.description.isNotBlank()) Text(item.description,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         if (selectedId == item.id) Text("Current destination",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
