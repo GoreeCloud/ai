@@ -1,11 +1,11 @@
 # Native Android development preview
 
-Internal document revision: rev.6. Last edited: 2026-12-17.
+Internal document revision: rev.7. Last edited: 2026-12-17.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.3-dev (code 4), min API 26, target API 36, compile SDK 37.1.
+production package. Version 0.1.4-dev (code 5), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 
@@ -96,10 +96,14 @@ Record each check as passed, failed, or not run, with its exact APK digest.
 The hosted emulator test does not establish physical accessibility,
 compatible upgrade behavior, or byte identity with a separately built APK.
 
-## Build 4 development candidate
+## Build 4 development preview (historical)
 
-The next distinct founder-test artifact uses version code 4 and 0.1.3-dev. Do not overwrite the delivered build 3 or infer signer compatibility from version metadata. The unchanged-draft editor explicitly displays its clean state; the hosted test targets the save/update control itself through a stable Compose accessibility resource ID, checks disabled and enabled states, and verifies a disabled tap does not open confirmation. Failure captures are restricted to the disposable synthetic emulator. This is a candidate change, not a runtime pass or a delivered artifact.
+The delivered founder-test artifact uses version code 4 and 0.1.3-dev. Do not overwrite the delivered build 3 or infer signer compatibility from version metadata. The unchanged-draft editor explicitly displays its clean state; the hosted test targets the save/update control itself through a stable Compose accessibility resource ID, checks disabled and enabled states, and verifies a disabled tap does not open confirmation. Failure captures are restricted to the disposable synthetic emulator. The build-4 source passed hosted verification and its separately signed local APK was delivered. Physical-device upgrade acceptance remains separate.
 
 ## Hosted same-signer upgrade gate
 
 CI checks out exact previously delivered build-3 source 597a00721e866a5dd61aa8e15bddd7ffa99df5ce in a separate directory and builds it with the disposable runner's debug signer. A second isolated API 36 emulator starts only after the fresh-install gate. The package, version codes, all three signing certificate digests and installed APK hashes are checked. Instrumentation seeds two synthetic projects with distinct settings and drafts while build 3 is installed; the normal in-place build 4 update is followed by readback of all stored fields, IDs, revisions, cross-project denial and actual workspace launch. No clearing, downgrade or uninstall is permitted. This qualifies the tested source-pair and runner signing identity only, not the separately signed OpenCloud binaries, an actual phone or arbitrary historical builds. Do not publish another APK solely for test-infrastructure changes.
+
+## Build 5 conversation-oriented home
+
+The default landing presents a local draft composer, explicit project selection, offline preview status and navigation to the existing project workspace. New users create a project before saving. Drafts never send requests; changing a selected destination with text requires confirmation, and leaving unsaved text requires discard confirmation. The prior storage schema and package/signing contract remain unchanged. Hosted fresh-install tests navigate from Home to Projects and exercise local draft save; the upgrade test now pins delivered build-4 source 40e9f180c0799429e2d849e3c560152c14258e2e and verifies a normal upgrade to build 5. The prior build-3 to build-4 hosted pass is historical evidence, not a substitute for the new gate. Real inference, global conversations and MCP connections remain unimplemented.
