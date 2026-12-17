@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.12. Last edited: 2026-12-17T01:04:57+00:00.
+Internal document revision: rev.13. Last edited: 2026-12-17T01:11:55+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -306,3 +306,7 @@ Choose saved sources in the desktop composer to include up to four sources from 
 ## Explicit desktop project items
 
 Choose saved items to include existing prompt and conversation copies from the current project. The item and source pickers share a four-reference limit. Exact selected copies are reviewed as untrusted reference data, with optional instructions and history; no live conversation or original prompt library retrieval occurs. Saved request provenance records the item identifiers alongside source digests. Refresh, model changes and draft restoration clear both selections. No implicit attachment or external retrieval is introduced.
+
+## Desktop project connection definitions
+
+Open Project connections in the conversation browser to review, add or remove local connection definitions at the current project revision. Each definition has three non-secret labels. Confirm each change, and reopen the refreshed inventory after a committed write. No credentials, endpoint, provider grant, MCP connection, discovery or execution is created. Removal deletes only the local definition, not provider authorization. The local account label is not a verified identity. Use synthetic labels only until the authorized connector and identity contracts are qualified.
