@@ -4,7 +4,7 @@ from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES
 from .history import HistoryError
 from .project_chats import ProjectChats
 from .project_connections import ProjectConnections, MAX_CONNECTIONS
-from .project_theme import ProjectTheme, BrowserTheme, ThemeDialog
+from .project_theme import ProjectTheme, BrowserTheme, ThemeDialog, apply_child_theme
 
 
 class ConversationSession:
@@ -410,6 +410,7 @@ class ConversationBrowser:
             dialog.protocol("WM_DELETE_WINDOW",close)
             self.comparison = (dialog,prompt,*responses)
             self.busy = True
+            apply_child_theme(self.root,dialog)
             dialog.grab_set()
             dialog.focus_set()
             self.status.set("Comparing two saved responses. No request sent.")
@@ -462,6 +463,7 @@ class ConversationBrowser:
             dialog.protocol("WM_DELETE_WINDOW",close)
             self.provenance_dialog = (dialog,text)
             self.busy = True
+            apply_child_theme(self.root,dialog)
             dialog.grab_set()
             dialog.focus_set()
         except (AccountError,HistoryError,tk.TclError) as exc:

@@ -71,6 +71,8 @@ class AppearanceDialog:
         ttk.Button(controls,text="Cancel",command=self.close).pack(side="left")
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.preview()
+        from .project_theme import apply_child_theme
+        apply_child_theme(parent,root)
         root.grab_set()
 
     def values(self):

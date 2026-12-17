@@ -1,6 +1,6 @@
 # Owner-local project workspaces
 
-Internal document revision: rev.15. Last edited: 2026-12-17T01:28:57+00:00.
+Internal document revision: rev.16. Last edited: 2026-12-17T01:35:39+00:00.
 
 Development-only private project collections inside the existing OS-owned profile state. This is not the authenticated collaboration service and is not a GoreeCloud Work task-management replacement.
 
@@ -317,4 +317,6 @@ Open Project appearance in the project conversation browser. Edit the printable 
 
 ## Independent desktop browser theme
 
-Browser theme selects System, Light or Dark for the current project conversation browser. Preview and reset are unsaved until confirmed. The project-local preference is independent of account and project offline HTML sharing themes; a separate additive table retains only non-system choices. Scoped Tk widget styles do not switch the global Tk theme or other windows. System restores the captured native widget defaults. Child dialogs and composer are not themed by this slice; native widget rendering and physical accessibility need platform qualification. No inference, external traffic or content changes.
+Browser theme selects System, Light or Dark for the current project conversation browser. Preview and reset are unsaved until confirmed. The project-local preference is independent of account and project offline HTML sharing themes; a separate additive table retains only non-system choices. Scoped Tk widget styles do not switch the global Tk theme or other windows. System restores the captured native widget defaults. Application-owned child dialogs and composer inherit the browser theme; native widget rendering and physical accessibility need platform qualification. No inference, external traffic or content changes.
+
+Project theme continuity: the composer, reference picker, exact request review, saved provenance, comparison, connection definitions and appearance/theme editors inherit the current browser window's effective display mode. Native OS confirmation boxes retain their native styling. The theme editor preview stays independent of persisted settings. No global theme changes, new storage or inference effects. Platform-specific child styling failure restores native widget defaults. Physical accessibility and cross-platform verification remain outstanding.

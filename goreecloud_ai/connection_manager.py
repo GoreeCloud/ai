@@ -52,6 +52,8 @@ class ConnectionDialog:
         self.remove_button.pack(side="left",padx=8)
         ttk.Button(controls,text="Close",command=self.close).pack(side="left")
         root.protocol("WM_DELETE_WINDOW",self.close)
+        from .project_theme import apply_child_theme
+        apply_child_theme(parent,root)
         root.grab_set()
         self.entries[0].focus_set()
 
