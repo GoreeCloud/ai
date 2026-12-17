@@ -150,6 +150,15 @@ class MainActivity : ComponentActivity() {
     }
     @Composable private fun ProjectScreen(p: WorkspaceStore.Project) {
         var prompt by remember { mutableStateOf("") }
+        var editingDraft by remember { mutableStateOf<WorkspaceStore.Draft?>(null) }
+        fun resetEditor() { prompt = ""; editingDraft = null }
+        fun loadDraft(draft: WorkspaceStore.Draft, edit: Boolean) {
+            val load = { prompt = draft.text; editingDraft = if (edit) draft else null }
+            if (prompt.isNotEmpty() && prompt != draft.text) {
+                confirm("Replace the unsaved draft?",
+                    "The current editor text will be replaced. Saved drafts stay unchanged.", load)
+            } else load()
+        }
         BackHandler { leave(prompt.isNotEmpty(), ::home) }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 16.dp)) {
@@ -164,36 +173,34 @@ class MainActivity : ComponentActivity() {
             item {
                 HorizontalDivider()
                 Text("Local conversation drafts", style = MaterialTheme.typography.titleLarge)
-                Field("New draft (not sent)", prompt, 32768, true) { prompt = it }
+                val selected = editingDraft
+                if (selected != null) Text("Editing a saved draft")
+                Field(if (selected == null) "New draft (not sent)" else "Edit saved draft (not sent)",
+                    prompt, 32768, true) { prompt = it }
                 Button(onClick = {
                     safely {
                         val value = WorkspaceRules.text(prompt, 32768, true)
-                        confirm("Save local draft?", "This text remains in the selected project. No request is sent.") {
-                            store.saveDraft(p.id, value)
-                            prompt = ""
+                        confirm(if (selected == null) "Save local draft?" else "Update saved draft?",
+                            "This text remains in the selected project. No request is sent.") {
+                            if (selected == null) store.saveDraft(p.id, value)
+                            else store.updateDraft(p.id, selected.id, selected.text, value)
+                            resetEditor()
                             drafts = store.drafts(p.id)
                         }
                     }
-                }, modifier = Modifier.padding(top = 8.dp)) { Text("Save draft locally") }
-                if (prompt.isNotEmpty()) {
+                }, modifier = Modifier.padding(top = 8.dp)) { Text(if (selected == null) "Save draft locally" else "Update draft locally") }
+                if (prompt.isNotEmpty() || selected != null) {
                     TextButton(onClick = {
-                        confirm("Clear the draft editor?", "Saved drafts will stay unchanged.") { prompt = "" }
+                        confirm("Clear the draft editor?", "Saved drafts will stay unchanged.") { resetEditor() }
                     }) { Text("Clear draft editor") }
                 }
             }
             if (drafts.isEmpty()) item { Text("No saved drafts.") }
             items(drafts, key = { it.id }) { draft ->
                 Text(draft.text, style = MaterialTheme.typography.bodyLarge)
-                TextButton(onClick = {
-                    if (prompt.isEmpty()) prompt = draft.text
-                    else if (prompt != draft.text) {
-                        confirm("Replace the unsaved draft?",
-                            "Load a copy into the editor. The saved draft stays unchanged.") {
-                            prompt = draft.text
-                        }
-                    }
-                }) { Text("Copy to draft editor") }
-                TextButton(onClick = {
+                TextButton(onClick = { loadDraft(draft, false) }) { Text("Copy to draft editor") }
+                TextButton(onClick = { loadDraft(draft, true) }) { Text("Edit saved draft") }
+                TextButton(enabled = editingDraft?.id != draft.id, onClick = {
                     confirm("Remove saved draft?", "This removes the local record, not a secure erase guarantee.") {
                         store.removeDraft(p.id, draft.id)
                         drafts = store.drafts(p.id)

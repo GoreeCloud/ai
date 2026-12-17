@@ -128,6 +128,19 @@ wait_node(lambda n:n.get("class")=="android.widget.EditText" and
 tap(wait_node(lambda n:n.get("text")=="Copy to draft editor","saved draft survives clear",down))
 wait_node(draft_field_contains_seed,"saved draft still copies after clearing",up)
 print("PASS: cancel preserves editor text and confirmed clear preserves saved draft")
+tap(wait_node(lambda n:n.get("text")=="Edit saved draft","edit saved draft action",down))
+wait_node(lambda n:n.get("text")=="Editing a saved draft","edit mode banner",up)
+tap(wait_node(draft_field_contains_seed,"saved text prefilled for edit",up))
+call("shell","input","keyevent","KEYCODE_MOVE_END")
+call("shell","input","text","%sedited")
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and
+          "Synthetic Beta draft edited" in n.get("text",""),"updated safety fixture in editor",up)
+tap(wait_node(lambda n:n.get("text")=="Update draft locally","update action",down))
+wait_node(lambda n:n.get("text")=="Update saved draft?","update confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm update"))
+wait_node(lambda n:n.get("text")=="Synthetic Beta draft edited" and
+          n.get("class")!="android.widget.EditText","updated saved row",down)
+print("PASS: saved draft edited in place through the local composer")
 
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/compose-workspace.png"

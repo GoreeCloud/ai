@@ -27,7 +27,16 @@ public final class WorkspaceRuntimeTest {
             assertThrows(IllegalArgumentException.class, () -> store.removeDraft(beta, draft));
             assertThrows(IllegalArgumentException.class, () -> store.saveDraft(alpha, " "));
             assertThrows(IllegalArgumentException.class, () -> store.saveDraft(Long.MAX_VALUE, "No such project"));
-            assertEquals("Synthetic Alpha draft", store.drafts(alpha).get(0).text);
+            assertThrows(IllegalArgumentException.class, () ->
+                    store.updateDraft(beta, draft, "Synthetic Alpha draft", "Cross-project edit"));
+            assertThrows(IllegalArgumentException.class, () ->
+                    store.updateDraft(alpha, draft, "Synthetic Alpha draft", " "));
+            store.updateDraft(alpha, draft, "Synthetic Alpha draft", "Edited Alpha draft");
+            assertThrows(IllegalArgumentException.class, () ->
+                    store.updateDraft(alpha, draft, "Synthetic Alpha draft", "Stale edit"));
+            assertEquals(1, store.drafts(alpha).size());
+            assertEquals(draft, store.drafts(alpha).get(0).id);
+            assertEquals("Edited Alpha draft", store.drafts(alpha).get(0).text);
             assertEquals("Synthetic Beta draft", store.drafts(beta).get(0).text);
         }
         try (WorkspaceStore reopened = new WorkspaceStore(context)) {
@@ -40,6 +49,7 @@ public final class WorkspaceRuntimeTest {
             assertEquals("dark", reopened.read(alpha).theme);
             assertEquals("", reopened.read(beta).instructions);
             assertEquals("light", reopened.read(beta).theme);
+            assertEquals("Edited Alpha draft", reopened.drafts(alpha).get(0).text);
             reopened.removeDraft(alpha, draft);
             assertTrue(reopened.drafts(alpha).isEmpty());
             assertEquals("Synthetic Beta draft", reopened.drafts(beta).get(0).text);
