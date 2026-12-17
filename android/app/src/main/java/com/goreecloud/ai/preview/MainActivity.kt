@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import com.goreecloud.ui.material3.GoreeExpressiveSegments
@@ -419,7 +421,11 @@ class MainActivity : ComponentActivity() {
                         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier.weight(1f).heightIn(min = 60.dp).selectable(selected, role = Role.RadioButton, onClick = { onGlyph(option) })
-                            .semantics { contentDescription = option.replaceFirstChar { it.uppercase() } + " icon" }) {
+                            .testTag("appearance-glyph-$option")
+                            .semantics {
+                                contentDescription = option.replaceFirstChar { it.uppercase() } + " icon"
+                                toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
+                            }) {
                         Column(Modifier.padding(vertical = 8.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Glyph(option, tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -440,7 +446,11 @@ class MainActivity : ComponentActivity() {
                         border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier.weight(1f).heightIn(min = 58.dp)
                             .selectable(selected, role = Role.RadioButton, onClick = { onColor(hex) })
-                            .semantics { contentDescription = "$label color" }) {
+                            .testTag("appearance-color-${label.lowercase()}")
+                            .semantics {
+                                contentDescription = "$label color"
+                                toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
+                            }) {
                         Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Surface(color = accentColor(hex), shape = RoundedCornerShape(50), modifier = Modifier.size(28.dp)) {}
                             Text(label, style = MaterialTheme.typography.labelSmall)

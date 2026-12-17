@@ -279,19 +279,32 @@ wait_node(lambda n:n.get("text")=="Landing synthetic draft" and n.get("class")!=
 print("PASS: conversation home saves a draft in its explicitly selected project")
 tap(wait_node(lambda n:n.get("text")=="Project settings","open visual project settings",up))
 wait_node(lambda n:n.get("content-desc")=="Folder icon" or n.get("content-desc")=="Brain icon","visual glyph grid",down)
-tap(wait_node(lambda n:n.get("content-desc")=="Code icon","select visual code glyph",up))
-wait_node(lambda n:n.get("content-desc")=="Code icon" and (n.get("selected")=="true" or n.get("checked")=="true"),"selected code glyph semantics")
+def selected_appearance(tag, label, description, swipe=None):
+    try:
+        return wait_node(lambda n:tagged(n,tag) and n.get("content-desc")==label and
+                         (n.get("selected")=="true" or n.get("checked")=="true"),description,swipe)
+    except SystemExit:
+        try:
+            call("shell","uiautomator","dump",remote)
+            Path(os.environ["QA_OUT"],"appearance-selection-failure.xml").write_bytes(call("exec-out","cat",remote))
+            Path(os.environ["QA_OUT"],"appearance-selection-failure.png").write_bytes(call("exec-out","screencap","-p"))
+        except (OSError,subprocess.SubprocessError):
+            pass
+        raise
+tap(wait_node(lambda n:tagged(n,"appearance-glyph-code") and n.get("clickable")=="true",
+              "select visual code glyph",up))
+selected_appearance("appearance-glyph-code","Code icon","selected code glyph semantics")
 Path(os.environ["QA_OUT"],"visual-glyph-picker.png").write_bytes(call("exec-out","screencap","-p"))
-tap(wait_node(lambda n:n.get("content-desc")=="Teal color","select visual teal color",down))
-wait_node(lambda n:n.get("content-desc")=="Teal color" and (n.get("selected")=="true" or n.get("checked")=="true"),"selected color semantics")
+tap(wait_node(lambda n:tagged(n,"appearance-color-teal") and n.get("clickable")=="true","select visual teal color",down))
+selected_appearance("appearance-color-teal","Teal color","selected color semantics")
 Path(os.environ["QA_OUT"],"visual-color-picker.png").write_bytes(call("exec-out","screencap","-p"))
 tap(wait_node(lambda n:tagged(n,"project-settings-save") and n.get("enabled")=="true","persistent settings action"))
 wait_node(lambda n:n.get("text")=="Save this project's settings?","appearance save confirmation")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm appearance save"))
 wait_node(lambda n:n.get("text")=="QA Alpha","return to saved project",up)
 tap(wait_node(lambda n:n.get("text")=="Project settings","reopen visual settings",up))
-wait_node(lambda n:n.get("content-desc")=="Code icon" and (n.get("selected")=="true" or n.get("checked")=="true"),"persisted code glyph",down)
-wait_node(lambda n:n.get("content-desc")=="Teal color" and (n.get("selected")=="true" or n.get("checked")=="true"),"persisted teal color",down)
+selected_appearance("appearance-glyph-code","Code icon","persisted code glyph",down)
+selected_appearance("appearance-color-teal","Teal color","persisted teal color",down)
 print("PASS: graphical appearance selection persists after reopening settings")
 
 
