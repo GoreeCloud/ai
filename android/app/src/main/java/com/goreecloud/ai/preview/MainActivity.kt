@@ -238,6 +238,8 @@ class MainActivity : ComponentActivity() {
         var selectedId by remember { mutableStateOf<Long?>(null) }
         var expanded by remember { mutableStateOf(false) }
         var destinationFilter by remember { mutableStateOf("") }
+        val destinationPageSize = 8
+        var destinationLimit by remember { mutableIntStateOf(destinationPageSize) }
         val chosen = projects.firstOrNull { it.id == selectedId }
         val focus = LocalFocusManager.current
         val dirty = prompt.isNotEmpty()
@@ -245,6 +247,7 @@ class MainActivity : ComponentActivity() {
         val closeDestinationPicker: () -> Unit = {
             expanded = false
             destinationFilter = ""
+            destinationLimit = destinationPageSize
             focus.clearFocus()
             keyboard?.hide()
         }
@@ -306,13 +309,19 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.testTag("home-close-destination-picker")) { Text("Close project picker") }
                             OutlinedTextField(
                                 value = destinationFilter,
-                                onValueChange = { if (it.length <= 128) destinationFilter = it },
+                                onValueChange = { query ->
+                                    if (query.length <= 128) {
+                                        destinationFilter = query
+                                        destinationLimit = destinationPageSize
+                                    }
+                                },
                                 label = { Text("Filter destination projects") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("home-destination-filter"),
                                 trailingIcon = if (destinationFilter.isEmpty()) null else ({
                                     val clearSearch: () -> Unit = {
                                         destinationFilter = ""
+                                        destinationLimit = destinationPageSize
                                         focus.clearFocus()
                                         keyboard?.hide()
                                     }
@@ -353,7 +362,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.testTag("home-destination-result-summary")
                                         .semantics { liveRegion = LiveRegionMode.Polite })
                             }
-                            matching.take(8).forEach { item ->
+                            matching.take(destinationLimit).forEach { item ->
                                 TextButton(onClick = {
                                     val assignDestination = {
                                         selectedId = item.id
@@ -380,8 +389,16 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            if (matching.size > 8) Text("Refine your search to see more projects.",
-                                style = MaterialTheme.typography.bodySmall)
+                            if (matching.size > destinationLimit) {
+                                val nextCount = minOf(destinationPageSize, matching.size - destinationLimit)
+                                TextButton(onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    destinationLimit += nextCount
+                                }, modifier = Modifier.testTag("home-show-more-destinations")) {
+                                    Text(if (nextCount == 1) "Show 1 more project" else "Show $nextCount more projects")
+                                }
+                            }
                         }
                         if (!expanded) {
                             if (dirty) {

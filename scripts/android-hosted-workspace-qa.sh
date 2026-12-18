@@ -279,6 +279,13 @@ def destination(n, name):
 wait_node(lambda n:destination(n,"QA Alpha"),"clear restores first destination",down)
 wait_node(lambda n:destination(n,"QA Beta"),"clear restores second destination",down)
 assert not any(tagged(n,"home-destination-result-summary") for n in workspace_nodes()), "Clear leaves stale result summary"
+tap(wait_node(lambda n:tagged(n,"home-show-more-destinations"),"load ninth project without using search",down))
+wait_node(lambda n:destination(n,"QA Fixture 7"),"ninth project becomes selectable",down)
+assert not any(tagged(n,"home-show-more-destinations") for n in workspace_nodes()), "Show more remains on final batch"
+call("shell","input","keyevent","KEYCODE_BACK")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen project picker after pagination",up))
+wait_node(lambda n:tagged(n,"home-show-more-destinations"),"reopen resets the visible project batch",down)
+assert not any(destination(n,"QA Fixture 7") for n in workspace_nodes()), "Last-batch project stayed expanded"
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "filter remains reachable after clear",up))
 call("shell","input","text","Alpha")

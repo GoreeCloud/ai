@@ -16,6 +16,7 @@ public final class WorkspaceRuntimeTest {
             assertTrue(store.projects().isEmpty());
             alpha = store.create("QA Alpha");
             beta = store.create("QA Beta");
+            for (int i = 1; i <= 7; i++) store.create("QA Fixture " + i);
             store.update(alpha, 0, "QA Alpha", "Synthetic description",
                     "Synthetic instructions", "local-test-model", "brain", "#224466", "dark");
             store.update(beta, 0, "QA Beta", "Alpha reference only", "", "", "book", "#668844", "light");
@@ -40,7 +41,7 @@ public final class WorkspaceRuntimeTest {
             assertEquals("Synthetic Beta draft", store.drafts(beta).get(0).text);
         }
         try (WorkspaceStore reopened = new WorkspaceStore(context)) {
-            assertEquals(2, reopened.projects().size());
+            assertEquals(9, reopened.projects().size());
             assertEquals(1, reopened.read(alpha).revision);
             assertEquals("Synthetic instructions", reopened.read(alpha).instructions);
             assertEquals("local-test-model", reopened.read(alpha).model);
