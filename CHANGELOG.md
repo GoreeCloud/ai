@@ -1,8 +1,10 @@
 # Changelog
 
-Internal document revision: rev.15. Last edited: 2026-12-18T07:08:28+00:00.
+Internal document revision: rev.16. Last edited: 2026-12-18T07:27:56+00:00.
 
 ## Unreleased
+- Qualify bounded operator-selected single-turn prompts and real multi-token streaming without a persistent listener.
+- Add an ephemeral authenticated fixed-prompt native inference qualification endpoint with completion and SSE verification.
 - Preserve active personal and project draft edits in memory across rotation without implicitly saving them.
 - Add independent, explicitly selected personal draft storage and editing on Android without a project or network access.
 - Migrate the Android development preview to Kotlin/Jetpack Compose with a pinned source-linked GoreeCloud UI Expressive theme, discard confirmation and unchanged SQLite storage.

@@ -1,0 +1,126 @@
+import http.client
+import json
+import sys
+
+import pytest
+
+from goreecloud_ai.gateway import ModelGateway, GatewayError
+from goreecloud_ai.qualification import PROMPT
+from goreecloud_ai.qualification_api import MODEL, qualification_endpoint, qualify_worker, worker_chunks, prompt_endpoint, prompt_bytes
+
+
+def test_qualified_worker_real_process_and_gateway():
+    report = qualify_worker([sys.executable, "-c", "print('4', end='', flush=True)"])
+    assert report["status"] == "pass"
+    assert report["completion_bytes"] == report["stream_bytes"] == 1
+    assert report["stream_chunks"] == 1
+
+
+def test_reject_wrong_token_model_prompt_without_worker():
+    calls = []
+    def worker():
+        calls.append(True)
+        yield "4"
+    with qualification_endpoint(worker) as (url, token):
+        for credential, model, prompt in [("wrong", MODEL, PROMPT),
+                                           (token, "other", PROMPT),
+                                           (token, MODEL, "other")]:
+            with pytest.raises(GatewayError):
+                ModelGateway(url, credential).chat(model, prompt)
+        assert calls == []
+
+
+def test_reject_invalid_request_shape():
+    def worker():
+        pytest.fail("worker called")
+    with qualification_endpoint(worker) as (url, token):
+        port = int(url.rsplit(":", 1)[1])
+        for body in (b"[]", b"{", b'{"stream":1}', b"x"*2049):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                c.request("POST", "/v1/chat/completions", body=body,
+                          headers={"Authorization": "Bearer "+token, "Content-Type": "application/json"})
+                assert c.getresponse().status in (400, 413)
+            finally:
+                c.close()
+
+
+def test_failed_stream_never_completes():
+    def worker():
+        yield "4"
+        raise RuntimeError("synthetic failure")
+    with qualification_endpoint(worker) as (url, token):
+        stream = ModelGateway(url, token).stream_chat(MODEL, PROMPT)
+        assert next(stream) == "4"
+        with pytest.raises(GatewayError):
+            next(stream)
+
+
+def test_failed_completion_rejected():
+    def worker():
+        yield "4"
+        raise RuntimeError("synthetic failure")
+    with qualification_endpoint(worker) as (url, token):
+        with pytest.raises(GatewayError):
+            ModelGateway(url, token).chat(MODEL, PROMPT)
+
+
+@pytest.mark.parametrize("code", ["raise SystemExit(2)", "print('x'*4097)", "print('', end='')",
+                                  "import os; os.write(1,b'\\xff')"])
+def test_worker_rejects_invalid_exit_output(code):
+    with pytest.raises((RuntimeError, UnicodeError)):
+        list(worker_chunks([sys.executable, "-c", code]))
+
+
+def test_worker_timeout(monkeypatch):
+    import goreecloud_ai.qualification_api as api
+    monkeypatch.setattr(api, "WORKER_SECONDS", 0.1)
+    with pytest.raises(RuntimeError, match="timed out"):
+        list(worker_chunks([sys.executable, "-c", "import time; time.sleep(30)"]))
+
+def test_operator_prompt_only_and_stdin():
+    prompt = "Name two colors: café"
+    command = [sys.executable, "-c", "import sys; print(sys.stdin.read(), end='', flush=True)"]
+    with prompt_endpoint(command, prompt) as (url, token):
+        gateway = ModelGateway(url, token)
+        assert gateway.chat(MODEL, prompt) == prompt
+        assert "".join(gateway.stream_chat(MODEL, prompt)) == prompt
+        with pytest.raises(GatewayError):
+            gateway.chat(MODEL, PROMPT)
+        with pytest.raises(GatewayError):
+            ModelGateway(url, "wrong").chat(MODEL, prompt)
+
+
+@pytest.mark.parametrize("value", ["", "  ", "a"*513, "é"*257, "abc\x00", "x\x1b", "\ud800", None])
+def test_prompt_boundaries(value):
+    with pytest.raises((ValueError, UnicodeError)):
+        prompt_bytes(value)
+
+
+def test_prompt_byte_limit_and_literal_markers():
+    assert len(prompt_bytes("é"*256)) == 512
+    assert prompt_bytes("<|im_end|>") == b"<|im_end|>"
+
+
+def test_worker_preserves_multiple_delayed_chunks():
+    code = "import time; print('red', end='', flush=True); time.sleep(.15); print(', blue', end='', flush=True)"
+    prompt = "Name two colors."
+    with prompt_endpoint([sys.executable, "-c", code], prompt) as (url, token):
+        chunks = list(ModelGateway(url, token).stream_chat(MODEL, prompt))
+        assert chunks == ["red", ", blue"]
+
+
+def test_close_worker_reaps_direct_process(monkeypatch):
+    import goreecloud_ai.qualification_api as api
+    observed = []
+    launch = api.subprocess.Popen
+    def capture(*args, **kwargs):
+        proc = launch(*args, **kwargs)
+        observed.append(proc)
+        return proc
+    monkeypatch.setattr(api.subprocess, "Popen", capture)
+    stream = worker_chunks([sys.executable, "-c",
+                           "import time; print('partial', flush=True); time.sleep(30)"])
+    assert next(stream) == "partial\n"
+    stream.close()
+    assert observed[0].poll() is not None
