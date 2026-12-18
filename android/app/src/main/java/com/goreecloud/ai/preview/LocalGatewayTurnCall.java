@@ -16,6 +16,17 @@ final class LocalGatewayTurnCall implements LocalTurnSession.ProviderCall {
         void requestStop();
     }
 
+    /** Safe, body-free outcomes for explicit refusal before an event stream starts. */
+    static final class OpenRejected extends IOException {
+        private static final long serialVersionUID = 1L;
+        final LocalTurnController.Failure reason;
+
+        OpenRejected(LocalTurnController.Failure reason) {
+            super("Local gateway did not accept the request");
+            this.reason = reason;
+        }
+    }
+
     // Must enqueue asynchronous work and must not run it inline.
     private final Executor worker;
     private final StreamSource source;
@@ -46,6 +57,9 @@ final class LocalGatewayTurnCall implements LocalTurnSession.ProviderCall {
                 listener.onText(text);
                 return !stopped.get();
             });
+        } catch (OpenRejected rejected) {
+            if (!stopped.get()) listener.onFailure(rejected.reason);
+            return;
         } catch (SocketTimeoutException ignored) {
             result = LocalGatewayReply.Result.TIMED_OUT;
         } catch (IOException | RuntimeException ignored) {

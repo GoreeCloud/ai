@@ -79,8 +79,24 @@ final class LocalQualificationHttpSource implements LocalGatewayTurnCall.StreamS
                 out.write(body);
             }
             requireRunning(startedAt);
+            int status = connection.getResponseCode();
+            requireRunning(startedAt);
+            switch (status) {
+                case 401:
+                case 403:
+                    throw new LocalGatewayTurnCall.OpenRejected(
+                            LocalTurnController.Failure.AUTHORIZATION_REJECTED);
+                case 429:
+                    throw new LocalGatewayTurnCall.OpenRejected(
+                            LocalTurnController.Failure.GATEWAY_RATE_LIMITED);
+                case 503:
+                    throw new LocalGatewayTurnCall.OpenRejected(
+                            LocalTurnController.Failure.GATEWAY_UNAVAILABLE);
+                default:
+                    break;
+            }
             String type;
-            if (connection.getResponseCode() != 200
+            if (status != 200
                     || (type = connection.getHeaderField("Content-Type")) == null
                     || !"text/event-stream".equalsIgnoreCase(type.trim())
                     || connection.getHeaderField("Content-Encoding") != null) {
