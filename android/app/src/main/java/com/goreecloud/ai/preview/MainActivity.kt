@@ -309,6 +309,16 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = closeDestinationPicker,
                                 modifier = Modifier.testTag("home-close-destination-picker")) { Text("Close project picker") }
+                            if (destinationLimit > destinationPageSize) {
+                                TextButton(onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    destinationLimit = destinationPageSize
+                                    landingScope.launch { landingScroll.scrollToItem(0) }
+                                }, modifier = Modifier.testTag("home-collapse-destinations")) {
+                                    Text("Show first $destinationPageSize projects")
+                                }
+                            }
                             OutlinedTextField(
                                 value = destinationFilter,
                                 onValueChange = { query ->
@@ -399,16 +409,6 @@ class MainActivity : ComponentActivity() {
                                     destinationLimit += nextCount
                                 }, modifier = Modifier.testTag("home-show-more-destinations")) {
                                     Text(if (nextCount == 1) "Show 1 more project" else "Show $nextCount more projects")
-                                }
-                            }
-                            if (destinationLimit > destinationPageSize) {
-                                TextButton(onClick = {
-                                    focus.clearFocus()
-                                    keyboard?.hide()
-                                    destinationLimit = destinationPageSize
-                                    landingScope.launch { landingScroll.scrollToItem(0) }
-                                }, modifier = Modifier.testTag("home-collapse-destinations")) {
-                                    Text("Show first $destinationPageSize projects")
                                 }
                             }
                         }

@@ -283,8 +283,11 @@ tap(wait_node(lambda n:tagged(n,"home-show-more-destinations"),"load ninth proje
 wait_node(lambda n:destination(n,"QA Fixture 7"),"ninth project becomes selectable",down)
 assert not any(tagged(n,"home-show-more-destinations") for n in workspace_nodes()), "Show more remains on final batch"
 tap(wait_node(lambda n:tagged(n,"home-collapse-destinations") and n.get("clickable")=="true",
-              "collapse expanded project choices",down))
-wait_node(lambda n:tagged(n,"home-destination-filter"),"collapse returns to picker search without a swipe")
+              "find the collapse action beside the picker header",up))
+wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+          "collapse stays in the destination picker")
+assert not any(tagged(n,"home-collapse-destinations") or tagged(n,"home-draft-editor") for n in workspace_nodes()), \
+    "Collapse must remove itself without returning to the home draft editor"
 assert not any(destination(n,"QA Fixture 7") for n in workspace_nodes()), "Collapse leaves the ninth option visible"
 tap(wait_node(lambda n:tagged(n,"home-show-more-destinations"),"pagination remains available after collapse",down))
 wait_node(lambda n:destination(n,"QA Fixture 7"),"ninth project can be revealed again",down)
