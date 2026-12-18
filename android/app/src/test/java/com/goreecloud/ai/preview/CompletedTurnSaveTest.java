@@ -54,6 +54,7 @@ public final class CompletedTurnSaveTest {
         CompletedTurnSave.Review old=gate.prepare(1,0); gate.cancel();
         assertThrows(IllegalStateException.class,()->gate.confirm(old));
         CompletedTurnSave.Review a=gate.prepare(1,0), b=gate.prepare(2,5);
+        gate.cancel(a); // A disposed old dialog must not revoke a newer review.
         assertThrows(IllegalStateException.class,()->gate.confirm(a));
         assertEquals(0,sink.attempts);
         gate.confirm(b); assertEquals(2,sink.id); assertEquals(5,sink.revision);

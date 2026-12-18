@@ -41,6 +41,10 @@ final class CompletedTurnSave {
 
     synchronized void cancel() { pending=null; }
 
+    synchronized void cancel(Review review) {
+        if(pending==review) pending=null;
+    }
+
     /** Caller presents reviewed destination and text before invocation, on its owning thread. */
     synchronized void confirm(Review approved) {
         if(approved==null || pending!=approved)

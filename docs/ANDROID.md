@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.15. Last edited: 2026-12-18T11:40:58+00:00.
+Internal document revision: rev.16. Last edited: 2026-12-18T11:49:13+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -133,3 +133,5 @@ The personal conversations preview is reachable from Home. Explicit confirmation
 ### Completed-turn save review foundation
 
 One CompletedTurnSave gate per volatile LocalTurnSession binds a completed response to an explicitly selected conversation ID and revision. Preparing never writes. Confirming the exact current review calls the revision-checked store once; cancellation, replaced/stale reviews, incomplete turns and invalid storage bounds are rejected. A failed write attempt is not silently retried. This is a source controller with synthetic JVM and device fixtures, not an enabled assistant UI save action, durable idempotency protocol, provider/account attestation or real model connection. Callers must manage review lifecycle and account ownership separately.
+
+The reusable Compose review dialog shows the exact selected destination, full prompt and completed response before invoking the gate. Dismissal revokes only its own review; a failed confirmation is not automatically retried. The component has a synthetic in-memory test-APK-only UI harness; it is not enabled in the ordinary application until a qualified response source and account boundary exist. No mock replies are exposed by normal app navigation.
