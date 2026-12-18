@@ -115,6 +115,44 @@ expected="$(sha256sum "$apk" | cut -d' ' -f1)"
 installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
 [[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
 [[ "$("$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1)" == "$expected" ]]
+# Process loss: this runs before the ordinary workspace seed on the same guarded fresh emulator.
+for boundary in JOURNAL_COMMITTED TURN_WRITTEN TURN_COMMITTED; do
+  nonce="$(openssl rand -hex 8)"
+  [[ "$nonce" =~ ^[0-9a-f]{16}$ ]]
+  loss_test=( -e class "$pkg.ConversationProcessLossTest" -e gcLossFixture fresh-hosted-emulator
+    -e gcLossNonce "$nonce" -e gcLossBoundary "$boundary" )
+  writer_log="$out/loss-$boundary-writer.txt"
+  : > "$writer_log"
+  timeout 100s "$adb" -s "$serial" shell am instrument -w -r "${loss_test[@]}" \
+    -e gcLossPhase writer "$pkg.test/androidx.test.runner.AndroidJUnitRunner" > "$writer_log" 2>&1 &
+  writer_job=$!
+  marker=""
+  for attempt in $(seq 1 100); do
+    marker="$(tr -d '\r' < "$writer_log" | sed -n 's/^INSTRUMENTATION_STATUS: gcai_loss=//p' | tail -1)"
+    [[ -z "$marker" ]] || break
+    kill -0 "$writer_job" || break
+    sleep 0.2
+  done
+  [[ "$marker" =~ ^$nonce:$boundary:([0-9]+):2:([a-z]+):([0-3])$ ]]
+  writer_pid="${BASH_REMATCH[1]}"
+  echo "Recovery SQLite at $boundary: schema=2 journal=${BASH_REMATCH[2]} sync=${BASH_REMATCH[3]}"
+  [[ "$("$adb" -s "$serial" shell pidof "$pkg" | tr -d '\r')" == "$writer_pid" ]]
+  "$adb" -s "$serial" shell am force-stop "$pkg"
+  for attempt in $(seq 1 40); do
+    still="$("$adb" -s "$serial" shell pidof "$pkg" | tr -d '\r' || true)"
+    [[ -n "$still" ]] || break
+    sleep 0.25
+  done
+  [[ -z "$still" ]]
+  wait "$writer_job" || true
+  verify_log="$out/loss-$boundary-verify.txt"
+  timeout 60s "$adb" -s "$serial" shell am instrument -w -r "${loss_test[@]}" \
+    -e gcLossPhase verify -e gcLossWriterPid "$writer_pid" \
+    "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$verify_log"
+  grep -F 'OK (1 test)' "$verify_log"
+  if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$verify_log"; then exit 1; fi
+  echo "PASS: fresh-process save recovery after $boundary without replay"
+done
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.WorkspaceRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.txt"
 grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then

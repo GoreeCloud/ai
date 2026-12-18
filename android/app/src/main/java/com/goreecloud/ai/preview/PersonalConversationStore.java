@@ -53,7 +53,12 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
         }
     }
 
-    PersonalConversationStore(Context context) { super(context, DATABASE, null, 2); }
+    PersonalConversationStore(Context context) { this(context,false); }
+
+    // The process-loss instrumentation uses a fixed, separate disposable database.
+    PersonalConversationStore(Context context,boolean processLossFixture) {
+        super(context,processLossFixture ? "gcai-process-loss-fixture.db" : DATABASE,null,2);
+    }
 
     static String newReceiptId() { return UUID.randomUUID().toString(); }
 
