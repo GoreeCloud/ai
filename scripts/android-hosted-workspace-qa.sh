@@ -275,7 +275,7 @@ def conversation_checkpoint(name):
     conversation_foreground(name)
     Path(os.environ["QA_OUT"],name+".png").write_bytes(call("exec-out","screencap","-p"))
 
-def open_seeded_conversation(prefix):
+def open_seeded_conversation(prefix, verify_detail_rotation=False):
     conversation_click(lambda n:conversation_action(n,"Home"),prefix+": return to Home",up)
     conversation_wait(lambda n:n.get("text")=="What would you like to work on?",prefix+": Home page",up)
     conversation_click(lambda n:conversation_tag(n,"open-personal-conversations") and n.get("clickable")=="true",
@@ -285,6 +285,12 @@ def open_seeded_conversation(prefix):
     conversation_click(lambda n:conversation_action(n,"Synthetic B"),prefix+": open independent saved conversation",down)
     conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": read previously saved synthetic reply",down)
     conversation_checkpoint(prefix+"-saved-exchange")
+    if verify_detail_rotation:
+        rotate_and_return()
+        conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": same saved reply after detail rotation",down)
+        conversation_wait(lambda n:conversation_action(n,"All conversations"),
+                          prefix+": still viewing the same conversation",up)
+        print("PASS: saved conversation detail survives rotation without reopening or writing")
     conversation_click(lambda n:conversation_action(n,"All conversations"),prefix+": return to conversation list",up)
     conversation_wait(lambda n:n.get("text")=="Personal conversations",prefix+": list restored",up)
 
@@ -699,7 +705,7 @@ wait_node(lambda n:n.get("text")=="Second local draft revised" and n.get("class"
 print("PASS: project draft edit identity and text survive rotation without an implicit write")
 conversation_click(lambda n:conversation_action(n,"All projects"),"leave project for conversation library",up)
 conversation_wait(lambda n:n.get("text")=="Your local projects","post-rotation project list",up)
-open_seeded_conversation("post-rotation")
+open_seeded_conversation("post-rotation", verify_detail_rotation=True)
 conversation_click(lambda n:conversation_tag(n,"conversation-title") and n.get("class")=="android.widget.EditText",
                    "new conversation title",up)
 call("shell","input","text","QA%sConversation")
