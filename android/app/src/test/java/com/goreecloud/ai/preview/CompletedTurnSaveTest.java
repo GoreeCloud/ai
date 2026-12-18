@@ -87,4 +87,27 @@ public final class CompletedTurnSaveTest {
         assertThrows(IllegalArgumentException.class,()->gate.prepare(1,0));
         assertEquals(0,sink.attempts);
     }
+    @Test public void expiredReviewDistinguishesNoWriteFromUncertainWrite() {
+        LocalTurnSession session = new LocalTurnSession();
+        Sink sink = new Sink();
+        CompletedTurnSave gate = new CompletedTurnSave(session, sink);
+        completed(session, "test", "reply");
+        CompletedTurnSave.Review stale = gate.prepare(1, 0);
+        CompletedTurnSave.Review current = gate.prepare(2, 0);
+        assertEquals(CompletedTurnSave.Outcome.REVIEW_EXPIRED, gate.confirmForReview(stale));
+        assertEquals(0, sink.attempts);
+        sink.fail = true;
+        assertEquals(CompletedTurnSave.Outcome.SAVE_UNCONFIRMED, gate.confirmForReview(current));
+        assertEquals(1, sink.attempts);
+        assertEquals(CompletedTurnSave.Outcome.SAVE_UNCONFIRMED, gate.confirmForReview(current));
+        assertEquals(1, sink.attempts);
+        CompletedTurnSave other = new CompletedTurnSave(session, sink);
+        assertEquals(CompletedTurnSave.Outcome.REVIEW_EXPIRED, other.confirmForReview(current));
+        assertEquals(1, sink.attempts);
+        sink.fail = false;
+        completed(session, "next", "reply");
+        assertEquals(CompletedTurnSave.Outcome.SAVED, gate.confirmForReview(gate.prepare(2, 1)));
+        assertEquals(2, sink.attempts);
+    }
+
 }

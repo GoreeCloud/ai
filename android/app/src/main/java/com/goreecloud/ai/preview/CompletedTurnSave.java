@@ -6,10 +6,20 @@ final class CompletedTurnSave {
         void append(long conversationId, long revision, String prompt, String reply);
     }
 
+    enum Outcome { SAVED, REVIEW_EXPIRED, SAVE_UNCONFIRMED }
+
+    private static final class ReviewExpired extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+        ReviewExpired(String message) { super(message); }
+    }
+
     static final class Review {
         final long conversationId, revision, turnId;
         final String prompt, reply;
-        private Review(long conversationId, long revision, LocalTurnController.Snapshot turn) {
+        private final CompletedTurnSave owner;
+        private Outcome outcome;
+        private Review(CompletedTurnSave owner, long conversationId, long revision, LocalTurnController.Snapshot turn) {
+            this.owner = owner;
             this.conversationId=conversationId; this.revision=revision; this.turnId=turn.id;
             this.prompt=turn.prompt; this.reply=turn.reply;
         }
@@ -35,7 +45,7 @@ final class CompletedTurnSave {
             throw new IllegalStateException("No new completed response to save");
         WorkspaceRules.text(current.prompt,PersonalConversationStore.MAX_PROMPT_BYTES,true);
         WorkspaceRules.text(current.reply,PersonalConversationStore.MAX_REPLY_BYTES,true);
-        pending=new Review(conversationId,revision,current);
+        pending=new Review(this,conversationId,revision,current);
         return pending;
     }
 
@@ -45,20 +55,40 @@ final class CompletedTurnSave {
         if(pending==review) pending=null;
     }
 
+    /** A stale review never attempts a write; a storage exception leaves the outcome unconfirmed. */
+    synchronized Outcome confirmForReview(Review approved) {
+        if (approved == null || approved.owner != this) return Outcome.REVIEW_EXPIRED;
+        if (approved.outcome != null) return approved.outcome;
+        try {
+            confirm(approved);
+            return Outcome.SAVED;
+        } catch (ReviewExpired ignored) {
+            return Outcome.REVIEW_EXPIRED;
+        } catch (RuntimeException ignored) {
+            return Outcome.SAVE_UNCONFIRMED;
+        }
+    }
+
     /** Caller presents reviewed destination and text before invocation, on its owning thread. */
     synchronized void confirm(Review approved) {
         if(approved==null || pending!=approved)
-            throw new IllegalStateException("Save review is no longer active");
+            throw new ReviewExpired("Save review is no longer active");
         pending=null;
         synchronized(session) {
             LocalTurnController.Snapshot current=session.snapshot();
             if(current.phase!=LocalTurnController.Phase.COMPLETE || current.id!=approved.turnId
                     || current.id<=lastAttempted || !current.prompt.equals(approved.prompt)
                     || !current.reply.equals(approved.reply))
-                throw new IllegalStateException("Response changed; review again");
+                throw new ReviewExpired("Response changed; review again");
             // Do not silently retry even if a persistence failure leaves the outcome uncertain.
             lastAttempted=current.id;
-            destination.append(approved.conversationId,approved.revision,approved.prompt,approved.reply);
+            try {
+                destination.append(approved.conversationId,approved.revision,approved.prompt,approved.reply);
+                approved.outcome = Outcome.SAVED;
+            } catch (RuntimeException error) {
+                approved.outcome = Outcome.SAVE_UNCONFIRMED;
+                throw error;
+            }
         }
     }
 }

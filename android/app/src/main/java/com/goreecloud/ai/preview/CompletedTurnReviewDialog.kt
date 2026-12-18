@@ -22,7 +22,7 @@ internal fun CompletedTurnReviewDialog(
     onClosed: (saved: Boolean) -> Unit
 ) {
     require(destination.id == review.conversationId && destination.revision == review.revision)
-    var failed by remember(review) { mutableStateOf(false) }
+    var outcome by remember(review) { mutableStateOf<CompletedTurnSave.Outcome?>(null) }
     var attempted by remember(review) { mutableStateOf(false) }
     DisposableEffect(gate, review) {
         onDispose { gate.cancel(review) }
@@ -49,7 +49,13 @@ internal fun CompletedTurnReviewDialog(
                 Text(review.reply)
                 Text("Saves only this exchange on this device. No automatic history collection.",
                     style = MaterialTheme.typography.bodySmall)
-                if (failed) Text("Save not confirmed. Reopen the conversation to check before any further action.",
+                val errorText = when (outcome) {
+                    CompletedTurnSave.Outcome.REVIEW_EXPIRED -> "This review expired. Nothing was saved."
+                    CompletedTurnSave.Outcome.SAVE_UNCONFIRMED ->
+                        "Save not confirmed. Reopen the conversation to check before any further action."
+                    else -> null
+                }
+                if (errorText != null) Text(errorText,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = MaterialTheme.colorScheme.error)
             }
@@ -59,21 +65,18 @@ internal fun CompletedTurnReviewDialog(
                 modifier = Modifier.testTag("confirm-completed-turn-save"),
                 enabled = !attempted,
                 onClick = {
-                    attempted = true
-                    val saved = try {
-                        gate.confirm(review)
-                        true
-                    } catch (_: RuntimeException) {
-                        failed = true
-                        false
+                    if (!attempted) {
+                        attempted = true
+                        val result = gate.confirmForReview(review)
+                        outcome = result
+                        if (result == CompletedTurnSave.Outcome.SAVED) onClosed(true)
                     }
-                    if (saved) onClosed(true)
                 }
             ) { Text("Save exchange") }
         },
         dismissButton = {
             TextButton(onClick = dismiss, modifier = Modifier.testTag("cancel-completed-turn-save")) {
-                Text(if (failed) "Close" else "Cancel")
+                Text(if (attempted) "Close" else "Cancel")
             }
         }
     )
