@@ -1,0 +1,589 @@
+#!/usr/bin/env bash
+# Fresh GitHub-hosted VM only. Never target existing or physical devices.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted &&
+   "${GC_HOSTED_ANDROID_QA_ACK:-}" == ephemeral-github-runner-only ]]
+: "${ANDROID_HOME:?}" "${RUNNER_TEMP:?}"
+cd "$(dirname "$0")/.."
+adb="$ANDROID_HOME/platform-tools/adb"
+emu="$ANDROID_HOME/emulator/emulator"
+mode="${1:-fresh}"
+case "$mode" in
+  fresh) serial=emulator-5556; avd=GoreeCloud_AI_QA_API36 ;;
+  upgrade) serial=emulator-5558; avd=GoreeCloud_AI_Upgrade_API36 ;;
+  *) echo "Unknown fixture mode"; exit 2 ;;
+esac
+pkg=com.goreecloud.ai.preview
+apk=android/app/build/outputs/apk/debug/app-debug.apk
+test_apk=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+out="$RUNNER_TEMP/gcai-android-runtime-evidence"
+if [[ "$mode" == upgrade ]]; then out="$RUNNER_TEMP/gcai-android-upgrade-evidence"; fi
+mkdir -m 700 "$out"
+test -s "$apk"; test -s "$test_apk"
+"$adb" start-server
+[[ -z "$("$adb" devices | tail -n +2 | tr -d '[:space:]')" ]]
+export ANDROID_AVD_HOME="$RUNNER_TEMP/gcai-android-$mode-avds"
+mkdir -m 700 "$ANDROID_AVD_HOME"
+printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$avd" -k 'system-images;android-36;default;x86_64'
+"$emu" -avd "$avd" -port "${serial#emulator-}" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu software -memory 2048 -cores 2 > "$out/emulator.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+booted=false
+for attempt in $(seq 1 90); do
+  kill -0 "$pid"
+  if [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then booted=true; break; fi
+  sleep 3
+done
+[[ "$booted" == true ]]
+[[ "$("$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+[[ "$("$adb" -s "$serial" emu avd name | head -1 | tr -d '\r')" == "$avd" ]]
+[[ -z "$("$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')" ]]
+if [[ "$mode" == upgrade ]]; then
+  : "${GC_UPGRADE_BASELINE_APK:?}"
+  baseline="$GC_UPGRADE_BASELINE_APK"
+  test -s "$baseline"
+  tools="$ANDROID_HOME/build-tools/36.0.0"
+  "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
+  "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='6' versionName='0.1.5-dev'" "$out/candidate-badging.txt"
+  for f in "$baseline" "$apk" "$test_apk"; do
+    "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
+  done > "$out/signers.txt"
+  [[ "$(wc -l < "$out/signers.txt")" == 3 ]]
+  [[ "$(sort -u "$out/signers.txt" | wc -l)" == 1 ]]
+  sha256sum "$baseline" "$apk" "$test_apk" > "$out/apk-sha256.txt"
+  installed_hash() {
+    local installed
+    installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
+    [[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
+    "$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1
+  }
+  verify_upgrade_test() {
+    local method="$1"
+    "$adb" -s "$serial" shell am instrument -w -r \
+      -e class "$pkg.WorkspaceUpgradeTest#$method" \
+      -e gcUpgradeFixture disposable-build5-to-build6 \
+      "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
+    grep -F 'OK (1 test)' "$out/$method.txt"
+    if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
+  }
+  "$adb" -s "$serial" install "$baseline"
+  [[ "$(installed_hash)" == "$(sha256sum "$baseline" | cut -d' ' -f1)" ]]
+  "$adb" -s "$serial" install "$test_apk"
+  verify_upgrade_test seedBuild5
+  "$adb" -s "$serial" shell am force-stop "$pkg"
+  "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
+  grep -Fx Success "$out/upgrade-install.txt"
+  [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
+  verify_upgrade_test verifyBuild6
+  "$adb" -s "$serial" shell am force-stop "$pkg"
+  "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
+  grep -F 'Status: ok' "$out/upgrade-launch.txt"
+  export QA_ADB="$adb" QA_SERIAL="$serial"
+  python3 - <<'PY_UPGRADE'
+import os, subprocess, time, xml.etree.ElementTree as ET
+adb=[os.environ["QA_ADB"],"-s",os.environ["QA_SERIAL"]]
+remote="/sdcard/gcai-upgrade-qa.xml"
+for _ in range(10):
+    try:
+        subprocess.check_output(adb+["shell","uiautomator","dump",remote],timeout=30)
+        nodes=ET.fromstring(subprocess.check_output(adb+["exec-out","cat",remote],timeout=30))
+        app_nodes=[n for n in nodes.iter("node") if n.get("package")=="com.goreecloud.ai.preview"]
+        labels=[n.get("text","") for n in app_nodes]
+        nav=next((n for n in app_nodes if n.get("text")=="Projects"),None)
+        if nav is not None:
+            import re
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",nav.get("bounds","")))
+            subprocess.check_output(adb+["shell","input","tap",str((x1+x2)//2),str((y1+y2)//2)],timeout=30)
+            time.sleep(1)
+            continue
+        assert any("Upgrade Alpha" in x for x in labels) and any("Upgrade Beta" in x for x in labels)
+        break
+    except (AssertionError,subprocess.SubprocessError,ET.ParseError):
+        time.sleep(2)
+else:
+    raise SystemExit("Upgraded workspace labels not visible")
+print("PASS: same-signer normal upgrade retains both project records, settings and drafts")
+PY_UPGRADE
+  "$adb" -s "$serial" exec-out screencap -p > "$out/upgraded-workspace.png"
+  exit 0
+fi
+"$adb" -s "$serial" install "$apk"
+"$adb" -s "$serial" install "$test_apk"
+expected="$(sha256sum "$apk" | cut -d' ' -f1)"
+installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
+[[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
+[[ "$("$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1)" == "$expected" ]]
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.WorkspaceRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.txt"
+grep -F 'OK (1 test)' "$out/instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
+  echo 'Instrumentation reported a failure'; exit 1
+fi
+"$adb" -s "$serial" shell am force-stop "$pkg"
+"$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/launch.txt"
+grep -F 'Status: ok' "$out/launch.txt"
+export QA_ADB="$adb" QA_SERIAL="$serial" QA_OUT="$out"
+python3 - <<'PY_UI'
+import os, re, subprocess, time, xml.etree.ElementTree as ET
+from pathlib import Path
+adb=[os.environ["QA_ADB"],"-s",os.environ["QA_SERIAL"]]
+pkg="com.goreecloud.ai.preview"
+remote="/sdcard/gcai-runtime-qa.xml"
+def call(*args):
+    return subprocess.check_output(adb+list(args),timeout=30)
+for _ in range(10):
+    try:
+        rows=[r for r in call("shell","dumpsys","activity","activities").decode().splitlines() if "topResumedActivity=" in r]
+        assert any(pkg+"/" in r and "MainActivity" in r for r in rows)
+        call("shell","uiautomator","dump",remote)
+        tree=ET.fromstring(call("exec-out","cat",remote))
+        app_nodes=[n for n in tree.iter("node") if n.get("package")==pkg]
+        labels=[n.get("text","") for n in app_nodes]
+        nav=next((n for n in app_nodes if n.get("text")=="Projects"),None)
+        if nav is not None:
+            assert any("What would you like to work on?" in x for x in labels)
+            assert any("Offline preview" in x for x in labels)
+            Path(os.environ["QA_OUT"],"home-screen.png").write_bytes(call("exec-out","screencap","-p"))
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",nav.get("bounds","")))
+            call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+            time.sleep(1)
+            continue
+        assert any("GoreeCloud AI" in x for x in labels)
+        assert any("QA Alpha" in x for x in labels) and any("QA Beta" in x for x in labels)
+        break
+    except (AssertionError,subprocess.SubprocessError,ET.ParseError):
+        time.sleep(2)
+else:
+    raise SystemExit("Fresh Compose launch or persisted fixture projects not verified")
+print("PASS: real SQLite persistence, fresh Android launch and both project labels")
+def workspace_nodes():
+    call("shell","uiautomator","dump",remote)
+    return [n for n in ET.fromstring(call("exec-out","cat",remote)).iter("node")
+            if n.get("package")==pkg]
+
+def wait_node(predicate, description, swipe=None):
+    for _ in range(8):
+        try:
+            node=next((n for n in workspace_nodes() if predicate(n)),None)
+            if node is not None:
+                return node
+            if swipe:
+                call("shell","input","swipe",*swipe)
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    # This disposable fixture contains only synthetic data. Capture the actual
+    # accessibility tree on failure rather than guessing at selector semantics.
+    try:
+        call("shell","uiautomator","dump",remote)
+        Path(os.environ["QA_OUT"],"failed-ui.xml").write_bytes(call("exec-out","cat",remote))
+        Path(os.environ["QA_OUT"],"failed-ui.png").write_bytes(call("exec-out","screencap","-p"))
+    except (subprocess.SubprocessError, OSError):
+        pass
+    raise SystemExit("Workspace UI not verified: "+description)
+
+def tap(node):
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
+    assert x2>x1 and y2>y1
+    call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+
+size=call("shell","wm","size").decode().strip().splitlines()[-1]
+width,height=map(int,re.search(r"(\d+)x(\d+)$",size).groups())
+down=(str(width//2),str(height*3//4),str(width//2),str(height*2//5),"350")
+up=(down[0],down[3],down[2],down[1],down[4])
+
+tap(wait_node(lambda n:n.get("class")=="android.widget.EditText",
+              "project filter field"))
+call("shell","input","text","NoSuchProject")
+wait_node(lambda n:n.get("text")=="No matching projects.","filtered empty result",down)
+tap(wait_node(lambda n:n.get("text")=="Clear filter","clear filter control",up))
+wait_node(lambda n:n.get("text","").startswith("QA Alpha"),"clear restores first project",down)
+print("PASS: project name filter and clear restore project list")
+tap(wait_node(lambda n:n.get("text","").startswith("QA Beta"),"open fixture project"))
+tap(wait_node(lambda n:n.get("text")=="Copy to draft editor","copy action",down))
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and
+          "Synthetic Beta draft" in n.get("text",""),"saved draft copied into editor",up)
+print("PASS: saved draft copied into editable composer")
+
+def draft_field_contains_seed(n):
+    return n.get("class")=="android.widget.EditText" and "Synthetic Beta draft" in n.get("text","")
+
+def open_clear_editor_dialog():
+    tap(wait_node(lambda n:n.get("text")=="Clear draft editor","clear editor action",down))
+    wait_node(lambda n:n.get("text")=="Clear the draft editor?","clear editor confirmation")
+
+open_clear_editor_dialog()
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel clear"))
+wait_node(draft_field_contains_seed,"cancel preserves editor text",up)
+open_clear_editor_dialog()
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm clear"))
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and
+          not draft_field_contains_seed(n),"confirmed clear empties editor",up)
+tap(wait_node(lambda n:n.get("text")=="Copy to draft editor","saved draft survives clear",down))
+wait_node(draft_field_contains_seed,"saved draft still copies after clearing",up)
+print("PASS: cancel preserves editor text and confirmed clear preserves saved draft")
+tap(wait_node(lambda n:n.get("text")=="Edit saved draft","edit saved draft action",down))
+wait_node(lambda n:n.get("text")=="Editing a saved draft","edit mode banner",up)
+wait_node(lambda n:n.get("text")=="No unsaved changes",
+          "unchanged edit state",down)
+def draft_save_control(n):
+    return n.get("resource-id","").split("/")[-1]=="draft-save-action"
+disabled=wait_node(lambda n:draft_save_control(n) and n.get("enabled")=="false",
+                   "unchanged draft cannot be resaved",down)
+tap(disabled)
+wait_node(lambda n:draft_save_control(n) and n.get("enabled")=="false",
+          "disabled update remains disabled after tap")
+assert not any(n.get("text")=="Update saved draft?" for n in workspace_nodes()), "Disabled update opened confirmation"
+tap(wait_node(draft_field_contains_seed,"saved text prefilled for edit",up))
+call("shell","input","keyevent","KEYCODE_MOVE_END")
+call("shell","input","text","%sedited")
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and
+          "Synthetic Beta draft edited" in n.get("text",""),"updated safety fixture in editor",up)
+tap(wait_node(lambda n:draft_save_control(n) and n.get("enabled")=="true","enabled update action",down))
+wait_node(lambda n:n.get("text")=="Update saved draft?","update confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm update"))
+wait_node(lambda n:n.get("text")=="Synthetic Beta draft edited" and
+          n.get("class")!="android.widget.EditText","updated saved row",down)
+print("PASS: saved draft edited in place through the local composer")
+tap(wait_node(lambda n:n.get("text")=="Filter saved drafts","saved draft filter field",up))
+call("shell","input","text","NoSuchDraft")
+wait_node(lambda n:n.get("text")=="No matching saved drafts.","empty saved draft filter results",down)
+tap(wait_node(lambda n:n.get("text")=="Clear draft filter","clear draft filter action",up))
+wait_node(lambda n:n.get("text")=="Synthetic Beta draft edited" and
+          n.get("class")!="android.widget.EditText","clear reveals saved draft again",down)
+print("PASS: saved draft filter and clear restore the saved row")
+tap(wait_node(lambda n:n.get("text")=="Edit saved draft","reopen saved draft",down))
+tap(wait_node(lambda n:n.get("text")=="All projects","leave unchanged edit",up))
+wait_node(lambda n:n.get("text")=="Your local projects","unchanged edit exits without a discard dialog",up)
+print("PASS: unchanged edit disables update and exits without discarding")
+tap(wait_node(lambda n:n.get("text")=="Home","return to landing",up))
+wait_node(lambda n:n.get("text")=="New conversation draft","conversation landing",down)
+def tagged(n, tag): return n.get("resource-id","").split("/")[-1]==tag
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"explicit destination selector",down))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "destination project filter",down))
+call("shell","input","text","NoSuchDestination")
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="No matching destination projects.",
+          "unmatched destination summary",down)
+assert not any(n.get("resource-id","").split("/")[-1].startswith("home-destination-option-")
+               for n in workspace_nodes()), "Unexpected selectable destination"
+def clear_destination_action(n):
+    return (tagged(n,"home-clear-destination-filter") and n.get("clickable")=="true"
+            and n.get("content-desc")=="Clear destination filter")
+tap(wait_node(clear_destination_action, "labelled clear action in destination field",up))
+def destination(n, name):
+    return (n.get("resource-id","").split("/")[-1].startswith("home-destination-option-") and
+            n.get("clickable")=="true" and
+            any(child.get("text")==name for child in n.iter("node")))
+wait_node(lambda n:destination(n,"QA Alpha"),"clear restores first destination",down)
+wait_node(lambda n:destination(n,"QA Beta"),"clear restores second destination",down)
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="Showing 8 of 9 projects",
+          "clear replaces the no-match summary with the first-batch count",up)
+tap(wait_node(lambda n:tagged(n,"home-show-more-destinations"),"load ninth project without using search",down))
+wait_node(lambda n:destination(n,"QA Fixture 7"),"ninth project becomes selectable",down)
+assert not any(tagged(n,"home-show-more-destinations") for n in workspace_nodes()), "Show more remains on final batch"
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="Showing 9 of 9 projects",
+          "expanded destination count includes the ninth visible project",up)
+tap(wait_node(lambda n:tagged(n,"home-collapse-destinations") and n.get("clickable")=="true",
+              "find the collapse action beside the picker header",up))
+wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+          "collapse stays in the destination picker")
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="Showing 8 of 9 projects",
+          "collapsed results report the restored count")
+assert not any(tagged(n,"home-collapse-destinations") or tagged(n,"home-draft-editor") for n in workspace_nodes()), \
+    "Collapse must remove itself without returning to the home draft editor"
+assert not any(destination(n,"QA Fixture 7") for n in workspace_nodes()), "Collapse leaves the ninth option visible"
+tap(wait_node(lambda n:tagged(n,"home-show-more-destinations"),"pagination remains available after collapse",down))
+wait_node(lambda n:destination(n,"QA Fixture 7"),"ninth project can be revealed again",down)
+call("shell","input","keyevent","KEYCODE_BACK")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen project picker after pagination",up))
+wait_node(lambda n:tagged(n,"home-show-more-destinations"),"reopen resets the visible project batch",down)
+assert not any(destination(n,"QA Fixture 7") for n in workspace_nodes()), "Last-batch project stayed expanded"
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "filter remains reachable after clear",up))
+call("shell","input","text","Alpha")
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="2 matching projects",
+          "name and description both match before ranking")
+wait_node(lambda n:destination(n,"QA Alpha"),"name match is visible first")
+ranked=workspace_nodes()
+visible_options=[n for n in ranked if destination(n,"QA Alpha") or destination(n,"QA Beta")]
+assert visible_options and destination(visible_options[0],"QA Alpha"), "Name match must precede description match"
+tap(wait_node(clear_destination_action,"clear ranking query",up))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "refocus after ranking check",up))
+call("shell","input","text","aLpHa%szZ")
+wait_node(lambda n:n.get("text")=="No matching destination projects.",
+          "every search term must match the project name",down)
+tap(wait_node(clear_destination_action,"clear multiword miss",up))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "refocus destination filter",up))
+call("shell","input","text","DeScRiPtIoN%s%saLpHa%sQa")
+print("PASS: clear destination filter restores both options without selecting one")
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="1 matching project",
+          "singular destination result summary",down)
+alpha=wait_node(lambda n:destination(n,"QA Alpha"),
+                "mixed-case words across project name and description reveal only the matching destination",down)
+assert any(child.get("text")=="Synthetic description" for child in alpha.iter("node")), "Project description missing from matching option"
+assert not any(destination(n,"QA Beta") for n in workspace_nodes())
+tap(alpha)
+print("PASS: home destination search narrows choices before explicit selection")
+tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText","landing composer",down))
+call("shell","input","text","Temporary%sdraft")
+tap(wait_node(lambda n:tagged(n,"home-clear-draft-text"),"clear home draft text",down))
+wait_node(lambda n:n.get("text")=="Clear this draft?","home clear confirmation")
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel clearing the home draft"))
+wait_node(lambda n:tagged(n,"home-draft-editor") and "Temporary draft" in n.get("text",""),
+          "cancel keeps unsaved home text",up)
+tap(wait_node(lambda n:tagged(n,"home-clear-draft-text"),"request clearing again",down))
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm home draft text clear"))
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText"
+          and "Temporary draft" not in n.get("text",""),"confirm clears only text",up)
+wait_node(lambda n:n.get("text")=="Project: QA Alpha","home clear retains explicit project",down)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false","empty draft cannot save",down)
+print("PASS: cancelling clear preserves text; confirming clears text and retains destination")
+tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
+              "reuse cleared landing composer",up))
+call("shell","input","text","Landing%ssynthetic%sdraft")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker with pending draft",down))
+wait_node(lambda n:tagged(n,"home-close-destination-picker"),"explicit close project picker",down)
+picker_nodes=workspace_nodes()
+assert any(tagged(n,"home-destination-filter") for n in picker_nodes)
+assert any(n.get("text")=="Your draft text is kept while you choose." for n in picker_nodes)
+assert not any(tagged(n,"home-draft-editor") or tagged(n,"home-save-draft") for n in picker_nodes)
+assert not any(n.get("text") in {"Home","Projects","Recent projects"} or tagged(n,"open-projects")
+               for n in picker_nodes), "Home navigation took space inside the focused destination picker"
+assert sum(n.get("text")=="QA Alpha" for n in picker_nodes)==1, "Expected one visible QA Alpha option"
+assert any(destination(n,"QA Alpha") and any(c.get("text")=="Current destination" for c in n.iter("node"))
+           for n in picker_nodes), "Current destination label missing from selected row"
+assert not any(destination(n,"QA Beta") and any(c.get("text")=="Current destination" for c in n.iter("node"))
+               for n in picker_nodes), "Unselected row marked current"
+Path(os.environ["QA_OUT"],"focused-destination-picker.png").write_bytes(call("exec-out","screencap","-p"))
+call("shell","input","keyevent","KEYCODE_BACK")
+time.sleep(.5)
+assert not any(tagged(n,"home-close-destination-picker") for n in workspace_nodes())
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker after Android Back",up))
+tap(wait_node(lambda n:tagged(n,"home-close-destination-picker"),"close picker explicitly",down))
+wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
+          "both dismiss paths preserve draft text",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
+          "dismissal preserves explicitly selected destination",down)
+print("PASS: dismissing destination picker preserves the draft and selected project")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen picker to change destination",up))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "filter new destination",up))
+call("shell","input","text","Beta")
+tap(wait_node(lambda n:destination(n,"QA Beta"),"request destination change",down))
+wait_node(lambda n:n.get("text")=="Change draft destination?","destination change confirmation")
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel destination change"))
+wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("text")=="Beta",
+          "cancel leaves the picker and search intact",up)
+tap(wait_node(lambda n:destination(n,"QA Beta"),"retry destination change without retyping",down))
+wait_node(lambda n:n.get("text")=="Change draft destination?","retry destination confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm destination change"))
+wait_node(lambda n:n.get("text")=="Project: QA Beta","confirmed destination is selected",up)
+wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
+          "confirmation preserves unsaved text",up)
+print("PASS: cancel preserves filtered choices; confirmation changes only the destination")
+tap(wait_node(lambda n:tagged(n,"home-clear-project"),"clear destination without discarding text",down))
+wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" in n.get("text",""),
+          "clear project preserves the home draft",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
+          "saving disabled until explicit destination chosen",down)
+wait_node(lambda n:tagged(n,"home-draft-destination-hint") and n.get("text")=="Choose a project to save this draft.",
+          "explain why draft save is disabled",down)
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reselect project after clear",up))
+tap(wait_node(lambda n:destination(n,"QA Alpha"),"select destination for preserved text",down))
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","reselecting enables draft save",down)
+assert not any(tagged(n,"home-draft-destination-hint") for n in workspace_nodes()), "Destination hint remained after selection"
+print("PASS: clearing the destination preserves text and explains how to re-enable save")
+tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save landing draft",down))
+wait_node(lambda n:n.get("text")=="Save local draft?","landing save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm landing save"))
+wait_node(lambda n:n.get("text")=="Landing synthetic draft" and n.get("class")!="android.widget.EditText","saved landing draft in selected project",down)
+print("PASS: conversation home saves a draft in its explicitly selected project")
+tap(wait_node(lambda n:n.get("text")=="Project settings","open visual project settings",up))
+wait_node(lambda n:tagged(n,"appearance-glyph-folder") and n.get("content-desc")=="Folder icon","visual glyph grid",down)
+def selected_appearance(tag, label, description, swipe=None):
+    try:
+        return wait_node(lambda n:tagged(n,tag) and n.get("content-desc")==label and
+                         (n.get("selected")=="true" or n.get("checked")=="true"),description,swipe)
+    except SystemExit:
+        try:
+            call("shell","uiautomator","dump",remote)
+            Path(os.environ["QA_OUT"],"appearance-selection-failure.xml").write_bytes(call("exec-out","cat",remote))
+            Path(os.environ["QA_OUT"],"appearance-selection-failure.png").write_bytes(call("exec-out","screencap","-p"))
+        except (OSError,subprocess.SubprocessError):
+            pass
+        raise
+tap(wait_node(lambda n:tagged(n,"appearance-glyph-code") and n.get("clickable")=="true",
+              "select visual code glyph",up))
+selected_appearance("appearance-glyph-code","Code icon","selected code glyph semantics")
+wait_node(lambda n:tagged(n,"appearance-glyph-brain") and n.get("checked")=="false" and n.get("selected")=="false","previous glyph deselected")
+Path(os.environ["QA_OUT"],"visual-glyph-picker.png").write_bytes(call("exec-out","screencap","-p"))
+tap(wait_node(lambda n:tagged(n,"appearance-color-teal") and n.get("clickable")=="true","select visual teal color",down))
+selected_appearance("appearance-color-teal","Teal color","selected color semantics")
+Path(os.environ["QA_OUT"],"visual-color-picker.png").write_bytes(call("exec-out","screencap","-p"))
+tap(wait_node(lambda n:tagged(n,"project-settings-save") and n.get("enabled")=="true","persistent settings action"))
+wait_node(lambda n:n.get("text")=="Save this project's settings?","appearance save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm appearance save"))
+wait_node(lambda n:n.get("text")=="QA Alpha","return to saved project",up)
+tap(wait_node(lambda n:n.get("text")=="Project settings","reopen visual settings",up))
+selected_appearance("appearance-glyph-code","Code icon","persisted code glyph",down)
+selected_appearance("appearance-color-teal","Teal color","persisted teal color",down)
+print("PASS: graphical appearance selection persists after reopening settings")
+Path(os.environ["QA_OUT"],"compose-workspace.png").write_bytes(call("exec-out","screencap","-p"))
+
+# Explicitly reset only this synthetic preview in the already verified disposable fresh AVD.
+assert os.environ["QA_SERIAL"]=="emulator-5556"
+assert call("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
+assert call("emu","avd","name").decode().splitlines()[0]=="GoreeCloud_AI_QA_API36"
+assert call("shell","pm","clear",pkg).decode().strip()=="Success"
+call("shell","am","start","-W","-n",pkg+"/.MainActivity")
+def wait_rotation(*allowed):
+    for _ in range(8):
+        try:
+            call("shell","uiautomator","dump",remote)
+            if ET.fromstring(call("exec-out","cat",remote)).get("rotation") in allowed:
+                return
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise SystemExit("Disposable emulator did not reach expected rotation")
+def rotate_and_return():
+    try:
+        call("shell","wm","user-rotation","lock","1")
+        wait_rotation("1","3")
+    finally:
+        call("shell","wm","user-rotation","lock","0")
+    wait_rotation("0")
+tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"open independent personal drafts with no projects",down))
+wait_node(lambda n:n.get("text")=="No saved personal drafts.","empty independent workspace",down)
+tap(wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("class")=="android.widget.EditText",
+              "personal draft editor",up))
+call("shell","input","text","Synthetic%spersonal%sdraft")
+tap(wait_node(lambda n:tagged(n,"personal-save-draft") and n.get("enabled")=="true",
+              "personal save without a project",down))
+wait_node(lambda n:n.get("text")=="Save personal draft?","explicit personal save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal save"))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
+          "independent saved draft",down)
+Path(os.environ["QA_OUT"],"personal-drafts.png").write_bytes(call("exec-out","screencap","-p"))
+tap(wait_node(lambda n:n.get("text")=="Home","leave personal drafts",up))
+tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"reopen independent workspace",down))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
+          "personal draft persists across navigation",down)
+tap(wait_node(lambda n:n.get("text")=="Edit personal draft","edit saved personal draft",down))
+tap(wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("class")=="android.widget.EditText",
+              "focus personal editor",up))
+call("shell","input","keyevent","KEYCODE_MOVE_END")
+call("shell","input","text","%srevised")
+wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("text")=="Synthetic personal draft revised",
+          "personal unsaved edit before rotation",up)
+rotate_and_return()
+wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("text")=="Synthetic personal draft revised",
+          "personal unsaved text survives rotation",up)
+wait_node(lambda n:n.get("text")=="Editing a saved personal draft","personal edit identity survives rotation",up)
+wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
+          "rotation did not implicitly update stored personal draft",down)
+tap(wait_node(lambda n:tagged(n,"personal-save-draft") and n.get("enabled")=="true",
+              "explicit update of original personal draft",up))
+wait_node(lambda n:n.get("text")=="Update personal draft?","review retained personal edit")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal update"))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft revised" and n.get("class")!="android.widget.EditText",
+          "retained edit updates original personal record",down)
+print("PASS: personal draft text and edit identity survive rotation without implicit persistence")
+tap(wait_node(lambda n:n.get("text")=="Remove personal draft","remove personal draft",down))
+wait_node(lambda n:n.get("text")=="Remove personal draft?","explicit personal removal")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal removal"))
+wait_node(lambda n:n.get("text")=="No saved personal drafts.","independent draft removed",down)
+tap(wait_node(lambda n:n.get("text")=="Home","return to empty project workspace",up))
+print("PASS: independent personal draft save, reopen and removal before first project creation")
+tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
+              "first-run draft editor",up))
+call("shell","input","text","First%slocal%sdraft")
+def open_first_project():
+    tap(wait_node(lambda n:tagged(n,"home-draft-project"),"draft destination with no projects",down))
+    return wait_node(lambda n:tagged(n,"home-new-destination-name") and n.get("class")=="android.widget.EditText",
+                     "inline project creation")
+tap(open_first_project())
+call("shell","input","text","Discarded%sproject%sname")
+wait_node(lambda n:tagged(n,"home-new-destination-name") and n.get("text")=="Discarded project name",
+          "pending name remains in the dialog")
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel first project creation"))
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="First local draft",
+          "cancel keeps the unsaved first draft",up)
+empty_name=open_first_project()
+assert empty_name.get("text","") in {"","Project name"}, "Cancelled project name leaked into the next attempt"
+wait_node(lambda n:tagged(n,"home-create-destination-confirm") and n.get("enabled")=="false",
+          "blank project name cannot be submitted")
+tap(empty_name)
+call("shell","input","text","QA%sFirst")
+tap(wait_node(lambda n:tagged(n,"home-create-destination-confirm") and n.get("enabled")=="true",
+              "create first destination"))
+wait_node(lambda n:n.get("text")=="Project: QA First","new project is selected on Home",down)
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="First local draft",
+          "create project keeps text unsaved on Home",up)
+tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save first draft explicitly",down))
+wait_node(lambda n:n.get("text")=="Save local draft?","first draft still requires save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm first local save"))
+wait_node(lambda n:n.get("text")=="First local draft" and n.get("class")!="android.widget.EditText",
+          "first draft saved into the newly created project",down)
+print("PASS: inline first-project creation preserves the composer until explicit save")
+Path(os.environ["QA_OUT"],"first-project-workspace.png").write_bytes(call("exec-out","screencap","-p"))
+tap(wait_node(lambda n:n.get("text")=="All projects","leave first saved project",up))
+tap(wait_node(lambda n:n.get("text")=="Home","return to Home for another local draft",up))
+tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
+              "new local draft editor",down))
+call("shell","input","text","Second%slocal%sdraft")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"open picker with an existing destination",down))
+def open_new_destination():
+    tap(wait_node(lambda n:tagged(n,"home-create-destination-from-picker"),"create from existing picker",down))
+    return wait_node(lambda n:tagged(n,"home-new-destination-name") and n.get("class")=="android.widget.EditText",
+                     "new destination name from picker")
+open_new_destination()
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel new destination"))
+wait_node(lambda n:destination(n,"QA First"),"cancel returns to the same existing project picker",down)
+tap(open_new_destination())
+call("shell","input","text","QA%sSecond")
+tap(wait_node(lambda n:tagged(n,"home-create-destination-confirm") and n.get("enabled")=="true",
+              "create another destination"))
+wait_node(lambda n:n.get("text")=="Project: QA Second","second project selected on Home",down)
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Second local draft",
+          "draft survives creation of a second project",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
+          "new destination still requires an explicit save",down)
+print("PASS: create or cancel a new destination without losing the current draft")
+
+# This device check follows the exact disposable-AVD admission above.
+rotate_and_return()
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Second local draft",
+          "unsaved Home draft survives rotation in memory",up)
+wait_node(lambda n:n.get("text")=="Project: QA Second","explicit destination survives rotation",down)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
+          "rotation did not save or clear the draft",down)
+print("PASS: Home draft and destination remain available across Android rotation")
+tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save second draft to test editing",down))
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm second draft save"))
+tap(wait_node(lambda n:n.get("text")=="Edit saved draft","edit the second project's saved row",down))
+tap(wait_node(lambda n:n.get("class")=="android.widget.EditText" and n.get("text")=="Second local draft",
+              "focus saved draft editor",up))
+call("shell","input","keyevent","KEYCODE_MOVE_END")
+call("shell","input","text","%srevised")
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and n.get("text")=="Second local draft revised",
+          "verify unsaved edit before rotation",up)
+rotate_and_return()
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and n.get("text")=="Second local draft revised",
+          "unsaved saved-draft edit survives rotation",up)
+wait_node(lambda n:n.get("text")=="Editing a saved draft","edit identity survives rotation",up)
+wait_node(lambda n:n.get("text")=="Second local draft" and n.get("class")!="android.widget.EditText",
+          "stored draft was not implicitly updated",down)
+tap(wait_node(lambda n:tagged(n,"draft-save-action") and n.get("enabled")=="true","update the original explicitly",up))
+wait_node(lambda n:n.get("text")=="Update saved draft?","review retained edit before saving")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm retained update"))
+wait_node(lambda n:n.get("text")=="Second local draft revised" and n.get("class")!="android.widget.EditText",
+          "retained edit updates the original",down)
+print("PASS: project draft edit identity and text survive rotation without an implicit write")
+PY_UI
+"$adb" -s "$serial" exec-out screencap -p > "$out/new-destination-workspace.png"
+printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"
