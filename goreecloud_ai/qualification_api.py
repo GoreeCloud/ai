@@ -18,6 +18,16 @@ MAX_BODY = 2048
 MAX_PROMPT = 512
 MAX_OUTPUT = 4096
 WORKER_SECONDS = 20
+CANCEL_POLL_SECONDS = 0.05
+
+
+class QualificationCancelled(RuntimeError):
+    """Operator cancelled a development qualification session."""
+
+
+def check_cancelled(event):
+    if event is not None and event.is_set():
+        raise QualificationCancelled("Qualification cancelled")
 
 
 def prompt_bytes(prompt):
@@ -31,8 +41,9 @@ def prompt_bytes(prompt):
     return data
 
 
-def worker_chunks(command, *, prompt=None):
+def worker_chunks(command, *, prompt=None, cancel_event=None):
     """Read bounded, real UTF-8 output from an explicitly supplied operator process."""
+    check_cancelled(cancel_event)
     data = None if prompt is None else prompt_bytes(prompt)
     deadline = time.monotonic() + WORKER_SECONDS
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
@@ -48,9 +59,14 @@ def worker_chunks(command, *, prompt=None):
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
             while True:
+                check_cancelled(cancel_event)
                 remaining = deadline - time.monotonic()
-                if remaining <= 0 or not selector.select(remaining):
+                if remaining <= 0:
                     raise RuntimeError("Qualification worker timed out")
+                wait = min(remaining, CANCEL_POLL_SECONDS) if cancel_event is not None else remaining
+                if not selector.select(wait):
+                    continue
+                check_cancelled(cancel_event)
                 data = os.read(process.stdout.fileno(), 256)
                 if not data:
                     break
@@ -63,7 +79,17 @@ def worker_chunks(command, *, prompt=None):
             tail = decoder.decode(b"", final=True)
             if tail:
                 yield tail
-            if process.wait(timeout=max(0, deadline-time.monotonic())) != 0 or not total:
+            while process.poll() is None:
+                check_cancelled(cancel_event)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError("Qualification worker timed out")
+                if cancel_event is None:
+                    process.wait(timeout=remaining)
+                else:
+                    cancel_event.wait(min(remaining, CANCEL_POLL_SECONDS))
+            check_cancelled(cancel_event)
+            if process.returncode != 0 or not total:
                 raise RuntimeError("Qualification worker did not complete")
     finally:
         if process.poll() is None:
@@ -75,7 +101,7 @@ def worker_chunks(command, *, prompt=None):
 
 
 @contextmanager
-def qualification_endpoint(worker, *, prompt=PROMPT):
+def qualification_endpoint(worker, *, prompt=PROMPT, cancel_event=None):
     """One operator-selected prompt per temporary session; no arbitrary request input."""
     prompt_bytes(prompt)
     token = secrets.token_urlsafe(32)
@@ -125,6 +151,8 @@ def qualification_endpoint(worker, *, prompt=PROMPT):
                            "stream": stream}:
                 return self.reject(400)
 
+            if cancel_event is not None and cancel_event.is_set():
+                return self.reject(409)
             started = False
             chunks = []
             total = 0
@@ -132,6 +160,7 @@ def qualification_endpoint(worker, *, prompt=PROMPT):
                 iterator = iter(worker())
                 try:
                     for chunk in iterator:
+                        check_cancelled(cancel_event)
                         if not isinstance(chunk, str) or not chunk:
                             raise ValueError("Invalid qualification text")
                         total += len(chunk.encode("utf-8"))
@@ -152,6 +181,7 @@ def qualification_endpoint(worker, *, prompt=PROMPT):
                     close = getattr(iterator, "close", None)
                     if close is not None:
                         close()
+                check_cancelled(cancel_event)
                 if stream:
                     self.event({}, "stop")
                     self.wfile.write(b"data: [DONE]\n\n")
@@ -164,6 +194,12 @@ def qualification_endpoint(worker, *, prompt=PROMPT):
                     self.end_headers()
                     started = True
                     self.wfile.write(body)
+            except QualificationCancelled:
+                if not started:
+                    try:
+                        self.reject(409)
+                    except OSError:
+                        pass
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
                 # Once a stream has begun, EOF without finish/DONE is failure.
                 if not started:
@@ -193,8 +229,9 @@ def qualify_worker(command):
 
 
 @contextmanager
-def prompt_endpoint(command, prompt):
-    """Bind an operator-selected prompt to an isolated worker's stdin, never argv."""
+def prompt_endpoint(command, prompt, *, cancel_event=None):
+    """Bind a reviewed prompt and optional operator-owned session cancellation."""
     prompt_bytes(prompt)
-    with qualification_endpoint(lambda: worker_chunks(command, prompt=prompt), prompt=prompt) as session:
+    worker = lambda: worker_chunks(command, prompt=prompt, cancel_event=cancel_event)
+    with qualification_endpoint(worker, prompt=prompt, cancel_event=cancel_event) as session:
         yield session

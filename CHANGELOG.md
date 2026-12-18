@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.16. Last edited: 2026-12-18T07:27:56+00:00.
+Internal document revision: rev.17. Last edited: 2026-12-18T07:45:07+00:00.
 
 ## Unreleased
+- Add explicit operator cancellation of bounded inference qualification sessions, rejecting incomplete streams and requiring fresh authorization for recovery.
 - Qualify bounded operator-selected single-turn prompts and real multi-token streaming without a persistent listener.
 - Add an ephemeral authenticated fixed-prompt native inference qualification endpoint with completion and SSE verification.
 - Preserve active personal and project draft edits in memory across rotation without implicitly saving them.

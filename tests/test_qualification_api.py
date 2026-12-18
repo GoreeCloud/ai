@@ -124,3 +124,68 @@ def test_close_worker_reaps_direct_process(monkeypatch):
     assert next(stream) == "partial\n"
     stream.close()
     assert observed[0].poll() is not None
+
+
+def test_cancelled_before_worker_never_launches(monkeypatch):
+    import threading
+    from goreecloud_ai import qualification_api as api
+    event = threading.Event()
+    event.set()
+    def forbidden(*args, **kwargs):
+        pytest.fail("Cancelled session launched worker")
+    monkeypatch.setattr(api.subprocess, "Popen", forbidden)
+    with pytest.raises(api.QualificationCancelled):
+        list(worker_chunks(["unused"], cancel_event=event))
+    with prompt_endpoint(["unused"], PROMPT, cancel_event=event) as (url, token):
+        with pytest.raises(GatewayError):
+            ModelGateway(url, token).chat(MODEL, PROMPT)
+
+
+def test_operator_cancel_interrupts_quiet_worker_and_reaps(monkeypatch):
+    import threading
+    import time
+    from goreecloud_ai import qualification_api as api
+    event = threading.Event()
+    observed = []
+    launch = api.subprocess.Popen
+    def capture(*args, **kwargs):
+        proc = launch(*args, **kwargs)
+        observed.append(proc)
+        return proc
+    monkeypatch.setattr(api.subprocess, "Popen", capture)
+    stream = worker_chunks([sys.executable, "-c",
+                           "import time; print('partial', flush=True); time.sleep(30)"],
+                           cancel_event=event)
+    assert next(stream) == "partial\n"
+    timer = threading.Timer(0.1, event.set)
+    started = time.monotonic()
+    timer.start()
+    try:
+        with pytest.raises(api.QualificationCancelled):
+            next(stream)
+    finally:
+        timer.cancel()
+        timer.join()
+        stream.close()
+    assert time.monotonic() - started < 2
+    assert observed[0].poll() is not None
+    assert observed[0].returncode != 0
+
+
+def test_cancelled_stream_never_completes_and_new_session_recovers():
+    import threading
+    from contextlib import closing
+    event = threading.Event()
+    command = [sys.executable, "-c",
+               "import sys,time; sys.stdin.read(); print('partial',flush=True); time.sleep(30)"]
+    with prompt_endpoint(command, PROMPT, cancel_event=event) as (url, token):
+        gateway = ModelGateway(url, token)
+        with closing(gateway.stream_chat(MODEL, PROMPT)) as stream:
+            assert next(stream) == "partial\n"
+            event.set()
+            with pytest.raises(GatewayError):
+                next(stream)
+        with pytest.raises(GatewayError):
+            gateway.chat(MODEL, PROMPT)
+    report = qualify_worker([sys.executable, "-c", "print('4',end='',flush=True)"])
+    assert report["status"] == "pass"
