@@ -11,6 +11,7 @@ public final class WorkspaceRuntimeTest {
         assertLocalGatewayFrames();
         assertBoundGatewayTurn();
         assertCancelDuringGatewayRead();
+        assertQualificationRequest();
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertFalse("Requires a fresh disposable app installation",
                 context.getDatabasePath("workspace.db").exists());
@@ -200,6 +201,29 @@ public final class WorkspaceRuntimeTest {
         assertTrue(closed[0]);
         assertEquals(LocalTurnController.Phase.CANCELLED, session.snapshot().phase);
         assertEquals("", session.snapshot().reply);
+    }
+
+
+    private static void assertQualificationRequest() {
+        String token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        LocalQualificationRequest request = LocalQualificationRequest.create(32123, token, "test \u00e9\"\\\n\t");
+        assertEquals("http://127.0.0.1:32123/v1/chat/completions", request.endpoint.toString());
+        assertEquals("application/json", LocalQualificationRequest.CONTENT_TYPE);
+        assertEquals("Bearer " + token, request.authorization());
+        String expected = "{\"model\":\"qualification-qwen\",\"messages\":[{\"role\":\"user\",\"content\":\""
+                + "test \u00e9" + "\\\"" + "\\\\" + "\\n" + "\\t" + "\"}],\"stream\":true}";
+        byte[] copy = request.body();
+        assertEquals(expected, new String(copy, java.nio.charset.StandardCharsets.UTF_8));
+        copy[0] = 0;
+        assertEquals(expected, new String(request.body(), java.nio.charset.StandardCharsets.UTF_8));
+        String boundary = new String(new char[256]).replace('\0', '\u00e9');
+        LocalQualificationRequest.create(1, token, boundary);
+        for (String invalid : new String[]{boundary + "a", "\rtext", "\u007ftext", "\ud800", "\u0085\t"}) {
+            assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(1, token, invalid));
+        }
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(0, token, "test"));
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(65_536, token, "test"));
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(1, token + "\n", "test"));
     }
 
 }
