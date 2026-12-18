@@ -42,11 +42,20 @@ public final class LocalQualificationHttpSourceTest {
         }
     }
 
+    @Test public void streamCannotDeliverDataAfterItsResponseWindow() throws Exception {
+        probe(200, "text/event-stream", false, false, true);
+    }
+
     private static void probe(int status, String type, boolean redirect) throws Exception {
         probe(status, type, redirect, false);
     }
 
     private static void probe(int status, String type, boolean redirect, boolean selected) throws Exception {
+        probe(status, type, redirect, selected, false);
+    }
+
+    private static void probe(int status, String type, boolean redirect, boolean selected, boolean expire) throws Exception {
+        java.util.concurrent.atomic.AtomicLong monotonic = new java.util.concurrent.atomic.AtomicLong();
         ExecutorService server = Executors.newSingleThreadExecutor();
         ExecutorService stop = Executors.newSingleThreadExecutor();
         String body = "data: [DONE]\n\n";
@@ -91,11 +100,18 @@ public final class LocalQualificationHttpSourceTest {
                         LocalQualificationRequest.createWithSelectedHistory(
                                 listener.getLocalPort(), TOKEN, "fixture", prior.snapshot()), stop);
             } else {
-                source = new LocalQualificationHttpSource(listener.getLocalPort(), TOKEN, stop);
+                source = new LocalQualificationHttpSource(listener.getLocalPort(), TOKEN, stop, monotonic::get);
             }
             try (Reader result = source.open("fixture")) {
                 assertTrue(status == 200 && type.equals("text/event-stream"));
-                assertEquals(body, new BufferedReader(result).readLine() + "\n\n");
+                if (expire) {
+                    assertEquals((int) 'd', result.read());
+                    monotonic.set(TimeUnit.SECONDS.toNanos(30));
+                    assertThrows(java.net.SocketTimeoutException.class, result::read);
+                    assertThrows(java.net.SocketTimeoutException.class, () -> result.read(new char[10], 0, 10));
+                } else {
+                    assertEquals(body, new BufferedReader(result).readLine() + "\n\n");
+                }
             } catch (IOException expected) {
                 assertFalse(status == 200 && type.equals("text/event-stream"));
                 assertEquals("Unexpected qualification response", expected.getMessage());
