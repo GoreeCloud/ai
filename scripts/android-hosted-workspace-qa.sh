@@ -542,7 +542,17 @@ assert os.environ["QA_SERIAL"]=="emulator-5556"
 assert call("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
 assert call("emu","avd","name").decode().splitlines()[0]=="GoreeCloud_AI_QA_API36"
 assert call("shell","pm","clear",pkg).decode().strip()=="Success"
-call("shell","am","start","-W","-n",pkg+"/.MainActivity")
+# The reset removed every database, including the conversation seeded for the fresh phase.
+# Re-seed only the personal-conversation fixture; project and draft stores must stay empty.
+seed=call("shell","am","instrument","-w","-r","-e","class",pkg+".PersonalConversationRuntimeTest",
+          pkg+".test/androidx.test.runner.AndroidJUnitRunner")
+Path(os.environ["QA_OUT"],"post-reset-personal-conversation-instrumentation.txt").write_bytes(seed)
+seed_text=seed.decode(errors="replace")
+if "OK (1 test)" not in seed_text or re.search(r"FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED",seed_text):
+    raise SystemExit("Disposable conversation fixture failed after reset")
+call("shell","am","force-stop",pkg)
+if "Status: ok" not in call("shell","am","start","-W","-n",pkg+"/.MainActivity").decode():
+    raise SystemExit("Disposable workspace did not relaunch after reset")
 def wait_rotation(*allowed):
     for _ in range(8):
         try:
