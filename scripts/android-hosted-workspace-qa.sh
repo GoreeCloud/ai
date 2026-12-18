@@ -120,6 +120,11 @@ grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
   echo 'Instrumentation reported a failure'; exit 1
 fi
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.PersonalConversationRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/personal-conversation-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/personal-conversation-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/personal-conversation-instrumentation.txt"; then
+  echo 'Conversation instrumentation reported a failure'; exit 1
+fi
 "$adb" -s "$serial" shell am force-stop "$pkg"
 "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/launch.txt"
 grep -F 'Status: ok' "$out/launch.txt"
