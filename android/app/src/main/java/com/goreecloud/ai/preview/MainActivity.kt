@@ -364,10 +364,15 @@ class MainActivity : ComponentActivity() {
                                 }
                                 nameMatches + descriptionMatches
                             }
-                            if (searchTerms.isNotEmpty() || matching.isEmpty()) {
-                                val resultSummary = when (matching.size) {
-                                    0 -> "No matching destination projects."
-                                    1 -> "1 matching project"
+                            if (searchTerms.isNotEmpty() || matching.isEmpty() || matching.size > destinationPageSize) {
+                                val shownCount = minOf(destinationLimit, matching.size)
+                                val resultSummary = when {
+                                    matching.isEmpty() -> "No matching destination projects."
+                                    matching.size > destinationPageSize && searchTerms.isEmpty() ->
+                                        "Showing $shownCount of ${matching.size} projects"
+                                    matching.size > destinationPageSize ->
+                                        "Showing $shownCount of ${matching.size} matching projects"
+                                    matching.size == 1 -> "1 matching project"
                                     else -> "${matching.size} matching projects"
                                 }
                                 Text(resultSummary, style = MaterialTheme.typography.bodySmall,

@@ -278,14 +278,19 @@ def destination(n, name):
             any(child.get("text")==name for child in n.iter("node")))
 wait_node(lambda n:destination(n,"QA Alpha"),"clear restores first destination",down)
 wait_node(lambda n:destination(n,"QA Beta"),"clear restores second destination",down)
-assert not any(tagged(n,"home-destination-result-summary") for n in workspace_nodes()), "Clear leaves stale result summary"
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="Showing 8 of 9 projects",
+          "clear replaces the no-match summary with the first-batch count",up)
 tap(wait_node(lambda n:tagged(n,"home-show-more-destinations"),"load ninth project without using search",down))
 wait_node(lambda n:destination(n,"QA Fixture 7"),"ninth project becomes selectable",down)
 assert not any(tagged(n,"home-show-more-destinations") for n in workspace_nodes()), "Show more remains on final batch"
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="Showing 9 of 9 projects",
+          "expanded destination count includes the ninth visible project",up)
 tap(wait_node(lambda n:tagged(n,"home-collapse-destinations") and n.get("clickable")=="true",
               "find the collapse action beside the picker header",up))
 wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
           "collapse stays in the destination picker")
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="Showing 8 of 9 projects",
+          "collapsed results report the restored count")
 assert not any(tagged(n,"home-collapse-destinations") or tagged(n,"home-draft-editor") for n in workspace_nodes()), \
     "Collapse must remove itself without returning to the home draft editor"
 assert not any(destination(n,"QA Fixture 7") for n in workspace_nodes()), "Collapse leaves the ninth option visible"
