@@ -125,6 +125,11 @@ grep -F 'OK (1 test)' "$out/local-assistant-turn-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/local-assistant-turn-instrumentation.txt"; then
   echo 'Local assistant instrumentation reported a failure'; exit 1
 fi
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.PersonalConversationRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/personal-conversation-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/personal-conversation-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/personal-conversation-instrumentation.txt"; then
+  echo 'Conversation instrumentation reported a failure'; exit 1
+fi
 "$adb" -s "$serial" shell am force-stop "$pkg"
 "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/launch.txt"
 grep -F 'Status: ok' "$out/launch.txt"
@@ -197,6 +202,125 @@ size=call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height=map(int,re.search(r"(\d+)x(\d+)$",size).groups())
 down=(str(width//2),str(height*3//4),str(width//2),str(height*2//5),"350")
 up=(down[0],down[3],down[2],down[1],down[4])
+
+# Dedicated conversation-library checks use foreground admission before every
+# gesture. Do not continue swiping the launcher if the app leaves the foreground.
+def conversation_failure(description):
+    out=Path(os.environ["QA_OUT"])
+    for filename,args in [
+        ("conversation-failure-activity.txt",("shell","dumpsys","activity","activities")),
+        ("conversation-failure-crash.txt",("shell","logcat","-b","crash","-d","-t","120")),
+        ("conversation-failure.png",("exec-out","screencap","-p")),
+    ]:
+        try:
+            (out/filename).write_bytes(call(*args))
+        except (OSError,subprocess.SubprocessError):
+            pass
+    try:
+        call("shell","uiautomator","dump",remote)
+        (out/"conversation-failure.xml").write_bytes(call("exec-out","cat",remote))
+    except (OSError,subprocess.SubprocessError):
+        pass
+    raise SystemExit("Conversation UI not verified: "+description)
+
+def conversation_foreground(description):
+    for _ in range(3):
+        rows=call("shell","dumpsys","activity","activities").decode().splitlines()
+        if any("topResumedActivity=" in row and pkg+"/" in row and "MainActivity" in row for row in rows):
+            return
+        time.sleep(.5)
+    conversation_failure("app not foreground: "+description)
+
+def conversation_tag(node,tag):
+    return node.get("resource-id","").split("/")[-1]==tag
+
+def conversation_action(node,label):
+    return node.get("clickable")=="true" and any(
+        child.get("text")==label for child in node.iter("node"))
+
+def conversation_wait(predicate,description,swipe=None,click=False):
+    for _ in range(8):
+        conversation_foreground(description)
+        try:
+            nodes=workspace_nodes()
+        except (subprocess.SubprocessError,ET.ParseError):
+            time.sleep(1)
+            continue
+        if not nodes:
+            conversation_failure("no app accessibility nodes: "+description)
+        node=next((n for n in nodes if predicate(n)),None)
+        direction=swipe
+        if node is not None:
+            if not click:
+                return node
+            bounds=re.findall(r"\d+",node.get("bounds",""))
+            if len(bounds)!=4:
+                conversation_failure("invalid action bounds: "+description)
+            x1,y1,x2,y2=map(int,bounds)
+            if not (0<=x1<x2<=width and 0<=y1<y2<=height):
+                conversation_failure("empty or out-of-screen action: "+description)
+            y=(y1+y2)//2
+            # Do not tap a clipped node's center near the OS gesture zones.
+            if height//10<=y<=height*9//10:
+                conversation_foreground(description)
+                tap(node)
+                return node
+            if swipe is not None:
+                direction=up if y<height//10 else down
+        if direction:
+            conversation_foreground(description)
+            call("shell","input","swipe",*direction)
+        time.sleep(1)
+    conversation_failure(description)
+
+def conversation_click(predicate,description,swipe=None):
+    return conversation_wait(predicate,description,swipe,click=True)
+
+def conversation_checkpoint(name):
+    conversation_foreground(name)
+    Path(os.environ["QA_OUT"],name+".png").write_bytes(call("exec-out","screencap","-p"))
+
+def open_seeded_conversation(prefix, verify_detail_rotation=False):
+    conversation_click(lambda n:conversation_action(n,"Home"),prefix+": return to Home",up)
+    conversation_wait(lambda n:n.get("text")=="What would you like to work on?",prefix+": Home page",up)
+    conversation_click(lambda n:conversation_tag(n,"open-personal-conversations") and n.get("clickable")=="true",
+                       prefix+": open personal conversation library",down)
+    conversation_wait(lambda n:n.get("text")=="Local only · Synthetic data only",prefix+": library page",up)
+    conversation_checkpoint(prefix+"-library")
+    conversation_click(lambda n:conversation_action(n,"Synthetic B"),prefix+": open independent saved conversation",down)
+    conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": read previously saved synthetic reply",down)
+    conversation_checkpoint(prefix+"-saved-exchange")
+    if verify_detail_rotation:
+        conversation_click(lambda n:conversation_tag(n,"conversation-title") and n.get("class")=="android.widget.EditText",
+                           prefix+": edit the conversation title before rotation",up)
+        call("shell","input","keyevent","KEYCODE_MOVE_END")
+        call("shell","input","text","%sunsaved")
+        conversation_wait(lambda n:conversation_tag(n,"conversation-title")
+                          and n.get("text")=="Synthetic B unsaved",
+                          prefix+": verify unsaved edit before rotation",up)
+        rotate_and_return()
+        conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": same saved reply after detail rotation",down)
+        conversation_wait(lambda n:conversation_tag(n,"conversation-title")
+                          and n.get("text")=="Synthetic B unsaved",
+                          prefix+": title draft survives rotation",up)
+        conversation_wait(lambda n:n.get("text")=="Synthetic B" and n.get("class")!="android.widget.EditText",
+                          prefix+": displayed saved title unchanged",up)
+        print("PASS: saved conversation detail and unsaved title survive rotation without a write")
+    conversation_click(lambda n:conversation_action(n,"All conversations"),prefix+": return to conversation list",up)
+    if verify_detail_rotation:
+        conversation_wait(lambda n:n.get("text")=="Discard unsaved edits?",prefix+": explicit discard confirmation")
+        conversation_click(lambda n:conversation_action(n,"Confirm"),prefix+": discard the unsaved title")
+    conversation_wait(lambda n:n.get("text")=="Personal conversations",prefix+": list restored",up)
+    if verify_detail_rotation:
+        conversation_wait(lambda n:n.get("text")=="Synthetic B",prefix+": saved title remains unchanged",down)
+
+# Isolate the simple read/navigation case before the existing long rotation flow.
+# Restore the project list and still repeat library navigation after rotation below.
+open_seeded_conversation("fresh")
+conversation_click(lambda n:conversation_action(n,"Home"),"fresh: return to Home",up)
+conversation_click(lambda n:conversation_action(n,"Projects"),"fresh: restore project list",up)
+conversation_wait(lambda n:n.get("text")=="Your local projects","fresh: project list restored",up)
+print("PASS: independent saved conversation opens from fresh Home and returns to project list")
 
 tap(wait_node(lambda n:n.get("class")=="android.widget.EditText",
               "project filter field"))
@@ -444,7 +568,17 @@ assert os.environ["QA_SERIAL"]=="emulator-5556"
 assert call("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
 assert call("emu","avd","name").decode().splitlines()[0]=="GoreeCloud_AI_QA_API36"
 assert call("shell","pm","clear",pkg).decode().strip()=="Success"
-call("shell","am","start","-W","-n",pkg+"/.MainActivity")
+# The reset removed every database, including the conversation seeded for the fresh phase.
+# Re-seed only the personal-conversation fixture; project and draft stores must stay empty.
+seed=call("shell","am","instrument","-w","-r","-e","class",pkg+".PersonalConversationRuntimeTest",
+          pkg+".test/androidx.test.runner.AndroidJUnitRunner")
+Path(os.environ["QA_OUT"],"post-reset-personal-conversation-instrumentation.txt").write_bytes(seed)
+seed_text=seed.decode(errors="replace")
+if "OK (1 test)" not in seed_text or re.search(r"FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED",seed_text):
+    raise SystemExit("Disposable conversation fixture failed after reset")
+call("shell","am","force-stop",pkg)
+if "Status: ok" not in call("shell","am","start","-W","-n",pkg+"/.MainActivity").decode():
+    raise SystemExit("Disposable workspace did not relaunch after reset")
 def wait_rotation(*allowed):
     for _ in range(8):
         try:
@@ -589,6 +723,33 @@ tap(wait_node(lambda n:n.get("text")=="Confirm","confirm retained update"))
 wait_node(lambda n:n.get("text")=="Second local draft revised" and n.get("class")!="android.widget.EditText",
           "retained edit updates the original",down)
 print("PASS: project draft edit identity and text survive rotation without an implicit write")
+conversation_click(lambda n:conversation_action(n,"All projects"),"leave project for conversation library",up)
+conversation_wait(lambda n:n.get("text")=="Your local projects","post-rotation project list",up)
+open_seeded_conversation("post-rotation", verify_detail_rotation=True)
+conversation_click(lambda n:conversation_tag(n,"conversation-title") and n.get("class")=="android.widget.EditText",
+                   "new conversation title",up)
+call("shell","input","text","QA%sConversation")
+conversation_click(lambda n:conversation_tag(n,"save-conversation-title") and n.get("enabled")=="true",
+                   "create conversation",down)
+conversation_wait(lambda n:n.get("text")=="Create local conversation?","explicit create confirmation")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"confirm conversation creation")
+conversation_wait(lambda n:n.get("text")=="No saved exchanges.","new conversation does not fabricate replies",down)
+conversation_click(lambda n:conversation_tag(n,"conversation-title") and n.get("class")=="android.widget.EditText",
+                   "rename conversation title",up)
+call("shell","input","keyevent","KEYCODE_MOVE_END")
+call("shell","input","text","%srenamed")
+conversation_click(lambda n:conversation_tag(n,"save-conversation-title") and n.get("enabled")=="true",
+                   "rename conversation",down)
+conversation_wait(lambda n:n.get("text")=="Rename conversation?","explicit rename confirmation")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"confirm rename")
+conversation_wait(lambda n:n.get("text")=="QA Conversation renamed" and n.get("class")!="android.widget.EditText",
+                  "renamed title visible",up)
+conversation_click(lambda n:conversation_tag(n,"remove-conversation"),"remove selected conversation",down)
+conversation_wait(lambda n:n.get("text")=="Remove conversation?","explicit removal confirmation")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"confirm removal")
+conversation_wait(lambda n:n.get("text")=="Synthetic B","other conversation remains",down)
+assert not any(n.get("text")=="QA Conversation renamed" for n in workspace_nodes())
+print("PASS: conversation library reads saved exchange, creates and renames title explicitly, and removes selected conversation only")
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/new-destination-workspace.png"
 printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"

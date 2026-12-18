@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.12. Last edited: 2026-12-18T06:50:21+00:00.
+Internal document revision: rev.14. Last edited: 2026-12-18T11:33:10+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -123,3 +123,9 @@ Both hosted runtime and 15-state review matrix passed on corrected source 9123b1
 ## Independent personal drafts (development)
 
 Open Personal drafts · No project from Home. Explicitly save, edit, filter or remove bounded local text without choosing a project. This uses a separate app-private SQLite database, leaving the existing project database schema unchanged. Update/removal requires the reviewed revision; no automatic transfer or inference. Saved records survive reopen. Personal and project active editor text and selected edit identity are held in separate ViewModels across configuration changes, never in saved-state Bundles; process death still discards unsaved content. Explicitly leaving a workspace clears its editor after any required discard confirmation. Hosted rotation and persistence tests must qualify this source. Storage is plaintext and owner-local, not authenticated identity or secure erase. Older preview builds ignore the separate database; uninstalling can destroy both. Synthetic data only. Runtime, upgrade, accessibility and release qualification remain separate.
+
+## Personal conversation storage foundation
+
+Separate native SQLite database personal-conversations.db; explicit create, append completed pair, scoped read, rename and remove. 32 conversations, 64 pairs per conversation, 4096 UTF-8 bytes per prompt and 16384 per reply; revision-checked operations, transactional capacity checks and scoped cascading deletion. Existing drafts and projects unchanged. No automatic turn persistence, account identity, network or synchronization. The caller must confirm completed turns and removals. Existing app backup exclusions apply; logical removal is not a secure-erasure guarantee. Device-side synthetic acceptance runs in the disposable hosted runtime fixture. No claim of actual user conversation support until UI, access controls and release gates are qualified.
+
+The personal conversations preview is reachable from Home. Explicit confirmation is required to create or rename a title and remove the selected conversation. Existing completed exchanges can be read; no live assistant or completed-turn save call site is enabled. Draft title and selected detail are volatile; only the library page flag is restored on recreation. Synthetic data only; no account admission or secure erasure claim.
