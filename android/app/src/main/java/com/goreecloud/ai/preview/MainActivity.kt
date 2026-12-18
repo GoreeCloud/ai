@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -70,7 +72,36 @@ class MainActivity : ComponentActivity() {
             selectedId.value = null
         }
     }
+    private class ProjectDraftMemory : ViewModel() {
+        private var projectId: Long? = null
+        val prompt = mutableStateOf("")
+        val editingDraft = mutableStateOf<WorkspaceStore.Draft?>(null)
+        fun enter(id: Long?) {
+            if (projectId != id) {
+                clear()
+                projectId = id
+            }
+        }
+        fun clear() {
+            prompt.value = ""
+            editingDraft.value = null
+        }
+    }
+    private class PersonalDraftMemory : ViewModel() {
+        val prompt = mutableStateOf("")
+        val editing = mutableStateOf<PersonalDraftStore.Draft?>(null)
+        fun clear() {
+            prompt.value = ""
+            editing.value = null
+        }
+    }
+    private val personalDraft by lazy {
+        ViewModelProvider(this, viewModelFactory { initializer { PersonalDraftMemory() } })[PersonalDraftMemory::class.java]
+    }
     private val landingDraft by lazy { ViewModelProvider(this)[LandingDraftMemory::class.java] }
+    private val projectDraft by lazy {
+        ViewModelProvider(this, viewModelFactory { initializer { ProjectDraftMemory() } })[ProjectDraftMemory::class.java]
+    }
     private lateinit var store: WorkspaceStore
     private lateinit var personalStore: PersonalDraftStore
     private var showPersonal by mutableStateOf(false)
@@ -115,6 +146,8 @@ class MainActivity : ComponentActivity() {
     }
     private fun home(projectList: Boolean = true) {
         val loaded = store.projects()
+        projectDraft.enter(null)
+        personalDraft.clear()
         projects = loaded
         showPersonal = false
         personalDrafts = emptyList()
@@ -126,6 +159,8 @@ class MainActivity : ComponentActivity() {
     private fun open(id: Long) {
         val loaded = store.read(id)
         val saved = store.drafts(id)
+        projectDraft.enter(id)
+        personalDraft.clear()
         showPersonal = false
         personalDrafts = emptyList()
         project = loaded
@@ -134,6 +169,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun openPersonal() {
         val loaded = personalStore.drafts()
+        projectDraft.enter(null)
         project = null
         drafts = emptyList()
         settings = false
@@ -591,8 +627,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun ProjectScreen(p: WorkspaceStore.Project) {
-        var prompt by remember { mutableStateOf("") }
-        var editingDraft by remember { mutableStateOf<WorkspaceStore.Draft?>(null) }
+        var prompt by projectDraft.prompt
+        var editingDraft by projectDraft.editingDraft
         var draftFilter by remember { mutableStateOf("") }
         val focus = LocalFocusManager.current
         val draftQuery = draftFilter.trim()
@@ -600,7 +636,7 @@ class MainActivity : ComponentActivity() {
             it.text.contains(draftQuery, ignoreCase = true)
         }
         val draftDirty = prompt != (editingDraft?.text ?: "")
-        fun resetEditor() { prompt = ""; editingDraft = null }
+        fun resetEditor() { projectDraft.clear() }
         fun loadDraft(draft: WorkspaceStore.Draft, edit: Boolean) {
             val load = { prompt = draft.text; editingDraft = if (edit) draft else null }
             if (draftDirty && prompt != draft.text) {
@@ -614,7 +650,9 @@ class MainActivity : ComponentActivity() {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { leave(draftDirty) { home() } }) { Glyph("back"); Text("All projects") }
-                    TextButton(onClick = { leave(draftDirty) { settings = true } }) { Glyph("settings"); Text("Project settings") }
+                    TextButton(onClick = { leave(draftDirty) { resetEditor(); settings = true } }) {
+                        Glyph("settings"); Text("Project settings")
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphTile(p.glyph, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 52)
@@ -684,12 +722,12 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun PersonalScreen() {
-        var prompt by remember { mutableStateOf("") }
-        var editing by remember { mutableStateOf<PersonalDraftStore.Draft?>(null) }
+        var prompt by personalDraft.prompt
+        var editing by personalDraft.editing
         var filter by remember { mutableStateOf("") }
         val dirty = prompt != (editing?.text ?: "")
         val visible = personalDrafts.filter { it.text.contains(filter.trim(), ignoreCase = true) }
-        fun reset() { prompt = ""; editing = null }
+        fun reset() { personalDraft.clear() }
         fun load(draft: PersonalDraftStore.Draft) {
             val action = { prompt = draft.text; editing = draft }
             if (dirty) confirm("Replace the unsaved draft?", "Saved personal drafts stay unchanged.", action)
@@ -704,6 +742,7 @@ class MainActivity : ComponentActivity() {
                 Text("No project · Local only · No AI request is sent", style = MaterialTheme.typography.bodySmall)
             }
             item {
+                if (editing != null) Text("Editing a saved personal draft")
                 Field(if (editing == null) "New personal draft" else "Edit personal draft", prompt, 32768, true,
                     modifier = Modifier.testTag("personal-draft-editor")) { prompt = it }
                 Button(enabled = dirty && prompt.isNotBlank(), onClick = {

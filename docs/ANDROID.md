@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.11. Last edited: 2026-12-18T06:39:04+00:00.
+Internal document revision: rev.12. Last edited: 2026-12-18T06:50:21+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -122,4 +122,4 @@ Both hosted runtime and 15-state review matrix passed on corrected source 9123b1
 
 ## Independent personal drafts (development)
 
-Open Personal drafts · No project from Home. Explicitly save, edit, filter or remove bounded local text without choosing a project. This uses a separate app-private SQLite database, leaving the existing project database schema unchanged. Update/removal requires the reviewed revision; no automatic transfer or inference. Saved records survive reopen; unsaved editor text may be lost on activity recreation. Storage is plaintext and owner-local, not authenticated identity or secure erase. Older preview builds ignore the separate database; uninstalling can destroy both. Synthetic data only. Runtime, upgrade, accessibility and release qualification remain separate.
+Open Personal drafts · No project from Home. Explicitly save, edit, filter or remove bounded local text without choosing a project. This uses a separate app-private SQLite database, leaving the existing project database schema unchanged. Update/removal requires the reviewed revision; no automatic transfer or inference. Saved records survive reopen. Personal and project active editor text and selected edit identity are held in separate ViewModels across configuration changes, never in saved-state Bundles; process death still discards unsaved content. Explicitly leaving a workspace clears its editor after any required discard confirmation. Hosted rotation and persistence tests must qualify this source. Storage is plaintext and owner-local, not authenticated identity or secure erase. Older preview builds ignore the separate database; uninstalling can destroy both. Synthetic data only. Runtime, upgrade, accessibility and release qualification remain separate.
