@@ -12,8 +12,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -305,17 +307,23 @@ class MainActivity : ComponentActivity() {
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("home-destination-filter"),
                                 trailingIcon = if (destinationFilter.isEmpty()) null else ({
-                                    IconButton(
-                                        onClick = {
-                                            destinationFilter = ""
-                                            focus.clearFocus()
-                                            keyboard?.hide()
-                                        },
-                                        modifier = Modifier.testTag("home-clear-destination-filter")
-                                            .semantics { contentDescription = "Clear destination filter" }
+                                    val clearSearch: () -> Unit = {
+                                        destinationFilter = ""
+                                        focus.clearFocus()
+                                        keyboard?.hide()
+                                    }
+                                    Box(
+                                        modifier = Modifier.size(48.dp).clip(CircleShape)
+                                            .clickable(role = Role.Button, onClick = clearSearch)
+                                            .clearAndSetSemantics {
+                                                testTag = "home-clear-destination-filter"
+                                                contentDescription = "Clear destination filter"
+                                                role = Role.Button
+                                                onClick { clearSearch(); true }
+                                            },
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text("×", style = MaterialTheme.typography.titleLarge,
-                                            modifier = Modifier.clearAndSetSemantics {})
+                                        Text("×", style = MaterialTheme.typography.titleLarge)
                                     }
                                 })
                             )
