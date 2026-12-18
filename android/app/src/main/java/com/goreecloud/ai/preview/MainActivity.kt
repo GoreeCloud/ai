@@ -72,6 +72,9 @@ class MainActivity : ComponentActivity() {
     }
     private val landingDraft by lazy { ViewModelProvider(this)[LandingDraftMemory::class.java] }
     private lateinit var store: WorkspaceStore
+    private lateinit var personalStore: PersonalDraftStore
+    private var showPersonal by mutableStateOf(false)
+    private var personalDrafts by mutableStateOf(emptyList<PersonalDraftStore.Draft>())
     private var project by mutableStateOf<WorkspaceStore.Project?>(null)
     private var projects by mutableStateOf(emptyList<WorkspaceStore.Project>())
     private var drafts by mutableStateOf(emptyList<WorkspaceStore.Draft>())
@@ -84,18 +87,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = WorkspaceStore(this)
+        personalStore = PersonalDraftStore(this)
         safely {
             val id = savedInstanceState?.getLong("project", -1L) ?: -1L
-            if (id < 0) home(savedInstanceState?.getBoolean("projectsPage") ?: false) else open(id)
+            if (id >= 0) open(id)
+            else if (savedInstanceState?.getBoolean("personalPage") == true) openPersonal()
+            else home(savedInstanceState?.getBoolean("projectsPage") ?: false)
         }
         setContent { Workspace() }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("project", project?.id ?: -1L)
         outState.putBoolean("projectsPage", showProjects)
+        outState.putBoolean("personalPage", showPersonal)
         super.onSaveInstanceState(outState)
     }
     override fun onDestroy() {
+        if (::personalStore.isInitialized) personalStore.close()
         if (::store.isInitialized) store.close()
         super.onDestroy()
     }
@@ -108,6 +116,8 @@ class MainActivity : ComponentActivity() {
     private fun home(projectList: Boolean = true) {
         val loaded = store.projects()
         projects = loaded
+        showPersonal = false
+        personalDrafts = emptyList()
         showProjects = projectList
         project = null
         drafts = emptyList()
@@ -116,9 +126,20 @@ class MainActivity : ComponentActivity() {
     private fun open(id: Long) {
         val loaded = store.read(id)
         val saved = store.drafts(id)
+        showPersonal = false
+        personalDrafts = emptyList()
         project = loaded
         drafts = saved
         settings = false
+    }
+    private fun openPersonal() {
+        val loaded = personalStore.drafts()
+        project = null
+        drafts = emptyList()
+        settings = false
+        showProjects = false
+        personalDrafts = loaded
+        showPersonal = true
     }
     private fun confirm(title: String, message: String, action: () -> Unit) {
         review = Review(title, message, action)
@@ -180,7 +201,8 @@ class MainActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp))
                     if (p == null) {
-                        if (showProjects) HomeScreen() else LandingScreen()
+                        if (showPersonal) PersonalScreen()
+                        else if (showProjects) HomeScreen() else LandingScreen()
                     }
                     else key(p.id, p.revision, settings) {
                         if (settings) SettingsScreen(p) else ProjectScreen(p)
@@ -518,6 +540,10 @@ class MainActivity : ComponentActivity() {
 
             if (!expanded) item {
                 Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { leaveLanding { openPersonal() } },
+                        modifier = Modifier.testTag("open-personal-drafts")) {
+                        Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal drafts · No project")
+                    }
                     Text("Recent projects", style = MaterialTheme.typography.titleMedium)
                     if (projects.isEmpty()) {
                         Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -653,6 +679,66 @@ class MainActivity : ComponentActivity() {
                         drafts = store.drafts(p.id)
                     }
                 }) { Text("Remove saved draft") }
+                HorizontalDivider()
+            }
+        }
+    }
+    @Composable private fun PersonalScreen() {
+        var prompt by remember { mutableStateOf("") }
+        var editing by remember { mutableStateOf<PersonalDraftStore.Draft?>(null) }
+        var filter by remember { mutableStateOf("") }
+        val dirty = prompt != (editing?.text ?: "")
+        val visible = personalDrafts.filter { it.text.contains(filter.trim(), ignoreCase = true) }
+        fun reset() { prompt = ""; editing = null }
+        fun load(draft: PersonalDraftStore.Draft) {
+            val action = { prompt = draft.text; editing = draft }
+            if (dirty) confirm("Replace the unsaved draft?", "Saved personal drafts stay unchanged.", action)
+            else action()
+        }
+        BackHandler { leave(dirty) { home(false) } }
+        LazyColumn(Modifier.fillMaxSize().testTag("personal-drafts"),
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+            item {
+                TextButton(onClick = { leave(dirty) { home(false) } }) { Glyph("back"); Text("Home") }
+                Text("Personal drafts", style = MaterialTheme.typography.titleLarge)
+                Text("No project · Local only · No AI request is sent", style = MaterialTheme.typography.bodySmall)
+            }
+            item {
+                Field(if (editing == null) "New personal draft" else "Edit personal draft", prompt, 32768, true,
+                    modifier = Modifier.testTag("personal-draft-editor")) { prompt = it }
+                Button(enabled = dirty && prompt.isNotBlank(), onClick = {
+                    safely {
+                        val value = WorkspaceRules.text(prompt, 32768, true)
+                        val target = editing
+                        confirm(if (target == null) "Save personal draft?" else "Update personal draft?",
+                            "This remains in the independent personal workspace. Nothing is sent.") {
+                            if (target == null) personalStore.save(value)
+                            else personalStore.update(target.id, target.revision, value)
+                            personalDrafts = personalStore.drafts()
+                            reset()
+                        }
+                    }
+                }, modifier = Modifier.testTag("personal-save-draft")) {
+                    Text(if (editing == null) "Save personal draft" else "Update personal draft")
+                }
+                if (prompt.isNotEmpty() || editing != null) TextButton(onClick = {
+                    confirm("Clear the editor?", "Saved drafts stay unchanged.") { reset() }
+                }) { Text("Clear editor") }
+            }
+            if (personalDrafts.isEmpty()) item { Text("No saved personal drafts.") }
+            else item {
+                Field("Filter personal drafts", filter, 128) { filter = it }
+                if (visible.isEmpty()) Text("No matching personal drafts.")
+            }
+            items(visible, key = { it.id }) { draft ->
+                Text(draft.text, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { load(draft) }) { Text("Edit personal draft") }
+                TextButton(enabled = editing?.id != draft.id, onClick = {
+                    confirm("Remove personal draft?", "This removes the local record, not a secure erase guarantee.") {
+                        personalStore.remove(draft.id, draft.revision)
+                        personalDrafts = personalStore.drafts()
+                    }
+                }) { Text("Remove personal draft") }
                 HorizontalDivider()
             }
         }

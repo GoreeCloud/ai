@@ -440,8 +440,30 @@ assert call("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
 assert call("emu","avd","name").decode().splitlines()[0]=="GoreeCloud_AI_QA_API36"
 assert call("shell","pm","clear",pkg).decode().strip()=="Success"
 call("shell","am","start","-W","-n",pkg+"/.MainActivity")
+tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"open independent personal drafts with no projects",down))
+wait_node(lambda n:n.get("text")=="No saved personal drafts.","empty independent workspace",down)
+tap(wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("class")=="android.widget.EditText",
+              "personal draft editor",up))
+call("shell","input","text","Synthetic%spersonal%sdraft")
+tap(wait_node(lambda n:tagged(n,"personal-save-draft") and n.get("enabled")=="true",
+              "personal save without a project",down))
+wait_node(lambda n:n.get("text")=="Save personal draft?","explicit personal save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal save"))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
+          "independent saved draft",down)
+Path(os.environ["QA_OUT"],"personal-drafts.png").write_bytes(call("exec-out","screencap","-p"))
+tap(wait_node(lambda n:n.get("text")=="Home","leave personal drafts",up))
+tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"reopen independent workspace",down))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
+          "personal draft persists across navigation",down)
+tap(wait_node(lambda n:n.get("text")=="Remove personal draft","remove personal draft",down))
+wait_node(lambda n:n.get("text")=="Remove personal draft?","explicit personal removal")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal removal"))
+wait_node(lambda n:n.get("text")=="No saved personal drafts.","independent draft removed",down)
+tap(wait_node(lambda n:n.get("text")=="Home","return to empty project workspace",up))
+print("PASS: independent personal draft save, reopen and removal before first project creation")
 tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
-              "first-run draft editor",down))
+              "first-run draft editor",up))
 call("shell","input","text","First%slocal%sdraft")
 def open_first_project():
     tap(wait_node(lambda n:tagged(n,"home-draft-project"),"draft destination with no projects",down))

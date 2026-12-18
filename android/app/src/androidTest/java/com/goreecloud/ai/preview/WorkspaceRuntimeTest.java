@@ -55,5 +55,28 @@ public final class WorkspaceRuntimeTest {
             assertTrue(reopened.drafts(alpha).isEmpty());
             assertEquals("Synthetic Beta draft", reopened.drafts(beta).get(0).text);
         }
+        assertFalse(context.getDatabasePath(PersonalDraftStore.DATABASE).exists());
+        long personal;
+        try (PersonalDraftStore store = new PersonalDraftStore(context)) {
+            assertTrue(store.drafts().isEmpty());
+            personal = store.save("Independent synthetic draft");
+            assertEquals(0L, store.drafts().get(0).revision);
+            assertThrows(IllegalArgumentException.class, () -> store.save(" "));
+            store.update(personal, 0L, "Updated independent draft");
+            assertThrows(IllegalArgumentException.class, () -> store.update(personal, 0L, "Stale write"));
+            assertThrows(IllegalArgumentException.class, () -> store.remove(personal, 0L));
+            assertThrows(IllegalArgumentException.class, () -> store.remove(Long.MAX_VALUE, 1L));
+        }
+        try (PersonalDraftStore reopened = new PersonalDraftStore(context);
+             WorkspaceStore projects = new WorkspaceStore(context)) {
+            assertEquals(1, reopened.drafts().size());
+            assertEquals("Updated independent draft", reopened.drafts().get(0).text);
+            assertEquals(1L, reopened.drafts().get(0).revision);
+            assertTrue(projects.drafts(alpha).isEmpty());
+            assertEquals("Synthetic Beta draft", projects.drafts(beta).get(0).text);
+            reopened.remove(personal, 1L);
+            assertTrue(reopened.drafts().isEmpty());
+            assertEquals("Synthetic Beta draft", projects.drafts(beta).get(0).text);
+        }
     }
 }

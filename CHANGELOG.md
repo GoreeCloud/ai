@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.12. Last edited: 2026-12-17T06:18:10+00:00.
+Internal document revision: rev.13. Last edited: 2026-12-18T06:39:04+00:00.
 
 ## Unreleased
+- Add independent, explicitly selected personal draft storage and editing on Android without a project or network access.
 - Migrate the Android development preview to Kotlin/Jetpack Compose with a pinned source-linked GoreeCloud UI Expressive theme, discard confirmation and unchanged SQLite storage.
 - Introduce native Android offline workspace preview with independent project settings, local saved drafts and Android build validation.
 - Preserve project theme continuity across composer and project-owned dialogs.
