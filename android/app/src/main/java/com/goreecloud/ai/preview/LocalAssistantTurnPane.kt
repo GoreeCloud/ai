@@ -16,7 +16,7 @@ import kotlinx.coroutines.delay
 
 /** One in-memory turn with a caller-selected local provider. No storage, discovery or fallback. */
 @Composable
-internal fun LocalAssistantTurnPane(selectCall: () -> LocalTurnSession.ProviderCall) {
+internal fun LocalAssistantTurnPane(selectCall: (String) -> LocalTurnSession.ProviderCall) {
     val session = remember { LocalTurnSession() }
     var prompt by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(session.snapshot()) }
@@ -66,7 +66,8 @@ internal fun LocalAssistantTurnPane(selectCall: () -> LocalTurnSession.ProviderC
                     if (prompt.isNotBlank() && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
                         couldNotStart = false
                         try {
-                            session.start(prompt, selectCall())
+                            val submitted = prompt
+                            session.start(submitted, selectCall(submitted))
                             prompt = ""
                             shown = session.snapshot()
                         } catch (_: RuntimeException) {

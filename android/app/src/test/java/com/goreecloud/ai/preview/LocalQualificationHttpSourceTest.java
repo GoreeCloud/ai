@@ -135,10 +135,13 @@ public final class LocalQualificationHttpSourceTest {
                 }
             } else {
                 ExecutorService reader = Executors.newSingleThreadExecutor();
-                try (DebugQualificationTurn turn = DebugQualificationTurn.begin(
-                        listener.getLocalPort(), TOKEN, "fixture", reader, stop)) {
+                try {
+                    LocalTurnSession session = new LocalTurnSession();
+                    LocalTurnSession.ProviderCall call = DebugQualificationTurn.prepareCall(
+                            listener.getLocalPort(), TOKEN, "fixture", reader, stop);
+                    session.start("fixture", call);
                     reader.submit(() -> {}).get(4, TimeUnit.SECONDS);
-                    LocalTurnController.Snapshot snapshot = turn.snapshot();
+                    LocalTurnController.Snapshot snapshot = session.snapshot();
                     assertEquals(LocalTurnController.Phase.FAILED, snapshot.phase);
                     assertEquals(expectedFailure, snapshot.failure);
                     assertEquals("", snapshot.reply);
