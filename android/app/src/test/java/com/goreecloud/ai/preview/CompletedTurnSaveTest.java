@@ -1,0 +1,89 @@
+package com.goreecloud.ai.preview;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public final class CompletedTurnSaveTest {
+    private static final class Provider implements LocalTurnSession.ProviderCall {
+        LocalTurnSession.Listener listener;
+        @Override public void start(String prompt,LocalTurnSession.Listener listener) { this.listener=listener; }
+        @Override public void requestStop() {}
+    }
+    private static final class Sink implements CompletedTurnSave.Destination {
+        int attempts;
+        long id,revision;
+        String prompt,reply;
+        boolean fail;
+        @Override public void append(long id,long revision,String prompt,String reply) {
+            attempts++; this.id=id; this.revision=revision; this.prompt=prompt; this.reply=reply;
+            if(fail) throw new IllegalStateException("Synthetic persistence failure");
+        }
+    }
+    private static Provider completed(LocalTurnSession session,String prompt,String reply) {
+        Provider p=new Provider(); session.start(prompt,p); p.listener.onText(reply); p.listener.onComplete(); return p;
+    }
+    @Test public void explicitReviewOnlyThenOneWrite() {
+        LocalTurnSession session=new LocalTurnSession(); Sink sink=new Sink();
+        CompletedTurnSave gate=new CompletedTurnSave(session,sink);
+        completed(session,"Synthetic prompt","Synthetic reply");
+        CompletedTurnSave.Review r=gate.prepare(17,3);
+        assertEquals(0,sink.attempts);
+        gate.confirm(r);
+        assertEquals(1,sink.attempts); assertEquals(17,sink.id); assertEquals(3,sink.revision);
+        assertEquals("Synthetic prompt",sink.prompt); assertEquals("Synthetic reply",sink.reply);
+        assertThrows(IllegalStateException.class,()->gate.confirm(r));
+        assertThrows(IllegalStateException.class,()->gate.prepare(18,0));
+        assertEquals(1,sink.attempts);
+    }
+    @Test public void runningCancelledFailedAndIdleCannotBeSaved() {
+        LocalTurnSession session=new LocalTurnSession(); Sink sink=new Sink();
+        CompletedTurnSave gate=new CompletedTurnSave(session,sink);
+        assertThrows(IllegalStateException.class,()->gate.prepare(1,0));
+        Provider p=new Provider(); long id=session.start("test",p); p.listener.onText("partial");
+        assertThrows(IllegalStateException.class,()->gate.prepare(1,0));
+        session.cancel(id); p.listener.onComplete();
+        assertThrows(IllegalStateException.class,()->gate.prepare(1,0));
+        Provider f=new Provider(); session.start("test",f); f.listener.onText("partial"); f.listener.onFailure();
+        assertThrows(IllegalStateException.class,()->gate.prepare(1,0));
+        assertEquals(0,sink.attempts);
+    }
+    @Test public void cancelledOrReplacedApprovalDoesNotWrite() {
+        LocalTurnSession session=new LocalTurnSession(); Sink sink=new Sink();
+        CompletedTurnSave gate=new CompletedTurnSave(session,sink);
+        completed(session,"test","reply");
+        CompletedTurnSave.Review old=gate.prepare(1,0); gate.cancel();
+        assertThrows(IllegalStateException.class,()->gate.confirm(old));
+        CompletedTurnSave.Review a=gate.prepare(1,0), b=gate.prepare(2,5);
+        assertThrows(IllegalStateException.class,()->gate.confirm(a));
+        assertEquals(0,sink.attempts);
+        gate.confirm(b); assertEquals(2,sink.id); assertEquals(5,sink.revision);
+    }
+    @Test public void newTurnInvalidatesPreviousReview() {
+        LocalTurnSession session=new LocalTurnSession(); Sink sink=new Sink();
+        CompletedTurnSave gate=new CompletedTurnSave(session,sink);
+        completed(session,"old","old reply"); CompletedTurnSave.Review old=gate.prepare(1,0);
+        completed(session,"new","new reply");
+        assertThrows(IllegalStateException.class,()->gate.confirm(old));
+        assertEquals(0,sink.attempts);
+        gate.confirm(gate.prepare(1,0)); assertEquals("new reply",sink.reply);
+    }
+    @Test public void storageFailureCannotBeBlindlyRetried() {
+        LocalTurnSession session=new LocalTurnSession(); Sink sink=new Sink(); sink.fail=true;
+        CompletedTurnSave gate=new CompletedTurnSave(session,sink);
+        completed(session,"test","reply"); CompletedTurnSave.Review r=gate.prepare(1,0);
+        assertThrows(IllegalStateException.class,()->gate.confirm(r));
+        assertThrows(IllegalStateException.class,()->gate.confirm(r));
+        assertThrows(IllegalStateException.class,()->gate.prepare(1,1));
+        assertEquals(1,sink.attempts);
+    }
+    @Test public void invalidDestinationAndOversizedUnicodeRejectedBeforeReview() {
+        LocalTurnSession session=new LocalTurnSession(); Sink sink=new Sink();
+        CompletedTurnSave gate=new CompletedTurnSave(session,sink);
+        completed(session,"test","reply");
+        assertThrows(IllegalArgumentException.class,()->gate.prepare(0,0));
+        assertThrows(IllegalArgumentException.class,()->gate.prepare(1,-1));
+        completed(session,"é".repeat(2049),"reply");
+        assertThrows(IllegalArgumentException.class,()->gate.prepare(1,0));
+        assertEquals(0,sink.attempts);
+    }
+}

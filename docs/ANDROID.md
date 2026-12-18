@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.14. Last edited: 2026-12-18T11:33:10+00:00.
+Internal document revision: rev.15. Last edited: 2026-12-18T11:40:58+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -129,3 +129,7 @@ Open Personal drafts · No project from Home. Explicitly save, edit, filter or r
 Separate native SQLite database personal-conversations.db; explicit create, append completed pair, scoped read, rename and remove. 32 conversations, 64 pairs per conversation, 4096 UTF-8 bytes per prompt and 16384 per reply; revision-checked operations, transactional capacity checks and scoped cascading deletion. Existing drafts and projects unchanged. No automatic turn persistence, account identity, network or synchronization. The caller must confirm completed turns and removals. Existing app backup exclusions apply; logical removal is not a secure-erasure guarantee. Device-side synthetic acceptance runs in the disposable hosted runtime fixture. No claim of actual user conversation support until UI, access controls and release gates are qualified.
 
 The personal conversations preview is reachable from Home. Explicit confirmation is required to create or rename a title and remove the selected conversation. Existing completed exchanges can be read; no live assistant or completed-turn save call site is enabled. Draft title and selected detail are volatile; only the library page flag is restored on recreation. Synthetic data only; no account admission or secure erasure claim.
+
+### Completed-turn save review foundation
+
+One CompletedTurnSave gate per volatile LocalTurnSession binds a completed response to an explicitly selected conversation ID and revision. Preparing never writes. Confirming the exact current review calls the revision-checked store once; cancellation, replaced/stale reviews, incomplete turns and invalid storage bounds are rejected. A failed write attempt is not silently retried. This is a source controller with synthetic JVM and device fixtures, not an enabled assistant UI save action, durable idempotency protocol, provider/account attestation or real model connection. Callers must manage review lifecycle and account ownership separately.
