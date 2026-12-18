@@ -338,6 +338,12 @@ def open_seeded_conversation(prefix, verify_detail_rotation=False):
     conversation_click(lambda n:conversation_action(n,"Synthetic B"),prefix+": open independent saved conversation",down)
     conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": read previously saved synthetic reply",down)
     conversation_checkpoint(prefix+"-saved-exchange")
+    if not verify_detail_rotation:
+        conversation_click(lambda n:conversation_action(n,"Check save status"),prefix+": explicit recovery lookup",up)
+        conversation_wait(lambda n:n.get("text")=="Unconfirmed saves: 1. Check saved exchanges before trying again.",
+                          prefix+": unknown save status is visible",down)
+        conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": existing reply preserved after lookup",down)
+        print("PASS: selected conversation checks unknown save status without retrying")
     if verify_detail_rotation:
         conversation_click(lambda n:conversation_tag(n,"conversation-title") and n.get("class")=="android.widget.EditText",
                            prefix+": edit the conversation title before rotation",up)

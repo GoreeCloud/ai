@@ -166,6 +166,15 @@ public final class PersonalConversationRuntimeTest {
             assertEquals(0,android.database.DatabaseUtils.longForQuery(store.getReadableDatabase(),"SELECT count(*) FROM save_receipts",null));
             assertEquals(0,android.database.DatabaseUtils.longForQuery(store.getReadableDatabase(),"SELECT count(*) FROM save_attempts",null));
             assertEquals(1,store.conversations().size());
+            // Leave one synthetic unknown attempt for the read-only conversation status UI.
+            assertThrows(IllegalStateException.class,()->store.appendRecoverable(b,1,
+                    "Unwritten fixture prompt","Unwritten fixture reply",(boundary,writer) -> {
+                        if(boundary==PersonalConversationStore.SaveBoundary.JOURNAL_COMMITTED)
+                            throw new IllegalStateException("Synthetic interruption");
+                    }));
+            assertEquals(1,store.recoveryAttempts(b).size());
+            assertNull(store.recoveryAttempts(b).get(0).saved);
+            assertEquals(1,store.turns(b,1).size());
             assertEquals("Reply B",store.turns(b,1).get(0).reply);
         }
     }
