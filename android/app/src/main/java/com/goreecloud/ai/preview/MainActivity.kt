@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import com.goreecloud.ui.material3.GoreeExpressiveSegments
 import com.goreecloud.ui.material3.GoreeSegment
+import kotlinx.coroutines.launch
 
 /** Offline preview: no implicit context, network access or synthetic replies. */
 class MainActivity : ComponentActivity() {
@@ -255,6 +256,7 @@ class MainActivity : ComponentActivity() {
             if (expanded) closeDestinationPicker() else leave(true) { finish() }
         }
         val landingScroll = rememberLazyListState()
+        val landingScope = rememberCoroutineScope()
         LaunchedEffect(expanded) { if (expanded) landingScroll.scrollToItem(0) }
         LazyColumn(Modifier.fillMaxSize().testTag("conversation-home"),
             state = landingScroll,
@@ -397,6 +399,16 @@ class MainActivity : ComponentActivity() {
                                     destinationLimit += nextCount
                                 }, modifier = Modifier.testTag("home-show-more-destinations")) {
                                     Text(if (nextCount == 1) "Show 1 more project" else "Show $nextCount more projects")
+                                }
+                            }
+                            if (destinationLimit > destinationPageSize) {
+                                TextButton(onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    destinationLimit = destinationPageSize
+                                    landingScope.launch { landingScroll.scrollToItem(0) }
+                                }, modifier = Modifier.testTag("home-collapse-destinations")) {
+                                    Text("Show first $destinationPageSize projects")
                                 }
                             }
                         }

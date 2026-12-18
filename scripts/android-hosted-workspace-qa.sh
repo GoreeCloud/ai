@@ -282,6 +282,12 @@ assert not any(tagged(n,"home-destination-result-summary") for n in workspace_no
 tap(wait_node(lambda n:tagged(n,"home-show-more-destinations"),"load ninth project without using search",down))
 wait_node(lambda n:destination(n,"QA Fixture 7"),"ninth project becomes selectable",down)
 assert not any(tagged(n,"home-show-more-destinations") for n in workspace_nodes()), "Show more remains on final batch"
+tap(wait_node(lambda n:tagged(n,"home-collapse-destinations") and n.get("clickable")=="true",
+              "collapse expanded project choices",down))
+wait_node(lambda n:tagged(n,"home-destination-filter"),"collapse returns to picker search without a swipe")
+assert not any(destination(n,"QA Fixture 7") for n in workspace_nodes()), "Collapse leaves the ninth option visible"
+tap(wait_node(lambda n:tagged(n,"home-show-more-destinations"),"pagination remains available after collapse",down))
+wait_node(lambda n:destination(n,"QA Fixture 7"),"ninth project can be revealed again",down)
 call("shell","input","keyevent","KEYCODE_BACK")
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reopen project picker after pagination",up))
 wait_node(lambda n:tagged(n,"home-show-more-destinations"),"reopen resets the visible project batch",down)
