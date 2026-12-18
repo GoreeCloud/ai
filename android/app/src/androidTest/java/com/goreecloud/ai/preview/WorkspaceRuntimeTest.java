@@ -8,6 +8,11 @@ import static org.junit.Assert.*;
 /** Real SQLite fixture. Never run against an existing workspace database. */
 public final class WorkspaceRuntimeTest {
     @Test public void freshWorkspacePersistsAndRejectsCrossProjectChanges() {
+        assertLocalGatewayFrames();
+        assertBoundGatewayTurn();
+        assertCancelDuringGatewayRead();
+        assertQualificationRequest();
+        assertExplicitQualificationHistory();
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertFalse("Requires a fresh disposable app installation",
                 context.getDatabasePath("workspace.db").exists());
@@ -79,4 +84,175 @@ public final class WorkspaceRuntimeTest {
             assertEquals("Synthetic Beta draft", projects.drafts(beta).get(0).text);
         }
     }
+
+    private static void assertLocalGatewayFrames() {
+        String chunk = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n";
+        String stop = "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+        String done = "data: [DONE]\n\n";
+        StringBuilder text = new StringBuilder();
+        assertEquals(LocalGatewayReply.Result.COMPLETE, LocalGatewayReply.read(
+                new java.io.StringReader(chunk + stop + done), () -> false, delta -> {
+                    text.append(delta);
+                    return true;
+                }));
+        assertEquals("hello", text.toString());
+        assertEquals(LocalGatewayReply.Result.INCOMPLETE, LocalGatewayReply.read(
+                new java.io.StringReader(chunk + done), () -> false, delta -> true));
+        assertEquals(LocalGatewayReply.Result.INCOMPLETE, LocalGatewayReply.read(
+                new java.io.StringReader(chunk + stop), () -> false, delta -> true));
+        assertEquals(LocalGatewayReply.Result.INVALID_REPLY, LocalGatewayReply.read(
+                new java.io.StringReader(stop + chunk + done), () -> false, delta -> {
+                    fail("No text may follow stop");
+                    return true;
+                }));
+        for (String malformed : new String[]{
+                chunk.replace("\"index\":0", "\"index\":0,\"index\":0"),
+                chunk.replace("\"index\":0", "\"index\":\"0\""),
+                chunk.replace("\"content\":\"hello\"", "\"content\":null"),
+                chunk.replace("\"finish_reason\":null", "\"finish_reason\":\"length\""),
+                chunk.replace("\"hello\"", "\"hello\",\"content\":\"duplicate\"")}) {
+            assertEquals(LocalGatewayReply.Result.INVALID_REPLY, LocalGatewayReply.read(
+                    new java.io.StringReader(malformed + stop + done), () -> false, delta -> {
+                        fail("Malformed frames must not emit text");
+                        return true;
+                    }));
+        }
+        assertEquals(LocalGatewayReply.Result.STOPPED, LocalGatewayReply.read(
+                new java.io.StringReader(chunk + stop + done), () -> false, delta -> false));
+    }
+
+    private static void assertBoundGatewayTurn() {
+        String chunk = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"answer\"},\"finish_reason\":null}]}\n\n";
+        String stop = "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+        String[] streams = {chunk + stop + "data: [DONE]\n\n", chunk + stop, chunk};
+        java.util.ArrayDeque<Runnable> queue = new java.util.ArrayDeque<>();
+        LocalTurnSession session = new LocalTurnSession();
+        for (int i = 0; i < streams.length; i++) {
+            String stream = streams[i];
+            boolean[] opened = {false};
+            boolean[] closed = {false};
+            int[] stopRequests = {0};
+            LocalGatewayTurnCall source = new LocalGatewayTurnCall(queue::addLast,
+                    new LocalGatewayTurnCall.StreamSource() {
+                        @Override public java.io.Reader open(String prompt) {
+                            assertEquals("Synthetic question", prompt);
+                            assertFalse(opened[0]);
+                            opened[0] = true;
+                            return new java.io.StringReader(stream) {
+                                @Override public void close() {
+                                    closed[0] = true;
+                                    super.close();
+                                }
+                            };
+                        }
+
+                        @Override public void requestStop() { stopRequests[0]++; }
+                    });
+            long id = session.start("Synthetic question", source);
+            assertEquals(LocalTurnController.Phase.RUNNING, session.snapshot().phase);
+            assertFalse(opened[0]);
+            if (i == 2) {
+                assertEquals(LocalTurnSession.Cancellation.REQUESTED, session.cancel(id));
+                assertEquals(LocalTurnSession.Cancellation.NOT_RUNNING, session.cancel(id));
+            }
+            queue.removeFirst().run();
+            assertTrue(queue.isEmpty());
+            LocalTurnController.Snapshot turn = session.snapshot();
+            if (i == 0) {
+                assertEquals(LocalTurnController.Phase.COMPLETE, turn.phase);
+                assertEquals("answer", turn.reply);
+            } else if (i == 1) {
+                assertEquals(LocalTurnController.Phase.FAILED, turn.phase);
+                assertEquals(LocalTurnController.Failure.TRANSPORT, turn.failure);
+            } else {
+                assertEquals(LocalTurnController.Phase.CANCELLED, turn.phase);
+                assertEquals("", turn.reply);
+            }
+            assertEquals(i != 2, opened[0]);
+            assertEquals(opened[0], closed[0]);
+            assertEquals(i == 2 ? 1 : 0, stopRequests[0]);
+        }
+    }
+
+
+    private static void assertCancelDuringGatewayRead() {
+        java.util.ArrayDeque<Runnable> queue = new java.util.ArrayDeque<>();
+        LocalTurnSession session = new LocalTurnSession();
+        long[] id = {0};
+        boolean[] stopped = {false};
+        boolean[] closed = {false};
+        id[0] = session.start("Synthetic question", new LocalGatewayTurnCall(queue::addLast,
+                new LocalGatewayTurnCall.StreamSource() {
+                    @Override public java.io.Reader open(String prompt) {
+                        return new java.io.Reader() {
+                            @Override public int read(char[] buffer, int offset, int length) {
+                                assertEquals(LocalTurnSession.Cancellation.REQUESTED, session.cancel(id[0]));
+                                assertTrue(stopped[0]);
+                                buffer[offset] = 'x';
+                                return 1;
+                            }
+
+                            @Override public void close() { closed[0] = true; }
+                        };
+                    }
+
+                    @Override public void requestStop() { stopped[0] = true; }
+                }));
+        queue.removeFirst().run();
+        assertTrue(closed[0]);
+        assertEquals(LocalTurnController.Phase.CANCELLED, session.snapshot().phase);
+        assertEquals("", session.snapshot().reply);
+    }
+
+
+    private static void assertQualificationRequest() {
+        String token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        LocalQualificationRequest request = LocalQualificationRequest.create(32123, token, "test \u00e9\"\\\n\t");
+        assertEquals("http://127.0.0.1:32123/v1/chat/completions", request.endpoint.toString());
+        assertEquals("application/json", LocalQualificationRequest.CONTENT_TYPE);
+        assertEquals("Bearer " + token, request.authorization());
+        String expected = "{\"model\":\"qualification-qwen\",\"messages\":[{\"role\":\"user\",\"content\":\""
+                + "test \u00e9" + "\\\"" + "\\\\" + "\\n" + "\\t" + "\"}],\"stream\":true}";
+        byte[] copy = request.body();
+        assertEquals(expected, new String(copy, java.nio.charset.StandardCharsets.UTF_8));
+        copy[0] = 0;
+        assertEquals(expected, new String(request.body(), java.nio.charset.StandardCharsets.UTF_8));
+        String boundary = new String(new char[256]).replace('\0', '\u00e9');
+        LocalQualificationRequest.create(1, token, boundary);
+        for (String invalid : new String[]{boundary + "a", "\rtext", "\u007ftext", "\ud800", "\u0085\t"}) {
+            assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(1, token, invalid));
+        }
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(0, token, "test"));
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(65_536, token, "test"));
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(1, token + "\n", "test"));
+    }
+
+
+    private static void assertExplicitQualificationHistory() {
+        String token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        LocalTurnController turns = new LocalTurnController();
+        long id = turns.begin("fixture topic");
+        LocalTurnController.Snapshot unfinished = turns.snapshot();
+        assertTrue(turns.append(id, "blue"));
+        assertTrue(turns.complete(id));
+        LocalTurnController.Snapshot completed = turns.snapshot();
+        String noHistory = new String(LocalQualificationRequest.create(1, token, "follow-up").body(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(noHistory.contains("fixture topic"));
+        String withHistory = new String(LocalQualificationRequest.createWithSelectedHistory(
+                1, token, "follow-up", completed).body(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals("{\"model\":\"qualification-qwen\",\"messages\":[{\"role\":\"user\",\"content\":\"fixture topic\"},"
+                + "{\"role\":\"assistant\",\"content\":\"blue\"},{\"role\":\"user\",\"content\":\"follow-up\"}],"
+                + "\"stream\":true}", withHistory);
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest
+                .createWithSelectedHistory(1, token, "follow-up", unfinished));
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest
+                .createWithSelectedHistory(1, token, "follow-up", completed, completed, completed));
+        String boundary = new String(new char[256]).replace('\0', '\u00e9');
+        LocalTurnController.Snapshot large = new LocalTurnController.Snapshot(2,
+                LocalTurnController.Phase.COMPLETE, boundary, boundary, null);
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest
+                .createWithSelectedHistory(1, token, "follow-up", large));
+    }
+
 }
