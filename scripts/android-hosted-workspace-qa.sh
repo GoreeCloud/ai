@@ -264,8 +264,8 @@ tap(wait_node(lambda n:tagged(n,"home-draft-project"),"explicit destination sele
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "destination project filter",down))
 call("shell","input","text","NoSuchDestination")
-wait_node(lambda n:n.get("text")=="No matching destination projects.",
-          "unmatched destination",down)
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="No matching destination projects.",
+          "unmatched destination summary",down)
 assert not any(n.get("resource-id","").split("/")[-1].startswith("home-destination-option-")
                for n in workspace_nodes()), "Unexpected selectable destination"
 tap(wait_node(lambda n:tagged(n,"home-clear-destination-filter"),
@@ -276,6 +276,7 @@ def destination(n, name):
             any(child.get("text")==name for child in n.iter("node")))
 wait_node(lambda n:destination(n,"QA Alpha"),"clear restores first destination",down)
 wait_node(lambda n:destination(n,"QA Beta"),"clear restores second destination",down)
+assert not any(tagged(n,"home-destination-result-summary") for n in workspace_nodes()), "Clear leaves stale result summary"
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "filter remains reachable after clear",up))
 call("shell","input","text","aLpHa%szZ")
@@ -286,6 +287,8 @@ tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="
               "refocus destination filter",up))
 call("shell","input","text","DeScRiPtIoN%s%saLpHa%sQa")
 print("PASS: clear destination filter restores both options without selecting one")
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="1 matching project",
+          "singular destination result summary",down)
 alpha=wait_node(lambda n:destination(n,"QA Alpha"),
                 "mixed-case words across project name and description reveal only the matching destination",down)
 assert any(child.get("text")=="Synthetic description" for child in alpha.iter("node")), "Project description missing from matching option"

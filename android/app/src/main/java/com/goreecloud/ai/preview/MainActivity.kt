@@ -31,7 +31,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
@@ -314,7 +316,16 @@ class MainActivity : ComponentActivity() {
                                         candidate.description.contains(term, ignoreCase = true)
                                 }
                             }
-                            if (matching.isEmpty()) Text("No matching destination projects.")
+                            if (searchTerms.isNotEmpty() || matching.isEmpty()) {
+                                val resultSummary = when (matching.size) {
+                                    0 -> "No matching destination projects."
+                                    1 -> "1 matching project"
+                                    else -> "${matching.size} matching projects"
+                                }
+                                Text(resultSummary, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("home-destination-result-summary")
+                                        .semantics { liveRegion = LiveRegionMode.Polite })
+                            }
                             matching.take(8).forEach { item ->
                                 TextButton(onClick = {
                                     val assignDestination = {
