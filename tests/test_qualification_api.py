@@ -271,3 +271,50 @@ def test_local_chat_session_cancel_is_sticky_and_close_revokes():
     assert event.is_set()
     with pytest.raises(GatewayError):
         ModelGateway(url,token).chat(MODEL,"closed")
+
+
+def test_history_frame_exact_utf8_and_roles():
+    from goreecloud_ai.qualification_api import history_frame
+    messages = [{"role":"user","content":"café"},{"role":"assistant","content":"ok"},
+                {"role":"user","content":"again"}]
+    assert history_frame(messages) == b"\x03\x00\x05caf\xc3\xa9\x00\x02ok\x00\x05again"
+
+
+@pytest.mark.parametrize("messages", [
+    [], [{"role":"system","content":"x"}], [{"role":"assistant","content":"x"}],
+    [{"role":"user","content":"x"},{"role":"assistant","content":"y"}],
+    [{"role":"user","content":"x","extra":True}],
+    [{"role":"user","content":"x"*512},{"role":"assistant","content":"y"*512},
+     {"role":"user","content":"z"}],
+    [{"role":"user","content":"x\x00"}],
+    [{"role":"user" if i%2==0 else "assistant","content":"x"} for i in range(7)],
+])
+def test_history_frame_rejects_invalid_context(messages):
+    from goreecloud_ai.qualification_api import history_frame
+    with pytest.raises(ValueError):
+        history_frame(messages)
+
+
+def test_explicit_history_session_has_no_implicit_replay():
+    from goreecloud_ai.qualification_api import local_chat_session, history_frame
+    cmd=[sys.executable,"-c","import sys; print(sys.stdin.buffer.read().hex(),end='',flush=True)"]
+    with local_chat_session(cmd,request_limit=3,admission_seconds=60,allow_history=True) as (url,token):
+        client=ModelGateway(url,token)
+        turns=[("My code is amber.","Acknowledged.")]
+        expected=[{"role":"user","content":turns[0][0]},
+                  {"role":"assistant","content":turns[0][1]},
+                  {"role":"user","content":"What code?"}]
+        assert client.chat_with_history(MODEL,"What code?",turns)==history_frame(expected).hex()
+        assert "".join(client.stream_chat(MODEL,"New conversation"))==history_frame(
+            [{"role":"user","content":"New conversation"}]).hex()
+        assert "".join(client.stream_chat_with_history(MODEL,"What code?",turns))==history_frame(expected).hex()
+
+
+def test_history_rejected_without_budget_consumption():
+    from goreecloud_ai.qualification_api import local_chat_session
+    cmd=[sys.executable,"-c","print('ok',end='',flush=True)"]
+    with local_chat_session(cmd,request_limit=1,admission_seconds=60,allow_history=True) as (url,token):
+        client=ModelGateway(url,token)
+        with pytest.raises(GatewayError,match="400"):
+            client.chat_with_history(MODEL,"x",[("x"*512,"y"*512)])
+        assert client.chat(MODEL,"valid")=="ok"
