@@ -332,11 +332,16 @@ class MainActivity : ComponentActivity() {
                                 })
                             )
                             val searchTerms = destinationFilter.split(' ', '\t', '\n', '\r').filter { it.isNotBlank() }
-                            val matching = projects.filter { candidate ->
-                                searchTerms.all { term ->
-                                    candidate.name.contains(term, ignoreCase = true) ||
-                                        candidate.description.contains(term, ignoreCase = true)
+                            val matching = if (searchTerms.isEmpty()) projects else {
+                                val (nameMatches, descriptionMatches) = projects.filter { candidate ->
+                                    searchTerms.all { term ->
+                                        candidate.name.contains(term, ignoreCase = true) ||
+                                            candidate.description.contains(term, ignoreCase = true)
+                                    }
+                                }.partition { candidate ->
+                                    searchTerms.all { candidate.name.contains(it, ignoreCase = true) }
                                 }
+                                nameMatches + descriptionMatches
                             }
                             if (searchTerms.isNotEmpty() || matching.isEmpty()) {
                                 val resultSummary = when (matching.size) {

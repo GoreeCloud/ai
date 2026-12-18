@@ -18,7 +18,7 @@ public final class WorkspaceRuntimeTest {
             beta = store.create("QA Beta");
             store.update(alpha, 0, "QA Alpha", "Synthetic description",
                     "Synthetic instructions", "local-test-model", "brain", "#224466", "dark");
-            store.update(beta, 0, "QA Beta", "", "", "", "book", "#668844", "light");
+            store.update(beta, 0, "QA Beta", "Alpha reference only", "", "", "book", "#668844", "light");
             assertThrows(IllegalArgumentException.class, () ->
                     store.update(alpha, 0, "Stale", "", "", "", "folder", "#123456", "system"));
             store.saveDraft(alpha, "Synthetic Alpha draft");

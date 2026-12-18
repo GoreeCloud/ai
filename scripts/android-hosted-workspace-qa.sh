@@ -281,6 +281,16 @@ wait_node(lambda n:destination(n,"QA Beta"),"clear restores second destination",
 assert not any(tagged(n,"home-destination-result-summary") for n in workspace_nodes()), "Clear leaves stale result summary"
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "filter remains reachable after clear",up))
+call("shell","input","text","Alpha")
+wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")=="2 matching projects",
+          "name and description both match before ranking")
+wait_node(lambda n:destination(n,"QA Alpha"),"name match is visible first")
+ranked=workspace_nodes()
+visible_options=[n for n in ranked if destination(n,"QA Alpha") or destination(n,"QA Beta")]
+assert visible_options and destination(visible_options[0],"QA Alpha"), "Name match must precede description match"
+tap(wait_node(clear_destination_action,"clear ranking query",up))
+tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
+              "refocus after ranking check",up))
 call("shell","input","text","aLpHa%szZ")
 wait_node(lambda n:n.get("text")=="No matching destination projects.",
           "every search term must match the project name",down)
