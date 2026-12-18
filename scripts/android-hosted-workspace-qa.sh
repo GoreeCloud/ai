@@ -432,8 +432,38 @@ tap(wait_node(lambda n:n.get("text")=="Project settings","reopen visual settings
 selected_appearance("appearance-glyph-code","Code icon","persisted code glyph",down)
 selected_appearance("appearance-color-teal","Teal color","persisted teal color",down)
 print("PASS: graphical appearance selection persists after reopening settings")
+Path(os.environ["QA_OUT"],"compose-workspace.png").write_bytes(call("exec-out","screencap","-p"))
 
-
+# Explicitly reset only this synthetic preview in the already verified disposable fresh AVD.
+assert os.environ["QA_SERIAL"]=="emulator-5556"
+assert call("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
+assert call("emu","avd","name").decode().splitlines()[0]=="GoreeCloud_AI_QA_API36"
+assert call("shell","pm","clear",pkg).decode().strip()=="Success"
+call("shell","am","start","-W","-n",pkg+"/.MainActivity")
+tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
+              "first-run draft editor",down))
+call("shell","input","text","First%slocal%sdraft")
+def open_first_project():
+    tap(wait_node(lambda n:tagged(n,"home-draft-project"),"draft destination with no projects",down))
+    return wait_node(lambda n:tagged(n,"home-first-project-name") and n.get("class")=="android.widget.EditText",
+                     "inline project creation")
+open_first_project()
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel first project creation"))
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="First local draft",
+          "cancel keeps the unsaved first draft",up)
+tap(open_first_project())
+call("shell","input","text","QA%sFirst")
+tap(wait_node(lambda n:tagged(n,"home-create-first-project") and n.get("enabled")=="true",
+              "create first destination"))
+wait_node(lambda n:n.get("text")=="Project: QA First","new project is selected on Home",down)
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="First local draft",
+          "create project keeps text unsaved on Home",up)
+tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save first draft explicitly",down))
+wait_node(lambda n:n.get("text")=="Save local draft?","first draft still requires save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm first local save"))
+wait_node(lambda n:n.get("text")=="First local draft" and n.get("class")!="android.widget.EditText",
+          "first draft saved into the newly created project",down)
+print("PASS: inline first-project creation preserves the composer until explicit save")
 PY_UI
-"$adb" -s "$serial" exec-out screencap -p > "$out/compose-workspace.png"
+"$adb" -s "$serial" exec-out screencap -p > "$out/first-project-workspace.png"
 printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"
