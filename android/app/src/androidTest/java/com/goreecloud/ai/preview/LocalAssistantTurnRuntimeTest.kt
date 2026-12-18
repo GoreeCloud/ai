@@ -6,7 +6,10 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
@@ -18,42 +21,50 @@ class LocalAssistantTurnRuntimeTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         val listener = AtomicReference<LocalTurnSession.Listener>()
         val starts = AtomicInteger()
+        val compositionReady = CountDownLatch(1)
         val stops = AtomicInteger()
         val activity = inst.startActivitySync(Intent(inst.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
 
         val targetPackage = inst.targetContext.packageName
-        fun awaitNode(label: String, search: (AccessibilityNodeInfo) -> AccessibilityNodeInfo?): AccessibilityNodeInfo {
-            val limit = SystemClock.uptimeMillis() + 12_000L
-            var foreground = "none"
-            while (SystemClock.uptimeMillis() < limit) {
-                val root = inst.uiAutomation.rootInActiveWindow
-                foreground = root?.packageName?.toString() ?: "none"
-                if (root != null && foreground == targetPackage) search(root)?.let { return it }
-                SystemClock.sleep(100)
-            }
-            throw AssertionError("Missing synthetic control: $label (foreground: $foreground)")
-        }
-        fun editablePrompt(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        fun visibleOwnNodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
             val queue = ArrayDeque<AccessibilityNodeInfo>()
-            val matches = mutableListOf<AccessibilityNodeInfo>()
+            val result = mutableListOf<AccessibilityNodeInfo>()
             queue.addLast(root)
-            // Text entry must target the single editable accessibility node in this test pane.
-            // Do not depend on the platform service providing virtual Compose resource IDs.
             var remaining = 256
             while (queue.isNotEmpty() && remaining-- > 0) {
                 val node = queue.removeFirst()
-                if (node.packageName?.toString() == targetPackage && node.isVisibleToUser
-                        && node.isEnabled && node.isEditable
-                        && node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) {
-                    matches.add(node)
-                }
+                if (node.packageName?.toString() == targetPackage && node.isVisibleToUser) result.add(node)
                 for (i in 0 until node.childCount) node.getChild(i)?.let(queue::addLast)
             }
-            return matches.singleOrNull().takeIf { queue.isEmpty() }
+            check(queue.isEmpty()) { "Synthetic accessibility fixture exceeded its node bound" }
+            return result
         }
-        fun text(label: String) = awaitNode(label) { root ->
-            root.findAccessibilityNodeInfosByText(label).firstOrNull { it.text?.toString() == label }
+        fun awaitNode(label: String, select: (List<AccessibilityNodeInfo>) -> AccessibilityNodeInfo?): AccessibilityNodeInfo {
+            val limit = SystemClock.uptimeMillis() + 12_000L
+            var foreground = "none"
+            var exposed = "no own visible nodes"
+            while (SystemClock.uptimeMillis() < limit) {
+                val root = inst.uiAutomation.rootInActiveWindow
+                foreground = root?.packageName?.toString() ?: "none"
+                if (root != null && foreground == targetPackage) {
+                    val nodes = visibleOwnNodes(root)
+                    select(nodes)?.let { return it }
+                    // Counts only; never dump the text of unrelated app nodes.
+                    exposed = "visible=${nodes.size}, texts=${nodes.count { !it.text.isNullOrEmpty() }}," +
+                        " editable=${nodes.count { it.isEditable }}, clickable=${nodes.count { it.isClickable }}"
+                }
+                SystemClock.sleep(100)
+            }
+            throw AssertionError("Missing synthetic control: $label (foreground: $foreground; $exposed)")
+        }
+        fun editablePrompt(nodes: List<AccessibilityNodeInfo>): AccessibilityNodeInfo? = nodes.singleOrNull { node ->
+            node.isEnabled && node.isEditable &&
+                node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+        }
+        // Inspect virtual Compose descendants directly instead of framework text or ID searches.
+        fun text(label: String) = awaitNode(label) { nodes ->
+            nodes.singleOrNull { it.text?.toString() == label }
         }
         fun click(label: String) {
             var item: AccessibilityNodeInfo? = text(label)
@@ -67,6 +78,7 @@ class LocalAssistantTurnRuntimeTest {
                 activity.setContentView(ComposeView(activity).apply {
                     setContent {
                         MaterialTheme {
+                            SideEffect { compositionReady.countDown() }
                             LocalAssistantTurnPane {
                                 object : LocalTurnSession.ProviderCall {
                                     override fun start(prompt: String, target: LocalTurnSession.Listener) {
@@ -84,6 +96,7 @@ class LocalAssistantTurnRuntimeTest {
                     }
                 })
             }
+            assertTrue("Assistant composition never mounted", compositionReady.await(12, TimeUnit.SECONDS))
             text("Local assistant")
             val input = awaitNode("editable Prompt", ::editablePrompt)
             val edit = Bundle().apply {
