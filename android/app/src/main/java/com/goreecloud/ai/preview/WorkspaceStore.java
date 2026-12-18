@@ -85,6 +85,13 @@ final class WorkspaceStore extends SQLiteOpenHelper {
             db.insertOrThrow("drafts",null,v); db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
     }
+    void updateDraft(long project,long id,String expected,String text) {
+        ContentValues values=new ContentValues();
+        values.put("text",WorkspaceRules.text(text,32768,true));
+        if(getWritableDatabase().update("drafts",values,"project=? AND id=? AND text=?",
+                new String[]{Long.toString(project),Long.toString(id),expected})!=1)
+            throw new IllegalArgumentException("Draft changed or unavailable; reopen before editing");
+    }
     void removeDraft(long project,long id) {
         if(getWritableDatabase().delete("drafts","project=? AND id=?",new String[]{Long.toString(project),Long.toString(id)})!=1)
             throw new IllegalArgumentException("Draft unavailable");

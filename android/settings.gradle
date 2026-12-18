@@ -7,3 +7,30 @@ dependencyResolutionManagement {
 }
 rootProject.name = "GoreeCloudAIAndroid"
 include ':app'
+
+// Source composite, not a published Maven dependency. The caller must check
+// out the exact reviewed GC UI revision before invoking Gradle.
+def uiSource = providers.environmentVariable('GC_UI_SOURCE').orNull
+if (uiSource == null) throw new GradleException('Set GC_UI_SOURCE to the verified GC UI checkout')
+def uiRoot = new File(uiSource)
+def expectedUi = '2733f0eaa16f0c43b745a9042550d68c1ab07ef6'
+def uiRevision = providers.exec {
+    workingDir uiRoot
+    commandLine 'git', 'rev-parse', 'HEAD'
+}.standardOutput.asText.get().trim()
+def uiChanges = providers.exec {
+    workingDir uiRoot
+    commandLine 'git', 'status', '--porcelain', '--untracked-files=no'
+}.standardOutput.asText.get().trim()
+def extraUiSources = providers.exec {
+    workingDir uiRoot
+    commandLine 'git', 'ls-files', '--others', '--exclude-standard', '--', 'android/material3-expressive/gc-ui-compose/src'
+}.standardOutput.asText.get().trim()
+if (uiRevision != expectedUi || uiChanges || extraUiSources) {
+    throw new GradleException('GC UI source does not match the clean reviewed revision')
+}
+includeBuild(new File(uiRoot, 'android/material3-expressive')) {
+    dependencySubstitution {
+        substitute(module('com.goreecloud.ui:android-expressive')).using(project(':gc-ui-compose'))
+    }
+}

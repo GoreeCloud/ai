@@ -1,0 +1,904 @@
+package com.goreecloud.ai.preview
+
+import android.database.sqlite.SQLiteException
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.unit.dp
+import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+import com.goreecloud.ui.material3.GoreeExpressiveSegments
+import com.goreecloud.ui.material3.GoreeSegment
+import kotlinx.coroutines.launch
+
+/** Offline preview: no implicit context, network access or synthetic replies. */
+class MainActivity : ComponentActivity() {
+    // Keep editor contents in RAM across configuration changes, never in a Bundle or database.
+    class LandingDraftMemory : ViewModel() {
+        val prompt = mutableStateOf("")
+        val selectedId = mutableStateOf<Long?>(null)
+        fun clear() {
+            prompt.value = ""
+            selectedId.value = null
+        }
+    }
+    private class ProjectDraftMemory : ViewModel() {
+        private var projectId: Long? = null
+        val prompt = mutableStateOf("")
+        val editingDraft = mutableStateOf<WorkspaceStore.Draft?>(null)
+        fun enter(id: Long?) {
+            if (projectId != id) {
+                clear()
+                projectId = id
+            }
+        }
+        fun clear() {
+            prompt.value = ""
+            editingDraft.value = null
+        }
+    }
+    private class PersonalDraftMemory : ViewModel() {
+        val prompt = mutableStateOf("")
+        val editing = mutableStateOf<PersonalDraftStore.Draft?>(null)
+        fun clear() {
+            prompt.value = ""
+            editing.value = null
+        }
+    }
+    private val personalDraft by lazy {
+        ViewModelProvider(this, viewModelFactory { initializer { PersonalDraftMemory() } })[PersonalDraftMemory::class.java]
+    }
+    private val landingDraft by lazy { ViewModelProvider(this)[LandingDraftMemory::class.java] }
+    private val projectDraft by lazy {
+        ViewModelProvider(this, viewModelFactory { initializer { ProjectDraftMemory() } })[ProjectDraftMemory::class.java]
+    }
+    private lateinit var store: WorkspaceStore
+    private lateinit var personalStore: PersonalDraftStore
+    private var showPersonal by mutableStateOf(false)
+    private var personalDrafts by mutableStateOf(emptyList<PersonalDraftStore.Draft>())
+    private var project by mutableStateOf<WorkspaceStore.Project?>(null)
+    private var projects by mutableStateOf(emptyList<WorkspaceStore.Project>())
+    private var drafts by mutableStateOf(emptyList<WorkspaceStore.Draft>())
+    private var settings by mutableStateOf(false)
+    private var showProjects by mutableStateOf(false)
+    private var error by mutableStateOf<String?>(null)
+    private data class Review(val title: String, val message: String, val action: () -> Unit)
+    private var review by mutableStateOf<Review?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = WorkspaceStore(this)
+        personalStore = PersonalDraftStore(this)
+        safely {
+            val id = savedInstanceState?.getLong("project", -1L) ?: -1L
+            if (id >= 0) open(id)
+            else if (savedInstanceState?.getBoolean("personalPage") == true) openPersonal()
+            else home(savedInstanceState?.getBoolean("projectsPage") ?: false)
+        }
+        setContent { Workspace() }
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("project", project?.id ?: -1L)
+        outState.putBoolean("projectsPage", showProjects)
+        outState.putBoolean("personalPage", showPersonal)
+        super.onSaveInstanceState(outState)
+    }
+    override fun onDestroy() {
+        if (::personalStore.isInitialized) personalStore.close()
+        if (::store.isInitialized) store.close()
+        super.onDestroy()
+    }
+    private fun safely(action: () -> Unit) {
+        try { action() }
+        catch (e: IllegalArgumentException) { error = e.message ?: "Review input." }
+        catch (_: SQLiteException) { error = "Local workspace unavailable. Reopen before retrying." }
+        catch (_: IllegalStateException) { error = "Local workspace unavailable. Reopen before retrying." }
+    }
+    private fun home(projectList: Boolean = true) {
+        val loaded = store.projects()
+        projectDraft.enter(null)
+        personalDraft.clear()
+        projects = loaded
+        showPersonal = false
+        personalDrafts = emptyList()
+        showProjects = projectList
+        project = null
+        drafts = emptyList()
+        settings = false
+    }
+    private fun open(id: Long) {
+        val loaded = store.read(id)
+        val saved = store.drafts(id)
+        projectDraft.enter(id)
+        personalDraft.clear()
+        showPersonal = false
+        personalDrafts = emptyList()
+        project = loaded
+        drafts = saved
+        settings = false
+    }
+    private fun openPersonal() {
+        val loaded = personalStore.drafts()
+        projectDraft.enter(null)
+        project = null
+        drafts = emptyList()
+        settings = false
+        showProjects = false
+        personalDrafts = loaded
+        showPersonal = true
+    }
+    private fun confirm(title: String, message: String, action: () -> Unit) {
+        review = Review(title, message, action)
+    }
+    private fun leave(dirty: Boolean, action: () -> Unit) {
+        if (dirty) confirm("Discard unsaved edits?", "Only explicitly saved content is retained.", action)
+        else safely(action)
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Composable private fun Workspace() {
+        val p = project
+        val systemDark = isSystemInDarkTheme()
+        val dark = when (p?.theme) { "dark" -> true; "light" -> false; else -> systemDark }
+        val accent = Color(android.graphics.Color.parseColor(p?.color ?: "#2563EB"))
+        val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        SideEffect {
+            val transparent = android.graphics.Color.TRANSPARENT
+            val bars = if (dark) SystemBarStyle.dark(transparent)
+                else SystemBarStyle.light(transparent, transparent)
+            enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = SystemBarStyle.dark(transparent))
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = false
+            }
+        }
+        GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion) {
+            Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
+                val navigation = WindowInsets.navigationBars
+                Column(Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    // Paint under the OS buttons rather than relying on a navigation-bar color
+                    // that edge-to-edge Android can ignore.
+                    val scrim = Color(0xFF20252D)
+                    val bottom = navigation.getBottom(this).toFloat().coerceIn(0f, size.height)
+                    val left = navigation.getLeft(this, layoutDirection).toFloat().coerceIn(0f, size.width)
+                    val right = navigation.getRight(this, layoutDirection).toFloat().coerceIn(0f, size.width)
+                    if (bottom > 0f) drawRect(scrim, Offset(0f, size.height - bottom), Size(size.width, bottom))
+                    if (left > 0f) drawRect(scrim, size = Size(left, size.height))
+                    if (right > 0f) drawRect(scrim, Offset(size.width - right, 0f), Size(right, size.height))
+                }.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+                    val enlarged = LocalDensity.current.fontScale > 1.2f
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GlyphTile("spark", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 36)
+                        Column(Modifier.weight(1f)) {
+                            Text("GoreeCloud AI", style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                            if (enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!enlarged) Surface(shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Text("Offline preview", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Text("Synthetic data only · Nothing is sent",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp))
+                    if (p == null) {
+                        if (showPersonal) PersonalScreen()
+                        else if (showProjects) HomeScreen() else LandingScreen()
+                    }
+                    else key(p.id, p.revision, settings) {
+                        if (settings) SettingsScreen(p) else ProjectScreen(p)
+                    }
+                }
+            }
+            review?.let { r ->
+                AlertDialog(onDismissRequest = { review = null },
+                    title = { Text(r.title) }, text = { Text(r.message) },
+                    confirmButton = { TextButton(onClick = { review = null; safely(r.action) }) { Text("Confirm") } },
+                    dismissButton = { TextButton(onClick = { review = null }) { Text("Cancel") } })
+            }
+            error?.let { message ->
+                AlertDialog(onDismissRequest = { error = null }, title = { Text("Review workspace") },
+                    text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
+            }
+        }
+    }
+    @Composable private fun Field(label: String, value: String, limit: Int,
+                                  multiline: Boolean = false, modifier: Modifier = Modifier,
+                                  onChange: (String) -> Unit) {
+        OutlinedTextField(value = value, onValueChange = { if (it.length <= limit) onChange(it) },
+            label = { Text(label) }, singleLine = !multiline, minLines = if (multiline) 3 else 1,
+            maxLines = if (multiline) 6 else 1, modifier = modifier.fillMaxWidth())
+    }
+    private fun glyphResource(name: String): Int = when (name) {
+        "folder" -> R.drawable.gcai_glyph_folder; "code" -> R.drawable.gcai_glyph_code
+        "book" -> R.drawable.gcai_glyph_book; "brain" -> R.drawable.gcai_glyph_brain
+        "briefcase" -> R.drawable.gcai_glyph_briefcase; "house" -> R.drawable.gcai_glyph_house
+        "flask" -> R.drawable.gcai_glyph_flask; "palette" -> R.drawable.gcai_glyph_palette
+        "shield" -> R.drawable.gcai_glyph_shield; "star" -> R.drawable.gcai_glyph_star
+        "globe" -> R.drawable.gcai_glyph_globe; "heart" -> R.drawable.gcai_glyph_heart
+        "back" -> R.drawable.gcai_glyph_back; "plus" -> R.drawable.gcai_glyph_plus
+        "settings" -> R.drawable.gcai_glyph_settings; "chevron" -> R.drawable.gcai_glyph_chevron
+        "save" -> R.drawable.gcai_glyph_save; "spark" -> R.drawable.gcai_glyph_spark
+        else -> R.drawable.gcai_glyph_folder
+    }
+    @Composable private fun Glyph(name: String, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
+        Icon(painterResource(glyphResource(name)), contentDescription = null, modifier = modifier.size(22.dp), tint = tint)
+    }
+    @Composable private fun GlyphTile(name: String, bg: Color, fg: Color, size: Int = 44) {
+        Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(14.dp), modifier = Modifier.size(size.dp)) {
+            Box(contentAlignment = Alignment.Center) { Glyph(name) }
+        }
+    }
+    private fun accentColor(value: String): Color = try {
+        Color(android.graphics.Color.parseColor(value))
+    } catch (_: IllegalArgumentException) { Color(0xFF64748B) }
+
+    @Composable private fun ProjectTile(p: WorkspaceStore.Project, onClick: () -> Unit) {
+        Surface(onClick = onClick, shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlyphTile(p.glyph, accentColor(p.color).copy(alpha = .15f), MaterialTheme.colorScheme.onSurface)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(p.description.ifBlank { "Local project" }, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Glyph("chevron", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    @Composable private fun LandingScreen() {
+        var prompt by landingDraft.prompt
+        var selectedId by landingDraft.selectedId
+        var expanded by remember { mutableStateOf(false) }
+        var destinationFilter by remember { mutableStateOf("") }
+        var creatingDestinationProject by remember { mutableStateOf(false) }
+        var destinationProjectName by remember { mutableStateOf("") }
+        val destinationPageSize = 8
+        var destinationLimit by remember { mutableIntStateOf(destinationPageSize) }
+        val chosen = projects.firstOrNull { it.id == selectedId }
+        val focus = LocalFocusManager.current
+        val dirty = prompt.isNotEmpty()
+        val keyboard = LocalSoftwareKeyboardController.current
+        val closeDestinationPicker: () -> Unit = {
+            expanded = false
+            destinationFilter = ""
+            destinationLimit = destinationPageSize
+            focus.clearFocus()
+            keyboard?.hide()
+        }
+        val leaveLanding: (() -> Unit) -> Unit = { next ->
+            leave(dirty) {
+                landingDraft.clear()
+                next()
+            }
+        }
+        BackHandler(enabled = expanded || dirty) {
+            if (expanded) closeDestinationPicker() else leaveLanding { finish() }
+        }
+        val beginDestinationCreation: () -> Unit = {
+            focus.clearFocus()
+            keyboard?.hide()
+            creatingDestinationProject = true
+        }
+        if (creatingDestinationProject) {
+            val dismissCreation = { creatingDestinationProject = false; destinationProjectName = "" }
+            AlertDialog(
+                modifier = Modifier.semantics { testTagsAsResourceId = true },
+                onDismissRequest = dismissCreation,
+                title = { Text("Create a local project") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("The new project will be selected. Your draft stays in the editor until you save it.")
+                        Field("Project name", destinationProjectName, 128,
+                            modifier = Modifier.testTag("home-new-destination-name")) { destinationProjectName = it }
+                    }
+                },
+                dismissButton = { TextButton(onClick = dismissCreation) { Text("Cancel") } },
+                confirmButton = {
+                    TextButton(enabled = destinationProjectName.isNotBlank(), onClick = {
+                        safely {
+                            val id = store.create(destinationProjectName)
+                            projects = store.projects()
+                            selectedId = id
+                            dismissCreation()
+                            closeDestinationPicker()
+                        }
+                    }, modifier = Modifier.testTag("home-create-destination-confirm")) { Text("Create project") }
+                }
+            )
+        }
+        val landingScroll = rememberLazyListState()
+        val landingScope = rememberCoroutineScope()
+        LaunchedEffect(expanded) { if (expanded) landingScroll.scrollToItem(0) }
+        LazyColumn(Modifier.fillMaxSize().testTag("conversation-home"),
+            state = landingScroll,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
+            if (!expanded) item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Home", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { leaveLanding { home(true) } },
+                        modifier = Modifier.testTag("open-projects")) { Glyph("folder"); Spacer(Modifier.width(6.dp)); Text("Projects") }
+                }
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("What would you like to work on?", style = MaterialTheme.typography.titleLarge,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+            item {
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!expanded) {
+                            Text("New conversation draft", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                            TextField(value = prompt, onValueChange = { if (it.length <= 32768) prompt = it },
+                                placeholder = { Text("Write a draft…") }, minLines = 2, maxLines = 5,
+                                modifier = Modifier.fillMaxWidth().testTag("home-draft-editor"),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                            OutlinedButton(onClick = {
+                                if (projects.isEmpty()) beginDestinationCreation()
+                                else {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    destinationFilter = ""
+                                    expanded = true
+                                }
+                            }, modifier = Modifier.fillMaxWidth().testTag("home-draft-project")) {
+                                Glyph("folder"); Spacer(Modifier.width(8.dp))
+                                Text(chosen?.let { "Project: " + it.name } ?: if (projects.isEmpty()) "Create a project" else "Choose a project",
+                                    modifier = Modifier.weight(1f), maxLines = 2)
+                                Glyph("chevron")
+                            }
+                        }
+                        if (expanded) {
+                            Text("Choose a project", style = MaterialTheme.typography.titleMedium)
+                            if (dirty) Text("Your draft text is kept while you choose.",
+                                style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = closeDestinationPicker,
+                                modifier = Modifier.testTag("home-close-destination-picker")) { Text("Close project picker") }
+                            if (destinationLimit > destinationPageSize) {
+                                TextButton(onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    destinationLimit = destinationPageSize
+                                    landingScope.launch { landingScroll.scrollToItem(0) }
+                                }, modifier = Modifier.testTag("home-collapse-destinations")) {
+                                    Text("Show first $destinationPageSize projects")
+                                }
+                            }
+                            OutlinedTextField(
+                                value = destinationFilter,
+                                onValueChange = { query ->
+                                    if (query.length <= 128) {
+                                        destinationFilter = query
+                                        destinationLimit = destinationPageSize
+                                    }
+                                },
+                                label = { Text("Filter destination projects") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("home-destination-filter"),
+                                trailingIcon = if (destinationFilter.isEmpty()) null else ({
+                                    val clearSearch: () -> Unit = {
+                                        destinationFilter = ""
+                                        destinationLimit = destinationPageSize
+                                        focus.clearFocus()
+                                        keyboard?.hide()
+                                    }
+                                    Box(
+                                        modifier = Modifier.size(48.dp).clip(CircleShape)
+                                            .clickable(role = Role.Button, onClick = clearSearch)
+                                            .clearAndSetSemantics {
+                                                testTag = "home-clear-destination-filter"
+                                                contentDescription = "Clear destination filter"
+                                                role = Role.Button
+                                                onClick { clearSearch(); true }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("×", style = MaterialTheme.typography.titleLarge)
+                                    }
+                                })
+                            )
+                            val searchTerms = destinationFilter.split(' ', '\t', '\n', '\r').filter { it.isNotBlank() }
+                            val matching = if (searchTerms.isEmpty()) projects else {
+                                val (nameMatches, descriptionMatches) = projects.filter { candidate ->
+                                    searchTerms.all { term ->
+                                        candidate.name.contains(term, ignoreCase = true) ||
+                                            candidate.description.contains(term, ignoreCase = true)
+                                    }
+                                }.partition { candidate ->
+                                    searchTerms.all { candidate.name.contains(it, ignoreCase = true) }
+                                }
+                                nameMatches + descriptionMatches
+                            }
+                            if (searchTerms.isNotEmpty() || matching.isEmpty() || matching.size > destinationPageSize) {
+                                val shownCount = minOf(destinationLimit, matching.size)
+                                val resultSummary = when {
+                                    matching.isEmpty() -> "No matching destination projects."
+                                    matching.size > destinationPageSize && searchTerms.isEmpty() ->
+                                        "Showing $shownCount of ${matching.size} projects"
+                                    matching.size > destinationPageSize ->
+                                        "Showing $shownCount of ${matching.size} matching projects"
+                                    matching.size == 1 -> "1 matching project"
+                                    else -> "${matching.size} matching projects"
+                                }
+                                Text(resultSummary, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("home-destination-result-summary")
+                                        .semantics { liveRegion = LiveRegionMode.Polite })
+                            }
+                            matching.take(destinationLimit).forEach { item ->
+                                TextButton(onClick = {
+                                    val assignDestination = {
+                                        selectedId = item.id
+                                        closeDestinationPicker()
+                                    }
+                                    if (dirty && selectedId != item.id && selectedId != null) {
+                                        focus.clearFocus()
+                                        keyboard?.hide()
+                                        confirm("Change draft destination?",
+                                            "Your text will be kept. Saving it will use the newly selected project.",
+                                            assignDestination)
+                                    } else assignDestination()
+                                }, modifier = Modifier.fillMaxWidth().testTag("home-destination-option-" + item.id)) {
+                                    Glyph(item.glyph); Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (item.description.isNotBlank()) Text(item.description,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (selectedId == item.id) Text("Current destination",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            if (matching.size > destinationLimit) {
+                                val nextCount = minOf(destinationPageSize, matching.size - destinationLimit)
+                                TextButton(onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    destinationLimit += nextCount
+                                }, modifier = Modifier.testTag("home-show-more-destinations")) {
+                                    Text(if (nextCount == 1) "Show 1 more project" else "Show $nextCount more projects")
+                                }
+                            }
+                            if (projects.size < WorkspaceRules.MAX_PROJECTS) {
+                                TextButton(onClick = beginDestinationCreation,
+                                    modifier = Modifier.testTag("home-create-destination-from-picker")) {
+                                    Text("Create a new project")
+                                }
+                            }
+                        }
+                        if (!expanded) {
+                            if (dirty) {
+                                TextButton(onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    confirm("Clear this draft?", "Only the text in this editor will be cleared. Saved drafts and the selected project stay unchanged.") {
+                                        prompt = ""
+                                    }
+                                }, modifier = Modifier.testTag("home-clear-draft-text")) { Text("Clear draft text") }
+                            }
+                            if (chosen != null) {
+                                TextButton(onClick = { selectedId = null; focus.clearFocus() },
+                                    modifier = Modifier.testTag("home-clear-project")) { Text("Clear project selection") }
+                            }
+                            if (chosen == null && prompt.isNotBlank()) {
+                                Text(
+                                    if (projects.isEmpty()) "Create a project before saving this draft."
+                                    else "Choose a project to save this draft.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(start = 6.dp).testTag("home-draft-destination-hint")
+                                )
+                            }
+                            Button(enabled = chosen != null && prompt.isNotBlank(), onClick = {
+                                safely {
+                                    val target = chosen ?: return@safely
+                                    val value = WorkspaceRules.text(prompt, 32768, true)
+                                    confirm("Save local draft?", "This draft stays in " + target.name + ". No request is sent.") {
+                                        store.saveDraft(target.id, value); landingDraft.clear(); open(target.id)
+                                    }
+                                }
+                            }, modifier = Modifier.fillMaxWidth().testTag("home-save-draft")) {
+                                Glyph("save"); Spacer(Modifier.width(8.dp)); Text("Save draft locally")
+                            }
+                            Text("Local drafts only. AI responses are not connected.", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
+                        }
+                    }
+                }
+            }
+
+            if (!expanded) item {
+                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { leaveLanding { openPersonal() } },
+                        modifier = Modifier.testTag("open-personal-drafts")) {
+                        Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal drafts · No project")
+                    }
+                    Text("Recent projects", style = MaterialTheme.typography.titleMedium)
+                    if (projects.isEmpty()) {
+                        Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { leaveLanding { home(true) } }) { Glyph("plus"); Text("Create your first project") }
+                    } else {
+                        projects.take(3).forEach { item -> ProjectTile(item) { leaveLanding { open(item.id) } } }
+                        if (projects.size > 3) TextButton(onClick = { leaveLanding { home(true) } }) { Text("Browse projects (" + projects.size + ")") }
+                    }
+                }
+            }
+
+        }
+    }
+    @Composable private fun HomeScreen() {
+        var name by remember { mutableStateOf("") }
+        var search by remember { mutableStateOf("") }
+        val focus = LocalFocusManager.current
+        val query = search.trim()
+        val visible = if (query.isEmpty()) projects else projects.filter {
+            it.name.contains(query, ignoreCase = true)
+        }
+        BackHandler { leave(name.isNotEmpty()) { home(false) } }
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 16.dp)) {
+            item {
+                TextButton(onClick = { leave(name.isNotEmpty()) { home(false) } }) { Glyph("back"); Text("Home") }
+                Text("Your local projects", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(8.dp))
+                if (projects.isNotEmpty()) {
+                    Field("Filter projects by name", search, 128) { search = it }
+                    if (search.isNotEmpty()) {
+                        TextButton(onClick = { search = ""; focus.clearFocus() }) { Text("Clear filter") }
+                    }
+                }
+                Field("New project name", name, 128) { name = it }
+                Button(enabled = name.isNotBlank(), onClick = { safely { open(store.create(name)) } }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Glyph("plus"); Spacer(Modifier.width(8.dp)); Text("Create project")
+                }
+            }
+            if (projects.isEmpty()) item { Text("No projects yet. Create one to begin.") }
+            if (projects.isNotEmpty() && visible.isEmpty()) item { Text("No matching projects.") }
+            items(visible, key = { it.id }) { p ->
+                ProjectTile(p) { leave(name.isNotEmpty()) { open(p.id) } }
+            }
+        }
+    }
+    @Composable private fun ProjectScreen(p: WorkspaceStore.Project) {
+        var prompt by projectDraft.prompt
+        var editingDraft by projectDraft.editingDraft
+        var draftFilter by remember { mutableStateOf("") }
+        val focus = LocalFocusManager.current
+        val draftQuery = draftFilter.trim()
+        val visibleDrafts = if (draftQuery.isEmpty()) drafts else drafts.filter {
+            it.text.contains(draftQuery, ignoreCase = true)
+        }
+        val draftDirty = prompt != (editingDraft?.text ?: "")
+        fun resetEditor() { projectDraft.clear() }
+        fun loadDraft(draft: WorkspaceStore.Draft, edit: Boolean) {
+            val load = { prompt = draft.text; editingDraft = if (edit) draft else null }
+            if (draftDirty && prompt != draft.text) {
+                confirm("Replace the unsaved draft?",
+                    "The current editor text will be replaced. Saved drafts stay unchanged.", load)
+            } else load()
+        }
+        BackHandler { leave(draftDirty) { home() } }
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 16.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { leave(draftDirty) { home() } }) { Glyph("back"); Text("All projects") }
+                    TextButton(onClick = { leave(draftDirty) { resetEditor(); settings = true } }) {
+                        Glyph("settings"); Text("Project settings")
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphTile(p.glyph, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 52)
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, style = MaterialTheme.typography.titleLarge)
+                        Text(p.description.ifBlank { "Local workspace" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (p.model.isNotBlank()) Text("Preferred model: " + p.model, style = MaterialTheme.typography.bodySmall)
+            }
+            item {
+                Text("Local conversation drafts", style = MaterialTheme.typography.titleMedium)
+                val selected = editingDraft
+                if (selected != null) {
+                    Text("Editing a saved draft")
+                    if (!draftDirty) Text("No unsaved changes", style = MaterialTheme.typography.bodySmall)
+                }
+                Field(if (selected == null) "New draft (not sent)" else "Edit saved draft (not sent)",
+                    prompt, 32768, true) { prompt = it }
+                Button(enabled = draftDirty && prompt.isNotBlank(), onClick = {
+                    safely {
+                        val value = WorkspaceRules.text(prompt, 32768, true)
+                        confirm(if (selected == null) "Save local draft?" else "Update saved draft?",
+                            "This text remains in the selected project. No request is sent.") {
+                            if (selected == null) store.saveDraft(p.id, value)
+                            else store.updateDraft(p.id, selected.id, selected.text, value)
+                            resetEditor()
+                            drafts = store.drafts(p.id)
+                        }
+                    }
+                }, modifier = Modifier.padding(top = 8.dp).testTag("draft-save-action")) { Text(if (selected == null) "Save draft locally" else "Update draft locally") }
+                if (prompt.isNotEmpty() || selected != null) {
+                    TextButton(onClick = {
+                        confirm("Clear the draft editor?", "Saved drafts will stay unchanged.") { resetEditor() }
+                    }) { Text("Clear draft editor") }
+                }
+            }
+            if (drafts.isEmpty()) item {
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Glyph("book"); Column { Text("No saved drafts.", style = MaterialTheme.typography.titleSmall)
+                            Text("Saved text will appear here.", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+            else item {
+                Column {
+                    Field("Filter saved drafts", draftFilter, 128) { draftFilter = it }
+                    if (draftFilter.isNotEmpty()) {
+                        TextButton(onClick = { draftFilter = ""; focus.clearFocus() }) { Text("Clear draft filter") }
+                    }
+                    if (visibleDrafts.isEmpty()) Text("No matching saved drafts.")
+                }
+            }
+            items(visibleDrafts, key = { it.id }) { draft ->
+                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) { Text(draft.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp)) }
+                TextButton(onClick = { loadDraft(draft, false) }) { Text("Copy to draft editor") }
+                TextButton(onClick = { loadDraft(draft, true) }) { Text("Edit saved draft") }
+                TextButton(enabled = editingDraft?.id != draft.id, onClick = {
+                    confirm("Remove saved draft?", "This removes the local record, not a secure erase guarantee.") {
+                        store.removeDraft(p.id, draft.id)
+                        drafts = store.drafts(p.id)
+                    }
+                }) { Text("Remove saved draft") }
+                HorizontalDivider()
+            }
+        }
+    }
+    @Composable private fun PersonalScreen() {
+        var prompt by personalDraft.prompt
+        var editing by personalDraft.editing
+        var filter by remember { mutableStateOf("") }
+        val dirty = prompt != (editing?.text ?: "")
+        val visible = personalDrafts.filter { it.text.contains(filter.trim(), ignoreCase = true) }
+        fun reset() { personalDraft.clear() }
+        fun load(draft: PersonalDraftStore.Draft) {
+            val action = { prompt = draft.text; editing = draft }
+            if (dirty) confirm("Replace the unsaved draft?", "Saved personal drafts stay unchanged.", action)
+            else action()
+        }
+        BackHandler { leave(dirty) { home(false) } }
+        LazyColumn(Modifier.fillMaxSize().testTag("personal-drafts"),
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+            item {
+                TextButton(onClick = { leave(dirty) { home(false) } }) { Glyph("back"); Text("Home") }
+                Text("Personal drafts", style = MaterialTheme.typography.titleLarge)
+                Text("No project · Local only · No AI request is sent", style = MaterialTheme.typography.bodySmall)
+            }
+            item {
+                if (editing != null) Text("Editing a saved personal draft")
+                Field(if (editing == null) "New personal draft" else "Edit personal draft", prompt, 32768, true,
+                    modifier = Modifier.testTag("personal-draft-editor")) { prompt = it }
+                Button(enabled = dirty && prompt.isNotBlank(), onClick = {
+                    safely {
+                        val value = WorkspaceRules.text(prompt, 32768, true)
+                        val target = editing
+                        confirm(if (target == null) "Save personal draft?" else "Update personal draft?",
+                            "This remains in the independent personal workspace. Nothing is sent.") {
+                            if (target == null) personalStore.save(value)
+                            else personalStore.update(target.id, target.revision, value)
+                            personalDrafts = personalStore.drafts()
+                            reset()
+                        }
+                    }
+                }, modifier = Modifier.testTag("personal-save-draft")) {
+                    Text(if (editing == null) "Save personal draft" else "Update personal draft")
+                }
+                if (prompt.isNotEmpty() || editing != null) TextButton(onClick = {
+                    confirm("Clear the editor?", "Saved drafts stay unchanged.") { reset() }
+                }) { Text("Clear editor") }
+            }
+            if (personalDrafts.isEmpty()) item { Text("No saved personal drafts.") }
+            else item {
+                Field("Filter personal drafts", filter, 128) { filter = it }
+                if (visible.isEmpty()) Text("No matching personal drafts.")
+            }
+            items(visible, key = { it.id }) { draft ->
+                Text(draft.text, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { load(draft) }) { Text("Edit personal draft") }
+                TextButton(enabled = editing?.id != draft.id, onClick = {
+                    confirm("Remove personal draft?", "This removes the local record, not a secure erase guarantee.") {
+                        personalStore.remove(draft.id, draft.revision)
+                        personalDrafts = personalStore.drafts()
+                    }
+                }) { Text("Remove personal draft") }
+                HorizontalDivider()
+            }
+        }
+    }
+    @Composable private fun AppearancePicker(glyph: String, color: String, theme: String,
+                                                  onGlyph: (String) -> Unit, onColor: (String) -> Unit, onTheme: (String) -> Unit) {
+        Text("Appearance", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlyphTile(glyph, accentColor(color).copy(alpha = .20f), MaterialTheme.colorScheme.onSurface, 52)
+            Column { Text("Project icon", style = MaterialTheme.typography.titleSmall)
+                Text(glyph.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall) }
+        }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val columns = if (LocalDensity.current.fontScale > 1.2f) 2 else 4
+        WorkspaceRules.GLYPHS.toList().chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { option ->
+                    val isSelected = option == glyph
+                    val label = option.replaceFirstChar { it.uppercase() }
+                    val shape = RoundedCornerShape(16.dp)
+                    val action = { onGlyph(option) }
+                    Box(Modifier.weight(1f).heightIn(min = 60.dp).clip(shape)
+                        .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
+                        .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                        .selectable(isSelected, role = Role.RadioButton, onClick = action)
+                        .clearAndSetSemantics {
+                            testTag = "appearance-glyph-$option"
+                            contentDescription = "$label icon"
+                            role = Role.RadioButton
+                            selected = isSelected
+                            onClick { action(); true }
+                        }, contentAlignment = Alignment.Center) {
+                        Column(Modifier.padding(vertical = 8.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Glyph(option, tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(option.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                        }
+                    }
+                }
+            }
+        }
+        }
+        Text("Project color", style = MaterialTheme.typography.titleSmall)
+        val palette = listOf("Slate" to "#64748B", "Blue" to "#2563EB", "Teal" to "#0D9488",
+            "Green" to "#15803D", "Violet" to "#7C3AED", "Rose" to "#BE185D", "Amber" to "#B45309", "Sky" to "#0369A1")
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val columns = if (LocalDensity.current.fontScale > 1.2f) 2 else 4
+        palette.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { (label, hex) ->
+                    val isSelected = color.equals(hex, ignoreCase = true)
+                    val shape = RoundedCornerShape(14.dp)
+                    val action = { onColor(hex) }
+                    Box(Modifier.weight(1f).heightIn(min = 58.dp).clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                        .selectable(isSelected, role = Role.RadioButton, onClick = action)
+                        .clearAndSetSemantics {
+                            testTag = "appearance-color-${label.lowercase()}"
+                            contentDescription = "$label color"
+                            role = Role.RadioButton
+                            selected = isSelected
+                            onClick { action(); true }
+                        }, contentAlignment = Alignment.Center) {
+                        Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Surface(color = accentColor(hex), shape = RoundedCornerShape(50), modifier = Modifier.size(28.dp)) {}
+                            Text(label, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+        }
+        Field("Custom color (#RRGGBB)", color, 7, onChange = onColor)
+        Text("Theme", style = MaterialTheme.typography.titleSmall)
+        GoreeExpressiveSegments(WorkspaceRules.THEMES.map { GoreeSegment(it, it.replaceFirstChar { c -> c.uppercase() }) },
+            theme, onTheme, Modifier.fillMaxWidth())
+    }
+    @Composable private fun SettingsScreen(p: WorkspaceStore.Project) {
+        var name by remember { mutableStateOf(p.name) }
+        var description by remember { mutableStateOf(p.description) }
+        var instructions by remember { mutableStateOf(p.instructions) }
+        var model by remember { mutableStateOf(p.model) }
+        var glyph by remember { mutableStateOf(p.glyph) }
+        var color by remember { mutableStateOf(p.color) }
+        var theme by remember { mutableStateOf(p.theme) }
+        val dirty = name != p.name || description != p.description || instructions != p.instructions ||
+            model != p.model || glyph != p.glyph || color != p.color || theme != p.theme
+        val cancel = { leave(dirty) { settings = false } }
+        BackHandler(onBack = cancel)
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = cancel, modifier = Modifier.semantics { contentDescription = "Back to project" }) { Glyph("back") }
+                Text("Project settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field("Name", name, 128) { name = it }
+                AppearancePicker(glyph, color, theme, { glyph = it }, { color = it }, { theme = it })
+                HorizontalDivider()
+                Text("Project context", style = MaterialTheme.typography.titleMedium)
+                Field("Description", description, 2048, true) { description = it }
+                Field("Saved instructions (not sent)", instructions, 16384, true) { instructions = it }
+                Field("Model preference (not connected)", model, 128) { model = it }
+            }
+            HorizontalDivider()
+            Button(enabled = dirty, onClick = {
+                safely {
+                    val n = WorkspaceRules.name(name)
+                    val de = WorkspaceRules.text(description, 2048, false)
+                    val ins = WorkspaceRules.text(instructions, 16384, false)
+                    val m = WorkspaceRules.text(model, 128, false)
+                    val gl = WorkspaceRules.glyph(glyph)
+                    val co = WorkspaceRules.color(color)
+                    val th = WorkspaceRules.theme(theme)
+                    confirm("Save this project's settings?", "Name: $n · Glyph: $gl · Color: $co · Theme: $th. Instructions and model preference remain local.") {
+                        store.update(p.id, p.revision, n, de, ins, m, gl, co, th)
+                        open(p.id)
+                    }
+                }
+            }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("project-settings-save")) { Glyph("save"); Spacer(Modifier.width(8.dp)); Text("Review and save settings") }
+        }
+    }
+}
