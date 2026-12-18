@@ -320,7 +320,8 @@ picker_nodes=workspace_nodes()
 assert any(tagged(n,"home-destination-filter") for n in picker_nodes)
 assert any(n.get("text")=="Your draft text is kept while you choose." for n in picker_nodes)
 assert not any(tagged(n,"home-draft-editor") or tagged(n,"home-save-draft") for n in picker_nodes)
-assert not any(n.get("text")=="Recent projects" for n in picker_nodes), "Duplicate navigation inside project picker"
+assert not any(n.get("text") in {"Home","Projects","Recent projects"} or tagged(n,"open-projects")
+               for n in picker_nodes), "Home navigation took space inside the focused destination picker"
 assert sum(n.get("text")=="QA Alpha" for n in picker_nodes)==1, "Expected one visible QA Alpha option"
 assert any(destination(n,"QA Alpha") and any(c.get("text")=="Current destination" for c in n.iter("node"))
            for n in picker_nodes), "Current destination label missing from selected row"
