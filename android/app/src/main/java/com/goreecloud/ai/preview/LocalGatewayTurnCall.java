@@ -50,6 +50,15 @@ final class LocalGatewayTurnCall implements LocalTurnSession.ProviderCall {
         }
         if (stopped.get()) return;
         if (result == LocalGatewayReply.Result.COMPLETE) listener.onComplete();
-        else listener.onFailure();
+        else listener.onFailure(failureFor(result));
+    }
+
+    static LocalTurnController.Failure failureFor(LocalGatewayReply.Result result) {
+        switch (result) {
+            case INVALID_REPLY: return LocalTurnController.Failure.INVALID_REPLY;
+            case INCOMPLETE: return LocalTurnController.Failure.INCOMPLETE_REPLY;
+            case LIMIT: return LocalTurnController.Failure.REPLY_LIMIT;
+            default: return LocalTurnController.Failure.TRANSPORT;
+        }
     }
 }

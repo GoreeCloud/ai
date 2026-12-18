@@ -178,7 +178,7 @@ public final class WorkspaceRuntimeTest {
                 assertEquals("answer", turn.reply);
             } else if (i == 1) {
                 assertEquals(LocalTurnController.Phase.FAILED, turn.phase);
-                assertEquals(LocalTurnController.Failure.TRANSPORT, turn.failure);
+                assertEquals(LocalTurnController.Failure.INCOMPLETE_REPLY, turn.failure);
             } else {
                 assertEquals(LocalTurnController.Phase.CANCELLED, turn.phase);
                 assertEquals("", turn.reply);

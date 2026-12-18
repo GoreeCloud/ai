@@ -98,4 +98,35 @@ public final class LocalTurnSessionTest {
         assertEquals(COMPLETE, session.snapshot().phase);
         assertEquals("done", session.snapshot().reply);
     }
+    @Test public void preservesProtocolFailureAndRejectsLateFailureAfterCancellation() {
+        for (LocalGatewayReply.Result result : new LocalGatewayReply.Result[] {
+                LocalGatewayReply.Result.INVALID_REPLY, LocalGatewayReply.Result.INCOMPLETE,
+                LocalGatewayReply.Result.LIMIT, LocalGatewayReply.Result.READ_FAILED}) {
+            LocalTurnController.Failure expected;
+            switch (result) {
+                case INVALID_REPLY: expected = LocalTurnController.Failure.INVALID_REPLY; break;
+                case INCOMPLETE: expected = LocalTurnController.Failure.INCOMPLETE_REPLY; break;
+                case LIMIT: expected = LocalTurnController.Failure.REPLY_LIMIT; break;
+                default: expected = LocalTurnController.Failure.TRANSPORT;
+            }
+            LocalTurnSession session = new LocalTurnSession();
+            LocalTurnSession.Listener[] captured = {null};
+            LocalTurnSession.ProviderCall provider = new LocalTurnSession.ProviderCall() {
+                @Override public void start(String prompt, LocalTurnSession.Listener listener) {
+                    captured[0] = listener;
+                }
+                @Override public void requestStop() {}
+            };
+            session.start("fixture", provider);
+            captured[0].onFailure(LocalGatewayTurnCall.failureFor(result));
+            assertEquals(LocalTurnController.Phase.FAILED, session.snapshot().phase);
+            assertEquals(expected, session.snapshot().failure);
+            long next = session.start("next fixture", provider);
+            assertEquals(LocalTurnSession.Cancellation.REQUESTED, session.cancel(next));
+            captured[0].onFailure(expected);
+            assertEquals(LocalTurnController.Phase.CANCELLED, session.snapshot().phase);
+            assertNull(session.snapshot().failure);
+        }
+    }
+
 }
