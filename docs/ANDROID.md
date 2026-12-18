@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.17. Last edited: 2026-12-18T20:30:37+00:00.
+Internal document revision: rev.19. Last edited: 2026-12-18T21:01:27+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -137,3 +137,9 @@ One CompletedTurnSave gate per volatile LocalTurnSession binds a completed respo
 The reusable Compose review dialog shows the exact selected destination, full prompt and completed response before invoking the gate. Dismissal revokes only its own review; a failed confirmation is not automatically retried. The component has a synthetic in-memory test-APK-only UI harness; it is not enabled in the ordinary application until a qualified response source and account boundary exist. No mock replies are exposed by normal app navigation.
 
 The optional AssistantSaveBinding ties the reusable pane to one caller-selected conversation ID and revision-aware read/write callbacks. It reads the destination only when the user requests review, never automatically persists responses, and cannot save incomplete or already attempted turns. Replacing the binding disposes the prior session/review. The original volatile-only pane remains supported. The combined synthetic test fixture is confined to the instrumentation APK; normal app navigation does not enable a provider or save binding. Caller authorization and production off-main storage I/O remain required.
+
+### Save-flow storage dispatch
+
+Selected destination reads and confirmed writes are dispatched to Dispatchers.IO, with loading/saving state and disabled duplicate controls. A brief reservation validates the exact review under the gate/session monitors; database callbacks run after releasing both monitors. Concurrent confirmation reports in progress without another write. Once reserved, leaving or recreating the view is not a guarantee that a database transaction was cancelled: reopen the selected conversation to verify an unknown outcome. No automatic retry or durable idempotency. Callers must provide thread-safe storage lifetime and account authorization; real database integration and runtime/rotation qualification remain required.
+
+The combined assistant-save instrumentation now requires the exact prior disposable Synthetic B fixture before creating a new test destination. It exercises real SQLite read/append callbacks on the I/O dispatcher, verifies no committed pair before explicit confirmation or after cancellation, reopens a separate helper to verify the persisted pair and revision, and removes only its own test row. The pre-existing synthetic reference record must remain unchanged. No live provider or user-data migration is exercised.

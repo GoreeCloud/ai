@@ -6,7 +6,7 @@ final class CompletedTurnSave {
         void append(long conversationId, long revision, String prompt, String reply);
     }
 
-    enum Outcome { SAVED, REVIEW_EXPIRED, SAVE_UNCONFIRMED }
+    enum Outcome { SAVED, REVIEW_EXPIRED, SAVE_UNCONFIRMED, SAVE_IN_PROGRESS }
 
     private static final class ReviewExpired extends IllegalStateException {
         private static final long serialVersionUID = 1L;
@@ -28,6 +28,7 @@ final class CompletedTurnSave {
     private final LocalTurnSession session;
     private final Destination destination;
     private Review pending;
+    private Review writing;
     private long lastAttempted;
 
     CompletedTurnSave(LocalTurnSession session, Destination destination) {
@@ -37,6 +38,7 @@ final class CompletedTurnSave {
 
     /** No storage write occurs until the caller explicitly confirms this exact review. */
     synchronized Review prepare(long conversationId,long revision) {
+        if(writing!=null) throw new IllegalStateException("Save already in progress");
         pending=null;
         if(conversationId<=0 || revision<0 || revision==Long.MAX_VALUE)
             throw new IllegalArgumentException("Select an available conversation");
@@ -52,7 +54,7 @@ final class CompletedTurnSave {
     /** Read-only eligibility; does not prepare a review, read storage or write data. */
     synchronized boolean canReview(long turnId) {
         LocalTurnController.Snapshot current=session.snapshot();
-        return current.id==turnId && current.phase==LocalTurnController.Phase.COMPLETE
+        return writing==null && current.id==turnId && current.phase==LocalTurnController.Phase.COMPLETE
                 && current.id>lastAttempted;
     }
 
@@ -67,22 +69,27 @@ final class CompletedTurnSave {
     }
 
     /** A stale review never attempts a write; a storage exception leaves the outcome unconfirmed. */
-    synchronized Outcome confirmForReview(Review approved) {
-        if (approved == null || approved.owner != this) return Outcome.REVIEW_EXPIRED;
-        if (approved.outcome != null) return approved.outcome;
-        try {
-            confirm(approved);
-            return Outcome.SAVED;
-        } catch (ReviewExpired ignored) {
-            return Outcome.REVIEW_EXPIRED;
-        } catch (RuntimeException ignored) {
-            return Outcome.SAVE_UNCONFIRMED;
+    Outcome confirmForReview(Review approved) {
+        synchronized(this) {
+            if (approved==null || approved.owner!=this) return Outcome.REVIEW_EXPIRED;
+            if (approved.outcome!=null) return approved.outcome;
+            if (writing==approved) return Outcome.SAVE_IN_PROGRESS;
+            try { reserve(approved); }
+            catch (ReviewExpired ignored) { return Outcome.REVIEW_EXPIRED; }
         }
+        try { writeReserved(approved); return Outcome.SAVED; }
+        catch (RuntimeException ignored) { return Outcome.SAVE_UNCONFIRMED; }
     }
 
-    /** Caller presents reviewed destination and text before invocation, on its owning thread. */
-    synchronized void confirm(Review approved) {
-        if(approved==null || pending!=approved)
+    /** Caller presents the exact review before invoking confirmation. */
+    void confirm(Review approved) {
+        synchronized(this) { reserve(approved); }
+        writeReserved(approved);
+    }
+
+    /** Only this short reservation holds the gate/session monitors; no storage I/O. */
+    private void reserve(Review approved) {
+        if(approved==null || pending!=approved || writing!=null)
             throw new ReviewExpired("Save review is no longer active");
         pending=null;
         synchronized(session) {
@@ -91,14 +98,21 @@ final class CompletedTurnSave {
                     || current.id<=lastAttempted || !current.prompt.equals(approved.prompt)
                     || !current.reply.equals(approved.reply))
                 throw new ReviewExpired("Response changed; review again");
-            // Do not silently retry even if a persistence failure leaves the outcome uncertain.
             lastAttempted=current.id;
-            try {
-                destination.append(approved.conversationId,approved.revision,approved.prompt,approved.reply);
-                approved.outcome = Outcome.SAVED;
-            } catch (RuntimeException error) {
-                approved.outcome = Outcome.SAVE_UNCONFIRMED;
-                throw error;
+            writing=approved;
+        }
+    }
+
+    /** Once reserved, dismissal is not a promise to cancel a database transaction. */
+    private void writeReserved(Review approved) {
+        Outcome result=Outcome.SAVE_UNCONFIRMED;
+        try {
+            destination.append(approved.conversationId,approved.revision,approved.prompt,approved.reply);
+            result=Outcome.SAVED;
+        } finally {
+            synchronized(this) {
+                approved.outcome=result;
+                writing=null;
             }
         }
     }

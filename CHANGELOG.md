@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.24. Last edited: 2026-12-18T20:30:37+00:00.
+Internal document revision: rev.25. Last edited: 2026-12-18T20:49:32+00:00.
 
 ## Unreleased
+- Move caller-bound destination reads and confirmed writes off the Compose UI thread; reserve once without holding storage I/O under session locks.
 - Connect the reusable assistant pane to an explicitly caller-bound save review, with a synthetic integration fixture.
 - Add a reusable native completed-response save review dialog and a test-APK-only UI fixture.
 - Add explicit completed-turn save review gate and one-attempt protection for the native personal conversation store.

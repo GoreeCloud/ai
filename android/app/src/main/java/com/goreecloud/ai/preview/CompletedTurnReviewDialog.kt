@@ -12,6 +12,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Review only a caller-selected, completed response; no provider or history discovery. */
 @Composable
@@ -24,22 +28,30 @@ internal fun CompletedTurnReviewDialog(
     require(destination.id == review.conversationId && destination.revision == review.revision)
     var outcome by remember(review) { mutableStateOf<CompletedTurnSave.Outcome?>(null) }
     var attempted by remember(review) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val saving = attempted && outcome == null
     DisposableEffect(gate, review) {
         onDispose { gate.cancel(review) }
     }
     val dismiss = {
-        gate.cancel(review)
-        onClosed(false)
+        if (!saving) {
+            gate.cancel(review)
+            onClosed(false)
+        }
     }
     AlertDialog(
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("completed-turn-review"),
         onDismissRequest = dismiss,
+        properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Review local save")
+                if (saving) Text("Saving exchange…",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium)
                 val errorText = when (outcome) {
                     CompletedTurnSave.Outcome.REVIEW_EXPIRED -> "This review expired. Nothing was saved."
-                    CompletedTurnSave.Outcome.SAVE_UNCONFIRMED ->
+                    CompletedTurnSave.Outcome.SAVE_UNCONFIRMED, CompletedTurnSave.Outcome.SAVE_IN_PROGRESS ->
                         "Save not confirmed. Reopen the conversation to check before any further action."
                     else -> null
                 }
@@ -72,15 +84,17 @@ internal fun CompletedTurnReviewDialog(
                 onClick = {
                     if (!attempted) {
                         attempted = true
-                        val result = gate.confirmForReview(review)
-                        outcome = result
-                        if (result == CompletedTurnSave.Outcome.SAVED) onClosed(true)
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { gate.confirmForReview(review) }
+                            outcome = result
+                            if (result == CompletedTurnSave.Outcome.SAVED) onClosed(true)
+                        }
                     }
                 }
             ) { Text("Save exchange") }
         },
         dismissButton = {
-            TextButton(onClick = dismiss, modifier = Modifier.testTag("cancel-completed-turn-save")) {
+            TextButton(onClick = dismiss, enabled = !saving, modifier = Modifier.testTag("cancel-completed-turn-save")) {
                 Text(if (attempted) "Close" else "Cancel")
             }
         }
