@@ -131,4 +131,37 @@ public final class CompletedTurnSaveTest {
         assertFalse(gate.canReview(id)); assertEquals(1,sink.attempts);
     }
 
+    @Test public void slowStorageDoesNotHoldGateOrSessionMonitor() throws Exception {
+        LocalTurnSession session=new LocalTurnSession();
+        java.util.concurrent.CountDownLatch entered=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger attempts=new java.util.concurrent.atomic.AtomicInteger();
+        CompletedTurnSave gate=new CompletedTurnSave(session,(id,rev,prompt,reply)->{
+            attempts.incrementAndGet(); entered.countDown();
+            try {
+                if(!release.await(5,java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("Synthetic timeout");
+            } catch(InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
+        });
+        completed(session,"test","reply");
+        long id=session.snapshot().id;
+        CompletedTurnSave.Review review=gate.prepare(1,0);
+        java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<CompletedTurnSave.Outcome> save=pool.submit(()->gate.confirmForReview(review));
+            assertTrue(entered.await(3,java.util.concurrent.TimeUnit.SECONDS));
+            pool.submit(()->{
+                assertEquals(id,session.snapshot().id);
+                assertFalse(gate.canReview(id));
+                assertEquals(CompletedTurnSave.Outcome.SAVE_IN_PROGRESS,gate.confirmForReview(review));
+                gate.cancel(review);
+                assertThrows(IllegalStateException.class,()->gate.prepare(2,0));
+                assertEquals(1,attempts.get());
+            }).get(2,java.util.concurrent.TimeUnit.SECONDS);
+            release.countDown();
+            assertEquals(CompletedTurnSave.Outcome.SAVED,save.get(3,java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(CompletedTurnSave.Outcome.SAVED,gate.confirmForReview(review));
+            assertEquals(1,attempts.get());
+        } finally { release.countDown(); pool.shutdownNow(); }
+    }
+
 }

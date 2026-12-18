@@ -13,6 +13,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Explicit caller-owned destination. Not an account authorization boundary. */
 internal class AssistantSaveBinding(
@@ -56,6 +60,8 @@ private fun BoundAssistantTurnPane(
     val gate = remember(session, saveBinding) { saveBinding?.let { CompletedTurnSave(session, it.append) } }
     var saveReview by remember { mutableStateOf<AssistantSaveReview?>(null) }
     var saveStatus by remember { mutableStateOf<String?>(null) }
+    var readingDestination by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
@@ -93,7 +99,7 @@ private fun BoundAssistantTurnPane(
             label = { Text("Prompt") },
             minLines = 2,
             maxLines = 5,
-            enabled = !running
+            enabled = !running && !readingDestination && saveReview == null
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
@@ -102,9 +108,9 @@ private fun BoundAssistantTurnPane(
                     shown = session.snapshot()
                 }) { Text("Stop reply") }
             } else {
-                Button(enabled = prompt.isNotBlank(), onClick = {
+                Button(enabled = prompt.isNotBlank() && !readingDestination && saveReview == null, onClick = {
                     // Guard a repeated tap before Compose publishes the next button state.
-                    if (prompt.isNotBlank() && saveReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
+                    if (prompt.isNotBlank() && !readingDestination && saveReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
                         gate?.cancel()
                         saveStatus = null
                         couldNotStart = false
@@ -135,22 +141,34 @@ private fun BoundAssistantTurnPane(
         }
         if (saveBinding != null && gate != null && gate.canReview(shown.id)) {
             OutlinedButton(
-                enabled = saveReview == null,
+                enabled = saveReview == null && !readingDestination,
                 modifier = Modifier.testTag("review-assistant-save"),
                 onClick = {
-                    try {
-                        val destination = saveBinding.readSelected()
-                        require(destination.id == saveBinding.conversationId)
-                        val review = gate.prepare(destination.id, destination.revision)
-                        saveReview = AssistantSaveReview(destination, review)
-                        saveStatus = null
-                    } catch (_: RuntimeException) {
-                        gate.cancel()
-                        saveStatus = "Cannot review this exchange. Check the selected conversation and storage limits."
+                    if (!readingDestination && saveReview == null) {
+                        readingDestination = true
+                        val turnId = shown.id
+                        scope.launch {
+                            try {
+                                val destination = withContext(Dispatchers.IO) { saveBinding.readSelected() }
+                                require(destination.id == saveBinding.conversationId)
+                                check(gate.canReview(turnId))
+                                val review = gate.prepare(destination.id, destination.revision)
+                                saveReview = AssistantSaveReview(destination, review)
+                                saveStatus = null
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: RuntimeException) {
+                                gate.cancel()
+                                saveStatus = "Cannot review this exchange. Check the selected conversation and storage limits."
+                            } finally {
+                                readingDestination = false
+                            }
+                        }
                     }
                 }
             ) { Text("Review save to selected conversation") }
         }
+        if (readingDestination) Text("Reading selected conversation…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         saveStatus?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         if (shown.reply.isNotEmpty()) {
             // Announce phase changes, not every arriving fragment.
