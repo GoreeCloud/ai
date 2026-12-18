@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -70,7 +72,25 @@ class MainActivity : ComponentActivity() {
             selectedId.value = null
         }
     }
+    private class ProjectDraftMemory : ViewModel() {
+        private var projectId: Long? = null
+        val prompt = mutableStateOf("")
+        val editingDraft = mutableStateOf<WorkspaceStore.Draft?>(null)
+        fun enter(id: Long?) {
+            if (projectId != id) {
+                clear()
+                projectId = id
+            }
+        }
+        fun clear() {
+            prompt.value = ""
+            editingDraft.value = null
+        }
+    }
     private val landingDraft by lazy { ViewModelProvider(this)[LandingDraftMemory::class.java] }
+    private val projectDraft by lazy {
+        ViewModelProvider(this, viewModelFactory { initializer { ProjectDraftMemory() } })[ProjectDraftMemory::class.java]
+    }
     private lateinit var store: WorkspaceStore
     private var project by mutableStateOf<WorkspaceStore.Project?>(null)
     private var projects by mutableStateOf(emptyList<WorkspaceStore.Project>())
@@ -107,6 +127,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun home(projectList: Boolean = true) {
         val loaded = store.projects()
+        projectDraft.enter(null)
         projects = loaded
         showProjects = projectList
         project = null
@@ -116,6 +137,7 @@ class MainActivity : ComponentActivity() {
     private fun open(id: Long) {
         val loaded = store.read(id)
         val saved = store.drafts(id)
+        projectDraft.enter(id)
         project = loaded
         drafts = saved
         settings = false
@@ -565,8 +587,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun ProjectScreen(p: WorkspaceStore.Project) {
-        var prompt by remember { mutableStateOf("") }
-        var editingDraft by remember { mutableStateOf<WorkspaceStore.Draft?>(null) }
+        var prompt by projectDraft.prompt
+        var editingDraft by projectDraft.editingDraft
         var draftFilter by remember { mutableStateOf("") }
         val focus = LocalFocusManager.current
         val draftQuery = draftFilter.trim()
@@ -574,7 +596,7 @@ class MainActivity : ComponentActivity() {
             it.text.contains(draftQuery, ignoreCase = true)
         }
         val draftDirty = prompt != (editingDraft?.text ?: "")
-        fun resetEditor() { prompt = ""; editingDraft = null }
+        fun resetEditor() { projectDraft.clear() }
         fun loadDraft(draft: WorkspaceStore.Draft, edit: Boolean) {
             val load = { prompt = draft.text; editingDraft = if (edit) draft else null }
             if (draftDirty && prompt != draft.text) {
@@ -588,7 +610,9 @@ class MainActivity : ComponentActivity() {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { leave(draftDirty) { home() } }) { Glyph("back"); Text("All projects") }
-                    TextButton(onClick = { leave(draftDirty) { settings = true } }) { Glyph("settings"); Text("Project settings") }
+                    TextButton(onClick = { leave(draftDirty) { resetEditor(); settings = true } }) {
+                        Glyph("settings"); Text("Project settings")
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphTile(p.glyph, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 52)

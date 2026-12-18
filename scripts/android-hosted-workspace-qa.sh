@@ -507,18 +507,41 @@ def wait_rotation(*allowed):
             pass
         time.sleep(1)
     raise SystemExit("Disposable emulator did not reach expected rotation")
-try:
-    call("shell","wm","user-rotation","lock","1")
-    wait_rotation("1","3")
-finally:
-    call("shell","wm","user-rotation","lock","0")
-wait_rotation("0")
+def rotate_and_return():
+    try:
+        call("shell","wm","user-rotation","lock","1")
+        wait_rotation("1","3")
+    finally:
+        call("shell","wm","user-rotation","lock","0")
+    wait_rotation("0")
+rotate_and_return()
 wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Second local draft",
           "unsaved Home draft survives rotation in memory",up)
 wait_node(lambda n:n.get("text")=="Project: QA Second","explicit destination survives rotation",down)
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
           "rotation did not save or clear the draft",down)
 print("PASS: Home draft and destination remain available across Android rotation")
+tap(wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true","save second draft to test editing",down))
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm second draft save"))
+tap(wait_node(lambda n:n.get("text")=="Edit saved draft","edit the second project's saved row",down))
+tap(wait_node(lambda n:n.get("class")=="android.widget.EditText" and n.get("text")=="Second local draft",
+              "focus saved draft editor",up))
+call("shell","input","keyevent","KEYCODE_MOVE_END")
+call("shell","input","text","%srevised")
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and n.get("text")=="Second local draft revised",
+          "verify unsaved edit before rotation",up)
+rotate_and_return()
+wait_node(lambda n:n.get("class")=="android.widget.EditText" and n.get("text")=="Second local draft revised",
+          "unsaved saved-draft edit survives rotation",up)
+wait_node(lambda n:n.get("text")=="Editing a saved draft","edit identity survives rotation",up)
+wait_node(lambda n:n.get("text")=="Second local draft" and n.get("class")!="android.widget.EditText",
+          "stored draft was not implicitly updated",down)
+tap(wait_node(lambda n:tagged(n,"draft-save-action") and n.get("enabled")=="true","update the original explicitly",up))
+wait_node(lambda n:n.get("text")=="Update saved draft?","review retained edit before saving")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm retained update"))
+wait_node(lambda n:n.get("text")=="Second local draft revised" and n.get("class")!="android.widget.EditText",
+          "retained edit updates the original",down)
+print("PASS: project draft edit identity and text survive rotation without an implicit write")
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/new-destination-workspace.png"
 printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"
