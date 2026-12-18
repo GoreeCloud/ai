@@ -1,8 +1,10 @@
 # Changelog
 
-Internal document revision: rev.25. Last edited: 2026-12-18T20:49:32+00:00.
+Internal document revision: rev.27. Last edited: 2026-12-18T21:18:38+00:00.
 
 ## Unreleased
+- Retain bounded metadata-only recovery records for explicitly approved saves across database reopen, without automatic retry.
+- Add optional atomic save receipts and an additive conversation schema v1-to-v2 migration; qualify recovery with disposable SQLite fixtures.
 - Move caller-bound destination reads and confirmed writes off the Compose UI thread; reserve once without holding storage I/O under session locks.
 - Connect the reusable assistant pane to an explicitly caller-bound save review, with a synthetic integration fixture.
 - Add a reusable native completed-response save review dialog and a test-APK-only UI fixture.

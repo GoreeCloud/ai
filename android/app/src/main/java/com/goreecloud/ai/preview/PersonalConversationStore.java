@@ -8,12 +8,14 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /** Explicit owner-local completed conversations. No implicit persistence or project linkage. */
 final class PersonalConversationStore extends SQLiteOpenHelper {
     static final String DATABASE = "personal-conversations.db";
     static final int MAX_CONVERSATIONS = 32;
     static final int MAX_TURNS = 64;
+    static final int MAX_RECOVERY_ATTEMPTS = 8;
     static final int MAX_PROMPT_BYTES = 4096;
     static final int MAX_REPLY_BYTES = 16384;
 
@@ -33,7 +35,35 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
         }
     }
 
-    PersonalConversationStore(Context context) { super(context, DATABASE, null, 1); }
+    /** Positive commit evidence only; absence does not prove that a write never occurred. */
+    static final class SavedReceipt {
+        final long turnId, savedRevision;
+        SavedReceipt(long turnId, long savedRevision) {
+            this.turnId=turnId; this.savedRevision=savedRevision;
+        }
+    }
+
+    /** Minimal metadata for an approved attempt; a null saved field means unknown, not failed. */
+    static final class RecoveryAttempt {
+        final String receipt;
+        final long expectedRevision;
+        final SavedReceipt saved;
+        RecoveryAttempt(String receipt,long expectedRevision,SavedReceipt saved) {
+            this.receipt=receipt; this.expectedRevision=expectedRevision; this.saved=saved;
+        }
+    }
+
+    PersonalConversationStore(Context context) { super(context, DATABASE, null, 2); }
+
+    static String newReceiptId() { return UUID.randomUUID().toString(); }
+
+    static String validateReceiptId(String value) {
+        if(value==null || value.length()!=36) throw new IllegalArgumentException("Invalid save receipt");
+        UUID id=UUID.fromString(value);
+        if(id.version()!=4 || id.variant()!=2 || !id.toString().equals(value))
+            throw new IllegalArgumentException("Invalid save receipt");
+        return value;
+    }
 
     @Override public void onConfigure(SQLiteDatabase db) {
         super.onConfigure(db);
@@ -44,10 +74,26 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, revision INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL)");
         db.execSQL("CREATE TABLE turns (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, prompt TEXT NOT NULL, reply TEXT NOT NULL)");
         db.execSQL("CREATE INDEX conversation_turns ON turns(conversation_id,id)");
+        createReceiptTable(db);
+    }
+
+    private static void createReceiptTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE save_receipts (receipt TEXT PRIMARY KEY NOT NULL, turn_id INTEGER NOT NULL UNIQUE REFERENCES turns(id) ON DELETE CASCADE, saved_revision INTEGER NOT NULL CHECK(saved_revision > 0))");
+        db.execSQL("CREATE TABLE save_attempts (receipt TEXT PRIMARY KEY NOT NULL, conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, expected_revision INTEGER NOT NULL CHECK(expected_revision >= 0))");
+        db.execSQL("CREATE INDEX conversation_save_attempts ON save_attempts(conversation_id)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // SQLiteOpenHelper wraps this additive migration in its schema transaction.
+        if(oldVersion==1 && newVersion==2) {
+            createReceiptTable(db);
+            return;
+        }
         throw new IllegalStateException("Unsupported conversation schema; existing data preserved");
+    }
+
+    @Override public void onDowngrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        throw new IllegalStateException("Unsupported conversation downgrade; existing data preserved");
     }
 
     private static String title(String value) {
@@ -120,6 +166,84 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
 
     /** Caller must deliberately select a completed user/assistant pair. */
     void appendCompleted(long id,long revision,String prompt,String reply) {
+        append(id,revision,prompt,reply,null);
+    }
+
+    /** One explicit attempt with a caller-retained receipt. Never retries a write. */
+    SavedReceipt appendCompletedWithReceipt(long id,long revision,String prompt,String reply,String receipt) {
+        return append(id,revision,prompt,reply,validateReceiptId(receipt));
+    }
+
+    /**
+     * Called only after explicit confirmation. Retain metadata before the one write attempt.
+     * No unsaved text in the journal, no replay API, no automatic cleanup of unknown attempts.
+     */
+    SavedReceipt appendRecoverable(long id,long revision,String prompt,String reply) {
+        String p=WorkspaceRules.text(prompt,MAX_PROMPT_BYTES,true);
+        String r=WorkspaceRules.text(reply,MAX_REPLY_BYTES,true);
+        String[] args=scope(id,revision);
+        String receipt=newReceiptId();
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if(read(db,id).revision!=revision)
+                throw new IllegalArgumentException("Conversation changed; reopen");
+            if(DatabaseUtils.longForQuery(db,"SELECT count(*) FROM save_attempts WHERE conversation_id=?",new String[]{args[0]})>=MAX_RECOVERY_ATTEMPTS)
+                throw new IllegalStateException("Recovery records require attention");
+            ContentValues attempt=new ContentValues();
+            attempt.put("receipt",receipt); attempt.put("conversation_id",id); attempt.put("expected_revision",revision);
+            db.insertOrThrow("save_attempts",null,attempt);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+        // If interrupted between transactions, metadata remains and outcome stays unknown.
+        // Revision CAS still applies to the actual write. Do not retry.
+        return appendCompletedWithReceipt(id,revision,p,r,receipt);
+    }
+
+    /** Scoped read-only metadata lookup; no prompt, reply, or global enumeration. */
+    List<RecoveryAttempt> recoveryAttempts(long id) {
+        List<RecoveryAttempt> result=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT a.receipt,a.expected_revision,r.turn_id,r.saved_revision FROM save_attempts a LEFT JOIN save_receipts r ON a.receipt=r.receipt AND EXISTS (SELECT 1 FROM turns t WHERE t.id=r.turn_id AND t.conversation_id=a.conversation_id) WHERE a.conversation_id=? ORDER BY a.expected_revision,a.receipt LIMIT 8",
+                scope(id))) {
+            while(c.moveToNext()) {
+                SavedReceipt saved=c.isNull(2)?null:new SavedReceipt(c.getLong(2),c.getLong(3));
+                result.add(new RecoveryAttempt(c.getString(0),c.getLong(1),saved));
+            }
+        }
+        return result;
+    }
+
+    /** Explicit acknowledgment only of positive evidence. Does not delete the saved exchange. */
+    boolean acknowledgeCommittedRecovery(long id,String receipt) {
+        scope(id);
+        String token=validateReceiptId(receipt);
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            boolean removed=false;
+            try(Cursor c=db.rawQuery("SELECT 1 FROM save_receipts r JOIN turns t ON t.id=r.turn_id WHERE t.conversation_id=? AND r.receipt=?",
+                    new String[]{Long.toString(id),token})) {
+                if(c.moveToFirst())
+                    removed=db.delete("save_attempts","conversation_id=? AND receipt=?",new String[]{Long.toString(id),token})==1;
+            }
+            db.setTransactionSuccessful();
+            return removed;
+        } finally { db.endTransaction(); }
+    }
+
+    /** Read-only, scoped positive commit evidence. Missing/deleted/in-flight are not distinguished. */
+    SavedReceipt lookupReceipt(long id,String receipt) {
+        scope(id);
+        String token=validateReceiptId(receipt);
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT r.turn_id,r.saved_revision FROM save_receipts r JOIN turns t ON t.id=r.turn_id WHERE t.conversation_id=? AND r.receipt=?",
+                new String[]{Long.toString(id),token})) {
+            return c.moveToFirst() ? new SavedReceipt(c.getLong(0),c.getLong(1)) : null;
+        }
+    }
+
+    private SavedReceipt append(long id,long revision,String prompt,String reply,String receipt) {
         String p=WorkspaceRules.text(prompt,MAX_PROMPT_BYTES,true);
         String r=WorkspaceRules.text(reply,MAX_REPLY_BYTES,true);
         String[] args=scope(id,revision);
@@ -130,8 +254,14 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
             if(DatabaseUtils.longForQuery(db,"SELECT count(*) FROM turns WHERE conversation_id=?",new String[]{args[0]})>=MAX_TURNS)
                 throw new IllegalArgumentException("Conversation turn capacity reached");
             ContentValues v=new ContentValues(); v.put("conversation_id",id); v.put("prompt",p); v.put("reply",r);
-            db.insertOrThrow("turns",null,v);
+            long turnId=db.insertOrThrow("turns",null,v);
+            if(receipt!=null) {
+                ContentValues evidence=new ContentValues();
+                evidence.put("receipt",receipt); evidence.put("turn_id",turnId); evidence.put("saved_revision",revision+1);
+                db.insertOrThrow("save_receipts",null,evidence);
+            }
             db.setTransactionSuccessful();
+            return new SavedReceipt(turnId,revision+1);
         } finally { db.endTransaction(); }
     }
 
