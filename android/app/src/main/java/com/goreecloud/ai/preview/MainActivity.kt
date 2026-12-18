@@ -102,11 +102,37 @@ class MainActivity : ComponentActivity() {
     private val projectDraft by lazy {
         ViewModelProvider(this, viewModelFactory { initializer { ProjectDraftMemory() } })[ProjectDraftMemory::class.java]
     }
+    /** This draft survives configuration changes only; no title goes in saved instance state. */
+    private class ConversationTitleMemory : ViewModel() {
+        val text = mutableStateOf("")
+        private var id = -1L
+        private var revision = -1L
+
+        fun bind(target: PersonalConversationStore.Conversation?) {
+            val nextId = target?.id ?: -1L
+            val nextRevision = target?.revision ?: -1L
+            if (id == nextId && revision == nextRevision) return
+            id = nextId
+            revision = nextRevision
+            text.value = target?.title ?: ""
+        }
+
+        fun clear() {
+            id = -1L
+            revision = -1L
+            text.value = ""
+        }
+    }
+    private val conversationTitle by lazy {
+        ViewModelProvider(this, viewModelFactory { initializer { ConversationTitleMemory() } })[ConversationTitleMemory::class.java]
+    }
     private lateinit var store: WorkspaceStore
     private lateinit var personalStore: PersonalDraftStore
     private lateinit var conversationStore: PersonalConversationStore
     private var showConversations by mutableStateOf(false)
     private var conversations by mutableStateOf(emptyList<PersonalConversationStore.Conversation>())
+    private var conversationSelection by mutableStateOf<PersonalConversationStore.Conversation?>(null)
+    private var conversationHistory by mutableStateOf(emptyList<PersonalConversationStore.Turn>())
     private var showPersonal by mutableStateOf(false)
     private var personalDrafts by mutableStateOf(emptyList<PersonalDraftStore.Draft>())
     private var project by mutableStateOf<WorkspaceStore.Project?>(null)
@@ -125,8 +151,10 @@ class MainActivity : ComponentActivity() {
         conversationStore = PersonalConversationStore(this)
         safely {
             val id = savedInstanceState?.getLong("project", -1L) ?: -1L
+            val restoredConversationId = savedInstanceState?.getLong("selectedConversation", -1L) ?: -1L
             if (id >= 0) open(id)
-            else if (savedInstanceState?.getBoolean("conversationsPage") == true) openConversations()
+            else if (savedInstanceState?.getBoolean("conversationsPage") == true)
+                openConversations(restoredConversationId, restoreDraft = true)
             else if (savedInstanceState?.getBoolean("personalPage") == true) openPersonal()
             else home(savedInstanceState?.getBoolean("projectsPage") ?: false)
         }
@@ -137,6 +165,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("projectsPage", showProjects)
         outState.putBoolean("personalPage", showPersonal)
         outState.putBoolean("conversationsPage", showConversations)
+        outState.putLong("selectedConversation", if (showConversations) conversationSelection?.id ?: -1L else -1L)
         super.onSaveInstanceState(outState)
     }
     override fun onDestroy() {
@@ -160,6 +189,7 @@ class MainActivity : ComponentActivity() {
         personalDrafts = emptyList()
         showConversations = false
         conversations = emptyList()
+        clearConversationSelection()
         showProjects = projectList
         project = null
         drafts = emptyList()
@@ -174,6 +204,7 @@ class MainActivity : ComponentActivity() {
         personalDrafts = emptyList()
         showConversations = false
         conversations = emptyList()
+        clearConversationSelection()
         project = loaded
         drafts = saved
         settings = false
@@ -189,8 +220,21 @@ class MainActivity : ComponentActivity() {
         showPersonal = true
         showConversations = false
         conversations = emptyList()
+        clearConversationSelection()
     }
-    private fun openConversations() {
+    private fun clearConversationSelection(preserveTitleDraft: Boolean = false) {
+        conversationSelection = null
+        conversationHistory = emptyList()
+        if (!preserveTitleDraft) conversationTitle.clear()
+    }
+    private fun openConversationDetail(id: Long) {
+        val item = conversationStore.read(id)
+        val history = conversationStore.turns(item.id, item.revision)
+        conversationSelection = item
+        conversationHistory = history
+        conversationTitle.bind(item)
+    }
+    private fun openConversations(restoreId: Long = -1L, restoreDraft: Boolean = false) {
         val loaded = conversationStore.conversations()
         projectDraft.enter(null)
         personalDraft.clear()
@@ -201,7 +245,11 @@ class MainActivity : ComponentActivity() {
         showPersonal = false
         personalDrafts = emptyList()
         conversations = loaded
+        clearConversationSelection(preserveTitleDraft = restoreDraft)
         showConversations = true
+        // Reload saved content; retain a volatile draft only for the same ID and revision.
+        if (loaded.any { it.id == restoreId }) openConversationDetail(restoreId)
+        else conversationTitle.bind(null)
     }
     private fun confirm(title: String, message: String, action: () -> Unit) {
         review = Review(title, message, action)
@@ -814,20 +862,15 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun ConversationsScreen() {
-        var selected by remember { mutableStateOf<PersonalConversationStore.Conversation?>(null) }
-        var turns by remember { mutableStateOf(emptyList<PersonalConversationStore.Turn>()) }
-        var title by remember { mutableStateOf("") }
+        val target = conversationSelection
+        val turns = conversationHistory
+        var title by conversationTitle.text
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
-        val target = selected
         val dirty = title != (target?.title ?: "")
-        fun clearSelection() { selected = null; turns = emptyList(); title = "" }
-        fun open(item: PersonalConversationStore.Conversation) {
-            val current = conversationStore.read(item.id)
-            val loaded = conversationStore.turns(current.id, current.revision)
-            selected = current
-            turns = loaded
-            title = current.title
+        fun clearSelection() {
+            clearConversationSelection()
+            title = ""
         }
         fun refresh() {
             conversations = conversationStore.conversations()
@@ -860,11 +903,11 @@ class MainActivity : ComponentActivity() {
                         if (target == null) {
                             val id = conversationStore.create(value)
                             conversations = conversationStore.conversations()
-                            open(conversationStore.read(id))
+                            openConversationDetail(id)
                         } else {
                             conversationStore.rename(target.id, target.revision, value)
                             conversations = conversationStore.conversations()
-                            open(conversationStore.read(target.id))
+                            openConversationDetail(target.id)
                         }
                     }
                 }, modifier = Modifier.fillMaxWidth().testTag("save-conversation-title")) {
@@ -875,7 +918,7 @@ class MainActivity : ComponentActivity() {
             if (target == null) {
                 if (conversations.isEmpty()) item { Text("No saved conversations.") }
                 items(conversations, key = { it.id }) { item ->
-                    OutlinedCard(onClick = { leave(dirty) { open(item) } }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedCard(onClick = { leave(dirty) { openConversationDetail(item.id) } }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(item.title, style = MaterialTheme.typography.titleMedium)
                             Text("Open saved conversation", style = MaterialTheme.typography.labelMedium)
