@@ -10,7 +10,7 @@ import java.util.function.BooleanSupplier;
 
 /** Strict decoder for the GoreeCloud development gateway's single-choice SSE response. */
 final class LocalGatewayReply {
-    enum Result { COMPLETE, INVALID_REPLY, INCOMPLETE, LIMIT, STOPPED, READ_FAILED }
+    enum Result { COMPLETE, INVALID_REPLY, INCOMPLETE, LIMIT, STOPPED, TIMED_OUT, READ_FAILED }
 
     private LocalGatewayReply() {}
 
@@ -38,6 +38,7 @@ final class LocalGatewayReply {
             case COMPLETE: return sawStop[0] ? Result.COMPLETE : Result.INCOMPLETE;
             case LIMIT: return Result.LIMIT;
             case STOPPED: return Result.STOPPED;
+            case TIMED_OUT: return Result.TIMED_OUT;
             case READ_FAILED: return Result.READ_FAILED;
             default: return Result.INCOMPLETE;
         }

@@ -129,4 +129,31 @@ public final class LocalTurnSessionTest {
         }
     }
 
+    @Test public void socketTimeoutBeforeOrDuringStreamingIsNotATruncatedReply() {
+        for (boolean failAtOpen : new boolean[]{true, false}) {
+            LocalTurnSession session = new LocalTurnSession();
+            java.util.ArrayDeque<Runnable> worker = new java.util.ArrayDeque<>();
+            session.start("fixture", new LocalGatewayTurnCall(worker::add,
+                    new LocalGatewayTurnCall.StreamSource() {
+                        @Override public java.io.Reader open(String prompt) throws java.io.IOException {
+                            if (failAtOpen) throw new java.net.SocketTimeoutException("synthetic open");
+                            return new java.io.Reader() {
+                                @Override public int read(char[] buffer, int offset, int length)
+                                        throws java.io.IOException {
+                                    throw new java.net.SocketTimeoutException("synthetic read");
+                                }
+
+                                @Override public void close() {}
+                            };
+                        }
+
+                        @Override public void requestStop() {}
+                    }));
+            worker.removeFirst().run();
+            assertEquals(LocalTurnController.Phase.FAILED, session.snapshot().phase);
+            assertEquals(LocalTurnController.Failure.TIMEOUT, session.snapshot().failure);
+            assertEquals("", session.snapshot().reply);
+        }
+    }
+
 }

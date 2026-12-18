@@ -2,6 +2,7 @@ package com.goreecloud.ai.preview;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.net.SocketTimeoutException;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -45,6 +46,8 @@ final class LocalGatewayTurnCall implements LocalTurnSession.ProviderCall {
                 listener.onText(text);
                 return !stopped.get();
             });
+        } catch (SocketTimeoutException ignored) {
+            result = LocalGatewayReply.Result.TIMED_OUT;
         } catch (IOException | RuntimeException ignored) {
             result = LocalGatewayReply.Result.READ_FAILED;
         }
@@ -55,6 +58,7 @@ final class LocalGatewayTurnCall implements LocalTurnSession.ProviderCall {
 
     static LocalTurnController.Failure failureFor(LocalGatewayReply.Result result) {
         switch (result) {
+            case TIMED_OUT: return LocalTurnController.Failure.TIMEOUT;
             case INVALID_REPLY: return LocalTurnController.Failure.INVALID_REPLY;
             case INCOMPLETE: return LocalTurnController.Failure.INCOMPLETE_REPLY;
             case LIMIT: return LocalTurnController.Failure.REPLY_LIMIT;

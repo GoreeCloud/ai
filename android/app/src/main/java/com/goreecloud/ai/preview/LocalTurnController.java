@@ -6,7 +6,7 @@ final class LocalTurnController {
     static final int MAX_REPLY_CHARS = 262_144;
 
     enum Phase { IDLE, RUNNING, COMPLETE, CANCELLED, FAILED }
-    enum Failure { TRANSPORT, INVALID_REPLY, INCOMPLETE_REPLY, EMPTY_REPLY, REPLY_LIMIT }
+    enum Failure { TRANSPORT, TIMEOUT, INVALID_REPLY, INCOMPLETE_REPLY, EMPTY_REPLY, REPLY_LIMIT }
 
     static final class Snapshot {
         final long id;

@@ -3,6 +3,7 @@ package com.goreecloud.ai.preview;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Reader;
+import java.net.SocketTimeoutException;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
@@ -12,7 +13,7 @@ final class LocalSseReader {
     static final int MAX_EVENT_CHARS = 65_536;
     static final int MAX_STREAM_CHARS = 524_288;
 
-    enum Result { COMPLETE, INCOMPLETE, LIMIT, STOPPED, READ_FAILED }
+    enum Result { COMPLETE, INCOMPLETE, LIMIT, STOPPED, TIMED_OUT, READ_FAILED }
 
     interface EventSink {
         /** Returns false to stop reading. Payloads still need validation by the provider adapter. */
@@ -69,6 +70,8 @@ final class LocalSseReader {
                 line.setLength(0);
             }
             return Result.STOPPED;
+        } catch (SocketTimeoutException ignored) {
+            return cancelled.getAsBoolean() ? Result.STOPPED : Result.TIMED_OUT;
         } catch (IOException ignored) {
             return cancelled.getAsBoolean() ? Result.STOPPED : Result.READ_FAILED;
         }
