@@ -14,16 +14,55 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/** One in-memory turn with a caller-selected local provider. No storage, discovery or fallback. */
+/** Explicit caller-owned destination. Not an account authorization boundary. */
+internal class AssistantSaveBinding(
+    val conversationId: Long,
+    val readSelected: () -> PersonalConversationStore.Conversation,
+    val append: CompletedTurnSave.Destination
+) {
+    init { require(conversationId > 0) }
+}
+
+private data class AssistantSaveReview(
+    val destination: PersonalConversationStore.Conversation,
+    val review: CompletedTurnSave.Review
+)
+
+/** The original volatile path remains available without any storage binding. */
 @Composable
 internal fun LocalAssistantTurnPane(selectCall: (String) -> LocalTurnSession.ProviderCall) {
+    LocalAssistantTurnPane(null, selectCall)
+}
+
+/** One explicitly supplied provider and optional explicitly selected destination; no discovery or fallback.
+ *  Callers must replace the binding when the account or destination scope changes.
+ */
+@Composable
+internal fun LocalAssistantTurnPane(
+    saveBinding: AssistantSaveBinding?,
+    selectCall: (String) -> LocalTurnSession.ProviderCall
+) {
+    key(saveBinding) {
+        BoundAssistantTurnPane(saveBinding, selectCall)
+    }
+}
+
+@Composable
+private fun BoundAssistantTurnPane(
+    saveBinding: AssistantSaveBinding?,
+    selectCall: (String) -> LocalTurnSession.ProviderCall
+) {
     val session = remember { LocalTurnSession() }
+    val gate = remember(session, saveBinding) { saveBinding?.let { CompletedTurnSave(session, it.append) } }
+    var saveReview by remember { mutableStateOf<AssistantSaveReview?>(null) }
+    var saveStatus by remember { mutableStateOf<String?>(null) }
     var prompt by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
 
     DisposableEffect(session) {
         onDispose {
+            gate?.cancel()
             session.cancel(session.snapshot().id)
             session.clear()
         }
@@ -42,7 +81,9 @@ internal fun LocalAssistantTurnPane(selectCall: (String) -> LocalTurnSession.Pro
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Local assistant", style = MaterialTheme.typography.headlineSmall)
-        Text("This view doesn’t save your exchange.", style = MaterialTheme.typography.bodySmall)
+        Text(if (saveBinding == null) "This view doesn’t save your exchange."
+            else "Your exchange stays in memory until you explicitly review and save it.",
+            style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
             value = prompt,
             onValueChange = { text ->
@@ -63,7 +104,9 @@ internal fun LocalAssistantTurnPane(selectCall: (String) -> LocalTurnSession.Pro
             } else {
                 Button(enabled = prompt.isNotBlank(), onClick = {
                     // Guard a repeated tap before Compose publishes the next button state.
-                    if (prompt.isNotBlank() && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
+                    if (prompt.isNotBlank() && saveReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
+                        gate?.cancel()
+                        saveStatus = null
                         couldNotStart = false
                         try {
                             val submitted = prompt
@@ -90,9 +133,40 @@ internal fun LocalAssistantTurnPane(selectCall: (String) -> LocalTurnSession.Pro
         if (status != null) {
             Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
+        if (saveBinding != null && gate != null && gate.canReview(shown.id)) {
+            OutlinedButton(
+                enabled = saveReview == null,
+                modifier = Modifier.testTag("review-assistant-save"),
+                onClick = {
+                    try {
+                        val destination = saveBinding.readSelected()
+                        require(destination.id == saveBinding.conversationId)
+                        val review = gate.prepare(destination.id, destination.revision)
+                        saveReview = AssistantSaveReview(destination, review)
+                        saveStatus = null
+                    } catch (_: RuntimeException) {
+                        gate.cancel()
+                        saveStatus = "Cannot review this exchange. Check the selected conversation and storage limits."
+                    }
+                }
+            ) { Text("Review save to selected conversation") }
+        }
+        saveStatus?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         if (shown.reply.isNotEmpty()) {
             // Announce phase changes, not every arriving fragment.
             Text(shown.reply, modifier = Modifier.testTag("local-assistant-reply"))
+        }
+    }
+    val activeReview = saveReview
+    if (activeReview != null && gate != null) {
+        CompletedTurnReviewDialog(gate, activeReview.review, activeReview.destination) { saved ->
+            saveReview = null
+            saveStatus = when {
+                saved -> "Exchange saved to selected conversation."
+                gate.outcomeOf(activeReview.review) == CompletedTurnSave.Outcome.SAVE_UNCONFIRMED ->
+                    "Save not confirmed. Reopen the conversation to check."
+                else -> null
+            }
         }
     }
 }

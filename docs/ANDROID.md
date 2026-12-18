@@ -1,6 +1,6 @@
 # Native Android development preview
 
-Internal document revision: rev.16. Last edited: 2026-12-18T11:49:13+00:00.
+Internal document revision: rev.17. Last edited: 2026-12-18T20:30:37+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
@@ -135,3 +135,5 @@ The personal conversations preview is reachable from Home. Explicit confirmation
 One CompletedTurnSave gate per volatile LocalTurnSession binds a completed response to an explicitly selected conversation ID and revision. Preparing never writes. Confirming the exact current review calls the revision-checked store once; cancellation, replaced/stale reviews, incomplete turns and invalid storage bounds are rejected. A failed write attempt is not silently retried. This is a source controller with synthetic JVM and device fixtures, not an enabled assistant UI save action, durable idempotency protocol, provider/account attestation or real model connection. Callers must manage review lifecycle and account ownership separately.
 
 The reusable Compose review dialog shows the exact selected destination, full prompt and completed response before invoking the gate. Dismissal revokes only its own review; a failed confirmation is not automatically retried. The component has a synthetic in-memory test-APK-only UI harness; it is not enabled in the ordinary application until a qualified response source and account boundary exist. No mock replies are exposed by normal app navigation.
+
+The optional AssistantSaveBinding ties the reusable pane to one caller-selected conversation ID and revision-aware read/write callbacks. It reads the destination only when the user requests review, never automatically persists responses, and cannot save incomplete or already attempted turns. Replacing the binding disposes the prior session/review. The original volatile-only pane remains supported. The combined synthetic test fixture is confined to the instrumentation APK; normal app navigation does not enable a provider or save binding. Caller authorization and production off-main storage I/O remain required.

@@ -110,4 +110,25 @@ public final class CompletedTurnSaveTest {
         assertEquals(2, sink.attempts);
     }
 
+    @Test public void visibleEligibilityNeverReadsOrWritesAndBlocksAttemptedTurn() {
+        LocalTurnSession session=new LocalTurnSession(); Sink sink=new Sink();
+        CompletedTurnSave gate=new CompletedTurnSave(session,sink);
+        assertFalse(gate.canReview(session.snapshot().id));
+        Provider p=new Provider(); long id=session.start("test",p);
+        assertFalse(gate.canReview(id));
+        p.listener.onText("reply"); p.listener.onComplete();
+        assertTrue(gate.canReview(id)); assertFalse(gate.canReview(id+1));
+        CompletedTurnSave.Review review=gate.prepare(17,3);
+        assertNull(gate.outcomeOf(review)); assertEquals(0,sink.attempts);
+        gate.cancel(review); assertTrue(gate.canReview(id));
+        review=gate.prepare(17,3); sink.fail=true;
+        assertEquals(CompletedTurnSave.Outcome.SAVE_UNCONFIRMED,gate.confirmForReview(review));
+        assertEquals(CompletedTurnSave.Outcome.SAVE_UNCONFIRMED,gate.outcomeOf(review));
+        assertFalse(gate.canReview(id)); assertEquals(1,sink.attempts);
+        CompletedTurnSave other=new CompletedTurnSave(session,sink);
+        assertNull(other.outcomeOf(review));
+        completed(session,"next","reply"); assertTrue(gate.canReview(session.snapshot().id));
+        assertFalse(gate.canReview(id)); assertEquals(1,sink.attempts);
+    }
+
 }
