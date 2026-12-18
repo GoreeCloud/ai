@@ -34,7 +34,21 @@ internal fun CompletedTurnReviewDialog(
     AlertDialog(
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("completed-turn-review"),
         onDismissRequest = dismiss,
-        title = { Text("Review local save") },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Review local save")
+                val errorText = when (outcome) {
+                    CompletedTurnSave.Outcome.REVIEW_EXPIRED -> "This review expired. Nothing was saved."
+                    CompletedTurnSave.Outcome.SAVE_UNCONFIRMED ->
+                        "Save not confirmed. Reopen the conversation to check before any further action."
+                    else -> null
+                }
+                if (errorText != null) Text(errorText,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error)
+            }
+        },
         text = {
             Column(
                 Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
@@ -49,15 +63,6 @@ internal fun CompletedTurnReviewDialog(
                 Text(review.reply)
                 Text("Saves only this exchange on this device. No automatic history collection.",
                     style = MaterialTheme.typography.bodySmall)
-                val errorText = when (outcome) {
-                    CompletedTurnSave.Outcome.REVIEW_EXPIRED -> "This review expired. Nothing was saved."
-                    CompletedTurnSave.Outcome.SAVE_UNCONFIRMED ->
-                        "Save not confirmed. Reopen the conversation to check before any further action."
-                    else -> null
-                }
-                if (errorText != null) Text(errorText,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
