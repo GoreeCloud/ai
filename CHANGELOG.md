@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.17. Last edited: 2026-12-18T07:45:07+00:00.
+Internal document revision: rev.18. Last edited: 2026-12-18T07:49:12+00:00.
 
 ## Unreleased
+- Add explicit bounded local chat sessions for different single-turn prompts, with generation budgets and admission expiry.
 - Add explicit operator cancellation of bounded inference qualification sessions, rejecting incomplete streams and requiring fresh authorization for recovery.
 - Qualify bounded operator-selected single-turn prompts and real multi-token streaming without a persistent listener.
 - Add an ephemeral authenticated fixed-prompt native inference qualification endpoint with completion and SSE verification.
