@@ -70,6 +70,7 @@ final class LocalGatewayReply {
                         if (reader.hasNext()) {
                             require("content".equals(reader.nextName()) && reader.peek() == JsonToken.STRING);
                             content = reader.nextString();
+                            require(isWellFormedText(content));
                             require(!reader.hasNext());
                         }
                         reader.endObject();
@@ -96,6 +97,19 @@ final class LocalGatewayReply {
             require(reader.peek() == JsonToken.END_DOCUMENT);
             return content;
         }
+    }
+
+    // Android's JSON decoder can return a lone escaped surrogate as a Java char.
+    static boolean isWellFormedText(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                if (++i == value.length() || !Character.isLowSurrogate(value.charAt(i))) return false;
+            } else if (Character.isLowSurrogate(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void require(boolean expected) throws IOException {

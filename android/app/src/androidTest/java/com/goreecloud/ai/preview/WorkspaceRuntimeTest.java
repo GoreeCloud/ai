@@ -117,6 +117,21 @@ public final class WorkspaceRuntimeTest {
                         return true;
                     }));
         }
+        String supplementary = chunk.replace("hello", "Hello \\uD83D\\uDE00");
+        text.setLength(0);
+        assertEquals(LocalGatewayReply.Result.COMPLETE, LocalGatewayReply.read(
+                new java.io.StringReader(supplementary + stop + done), () -> false, delta -> {
+                    text.append(delta);
+                    return true;
+                }));
+        assertEquals("Hello \uD83D\uDE00", text.toString());
+        for (String invalid : new String[]{"\\uD83D", "\\uDE00", "\\uDE00\\uD83D", "\\uD83Dhello"}) {
+            assertEquals(LocalGatewayReply.Result.INVALID_REPLY, LocalGatewayReply.read(
+                    new java.io.StringReader(chunk.replace("hello", invalid) + stop + done), () -> false, delta -> {
+                        fail("Malformed Unicode must not emit text");
+                        return true;
+                    }));
+        }
         assertEquals(LocalGatewayReply.Result.STOPPED, LocalGatewayReply.read(
                 new java.io.StringReader(chunk + stop + done), () -> false, delta -> false));
     }
