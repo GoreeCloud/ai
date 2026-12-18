@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.13. Last edited: 2026-12-18T06:57:37+00:00.
+Internal document revision: rev.14. Last edited: 2026-12-18T07:21:25+00:00.
 
 ## Unreleased
+- Add an ephemeral authenticated fixed-prompt native inference qualification endpoint with completion and SSE verification.
 - Add an explicit synthetic local model completion/stream qualification command and non-persistent measurement report.
 - Introduce native Android offline workspace preview with independent project settings, local saved drafts and Android build validation.
 - Preserve project theme continuity across composer and project-owned dialogs.

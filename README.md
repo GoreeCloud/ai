@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.12. Last edited: 2026-12-17T06:18:10+00:00.
+Internal document revision: rev.13. Last edited: 2026-12-18T07:21:25+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -28,6 +28,8 @@ See [architecture](ARCHITECTURE.md), [imports](IMPORTS.md), [features](docs/FEAT
 Original source: Apache-2.0. Vendored pgvector-python files: MIT, with original license retained. See LICENSE and engines/pgvector_python/LICENSE.txt. No model-weight rights are granted.
 
 Development only; not a qualified release or production service.
+
+The [ephemeral native inference qualification API](docs/LOCAL-QUALIFICATION-API.md) is a fixed-synthetic-prompt development test, not an installed or general-purpose inference server. It uses an independently staged, verified CPU worker and does not include model weights or deploy a listener.
 
 ### Local account contexts (development)
 
