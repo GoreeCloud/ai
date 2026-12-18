@@ -98,4 +98,62 @@ public final class LocalTurnSessionTest {
         assertEquals(COMPLETE, session.snapshot().phase);
         assertEquals("done", session.snapshot().reply);
     }
+    @Test public void preservesProtocolFailureAndRejectsLateFailureAfterCancellation() {
+        for (LocalGatewayReply.Result result : new LocalGatewayReply.Result[] {
+                LocalGatewayReply.Result.INVALID_REPLY, LocalGatewayReply.Result.INCOMPLETE,
+                LocalGatewayReply.Result.LIMIT, LocalGatewayReply.Result.READ_FAILED}) {
+            LocalTurnController.Failure expected;
+            switch (result) {
+                case INVALID_REPLY: expected = LocalTurnController.Failure.INVALID_REPLY; break;
+                case INCOMPLETE: expected = LocalTurnController.Failure.INCOMPLETE_REPLY; break;
+                case LIMIT: expected = LocalTurnController.Failure.REPLY_LIMIT; break;
+                default: expected = LocalTurnController.Failure.TRANSPORT;
+            }
+            LocalTurnSession session = new LocalTurnSession();
+            LocalTurnSession.Listener[] captured = {null};
+            LocalTurnSession.ProviderCall provider = new LocalTurnSession.ProviderCall() {
+                @Override public void start(String prompt, LocalTurnSession.Listener listener) {
+                    captured[0] = listener;
+                }
+                @Override public void requestStop() {}
+            };
+            session.start("fixture", provider);
+            captured[0].onFailure(LocalGatewayTurnCall.failureFor(result));
+            assertEquals(LocalTurnController.Phase.FAILED, session.snapshot().phase);
+            assertEquals(expected, session.snapshot().failure);
+            long next = session.start("next fixture", provider);
+            assertEquals(LocalTurnSession.Cancellation.REQUESTED, session.cancel(next));
+            captured[0].onFailure(expected);
+            assertEquals(LocalTurnController.Phase.CANCELLED, session.snapshot().phase);
+            assertNull(session.snapshot().failure);
+        }
+    }
+
+    @Test public void socketTimeoutBeforeOrDuringStreamingIsNotATruncatedReply() {
+        for (boolean failAtOpen : new boolean[]{true, false}) {
+            LocalTurnSession session = new LocalTurnSession();
+            java.util.ArrayDeque<Runnable> worker = new java.util.ArrayDeque<>();
+            session.start("fixture", new LocalGatewayTurnCall(worker::add,
+                    new LocalGatewayTurnCall.StreamSource() {
+                        @Override public java.io.Reader open(String prompt) throws java.io.IOException {
+                            if (failAtOpen) throw new java.net.SocketTimeoutException("synthetic open");
+                            return new java.io.Reader() {
+                                @Override public int read(char[] buffer, int offset, int length)
+                                        throws java.io.IOException {
+                                    throw new java.net.SocketTimeoutException("synthetic read");
+                                }
+
+                                @Override public void close() {}
+                            };
+                        }
+
+                        @Override public void requestStop() {}
+                    }));
+            worker.removeFirst().run();
+            assertEquals(LocalTurnController.Phase.FAILED, session.snapshot().phase);
+            assertEquals(LocalTurnController.Failure.TIMEOUT, session.snapshot().failure);
+            assertEquals("", session.snapshot().reply);
+        }
+    }
+
 }

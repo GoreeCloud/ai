@@ -2,6 +2,7 @@ package com.goreecloud.ai.preview;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.net.SocketTimeoutException;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -13,6 +14,17 @@ final class LocalGatewayTurnCall implements LocalTurnSession.ProviderCall {
         // Nonblocking, thread-safe, and sticky even if open has not started.
         // The transport owns interruption of a blocked open or read.
         void requestStop();
+    }
+
+    /** Safe, body-free outcomes for explicit refusal before an event stream starts. */
+    static final class OpenRejected extends IOException {
+        private static final long serialVersionUID = 1L;
+        final LocalTurnController.Failure reason;
+
+        OpenRejected(LocalTurnController.Failure reason) {
+            super("Local gateway did not accept the request");
+            this.reason = reason;
+        }
     }
 
     // Must enqueue asynchronous work and must not run it inline.
@@ -45,11 +57,26 @@ final class LocalGatewayTurnCall implements LocalTurnSession.ProviderCall {
                 listener.onText(text);
                 return !stopped.get();
             });
+        } catch (OpenRejected rejected) {
+            if (!stopped.get()) listener.onFailure(rejected.reason);
+            return;
+        } catch (SocketTimeoutException ignored) {
+            result = LocalGatewayReply.Result.TIMED_OUT;
         } catch (IOException | RuntimeException ignored) {
             result = LocalGatewayReply.Result.READ_FAILED;
         }
         if (stopped.get()) return;
         if (result == LocalGatewayReply.Result.COMPLETE) listener.onComplete();
-        else listener.onFailure();
+        else listener.onFailure(failureFor(result));
+    }
+
+    static LocalTurnController.Failure failureFor(LocalGatewayReply.Result result) {
+        switch (result) {
+            case TIMED_OUT: return LocalTurnController.Failure.TIMEOUT;
+            case INVALID_REPLY: return LocalTurnController.Failure.INVALID_REPLY;
+            case INCOMPLETE: return LocalTurnController.Failure.INCOMPLETE_REPLY;
+            case LIMIT: return LocalTurnController.Failure.REPLY_LIMIT;
+            default: return LocalTurnController.Failure.TRANSPORT;
+        }
     }
 }

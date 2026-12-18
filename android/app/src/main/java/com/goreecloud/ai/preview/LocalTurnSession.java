@@ -15,6 +15,7 @@ final class LocalTurnSession {
         void onText(String delta);
         void onComplete();
         void onFailure();
+        default void onFailure(LocalTurnController.Failure reason) { onFailure(); }
     }
 
     enum Cancellation { NOT_RUNNING, REQUESTED, PROVIDER_STOP_FAILED }
@@ -33,6 +34,9 @@ final class LocalTurnSession {
                 @Override public void onText(String text) { receive(id, text); }
                 @Override public void onComplete() { finish(id, true); }
                 @Override public void onFailure() { finish(id, false); }
+                @Override public void onFailure(LocalTurnController.Failure reason) {
+                    finish(id, false, reason);
+                }
             });
         } catch (RuntimeException ignored) {
             if (finish(id, false)) stop(call);
@@ -70,10 +74,14 @@ final class LocalTurnSession {
         if (toStop != null) stop(toStop);
     }
 
-    private synchronized boolean finish(long id, boolean completed) {
+    private boolean finish(long id, boolean completed) {
+        return finish(id, completed, LocalTurnController.Failure.TRANSPORT);
+    }
+
+    private synchronized boolean finish(long id, boolean completed, LocalTurnController.Failure reason) {
         if (!isActive(id)) return false;
         if (completed) turns.complete(id);
-        else turns.fail(id);
+        else turns.fail(id, reason);
         active = null;
         return true;
     }
