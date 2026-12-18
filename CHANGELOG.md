@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.20. Last edited: 2026-12-18T11:23:42+00:00.
+Internal document revision: rev.21. Last edited: 2026-12-18T11:33:10+00:00.
 
 ## Unreleased
+- Add the native personal conversation library with explicit title creation, rename, read-only history and confirmed removal.
 - Add an owner-local personal conversation storage foundation with explicit completed-turn saves and revision-scoped history.
 - Support explicitly supplied bounded multi-turn context in local development sessions, without implicit history replay.
 - Add explicit bounded local chat sessions for different single-turn prompts, with generation budgets and admission expiry.

@@ -104,6 +104,9 @@ class MainActivity : ComponentActivity() {
     }
     private lateinit var store: WorkspaceStore
     private lateinit var personalStore: PersonalDraftStore
+    private lateinit var conversationStore: PersonalConversationStore
+    private var showConversations by mutableStateOf(false)
+    private var conversations by mutableStateOf(emptyList<PersonalConversationStore.Conversation>())
     private var showPersonal by mutableStateOf(false)
     private var personalDrafts by mutableStateOf(emptyList<PersonalDraftStore.Draft>())
     private var project by mutableStateOf<WorkspaceStore.Project?>(null)
@@ -119,9 +122,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = WorkspaceStore(this)
         personalStore = PersonalDraftStore(this)
+        conversationStore = PersonalConversationStore(this)
         safely {
             val id = savedInstanceState?.getLong("project", -1L) ?: -1L
             if (id >= 0) open(id)
+            else if (savedInstanceState?.getBoolean("conversationsPage") == true) openConversations()
             else if (savedInstanceState?.getBoolean("personalPage") == true) openPersonal()
             else home(savedInstanceState?.getBoolean("projectsPage") ?: false)
         }
@@ -131,9 +136,11 @@ class MainActivity : ComponentActivity() {
         outState.putLong("project", project?.id ?: -1L)
         outState.putBoolean("projectsPage", showProjects)
         outState.putBoolean("personalPage", showPersonal)
+        outState.putBoolean("conversationsPage", showConversations)
         super.onSaveInstanceState(outState)
     }
     override fun onDestroy() {
+        if (::conversationStore.isInitialized) conversationStore.close()
         if (::personalStore.isInitialized) personalStore.close()
         if (::store.isInitialized) store.close()
         super.onDestroy()
@@ -151,6 +158,8 @@ class MainActivity : ComponentActivity() {
         projects = loaded
         showPersonal = false
         personalDrafts = emptyList()
+        showConversations = false
+        conversations = emptyList()
         showProjects = projectList
         project = null
         drafts = emptyList()
@@ -163,6 +172,8 @@ class MainActivity : ComponentActivity() {
         personalDraft.clear()
         showPersonal = false
         personalDrafts = emptyList()
+        showConversations = false
+        conversations = emptyList()
         project = loaded
         drafts = saved
         settings = false
@@ -176,6 +187,21 @@ class MainActivity : ComponentActivity() {
         showProjects = false
         personalDrafts = loaded
         showPersonal = true
+        showConversations = false
+        conversations = emptyList()
+    }
+    private fun openConversations() {
+        val loaded = conversationStore.conversations()
+        projectDraft.enter(null)
+        personalDraft.clear()
+        project = null
+        drafts = emptyList()
+        settings = false
+        showProjects = false
+        showPersonal = false
+        personalDrafts = emptyList()
+        conversations = loaded
+        showConversations = true
     }
     private fun confirm(title: String, message: String, action: () -> Unit) {
         review = Review(title, message, action)
@@ -237,7 +263,8 @@ class MainActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp))
                     if (p == null) {
-                        if (showPersonal) PersonalScreen()
+                        if (showConversations) ConversationsScreen()
+                        else if (showPersonal) PersonalScreen()
                         else if (showProjects) HomeScreen() else LandingScreen()
                     }
                     else key(p.id, p.revision, settings) {
@@ -580,6 +607,10 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.testTag("open-personal-drafts")) {
                         Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal drafts · No project")
                     }
+                    TextButton(onClick = { leaveLanding { openConversations() } },
+                        modifier = Modifier.testTag("open-personal-conversations")) {
+                        Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal conversations")
+                    }
                     Text("Recent projects", style = MaterialTheme.typography.titleMedium)
                     if (projects.isEmpty()) {
                         Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -779,6 +810,99 @@ class MainActivity : ComponentActivity() {
                     }
                 }) { Text("Remove personal draft") }
                 HorizontalDivider()
+            }
+        }
+    }
+    @Composable private fun ConversationsScreen() {
+        var selected by remember { mutableStateOf<PersonalConversationStore.Conversation?>(null) }
+        var turns by remember { mutableStateOf(emptyList<PersonalConversationStore.Turn>()) }
+        var title by remember { mutableStateOf("") }
+        val focus = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        val target = selected
+        val dirty = title != (target?.title ?: "")
+        fun clearSelection() { selected = null; turns = emptyList(); title = "" }
+        fun open(item: PersonalConversationStore.Conversation) {
+            val current = conversationStore.read(item.id)
+            val loaded = conversationStore.turns(current.id, current.revision)
+            selected = current
+            turns = loaded
+            title = current.title
+        }
+        fun refresh() {
+            conversations = conversationStore.conversations()
+            clearSelection()
+        }
+        fun goBack() {
+            leave(dirty) {
+                if (target != null) clearSelection() else home(false)
+            }
+        }
+        BackHandler { goBack() }
+        LazyColumn(Modifier.fillMaxSize().testTag("personal-conversations"),
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+            item {
+                TextButton(onClick = { goBack() }) { Glyph("back"); Text(if (target == null) "Home" else "All conversations") }
+                Text(if (target == null) "Personal conversations" else target.title,
+                    style = MaterialTheme.typography.titleLarge)
+                Text("Local only · Synthetic data only", style = MaterialTheme.typography.bodySmall)
+                Text("AI replies are not connected. Saved history is read-only in this preview.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            item {
+                Field(if (target == null) "New conversation title" else "Conversation title", title, 128,
+                    modifier = Modifier.testTag("conversation-title")) { title = it }
+                Button(enabled = title.isNotBlank() && dirty, onClick = {
+                    focus.clearFocus(); keyboard?.hide()
+                    val value = title
+                    confirm(if (target == null) "Create local conversation?" else "Rename conversation?",
+                        "Only the title is saved locally. No AI request is sent.") {
+                        if (target == null) {
+                            val id = conversationStore.create(value)
+                            conversations = conversationStore.conversations()
+                            open(conversationStore.read(id))
+                        } else {
+                            conversationStore.rename(target.id, target.revision, value)
+                            conversations = conversationStore.conversations()
+                            open(conversationStore.read(target.id))
+                        }
+                    }
+                }, modifier = Modifier.fillMaxWidth().testTag("save-conversation-title")) {
+                    Text(if (target == null) "Create conversation" else "Rename conversation")
+                }
+                TextButton(onClick = { leave(dirty) { refresh() } }) { Text("Refresh saved conversations") }
+            }
+            if (target == null) {
+                if (conversations.isEmpty()) item { Text("No saved conversations.") }
+                items(conversations, key = { it.id }) { item ->
+                    OutlinedCard(onClick = { leave(dirty) { open(item) } }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(item.title, style = MaterialTheme.typography.titleMedium)
+                            Text("Open saved conversation", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            } else {
+                if (turns.isEmpty()) item { Text("No saved exchanges.") }
+                items(turns, key = { it.id }) { turn ->
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("You", style = MaterialTheme.typography.labelMedium)
+                        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                            Text(turn.prompt, modifier = Modifier.padding(12.dp))
+                        }
+                        Text("Assistant · Saved reply", style = MaterialTheme.typography.labelMedium)
+                        Text(turn.reply, style = MaterialTheme.typography.bodyMedium)
+                        HorizontalDivider()
+                    }
+                }
+                item {
+                    TextButton(onClick = {
+                        confirm("Remove conversation?", "This removes its local saved exchanges. It is not a secure erase guarantee.") {
+                            conversationStore.remove(target.id, target.revision)
+                            refresh()
+                        }
+                    }, modifier = Modifier.testTag("remove-conversation")) { Text("Remove conversation") }
+                }
             }
         }
     }
