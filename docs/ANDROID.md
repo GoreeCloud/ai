@@ -1,11 +1,11 @@
 # Native Android development preview
 
-Internal document revision: rev.2. Last edited: 2026-12-17.
+Internal document revision: rev.12. Last edited: 2026-12-18T06:50:21+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
-SDK Java implementation in `android/`, not an import of the retired client.
+Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.0-dev, min API 26, target/compile API 36.
+production package. Version 0.1.5-dev (code 6), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 
@@ -17,17 +17,13 @@ device transfer are excluded. Input and record counts are bounded. No
 Internet permission or provider routes, credentials, real AI replies, sync,
 MCP execution, account authentication or cloud fallback. Only synthetic test
 data until encryption, authentication and recovery are qualified. Glyphs are
-labels in this initial slice, not the desktop graphical catalog. Unsaved text
-can be lost on system activity recreation/back navigation. No migration of
+labels in this initial slice, not the desktop graphical catalog. Navigation and back actions confirm discard of unsaved edits; system activity recreation can still discard unsaved text. Only the selected project ID is restored, not unsaved private content. No migration of
 legacy state or production installation.
 
 ## Build and validation
 
-Use a reviewed JDK 21, Gradle 8.13, Android Gradle Plugin 8.13.2,
-SDK 36 and build tools 36.0.0. Native SDK widgets, no third-party runtime
-dependencies; JUnit 4.13.2 for host tests only. Build plugin dependency graph
-and SDK provenance/vulnerability qualification remain open for release.
-From the Android directory:
+Use JDK 21, Gradle 9.4.1, AGP 9.2.0, Kotlin Compose plugin 2.4.21, SDK 37.1, and the source-linked GC UI expressive adapter. Pin Compose 1.13.0, Material 3 1.5.0 and Activity Compose 1.13.0 following the existing GC UI interop fixture; JUnit 4.13.2 for host tests. AGP warns that SDK 37.1 is beyond its tested 37.0 range; do not suppress or treat that warning as release qualification. Dependency integrity, license notices and vulnerability review remain open.
+Before building, obtain a clean checkout of GoreeCloud/gc-ui at 2733f0eaa16f0c43b745a9042550d68c1ab07ef6 and set GC_UI_SOURCE to its absolute path. CI checks the revision and generated tokens. From the Android directory:
 
 ```sh
 gradle --offline --max-workers=2 --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
@@ -56,3 +52,74 @@ recognition at small sizes on API 26 and API 33+ devices before promotion.
 Rollback through a protected revert of the icon resource changes; no data
 migration is necessary. This is original vector source, not a licensed
 third-party asset or evidence of qualified GoreeCloud UI integration.
+
+## Compose migration
+
+The Compose activity replaces the previous SDK-widget UI while retaining the package, SQLite database name and schema, validation and icon resources. Project colors and appearances feed the shared expressive theme; wallpaper-derived colors remain off. The app reads the Android animator setting for reduced-motion selection at composition. Project and draft lists are lazy. Explicit draft saves, scoped deletion, stale-revision rejection and settings review remain. Rollback via protected source revert; do not downgrade a device or remove its data. Existing independently signed 0.1.1-dev installations require compatible signing/recovery qualification. No Android runtime, accessibility, full MIPS or release compliance is established by compilation alone.
+
+The Compose dependency graph adds the AndroidX package-local signature-only dynamic receiver guard. CI requires that exact declaration and request and rejects all platform permissions and any additional permission. No Internet permission is introduced.
+
+## Disposable runtime test gate
+
+The hosted Android job builds an instrumentation APK and creates an isolated API 36 emulator on a fresh GitHub-hosted runner. It rejects any pre-existing device or application installation. The synthetic test exercises actual SQLite project isolation, revision conflicts, scoped draft deletion, invalid inputs and persistence after closing/reopening. The runtime script verifies the installed APK digest, instrumentation success, force-stop/relaunch and both synthetic project labels through Android accessibility XML. The screenshot contains only synthetic data; it is not evidence of visual approval. Never run against a personal installation. No production data or new app permission is introduced. Local compilation is not a runtime pass.
+
+## Physical-device acceptance (not run in CI)
+
+Use a spare device dedicated to QA and synthetic data. Before installing,
+record the device model/API, APK SHA-256, source revision, package ID, version
+code, and signing-certificate SHA-256. A clean-install check requires the
+preview package to be absent. Stop if an existing install is newer,
+differently signed, or of unknown provenance. Do not uninstall, clear data,
+or downgrade to make a test pass.
+
+- **TalkBack and large text:** On the project list, create and open a test
+  project using TalkBack. Check that controls announce useful labels, focus
+  follows the visual order, and confirmation dialogs announce their purpose.
+  Cancel a pending action and check that focus returns to a usable control.
+  Repeat at the largest supported text size and verify controls remain
+  reachable without relying on color alone.
+- **Offline and project isolation:** In airplane mode, make two synthetic
+  projects with different appearances. In the first, use **Save draft
+  locally**; verify the draft is absent in the second. Cancel a pending
+  **Remove saved draft** action and verify it remains. Relaunch, confirm the
+  saved state persists, and verify **Project settings** still show separate
+  values. Unsaved text restoration is not part of this check.
+- **Compatible upgrade (separate run):** Begin with a verified build 2
+  installation that contains only synthetic projects and drafts. Verify the
+  build 3 package ID and signing certificate match build 2 and the version
+  code increases. Use the normal in-place update, then verify the projects,
+  drafts, and appearance settings are retained. If compatible artifacts are
+  unavailable or the platform rejects the update, report it as blocked;
+  do not bypass the installer or alter signing keys.
+
+Record each check as passed, failed, or not run, with its exact APK digest.
+The hosted emulator test does not establish physical accessibility,
+compatible upgrade behavior, or byte identity with a separately built APK.
+
+## Build 4 development preview (historical)
+
+The delivered founder-test artifact uses version code 4 and 0.1.3-dev. Do not overwrite the delivered build 3 or infer signer compatibility from version metadata. The unchanged-draft editor explicitly displays its clean state; the hosted test targets the save/update control itself through a stable Compose accessibility resource ID, checks disabled and enabled states, and verifies a disabled tap does not open confirmation. Failure captures are restricted to the disposable synthetic emulator. The build-4 source passed hosted verification and its separately signed local APK was delivered. Physical-device upgrade acceptance remains separate.
+
+## Hosted same-signer upgrade gate
+
+CI checks out exact previously delivered build-3 source 597a00721e866a5dd61aa8e15bddd7ffa99df5ce in a separate directory and builds it with the disposable runner's debug signer. A second isolated API 36 emulator starts only after the fresh-install gate. The package, version codes, all three signing certificate digests and installed APK hashes are checked. Instrumentation seeds two synthetic projects with distinct settings and drafts while build 3 is installed; the normal in-place build 4 update is followed by readback of all stored fields, IDs, revisions, cross-project denial and actual workspace launch. No clearing, downgrade or uninstall is permitted. This qualifies the tested source-pair and runner signing identity only, not the separately signed OpenCloud binaries, an actual phone or arbitrary historical builds. Do not publish another APK solely for test-infrastructure changes.
+
+## Build 5 conversation-oriented home
+
+The default landing presents a local draft composer, explicit project selection, offline preview status and navigation to the existing project workspace. New users create a project before saving. Drafts never send requests; changing a selected destination with text requires confirmation, and leaving unsaved text requires discard confirmation. The prior storage schema and package/signing contract remain unchanged. Hosted fresh-install tests navigate from Home to Projects and exercise local draft save; the upgrade test now pins delivered build-4 source 40e9f180c0799429e2d849e3c560152c14258e2e and verifies a normal upgrade to build 5. The prior build-3 to build-4 hosted pass is historical evidence, not a substitute for the new gate. Real inference, global conversations and MCP connections remain unimplemented.
+
+## Build 6 visual workspace correction
+
+Founder rejected build 5 visual quality. Build 6 changes hierarchy, compact header, bottom-aligned local composer when content fits; scrollable fallback for compact screens and IME, graphical project cards, original native vector glyphs, visual glyph/color selection, shared theme segments and persistent settings save action. No schema, package, permission or signing identity change. Offline-only remains explicit. Fresh hosted QA exercises selected icon/color persistence and captures synthetic screen evidence. Upgrade baseline is the delivered build-5 source. Passing CI is not visual acceptance: inspect actual screenshots and obtain founder acceptance before claiming UI quality.
+
+## Build 6 runtime corrections
+
+The hosted 320x640 screenshots and accessibility trees revealed a split icon label/checkable state and poor system bar contrast in a dark project. The composer was below the first viewport. The corrected implementation uses a single labeled, selectable radio node per appearance option, moves the composer before recent projects, removes the repeated decorative glyph, and synchronizes system bar appearance with the current project/system theme. The test requires the same accessible node to expose its label and selected state, and verifies the old selection clears. This is a source correction pending rendered verification. No data migration, new permission, package or version change.
+
+## Adaptive appearance review correction
+
+Both hosted runtime and 15-state review matrix passed on corrected source 9123b15/7752205. Actual renders still showed mid-word app title wrapping at 1.5x font, narrow glyph labels and poor light-mode navigation-button contrast. The adaptive correction stacks offline status below the brand at enlarged font sizes, uses two-column appearance grids above 1.2x font scale, gives settings title full remaining width via labeled icon navigation, and explicitly sets Android window-insets icon appearance. These changes require another actual render and runtime review. No new version or data change.
+
+## Independent personal drafts (development)
+
+Open Personal drafts · No project from Home. Explicitly save, edit, filter or remove bounded local text without choosing a project. This uses a separate app-private SQLite database, leaving the existing project database schema unchanged. Update/removal requires the reviewed revision; no automatic transfer or inference. Saved records survive reopen. Personal and project active editor text and selected edit identity are held in separate ViewModels across configuration changes, never in saved-state Bundles; process death still discards unsaved content. Explicitly leaving a workspace clears its editor after any required discard confirmation. Hosted rotation and persistence tests must qualify this source. Storage is plaintext and owner-local, not authenticated identity or secure erase. Older preview builds ignore the separate database; uninstalling can destroy both. Synthetic data only. Runtime, upgrade, accessibility and release qualification remain separate.

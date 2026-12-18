@@ -4,7 +4,19 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
-int main() {
+int main(int argc, char **argv) {
+    const bool stdin_prompt = argc == 2 && std::strcmp(argv[1], "--prompt-stdin") == 0;
+    if (argc != 1 && !stdin_prompt) return 12;
+    std::array<char,513> user{};
+    size_t user_size = 0;
+    if (stdin_prompt) {
+        user_size = std::fread(user.data(), 1, user.size(), stdin);
+        if (!user_size || user_size > 512 || std::ferror(stdin)) return 13;
+        for (size_t i = 0; i < user_size; ++i) {
+            unsigned char c = static_cast<unsigned char>(user[i]);
+            if ((c < 32 && c != '\n' && c != '\t') || c == 127) return 13;
+        }
+    }
     llama_backend_init();
     auto mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
@@ -15,7 +27,25 @@ int main() {
     if (!vocab) return 2;
     const char *prompt = "<|im_start|>user\nWhat is two plus two? Reply with only the digit.<|im_end|>\n<|im_start|>assistant\n";
     std::array<llama_token,128> input{};
-    int n = llama_tokenize(vocab,prompt,std::strlen(prompt),input.data(),input.size(),false,true);
+    int n = 0;
+    if (!stdin_prompt) {
+        n = llama_tokenize(vocab,prompt,std::strlen(prompt),input.data(),input.size(),false,true);
+    } else {
+        // Only our template markers are parsed as special tokens, not user text.
+        const char *prefix = "<|im_start|>user\n";
+        const char *suffix = "<|im_end|>\n<|im_start|>assistant\n";
+        auto append = [&](const char *text, size_t length, bool special) {
+            const int available = static_cast<int>(input.size()) - n;
+            if (available <= 0) return false;
+            const int count = llama_tokenize(vocab, text, length, input.data()+n, available, false, special);
+            if (count <= 0 || count > available) return false;
+            n += count;
+            return true;
+        };
+        if (!append(prefix,std::strlen(prefix),true) ||
+            !append(user.data(),user_size,false) ||
+            !append(suffix,std::strlen(suffix),true)) return 3;
+    }
     if (n<=0 || n>int(input.size())) return 3;
     auto cp = llama_context_default_params();
     cp.n_ctx=256; cp.n_batch=128; cp.n_ubatch=128;
@@ -39,7 +69,8 @@ int main() {
     if(!evaluate(input.data(),n,0)) return 6;
     int generated=0, bytes=0;
     bool eos=false;
-    for(int i=0;i<32;++i) {
+    const int limit = stdin_prompt ? 64 : 32;
+    for(int i=0;i<limit;++i) {
         llama_token id=llama_sampler_sample(sampler.get(),ctx.get(),-1);
         if(llama_vocab_is_eog(vocab,id)) { eos=true; break; }
         std::array<char,1024> piece{};
@@ -48,7 +79,7 @@ int main() {
         if(size>0 && std::fwrite(piece.data(),1,size,stdout)!=size) return 8;
         std::fflush(stdout);
         ++generated; bytes+=size;
-        if(i<31 && !evaluate(&id,1,n+i)) return 9;
+        if(i<limit-1 && !evaluate(&id,1,n+i)) return 9;
     }
     const double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
     if(generated<1 || bytes<1) return 10;

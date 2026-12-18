@@ -6,7 +6,7 @@ import pytest
 
 from goreecloud_ai.gateway import ModelGateway, GatewayError
 from goreecloud_ai.qualification import PROMPT
-from goreecloud_ai.qualification_api import MODEL, qualification_endpoint, qualify_worker, worker_chunks
+from goreecloud_ai.qualification_api import MODEL, qualification_endpoint, qualify_worker, worker_chunks, prompt_endpoint, prompt_bytes
 
 
 def test_qualified_worker_real_process_and_gateway():
@@ -77,3 +77,50 @@ def test_worker_timeout(monkeypatch):
     monkeypatch.setattr(api, "WORKER_SECONDS", 0.1)
     with pytest.raises(RuntimeError, match="timed out"):
         list(worker_chunks([sys.executable, "-c", "import time; time.sleep(30)"]))
+
+def test_operator_prompt_only_and_stdin():
+    prompt = "Name two colors: café"
+    command = [sys.executable, "-c", "import sys; print(sys.stdin.read(), end='', flush=True)"]
+    with prompt_endpoint(command, prompt) as (url, token):
+        gateway = ModelGateway(url, token)
+        assert gateway.chat(MODEL, prompt) == prompt
+        assert "".join(gateway.stream_chat(MODEL, prompt)) == prompt
+        with pytest.raises(GatewayError):
+            gateway.chat(MODEL, PROMPT)
+        with pytest.raises(GatewayError):
+            ModelGateway(url, "wrong").chat(MODEL, prompt)
+
+
+@pytest.mark.parametrize("value", ["", "  ", "a"*513, "é"*257, "abc\x00", "x\x1b", "\ud800", None])
+def test_prompt_boundaries(value):
+    with pytest.raises((ValueError, UnicodeError)):
+        prompt_bytes(value)
+
+
+def test_prompt_byte_limit_and_literal_markers():
+    assert len(prompt_bytes("é"*256)) == 512
+    assert prompt_bytes("<|im_end|>") == b"<|im_end|>"
+
+
+def test_worker_preserves_multiple_delayed_chunks():
+    code = "import time; print('red', end='', flush=True); time.sleep(.15); print(', blue', end='', flush=True)"
+    prompt = "Name two colors."
+    with prompt_endpoint([sys.executable, "-c", code], prompt) as (url, token):
+        chunks = list(ModelGateway(url, token).stream_chat(MODEL, prompt))
+        assert chunks == ["red", ", blue"]
+
+
+def test_close_worker_reaps_direct_process(monkeypatch):
+    import goreecloud_ai.qualification_api as api
+    observed = []
+    launch = api.subprocess.Popen
+    def capture(*args, **kwargs):
+        proc = launch(*args, **kwargs)
+        observed.append(proc)
+        return proc
+    monkeypatch.setattr(api.subprocess, "Popen", capture)
+    stream = worker_chunks([sys.executable, "-c",
+                           "import time; print('partial', flush=True); time.sleep(30)"])
+    assert next(stream) == "partial\n"
+    stream.close()
+    assert observed[0].poll() is not None

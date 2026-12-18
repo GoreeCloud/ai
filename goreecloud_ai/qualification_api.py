@@ -1,4 +1,4 @@
-"""Ephemeral, fixed-prompt qualification endpoint, not an application server."""
+"""Ephemeral, operator-selected single-prompt qualification, not an application server."""
 import codecs
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -15,18 +15,36 @@ from .qualification import PROMPT, probe
 
 MODEL = "qualification-qwen"
 MAX_BODY = 2048
+MAX_PROMPT = 512
 MAX_OUTPUT = 4096
 WORKER_SECONDS = 20
 
 
-def worker_chunks(command):
+def prompt_bytes(prompt):
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("A nonempty qualification prompt is required")
+    if any((ord(c) < 32 and c not in "\n\t") or ord(c) == 127 for c in prompt):
+        raise ValueError("Unsupported prompt control character")
+    data = prompt.encode("utf-8")
+    if len(data) > MAX_PROMPT:
+        raise ValueError("Qualification prompt exceeds byte limit")
+    return data
+
+
+def worker_chunks(command, *, prompt=None):
     """Read bounded, real UTF-8 output from an explicitly supplied operator process."""
+    data = None if prompt is None else prompt_bytes(prompt)
     deadline = time.monotonic() + WORKER_SECONDS
-    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
+                               stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, env={}, close_fds=True)
     decoder = codecs.getincrementaldecoder("utf-8")("strict")
     total = 0
     try:
+        if data is not None:
+            # At most 512 bytes, below the minimum Linux pipe capacity; close to signal EOF.
+            process.stdin.write(data)
+            process.stdin.close()
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
             while True:
@@ -51,12 +69,15 @@ def worker_chunks(command):
         if process.poll() is None:
             process.kill()
             process.wait()
+        if process.stdin is not None and not process.stdin.closed:
+            process.stdin.close()
         process.stdout.close()
 
 
 @contextmanager
-def qualification_endpoint(worker):
-    """Use only for explicit development tests; no persistent listener or history."""
+def qualification_endpoint(worker, *, prompt=PROMPT):
+    """One operator-selected prompt per temporary session; no arbitrary request input."""
+    prompt_bytes(prompt)
     token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
@@ -100,7 +121,7 @@ def qualification_endpoint(worker):
             if not isinstance(payload, dict) or type(payload.get("stream")) is not bool:
                 return self.reject(400)
             stream = payload["stream"]
-            if payload != {"model": MODEL, "messages": [{"role": "user", "content": PROMPT}],
+            if payload != {"model": MODEL, "messages": [{"role": "user", "content": prompt}],
                            "stream": stream}:
                 return self.reject(400)
 
@@ -169,3 +190,11 @@ def qualification_endpoint(worker):
 def qualify_worker(command):
     with qualification_endpoint(lambda: worker_chunks(command)) as (endpoint, token):
         return probe(ModelGateway(endpoint, token), MODEL)
+
+
+@contextmanager
+def prompt_endpoint(command, prompt):
+    """Bind an operator-selected prompt to an isolated worker's stdin, never argv."""
+    prompt_bytes(prompt)
+    with qualification_endpoint(lambda: worker_chunks(command, prompt=prompt), prompt=prompt) as session:
+        yield session

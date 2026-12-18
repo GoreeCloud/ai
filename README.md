@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.13. Last edited: 2026-12-18T07:21:25+00:00.
+Internal document revision: rev.14. Last edited: 2026-12-18T07:27:56+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -29,7 +29,7 @@ Original source: Apache-2.0. Vendored pgvector-python files: MIT, with original 
 
 Development only; not a qualified release or production service.
 
-The [ephemeral native inference qualification API](docs/LOCAL-QUALIFICATION-API.md) is a fixed-synthetic-prompt development test, not an installed or general-purpose inference server. It uses an independently staged, verified CPU worker and does not include model weights or deploy a listener.
+The [ephemeral native inference qualification API](docs/LOCAL-QUALIFICATION-API.md) is a bounded single-prompt development test (fixed synthetic default or explicit operator-selected prompt), not an installed or general-purpose inference server. It uses an independently staged, verified CPU worker and does not include model weights or deploy a listener.
 
 ### Local account contexts (development)
 
