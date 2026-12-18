@@ -12,6 +12,7 @@ public final class WorkspaceRuntimeTest {
         assertBoundGatewayTurn();
         assertCancelDuringGatewayRead();
         assertQualificationRequest();
+        assertExplicitQualificationHistory();
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertFalse("Requires a fresh disposable app installation",
                 context.getDatabasePath("workspace.db").exists());
@@ -224,6 +225,34 @@ public final class WorkspaceRuntimeTest {
         assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(0, token, "test"));
         assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(65_536, token, "test"));
         assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest.create(1, token + "\n", "test"));
+    }
+
+
+    private static void assertExplicitQualificationHistory() {
+        String token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        LocalTurnController turns = new LocalTurnController();
+        long id = turns.begin("fixture topic");
+        LocalTurnController.Snapshot unfinished = turns.snapshot();
+        assertTrue(turns.append(id, "blue"));
+        assertTrue(turns.complete(id));
+        LocalTurnController.Snapshot completed = turns.snapshot();
+        String noHistory = new String(LocalQualificationRequest.create(1, token, "follow-up").body(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(noHistory.contains("fixture topic"));
+        String withHistory = new String(LocalQualificationRequest.createWithSelectedHistory(
+                1, token, "follow-up", completed).body(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals("{\"model\":\"qualification-qwen\",\"messages\":[{\"role\":\"user\",\"content\":\"fixture topic\"},"
+                + "{\"role\":\"assistant\",\"content\":\"blue\"},{\"role\":\"user\",\"content\":\"follow-up\"}],"
+                + "\"stream\":true}", withHistory);
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest
+                .createWithSelectedHistory(1, token, "follow-up", unfinished));
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest
+                .createWithSelectedHistory(1, token, "follow-up", completed, completed, completed));
+        String boundary = new String(new char[256]).replace('\0', '\u00e9');
+        LocalTurnController.Snapshot large = new LocalTurnController.Snapshot(2,
+                LocalTurnController.Phase.COMPLETE, boundary, boundary, null);
+        assertThrows(IllegalArgumentException.class, () -> LocalQualificationRequest
+                .createWithSelectedHistory(1, token, "follow-up", large));
     }
 
 }

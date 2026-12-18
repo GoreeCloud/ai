@@ -5,7 +5,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 
-/** Request for the operator-started, single-prompt IPv4 loopback qualification gateway. */
+/** Request for the operator-started, IPv4 loopback qualification gateway. */
 final class LocalQualificationRequest {
     static final String CONTENT_TYPE = "application/json";
     private static final int MAX_PROMPT_BYTES = 512;
@@ -22,38 +22,64 @@ final class LocalQualificationRequest {
     }
 
     static LocalQualificationRequest create(int port, String token, String prompt) {
+        return createWithSelectedHistory(port, token, prompt);
+    }
+
+    /** Prior turns are supplied explicitly in display order; never reads conversation storage. */
+    static LocalQualificationRequest createWithSelectedHistory(int port, String token, String prompt,
+            LocalTurnController.Snapshot... selected) {
         if (port < 1 || port > 65_535) throw new IllegalArgumentException("Invalid loopback port");
         if (token == null || !token.matches("[A-Za-z0-9_-]{43}"))
             throw new IllegalArgumentException("Invalid qualification credential");
+        if (selected == null || selected.length > 2)
+            throw new IllegalArgumentException("Select at most two completed turns");
+        StringBuilder json = new StringBuilder("{\"model\":\"qualification-qwen\",\"messages\":[");
+        int contentBytes = 0;
+        for (LocalTurnController.Snapshot turn : selected.clone()) {
+            if (turn == null || turn.phase != LocalTurnController.Phase.COMPLETE || turn.failure != null)
+                throw new IllegalArgumentException("Only completed turns may be included");
+            contentBytes += appendMessage(json, "user", turn.prompt);
+            json.append(',');
+            contentBytes += appendMessage(json, "assistant", turn.reply);
+            json.append(',');
+        }
+        contentBytes += appendMessage(json, "user", prompt);
+        if (contentBytes > 1024) throw new IllegalArgumentException("Qualification context exceeds byte limit");
+        byte[] body = json.append("],\"stream\":true}").toString().getBytes(StandardCharsets.UTF_8);
+        if (body.length > MAX_BODY_BYTES) throw new IllegalArgumentException("Qualification request exceeds byte limit");
+        return new LocalQualificationRequest(port, token, body);
+    }
+
+    private static int appendMessage(StringBuilder json, String role, String prompt) {
         if (prompt == null || prompt.length() > MAX_PROMPT_BYTES)
             throw new IllegalArgumentException("Invalid qualification prompt");
         boolean nonblank = false;
-        StringBuilder quoted = new StringBuilder(prompt.length());
+        json.append("{\"role\":\"").append(role).append("\",\"content\":\"");
         for (int i = 0; i < prompt.length(); i++) {
             char c = prompt.charAt(i);
             if (!(Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\u0085')) nonblank = true;
             switch (c) {
-                case '\n': quoted.append("\\n"); break;
-                case '\t': quoted.append("\\t"); break;
-                case '"': quoted.append("\\\""); break;
-                case '\\': quoted.append("\\\\"); break;
+                case '\n': json.append("\\n"); break;
+                case '\t': json.append("\\t"); break;
+                case '"': json.append("\\\""); break;
+                case '\\': json.append("\\\\"); break;
                 default:
                     if (c < 32 || c == 127)
                         throw new IllegalArgumentException("Unsupported qualification prompt character");
-                    quoted.append(c);
+                    json.append(c);
             }
         }
         if (!nonblank) throw new IllegalArgumentException("A qualification prompt is required");
+        int bytes;
         try {
-            if (StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(prompt)).remaining() > MAX_PROMPT_BYTES)
-                throw new IllegalArgumentException("Qualification prompt exceeds byte limit");
+            bytes = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(prompt)).remaining();
         } catch (CharacterCodingException ignored) {
             throw new IllegalArgumentException("Invalid qualification prompt encoding");
         }
-        byte[] body = ("{\"model\":\"qualification-qwen\",\"messages\":[{\"role\":\"user\",\"content\":\""
-                + quoted + "\"}],\"stream\":true}").getBytes(StandardCharsets.UTF_8);
-        if (body.length > MAX_BODY_BYTES) throw new IllegalArgumentException("Qualification request exceeds byte limit");
-        return new LocalQualificationRequest(port, token, body);
+        if (bytes > MAX_PROMPT_BYTES)
+            throw new IllegalArgumentException("Qualification prompt exceeds byte limit");
+        json.append("\"}");
+        return bytes;
     }
 
     String authorization() { return authorization; }
