@@ -49,6 +49,17 @@ final class CompletedTurnSave {
         return pending;
     }
 
+    /** Read-only eligibility; does not prepare a review, read storage or write data. */
+    synchronized boolean canReview(long turnId) {
+        LocalTurnController.Snapshot current=session.snapshot();
+        return current.id==turnId && current.phase==LocalTurnController.Phase.COMPLETE
+                && current.id>lastAttempted;
+    }
+
+    synchronized Outcome outcomeOf(Review review) {
+        return review!=null && review.owner==this ? review.outcome : null;
+    }
+
     synchronized void cancel() { pending=null; }
 
     synchronized void cancel(Review review) {
