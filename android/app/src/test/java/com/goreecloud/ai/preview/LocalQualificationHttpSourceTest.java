@@ -20,6 +20,7 @@ public final class LocalQualificationHttpSourceTest {
 
     @Test public void readsOnlySuccessfulEventStream() throws Exception {
         probe(200, "text/event-stream", false);
+        probe(200, "text/event-stream", false, true);
         probe(200, "application/json", false);
         probe(401, "text/event-stream", false);
         probe(307, "text/event-stream", true);
@@ -42,6 +43,10 @@ public final class LocalQualificationHttpSourceTest {
     }
 
     private static void probe(int status, String type, boolean redirect) throws Exception {
+        probe(status, type, redirect, false);
+    }
+
+    private static void probe(int status, String type, boolean redirect, boolean selected) throws Exception {
         ExecutorService server = Executors.newSingleThreadExecutor();
         ExecutorService stop = Executors.newSingleThreadExecutor();
         String body = "data: [DONE]\n\n";
@@ -66,6 +71,8 @@ public final class LocalQualificationHttpSourceTest {
                     StringBuilder request = new StringBuilder();
                     for (int i = 0; i < length; i++) request.append((char) input.read());
                     assertTrue(request.toString().contains("\"content\":\"fixture\""));
+                    assertEquals(selected, request.toString().contains("\"content\":\"selected prior\""));
+                    assertEquals(selected, request.toString().contains("\"content\":\"selected reply\""));
                     String response = "HTTP/1.1 " + status + " Fixture\r\nContent-Type: " + type
                             + "\r\nContent-Length: " + body.length() + "\r\nConnection: close\r\n"
                             + (redirect ? "Location: http://127.0.0.1:" + listener.getLocalPort()
@@ -74,7 +81,18 @@ public final class LocalQualificationHttpSourceTest {
                 }
                 return null;
             });
-            LocalQualificationHttpSource source = new LocalQualificationHttpSource(listener.getLocalPort(), TOKEN, stop);
+            LocalQualificationHttpSource source;
+            if (selected) {
+                LocalTurnController prior = new LocalTurnController();
+                long id = prior.begin("selected prior");
+                prior.append(id, "selected reply");
+                prior.complete(id);
+                source = LocalQualificationHttpSource.prepared("fixture",
+                        LocalQualificationRequest.createWithSelectedHistory(
+                                listener.getLocalPort(), TOKEN, "fixture", prior.snapshot()), stop);
+            } else {
+                source = new LocalQualificationHttpSource(listener.getLocalPort(), TOKEN, stop);
+            }
             try (Reader result = source.open("fixture")) {
                 assertTrue(status == 200 && type.equals("text/event-stream"));
                 assertEquals(body, new BufferedReader(result).readLine() + "\n\n");

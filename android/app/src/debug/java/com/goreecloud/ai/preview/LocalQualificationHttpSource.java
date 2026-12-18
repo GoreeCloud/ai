@@ -12,26 +12,40 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 /** Debug-only source; not instantiated by the app. One explicit, operator-owned loopback session. */
 final class LocalQualificationHttpSource implements LocalGatewayTurnCall.StreamSource {
-    private final int port;
-    private final String token;
+    private final AtomicReference<Function<String, LocalQualificationRequest>> pending;
     // Must dispatch off the calling thread, independently of the stream reader.
     private final Executor stopWorker;
-    private final AtomicBoolean used = new AtomicBoolean();
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final AtomicReference<HttpURLConnection> active = new AtomicReference<>();
 
     LocalQualificationHttpSource(int port, String token, Executor stopWorker) {
-        this.port = port;
-        this.token = token;
+        this(prompt -> LocalQualificationRequest.create(port, token, prompt), stopWorker);
+    }
+
+    private LocalQualificationHttpSource(Function<String, LocalQualificationRequest> factory,
+            Executor stopWorker) {
+        pending = new AtomicReference<>(factory);
         this.stopWorker = Objects.requireNonNull(stopWorker);
     }
 
+    static LocalQualificationHttpSource prepared(String expectedPrompt,
+            LocalQualificationRequest request, Executor stopWorker) {
+        Objects.requireNonNull(expectedPrompt);
+        Objects.requireNonNull(request);
+        return new LocalQualificationHttpSource(prompt -> {
+            if (!expectedPrompt.equals(prompt)) throw new IllegalArgumentException("Prepared prompt does not match");
+            return request;
+        }, stopWorker);
+    }
+
     @Override public Reader open(String prompt) throws IOException {
-        if (!used.compareAndSet(false, true) || stopped.get()) throw new IOException("Session unavailable");
-        LocalQualificationRequest request = LocalQualificationRequest.create(port, token, prompt);
+        Function<String, LocalQualificationRequest> factory = pending.getAndSet(null);
+        if (factory == null || stopped.get()) throw new IOException("Session unavailable");
+        LocalQualificationRequest request = factory.apply(prompt);
         HttpURLConnection connection = (HttpURLConnection) request.endpoint.toURL().openConnection(Proxy.NO_PROXY);
         try {
             connection.setInstanceFollowRedirects(false);
@@ -80,6 +94,7 @@ final class LocalQualificationHttpSource implements LocalGatewayTurnCall.StreamS
 
     @Override public void requestStop() {
         if (stopped.compareAndSet(false, true)) {
+            pending.set(null);
             HttpURLConnection connection = active.get();
             if (connection != null) stopWorker.execute(() -> release(connection));
         }

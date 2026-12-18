@@ -45,6 +45,15 @@ public final class DebugQualificationTurnTest {
                 ignored -> fail("Read enqueued"), ignored -> fail("Stop enqueued")));
     }
 
+    @Test public void historySelectionRejectsAnIncompleteTurnBeforeEnqueue() {
+        String token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        LocalTurnController turns = new LocalTurnController();
+        turns.begin("unfinished");
+        assertThrows(IllegalArgumentException.class, () -> DebugQualificationTurn.beginWithSelectedHistory(
+                32123, token, "follow-up",
+                ignored -> fail("Read enqueued"), ignored -> fail("Stop enqueued"), turns.snapshot()));
+    }
+
     private static void assertEmpty(DebugQualificationTurn turn) {
         assertEquals("", turn.snapshot().prompt);
         assertEquals("", turn.snapshot().reply);

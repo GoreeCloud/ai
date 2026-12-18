@@ -10,10 +10,21 @@ final class DebugQualificationTurn implements AutoCloseable {
 
     static DebugQualificationTurn begin(int port, String credential, String prompt,
             Executor reader, Executor stopWorker) {
-        // Fail before enqueueing if the operator-supplied request is invalid.
-        LocalQualificationRequest.create(port, credential, prompt);
+        return beginPrepared(prompt, LocalQualificationRequest.create(port, credential, prompt), reader, stopWorker);
+    }
+
+    static DebugQualificationTurn beginWithSelectedHistory(int port, String credential, String prompt,
+            Executor reader, Executor stopWorker, LocalTurnController.Snapshot... selected) {
+        // Validate and copy the explicitly selected context before any network work can be queued.
+        LocalQualificationRequest request =
+                LocalQualificationRequest.createWithSelectedHistory(port, credential, prompt, selected);
+        return beginPrepared(prompt, request, reader, stopWorker);
+    }
+
+    private static DebugQualificationTurn beginPrepared(String prompt, LocalQualificationRequest request,
+            Executor reader, Executor stopWorker) {
         return new DebugQualificationTurn(prompt, new LocalGatewayTurnCall(reader,
-                new LocalQualificationHttpSource(port, credential, stopWorker)));
+                LocalQualificationHttpSource.prepared(prompt, request, stopWorker)));
     }
 
     DebugQualificationTurn(String prompt, LocalTurnSession.ProviderCall selected) {
