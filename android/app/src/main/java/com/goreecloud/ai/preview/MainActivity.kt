@@ -298,17 +298,27 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = closeDestinationPicker,
                                 modifier = Modifier.testTag("home-close-destination-picker")) { Text("Close project picker") }
-                            Field("Filter destination projects", destinationFilter, 128,
-                                modifier = Modifier.testTag("home-destination-filter")) { destinationFilter = it }
-                            if (destinationFilter.isNotEmpty()) {
-                                TextButton(onClick = {
-                                    destinationFilter = ""
-                                    focus.clearFocus()
-                                    keyboard?.hide()
-                                }, modifier = Modifier.testTag("home-clear-destination-filter")) {
-                                    Text("Clear destination filter")
-                                }
-                            }
+                            OutlinedTextField(
+                                value = destinationFilter,
+                                onValueChange = { if (it.length <= 128) destinationFilter = it },
+                                label = { Text("Filter destination projects") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("home-destination-filter"),
+                                trailingIcon = if (destinationFilter.isEmpty()) null else ({
+                                    IconButton(
+                                        onClick = {
+                                            destinationFilter = ""
+                                            focus.clearFocus()
+                                            keyboard?.hide()
+                                        },
+                                        modifier = Modifier.testTag("home-clear-destination-filter")
+                                            .semantics { contentDescription = "Clear destination filter" }
+                                    ) {
+                                        Text("×", style = MaterialTheme.typography.titleLarge,
+                                            modifier = Modifier.clearAndSetSemantics {})
+                                    }
+                                })
+                            )
                             val searchTerms = destinationFilter.split(' ', '\t', '\n', '\r').filter { it.isNotBlank() }
                             val matching = projects.filter { candidate ->
                                 searchTerms.all { term ->

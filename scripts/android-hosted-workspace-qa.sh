@@ -268,8 +268,10 @@ wait_node(lambda n:tagged(n,"home-destination-result-summary") and n.get("text")
           "unmatched destination summary",down)
 assert not any(n.get("resource-id","").split("/")[-1].startswith("home-destination-option-")
                for n in workspace_nodes()), "Unexpected selectable destination"
-tap(wait_node(lambda n:tagged(n,"home-clear-destination-filter"),
-              "clear unmatched destination filter",up))
+def clear_destination_action(n):
+    return (tagged(n,"home-clear-destination-filter") and n.get("clickable")=="true"
+            and n.get("content-desc")=="Clear destination filter")
+tap(wait_node(clear_destination_action, "labelled clear action in destination field",up))
 def destination(n, name):
     return (n.get("resource-id","").split("/")[-1].startswith("home-destination-option-") and
             n.get("clickable")=="true" and
@@ -282,7 +284,7 @@ tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="
 call("shell","input","text","aLpHa%szZ")
 wait_node(lambda n:n.get("text")=="No matching destination projects.",
           "every search term must match the project name",down)
-tap(wait_node(lambda n:tagged(n,"home-clear-destination-filter"),"clear multiword miss",up))
+tap(wait_node(clear_destination_action,"clear multiword miss",up))
 tap(wait_node(lambda n:tagged(n,"home-destination-filter") and n.get("class")=="android.widget.EditText",
               "refocus destination filter",up))
 call("shell","input","text","DeScRiPtIoN%s%saLpHa%sQa")
