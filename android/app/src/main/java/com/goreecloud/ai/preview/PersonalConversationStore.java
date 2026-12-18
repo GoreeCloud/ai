@@ -179,6 +179,18 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
      * No unsaved text in the journal, no replay API, no automatic cleanup of unknown attempts.
      */
     SavedReceipt appendRecoverable(long id,long revision,String prompt,String reply) {
+        return appendRecoverable(id,revision,prompt,reply,null);
+    }
+
+    enum SaveBoundary { JOURNAL_COMMITTED, TURN_WRITTEN, TURN_COMMITTED }
+
+    /** Disposable instrumentation only. Reports boundaries, not receipt or message data. */
+    interface SaveBoundaryObserver {
+        void reached(SaveBoundary boundary, SQLiteDatabase writer);
+    }
+
+    SavedReceipt appendRecoverable(long id,long revision,String prompt,String reply,
+            SaveBoundaryObserver observer) {
         String p=WorkspaceRules.text(prompt,MAX_PROMPT_BYTES,true);
         String r=WorkspaceRules.text(reply,MAX_REPLY_BYTES,true);
         String[] args=scope(id,revision);
@@ -197,7 +209,8 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
         // If interrupted between transactions, metadata remains and outcome stays unknown.
         // Revision CAS still applies to the actual write. Do not retry.
-        return appendCompletedWithReceipt(id,revision,p,r,receipt);
+        if(observer!=null) observer.reached(SaveBoundary.JOURNAL_COMMITTED,db);
+        return append(id,revision,p,r,receipt,observer);
     }
 
     /** Scoped read-only metadata lookup; no prompt, reply, or global enumeration. */
@@ -244,10 +257,16 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
     }
 
     private SavedReceipt append(long id,long revision,String prompt,String reply,String receipt) {
+        return append(id,revision,prompt,reply,receipt,null);
+    }
+
+    private SavedReceipt append(long id,long revision,String prompt,String reply,String receipt,
+            SaveBoundaryObserver observer) {
         String p=WorkspaceRules.text(prompt,MAX_PROMPT_BYTES,true);
         String r=WorkspaceRules.text(reply,MAX_REPLY_BYTES,true);
         String[] args=scope(id,revision);
         SQLiteDatabase db=getWritableDatabase();
+        final SavedReceipt result;
         db.beginTransaction();
         try {
             bump(db,id,revision,new ContentValues());
@@ -260,9 +279,12 @@ final class PersonalConversationStore extends SQLiteOpenHelper {
                 evidence.put("receipt",receipt); evidence.put("turn_id",turnId); evidence.put("saved_revision",revision+1);
                 db.insertOrThrow("save_receipts",null,evidence);
             }
+            if(observer!=null) observer.reached(SaveBoundary.TURN_WRITTEN,db);
             db.setTransactionSuccessful();
-            return new SavedReceipt(turnId,revision+1);
+            result=new SavedReceipt(turnId,revision+1);
         } finally { db.endTransaction(); }
+        if(observer!=null) observer.reached(SaveBoundary.TURN_COMMITTED,db);
+        return result;
     }
 
     void rename(long id,long revision,String name) {

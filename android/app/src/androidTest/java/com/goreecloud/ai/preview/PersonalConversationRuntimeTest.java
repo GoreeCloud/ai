@@ -126,7 +126,26 @@ public final class PersonalConversationRuntimeTest {
             assertEquals("Receipt reply",store.turns(c,2).get(0).reply);
             assertThrows(IllegalArgumentException.class,()->store.appendRecoverable(c,1,"Stale","Rejected"));
             assertTrue(store.recoveryAttempts(c).isEmpty());
-            PersonalConversationStore.SavedReceipt committed=store.appendRecoverable(c,2,"Recovered prompt","Recovered reply");
+            java.util.List<PersonalConversationStore.SaveBoundary> boundaries=new java.util.ArrayList<>();
+            PersonalConversationStore.SavedReceipt committed=store.appendRecoverable(c,2,
+                    "Recovered prompt","Recovered reply",(boundary,writer) -> {
+                        boundaries.add(boundary);
+                        assertEquals(boundary==PersonalConversationStore.SaveBoundary.TURN_WRITTEN,
+                                writer.inTransaction());
+                        if(boundary==PersonalConversationStore.SaveBoundary.TURN_WRITTEN) {
+                            String journal=android.database.DatabaseUtils.stringForQuery(writer,
+                                    "PRAGMA journal_mode",null);
+                            long synchronous=android.database.DatabaseUtils.longForQuery(writer,
+                                    "PRAGMA synchronous",null);
+                            assertNotNull(journal);
+                            assertTrue(synchronous>=0 && synchronous<=3);
+                            System.out.println("Recovery SQLite: API="+android.os.Build.VERSION.SDK_INT+
+                                    ", schema="+writer.getVersion()+", journal="+journal+", sync="+synchronous);
+                        }
+                    });
+            assertEquals(java.util.Arrays.asList(PersonalConversationStore.SaveBoundary.JOURNAL_COMMITTED,
+                    PersonalConversationStore.SaveBoundary.TURN_WRITTEN,
+                    PersonalConversationStore.SaveBoundary.TURN_COMMITTED),boundaries);
             try(PersonalConversationStore reopened=new PersonalConversationStore(context)) {
                 PersonalConversationStore.RecoveryAttempt attempt=reopened.recoveryAttempts(c).get(0);
                 assertEquals(1,reopened.recoveryAttempts(c).size());
