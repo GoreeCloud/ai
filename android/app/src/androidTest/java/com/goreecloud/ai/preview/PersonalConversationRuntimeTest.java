@@ -15,7 +15,19 @@ public final class PersonalConversationRuntimeTest {
             a=store.create("Synthetic A"); b=store.create("Synthetic B");
             assertEquals(0,store.turns(a,0).size());
             store.appendCompleted(a,0,"First A","Reply A");
-            store.appendCompleted(b,0,"First B","Reply B");
+            LocalTurnSession session=new LocalTurnSession();
+            session.start("First B",new LocalTurnSession.ProviderCall() {
+                @Override public void start(String prompt,LocalTurnSession.Listener listener) {
+                    listener.onText("Reply B"); listener.onComplete();
+                }
+                @Override public void requestStop() {}
+            });
+            CompletedTurnSave gate=new CompletedTurnSave(session,store::appendCompleted);
+            CompletedTurnSave.Review review=gate.prepare(b,0);
+            assertEquals(0,store.turns(b,0).size());
+            gate.confirm(review);
+            assertThrows(IllegalStateException.class,()->gate.confirm(review));
+            assertEquals(1,store.turns(b,1).size());
             assertThrows(IllegalArgumentException.class,()->store.appendCompleted(a,0,"Stale","Rejected"));
             assertThrows(IllegalArgumentException.class,()->store.turns(a,0));
             assertThrows(IllegalArgumentException.class,()->store.appendCompleted(a,1," ","Rejected"));

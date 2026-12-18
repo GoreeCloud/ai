@@ -1,8 +1,10 @@
 # Changelog
 
-Internal document revision: rev.21. Last edited: 2026-12-18T11:33:10+00:00.
+Internal document revision: rev.23. Last edited: 2026-12-18T11:49:13+00:00.
 
 ## Unreleased
+- Add a reusable native completed-response save review dialog and a test-APK-only UI fixture.
+- Add explicit completed-turn save review gate and one-attempt protection for the native personal conversation store.
 - Add the native personal conversation library with explicit title creation, rename, read-only history and confirmed removal.
 - Add an owner-local personal conversation storage foundation with explicit completed-turn saves and revision-scoped history.
 - Support explicitly supplied bounded multi-turn context in local development sessions, without implicit history replay.
