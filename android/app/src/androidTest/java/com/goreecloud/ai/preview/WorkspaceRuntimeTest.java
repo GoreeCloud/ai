@@ -8,6 +8,7 @@ import static org.junit.Assert.*;
 /** Real SQLite fixture. Never run against an existing workspace database. */
 public final class WorkspaceRuntimeTest {
     @Test public void freshWorkspacePersistsAndRejectsCrossProjectChanges() {
+        assertLocalGatewayFrames();
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertFalse("Requires a fresh disposable app installation",
                 context.getDatabasePath("workspace.db").exists());
@@ -78,5 +79,41 @@ public final class WorkspaceRuntimeTest {
             assertTrue(reopened.drafts().isEmpty());
             assertEquals("Synthetic Beta draft", projects.drafts(beta).get(0).text);
         }
+    }
+
+    private static void assertLocalGatewayFrames() {
+        String chunk = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n";
+        String stop = "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+        String done = "data: [DONE]\n\n";
+        StringBuilder text = new StringBuilder();
+        assertEquals(LocalGatewayReply.Result.COMPLETE, LocalGatewayReply.read(
+                new java.io.StringReader(chunk + stop + done), () -> false, delta -> {
+                    text.append(delta);
+                    return true;
+                }));
+        assertEquals("hello", text.toString());
+        assertEquals(LocalGatewayReply.Result.INCOMPLETE, LocalGatewayReply.read(
+                new java.io.StringReader(chunk + done), () -> false, delta -> true));
+        assertEquals(LocalGatewayReply.Result.INCOMPLETE, LocalGatewayReply.read(
+                new java.io.StringReader(chunk + stop), () -> false, delta -> true));
+        assertEquals(LocalGatewayReply.Result.INVALID_REPLY, LocalGatewayReply.read(
+                new java.io.StringReader(stop + chunk + done), () -> false, delta -> {
+                    fail("No text may follow stop");
+                    return true;
+                }));
+        for (String malformed : new String[]{
+                chunk.replace("\"index\":0", "\"index\":0,\"index\":0"),
+                chunk.replace("\"index\":0", "\"index\":\"0\""),
+                chunk.replace("\"content\":\"hello\"", "\"content\":null"),
+                chunk.replace("\"finish_reason\":null", "\"finish_reason\":\"length\""),
+                chunk.replace("\"hello\"", "\"hello\",\"content\":\"duplicate\"")}) {
+            assertEquals(LocalGatewayReply.Result.INVALID_REPLY, LocalGatewayReply.read(
+                    new java.io.StringReader(malformed + stop + done), () -> false, delta -> {
+                        fail("Malformed frames must not emit text");
+                        return true;
+                    }));
+        }
+        assertEquals(LocalGatewayReply.Result.STOPPED, LocalGatewayReply.read(
+                new java.io.StringReader(chunk + stop + done), () -> false, delta -> false));
     }
 }
