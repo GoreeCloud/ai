@@ -189,3 +189,132 @@ def test_cancelled_stream_never_completes_and_new_session_recovers():
             gateway.chat(MODEL, PROMPT)
     report = qualify_worker([sys.executable, "-c", "print('4',end='',flush=True)"])
     assert report["status"] == "pass"
+
+
+def test_local_chat_session_distinct_requests_and_budget():
+    from goreecloud_ai.qualification_api import local_chat_session
+    cmd = [sys.executable, "-c", "import sys; print(sys.stdin.read(),end='',flush=True)"]
+    with local_chat_session(cmd, request_limit=2, admission_seconds=60) as (url, token):
+        gateway = ModelGateway(url, token)
+        with pytest.raises(GatewayError, match="401"):
+            ModelGateway(url, "wrong").chat(MODEL, "no")
+        with pytest.raises(GatewayError, match="400"):
+            gateway.chat("wrong", "no")
+        with pytest.raises(GatewayError, match="400"):
+            gateway.chat_with_history(MODEL, "no", [("previous", "reply")])
+        assert gateway.chat(MODEL, "first") == "first"
+        assert "".join(gateway.stream_chat(MODEL, "second café")) == "second café"
+        with pytest.raises(GatewayError, match="429"):
+            gateway.chat(MODEL, "third")
+
+
+def test_local_chat_session_failed_generation_consumes_budget():
+    from goreecloud_ai.qualification_api import local_chat_session
+    cmd = [sys.executable, "-c", "raise SystemExit(2)"]
+    with local_chat_session(cmd, request_limit=1, admission_seconds=60) as (url, token):
+        gateway = ModelGateway(url, token)
+        with pytest.raises(GatewayError, match="502"):
+            gateway.chat(MODEL, "first")
+        with pytest.raises(GatewayError, match="429"):
+            gateway.chat(MODEL, "second")
+
+
+def test_local_chat_session_expiry(monkeypatch):
+    from goreecloud_ai import qualification_api as api
+    clock = [100.]
+    monkeypatch.setattr(api.time, "monotonic", lambda: clock[0])
+    def forbidden(*args, **kwargs):
+        pytest.fail("Expired session launched a worker")
+    monkeypatch.setattr(api.subprocess, "Popen", forbidden)
+    with api.local_chat_session(["unused"], request_limit=2, admission_seconds=1) as (url, token):
+        clock[0] = 101.
+        with pytest.raises(GatewayError, match="410"):
+            ModelGateway(url, token).chat(MODEL, "late")
+
+
+@pytest.mark.parametrize("limit,seconds", [(0,60),(33,60),(True,60),(1,0),(1,301),(1,True)])
+def test_local_chat_session_requires_explicit_valid_limits(limit, seconds):
+    from goreecloud_ai.qualification_api import local_chat_session
+    with pytest.raises(ValueError):
+        with local_chat_session(["unused"], request_limit=limit, admission_seconds=seconds):
+            pytest.fail("Invalid session started")
+
+
+def test_local_chat_session_rejects_duplicate_keys_without_spending_budget():
+    from goreecloud_ai.qualification_api import local_chat_session
+    cmd = [sys.executable, "-c", "print('ok',end='',flush=True)"]
+    with local_chat_session(cmd, request_limit=1, admission_seconds=60) as (url, token):
+        port = int(url.rsplit(":", 1)[1])
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            body = json.dumps({"model":MODEL,"messages":[{"role":"user","content":"ok"}],"stream":False})
+            body = body[:-1] + ',"stream":false}'
+            conn.request("POST", "/v1/chat/completions", body=body,
+                         headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+            assert conn.getresponse().status == 400
+        finally:
+            conn.close()
+        assert ModelGateway(url, token).chat(MODEL, "ok") == "ok"
+
+
+def test_local_chat_session_cancel_is_sticky_and_close_revokes():
+    import threading
+    from goreecloud_ai.qualification_api import local_chat_session
+    event = threading.Event()
+    with local_chat_session([sys.executable,"-c","print('ok',end='',flush=True)"],
+                            request_limit=2, admission_seconds=60,
+                            cancel_event=event) as (url, token):
+        assert ModelGateway(url,token).chat(MODEL,"ok") == "ok"
+        event.set()
+        with pytest.raises(GatewayError, match="409"):
+            ModelGateway(url,token).chat(MODEL,"blocked")
+    assert event.is_set()
+    with pytest.raises(GatewayError):
+        ModelGateway(url,token).chat(MODEL,"closed")
+
+
+def test_history_frame_exact_utf8_and_roles():
+    from goreecloud_ai.qualification_api import history_frame
+    messages = [{"role":"user","content":"café"},{"role":"assistant","content":"ok"},
+                {"role":"user","content":"again"}]
+    assert history_frame(messages) == b"\x03\x00\x05caf\xc3\xa9\x00\x02ok\x00\x05again"
+
+
+@pytest.mark.parametrize("messages", [
+    [], [{"role":"system","content":"x"}], [{"role":"assistant","content":"x"}],
+    [{"role":"user","content":"x"},{"role":"assistant","content":"y"}],
+    [{"role":"user","content":"x","extra":True}],
+    [{"role":"user","content":"x"*512},{"role":"assistant","content":"y"*512},
+     {"role":"user","content":"z"}],
+    [{"role":"user","content":"x\x00"}],
+    [{"role":"user" if i%2==0 else "assistant","content":"x"} for i in range(7)],
+])
+def test_history_frame_rejects_invalid_context(messages):
+    from goreecloud_ai.qualification_api import history_frame
+    with pytest.raises(ValueError):
+        history_frame(messages)
+
+
+def test_explicit_history_session_has_no_implicit_replay():
+    from goreecloud_ai.qualification_api import local_chat_session, history_frame
+    cmd=[sys.executable,"-c","import sys; print(sys.stdin.buffer.read().hex(),end='',flush=True)"]
+    with local_chat_session(cmd,request_limit=3,admission_seconds=60,allow_history=True) as (url,token):
+        client=ModelGateway(url,token)
+        turns=[("My code is amber.","Acknowledged.")]
+        expected=[{"role":"user","content":turns[0][0]},
+                  {"role":"assistant","content":turns[0][1]},
+                  {"role":"user","content":"What code?"}]
+        assert client.chat_with_history(MODEL,"What code?",turns)==history_frame(expected).hex()
+        assert "".join(client.stream_chat(MODEL,"New conversation"))==history_frame(
+            [{"role":"user","content":"New conversation"}]).hex()
+        assert "".join(client.stream_chat_with_history(MODEL,"What code?",turns))==history_frame(expected).hex()
+
+
+def test_history_rejected_without_budget_consumption():
+    from goreecloud_ai.qualification_api import local_chat_session
+    cmd=[sys.executable,"-c","print('ok',end='',flush=True)"]
+    with local_chat_session(cmd,request_limit=1,admission_seconds=60,allow_history=True) as (url,token):
+        client=ModelGateway(url,token)
+        with pytest.raises(GatewayError,match="400"):
+            client.chat_with_history(MODEL,"x",[("x"*512,"y"*512)])
+        assert client.chat(MODEL,"valid")=="ok"

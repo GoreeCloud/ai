@@ -4,9 +4,13 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <vector>
 int main(int argc, char **argv) {
     const bool stdin_prompt = argc == 2 && std::strcmp(argv[1], "--prompt-stdin") == 0;
-    if (argc != 1 && !stdin_prompt) return 12;
+    const bool stdin_history = argc == 2 && std::strcmp(argv[1], "--history-stdin") == 0;
+    if (argc != 1 && !stdin_prompt && !stdin_history) return 12;
+    std::vector<std::string> history;
     std::array<char,513> user{};
     size_t user_size = 0;
     if (stdin_prompt) {
@@ -16,6 +20,26 @@ int main(int argc, char **argv) {
             unsigned char c = static_cast<unsigned char>(user[i]);
             if ((c < 32 && c != '\n' && c != '\t') || c == 127) return 13;
         }
+    }
+    if (stdin_history) {
+        std::array<unsigned char,2049> frame{};
+        size_t size = std::fread(frame.data(), 1, frame.size(), stdin);
+        if (size < 4 || size > 2048 || std::ferror(stdin)) return 13;
+        const unsigned count = frame[0];
+        if (count != 1 && count != 3 && count != 5) return 13;
+        size_t pos = 1, total = 0;
+        for (unsigned i=0; i<count; ++i) {
+            if (size-pos < 2) return 13;
+            size_t len = size_t(frame[pos])*256 + frame[pos+1]; pos += 2;
+            if (!len || len>512 || len>size-pos || total+len>1024) return 13;
+            for (size_t j=0; j<len; ++j) {
+                unsigned char c=frame[pos+j];
+                if ((c<32 && c!='\n' && c!='\t') || c==127) return 13;
+            }
+            history.emplace_back(reinterpret_cast<const char*>(frame.data()+pos),len);
+            pos += len; total += len;
+        }
+        if (pos!=size) return 13;
     }
     llama_backend_init();
     auto mp = llama_model_default_params();
@@ -28,7 +52,7 @@ int main(int argc, char **argv) {
     const char *prompt = "<|im_start|>user\nWhat is two plus two? Reply with only the digit.<|im_end|>\n<|im_start|>assistant\n";
     std::array<llama_token,128> input{};
     int n = 0;
-    if (!stdin_prompt) {
+    if (!stdin_prompt && !stdin_history) {
         n = llama_tokenize(vocab,prompt,std::strlen(prompt),input.data(),input.size(),false,true);
     } else {
         // Only our template markers are parsed as special tokens, not user text.
@@ -42,9 +66,21 @@ int main(int argc, char **argv) {
             n += count;
             return true;
         };
-        if (!append(prefix,std::strlen(prefix),true) ||
-            !append(user.data(),user_size,false) ||
-            !append(suffix,std::strlen(suffix),true)) return 3;
+        if (stdin_prompt) {
+            if (!append(prefix,std::strlen(prefix),true) ||
+                !append(user.data(),user_size,false) ||
+                !append(suffix,std::strlen(suffix),true)) return 3;
+        } else {
+            const char *assistant = "<|im_start|>assistant\n";
+            const char *end = "<|im_end|>\n";
+            for (size_t i=0; i<history.size(); ++i) {
+                const char *role = i%2 ? assistant : prefix;
+                if (!append(role,std::strlen(role),true) ||
+                    !append(history[i].data(),history[i].size(),false) ||
+                    !append(end,std::strlen(end),true)) return 3;
+            }
+            if (!append(assistant,std::strlen(assistant),true)) return 3;
+        }
     }
     if (n<=0 || n>int(input.size())) return 3;
     auto cp = llama_context_default_params();
@@ -69,7 +105,7 @@ int main(int argc, char **argv) {
     if(!evaluate(input.data(),n,0)) return 6;
     int generated=0, bytes=0;
     bool eos=false;
-    const int limit = stdin_prompt ? 64 : 32;
+    const int limit = (stdin_prompt || stdin_history) ? 64 : 32;
     for(int i=0;i<limit;++i) {
         llama_token id=llama_sampler_sample(sampler.get(),ctx.get(),-1);
         if(llama_vocab_is_eog(vocab,id)) { eos=true; break; }
