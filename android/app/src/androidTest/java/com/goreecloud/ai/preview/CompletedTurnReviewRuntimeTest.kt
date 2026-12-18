@@ -3,7 +3,10 @@ package com.goreecloud.ai.preview
 import android.content.Intent
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.runtime.SideEffect
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,16 +46,33 @@ class CompletedTurnReviewRuntimeTest {
         val result = mutableStateOf("Not saved")
         val activity = inst.startActivitySync(Intent(inst.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val mounted = CountDownLatch(1)
+        val targetPackage = inst.targetContext.packageName
         fun node(label: String): AccessibilityNodeInfo {
             val until = SystemClock.uptimeMillis() + 12000
+            var foreground = "none"
+            var visible = 0
             while (SystemClock.uptimeMillis() < until) {
                 val root = inst.uiAutomation.rootInActiveWindow
-                val found = root?.findAccessibilityNodeInfosByText(label)
-                    ?.firstOrNull { it.text?.toString() == label }
-                if (found != null) return found
+                foreground = root?.packageName?.toString() ?: "none"
+                if (root != null && foreground == targetPackage) {
+                    val queue = ArrayDeque<AccessibilityNodeInfo>()
+                    queue.addLast(root)
+                    var remaining = 256
+                    visible = 0
+                    while (queue.isNotEmpty() && remaining-- > 0) {
+                        val current = queue.removeFirst()
+                        if (current.packageName?.toString() == targetPackage && current.isVisibleToUser) {
+                            visible++
+                            if (current.text?.toString() == label) return current
+                        }
+                        for (i in 0 until current.childCount) current.getChild(i)?.let(queue::addLast)
+                    }
+                    check(queue.isEmpty()) { "Synthetic review accessibility traversal exceeded bound" }
+                }
                 SystemClock.sleep(100)
             }
-            throw AssertionError("Missing test label: $label")
+            throw AssertionError("Missing synthetic test label: $label (foreground: $foreground; visible nodes: $visible)")
         }
         fun click(label: String) {
             var item: AccessibilityNodeInfo? = node(label)
@@ -62,8 +82,10 @@ class CompletedTurnReviewRuntimeTest {
         }
         try {
             inst.runOnMainSync {
-                activity.setContent {
+                activity.setContentView(ComposeView(activity).apply {
+                    setContent {
                     MaterialTheme {
+                        SideEffect { mounted.countDown() }
                         Column {
                             val review = shown.value
                             if (review == null) {
@@ -86,8 +108,10 @@ class CompletedTurnReviewRuntimeTest {
                             }
                         }
                     }
-                }
+                    }
+                })
             }
+            assertTrue("Review composition never mounted", mounted.await(12, TimeUnit.SECONDS))
             click("Review synthetic exchange")
             node("Synthetic destination")
             node("Synthetic review prompt")
