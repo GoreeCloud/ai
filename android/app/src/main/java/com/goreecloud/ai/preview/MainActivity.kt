@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -59,6 +61,16 @@ import kotlinx.coroutines.launch
 
 /** Offline preview: no implicit context, network access or synthetic replies. */
 class MainActivity : ComponentActivity() {
+    // Keep editor contents in RAM across configuration changes, never in a Bundle or database.
+    class LandingDraftMemory : ViewModel() {
+        val prompt = mutableStateOf("")
+        val selectedId = mutableStateOf<Long?>(null)
+        fun clear() {
+            prompt.value = ""
+            selectedId.value = null
+        }
+    }
+    private val landingDraft by lazy { ViewModelProvider(this)[LandingDraftMemory::class.java] }
     private lateinit var store: WorkspaceStore
     private var project by mutableStateOf<WorkspaceStore.Project?>(null)
     private var projects by mutableStateOf(emptyList<WorkspaceStore.Project>())
@@ -235,8 +247,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable private fun LandingScreen() {
-        var prompt by remember { mutableStateOf("") }
-        var selectedId by remember { mutableStateOf<Long?>(null) }
+        var prompt by landingDraft.prompt
+        var selectedId by landingDraft.selectedId
         var expanded by remember { mutableStateOf(false) }
         var destinationFilter by remember { mutableStateOf("") }
         var creatingDestinationProject by remember { mutableStateOf(false) }
@@ -254,8 +266,14 @@ class MainActivity : ComponentActivity() {
             focus.clearFocus()
             keyboard?.hide()
         }
+        val leaveLanding: (() -> Unit) -> Unit = { next ->
+            leave(dirty) {
+                landingDraft.clear()
+                next()
+            }
+        }
         BackHandler(enabled = expanded || dirty) {
-            if (expanded) closeDestinationPicker() else leave(true) { finish() }
+            if (expanded) closeDestinationPicker() else leaveLanding { finish() }
         }
         val beginDestinationCreation: () -> Unit = {
             focus.clearFocus()
@@ -300,7 +318,7 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("Home", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { leave(dirty) { home(true) } },
+                    TextButton(onClick = { leaveLanding { home(true) } },
                         modifier = Modifier.testTag("open-projects")) { Glyph("folder"); Spacer(Modifier.width(6.dp)); Text("Projects") }
                 }
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -485,7 +503,7 @@ class MainActivity : ComponentActivity() {
                                     val target = chosen ?: return@safely
                                     val value = WorkspaceRules.text(prompt, 32768, true)
                                     confirm("Save local draft?", "This draft stays in " + target.name + ". No request is sent.") {
-                                        store.saveDraft(target.id, value); prompt = ""; open(target.id)
+                                        store.saveDraft(target.id, value); landingDraft.clear(); open(target.id)
                                     }
                                 }
                             }, modifier = Modifier.fillMaxWidth().testTag("home-save-draft")) {
@@ -503,10 +521,10 @@ class MainActivity : ComponentActivity() {
                     Text("Recent projects", style = MaterialTheme.typography.titleMedium)
                     if (projects.isEmpty()) {
                         Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { leave(dirty) { home(true) } }) { Glyph("plus"); Text("Create your first project") }
+                        TextButton(onClick = { leaveLanding { home(true) } }) { Glyph("plus"); Text("Create your first project") }
                     } else {
-                        projects.take(3).forEach { item -> ProjectTile(item) { leave(dirty) { open(item.id) } } }
-                        if (projects.size > 3) TextButton(onClick = { leave(dirty) { home(true) } }) { Text("Browse projects (" + projects.size + ")") }
+                        projects.take(3).forEach { item -> ProjectTile(item) { leaveLanding { open(item.id) } } }
+                        if (projects.size > 3) TextButton(onClick = { leaveLanding { home(true) } }) { Text("Browse projects (" + projects.size + ")") }
                     }
                 }
             }

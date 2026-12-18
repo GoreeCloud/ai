@@ -495,6 +495,30 @@ wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Second loca
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
           "new destination still requires an explicit save",down)
 print("PASS: create or cancel a new destination without losing the current draft")
+
+# This device check follows the exact disposable-AVD admission above.
+def wait_rotation(*allowed):
+    for _ in range(8):
+        try:
+            call("shell","uiautomator","dump",remote)
+            if ET.fromstring(call("exec-out","cat",remote)).get("rotation") in allowed:
+                return
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise SystemExit("Disposable emulator did not reach expected rotation")
+try:
+    call("shell","wm","user-rotation","lock","1")
+    wait_rotation("1","3")
+finally:
+    call("shell","wm","user-rotation","lock","0")
+wait_rotation("0")
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Second local draft",
+          "unsaved Home draft survives rotation in memory",up)
+wait_node(lambda n:n.get("text")=="Project: QA Second","explicit destination survives rotation",down)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
+          "rotation did not save or clear the draft",down)
+print("PASS: Home draft and destination remain available across Android rotation")
 PY_UI
 "$adb" -s "$serial" exec-out screencap -p > "$out/new-destination-workspace.png"
 printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"
