@@ -10,7 +10,7 @@ import java.util.function.BooleanSupplier;
 
 /** Strict decoder for the GoreeCloud development gateway's single-choice SSE response. */
 final class LocalGatewayReply {
-    enum Result { COMPLETE, INVALID_REPLY, INCOMPLETE, LIMIT, STOPPED, READ_FAILED }
+    enum Result { COMPLETE, INVALID_REPLY, INCOMPLETE, LIMIT, STOPPED, TIMED_OUT, READ_FAILED }
 
     private LocalGatewayReply() {}
 
@@ -38,6 +38,7 @@ final class LocalGatewayReply {
             case COMPLETE: return sawStop[0] ? Result.COMPLETE : Result.INCOMPLETE;
             case LIMIT: return Result.LIMIT;
             case STOPPED: return Result.STOPPED;
+            case TIMED_OUT: return Result.TIMED_OUT;
             case READ_FAILED: return Result.READ_FAILED;
             default: return Result.INCOMPLETE;
         }
@@ -70,6 +71,7 @@ final class LocalGatewayReply {
                         if (reader.hasNext()) {
                             require("content".equals(reader.nextName()) && reader.peek() == JsonToken.STRING);
                             content = reader.nextString();
+                            require(isWellFormedText(content));
                             require(!reader.hasNext());
                         }
                         reader.endObject();
@@ -96,6 +98,19 @@ final class LocalGatewayReply {
             require(reader.peek() == JsonToken.END_DOCUMENT);
             return content;
         }
+    }
+
+    // Android's JSON decoder can return a lone escaped surrogate as a Java char.
+    static boolean isWellFormedText(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                if (++i == value.length() || !Character.isLowSurrogate(value.charAt(i))) return false;
+            } else if (Character.isLowSurrogate(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void require(boolean expected) throws IOException {

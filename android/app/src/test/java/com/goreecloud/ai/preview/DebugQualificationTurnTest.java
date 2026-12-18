@@ -45,6 +45,31 @@ public final class DebugQualificationTurnTest {
                 ignored -> fail("Read enqueued"), ignored -> fail("Stop enqueued")));
     }
 
+    @Test public void preparedCallOnlyQueuesOnExplicitStartAndCanCancelBeforeOpen() {
+        String token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        java.util.ArrayDeque<Runnable> queued = new java.util.ArrayDeque<>();
+        LocalTurnSession session = new LocalTurnSession();
+        LocalTurnSession.ProviderCall call = DebugQualificationTurn.prepareCall(
+                32123, token, "Synthetic question", queued::addLast,
+                ignored -> fail("No active connection to stop"));
+        assertTrue(queued.isEmpty());
+        long id = session.start("Synthetic question", call);
+        assertEquals(1, queued.size());
+        assertEquals(LocalTurnSession.Cancellation.REQUESTED, session.cancel(id));
+        queued.removeFirst().run();
+        assertEquals(LocalTurnController.Phase.CANCELLED, session.snapshot().phase);
+        assertEquals("", session.snapshot().reply);
+    }
+
+    @Test public void historySelectionRejectsAnIncompleteTurnBeforeEnqueue() {
+        String token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        LocalTurnController turns = new LocalTurnController();
+        turns.begin("unfinished");
+        assertThrows(IllegalArgumentException.class, () -> DebugQualificationTurn.beginWithSelectedHistory(
+                32123, token, "follow-up",
+                ignored -> fail("Read enqueued"), ignored -> fail("Stop enqueued"), turns.snapshot()));
+    }
+
     private static void assertEmpty(DebugQualificationTurn turn) {
         assertEquals("", turn.snapshot().prompt);
         assertEquals("", turn.snapshot().reply);
