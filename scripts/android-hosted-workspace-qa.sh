@@ -447,11 +447,18 @@ def open_first_project():
     tap(wait_node(lambda n:tagged(n,"home-draft-project"),"draft destination with no projects",down))
     return wait_node(lambda n:tagged(n,"home-first-project-name") and n.get("class")=="android.widget.EditText",
                      "inline project creation")
-open_first_project()
+tap(open_first_project())
+call("shell","input","text","Discarded%sproject%sname")
+wait_node(lambda n:tagged(n,"home-first-project-name") and n.get("text")=="Discarded project name",
+          "pending name remains in the dialog")
 tap(wait_node(lambda n:n.get("text")=="Cancel","cancel first project creation"))
 wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="First local draft",
           "cancel keeps the unsaved first draft",up)
-tap(open_first_project())
+empty_name=open_first_project()
+assert empty_name.get("text","") in {"","Project name"}, "Cancelled project name leaked into the next attempt"
+wait_node(lambda n:tagged(n,"home-create-first-project") and n.get("enabled")=="false",
+          "blank project name cannot be submitted")
+tap(empty_name)
 call("shell","input","text","QA%sFirst")
 tap(wait_node(lambda n:tagged(n,"home-create-first-project") and n.get("enabled")=="true",
               "create first destination"))

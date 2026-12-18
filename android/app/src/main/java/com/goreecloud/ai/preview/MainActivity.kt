@@ -260,6 +260,7 @@ class MainActivity : ComponentActivity() {
         if (creatingFirstProject) {
             val dismissCreation = { creatingFirstProject = false; firstProjectName = "" }
             AlertDialog(
+                modifier = Modifier.semantics { testTagsAsResourceId = true },
                 onDismissRequest = dismissCreation,
                 title = { Text("Create a local project") },
                 text = {
