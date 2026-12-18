@@ -239,8 +239,8 @@ class MainActivity : ComponentActivity() {
         var selectedId by remember { mutableStateOf<Long?>(null) }
         var expanded by remember { mutableStateOf(false) }
         var destinationFilter by remember { mutableStateOf("") }
-        var creatingFirstProject by remember { mutableStateOf(false) }
-        var firstProjectName by remember { mutableStateOf("") }
+        var creatingDestinationProject by remember { mutableStateOf(false) }
+        var destinationProjectName by remember { mutableStateOf("") }
         val destinationPageSize = 8
         var destinationLimit by remember { mutableIntStateOf(destinationPageSize) }
         val chosen = projects.firstOrNull { it.id == selectedId }
@@ -257,29 +257,35 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = expanded || dirty) {
             if (expanded) closeDestinationPicker() else leave(true) { finish() }
         }
-        if (creatingFirstProject) {
-            val dismissCreation = { creatingFirstProject = false; firstProjectName = "" }
+        val beginDestinationCreation: () -> Unit = {
+            focus.clearFocus()
+            keyboard?.hide()
+            creatingDestinationProject = true
+        }
+        if (creatingDestinationProject) {
+            val dismissCreation = { creatingDestinationProject = false; destinationProjectName = "" }
             AlertDialog(
                 modifier = Modifier.semantics { testTagsAsResourceId = true },
                 onDismissRequest = dismissCreation,
                 title = { Text("Create a local project") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Your draft will stay in the editor until you save it.")
-                        Field("Project name", firstProjectName, 128,
-                            modifier = Modifier.testTag("home-first-project-name")) { firstProjectName = it }
+                        Text("The new project will be selected. Your draft stays in the editor until you save it.")
+                        Field("Project name", destinationProjectName, 128,
+                            modifier = Modifier.testTag("home-new-destination-name")) { destinationProjectName = it }
                     }
                 },
                 dismissButton = { TextButton(onClick = dismissCreation) { Text("Cancel") } },
                 confirmButton = {
-                    TextButton(enabled = firstProjectName.isNotBlank(), onClick = {
+                    TextButton(enabled = destinationProjectName.isNotBlank(), onClick = {
                         safely {
-                            val id = store.create(firstProjectName)
+                            val id = store.create(destinationProjectName)
                             projects = store.projects()
                             selectedId = id
                             dismissCreation()
+                            closeDestinationPicker()
                         }
-                    }, modifier = Modifier.testTag("home-create-first-project")) { Text("Create project") }
+                    }, modifier = Modifier.testTag("home-create-destination-confirm")) { Text("Create project") }
                 }
             )
         }
@@ -317,11 +323,8 @@ class MainActivity : ComponentActivity() {
                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                             OutlinedButton(onClick = {
-                                if (projects.isEmpty()) {
-                                    focus.clearFocus()
-                                    keyboard?.hide()
-                                    creatingFirstProject = true
-                                } else {
+                                if (projects.isEmpty()) beginDestinationCreation()
+                                else {
                                     focus.clearFocus()
                                     keyboard?.hide()
                                     destinationFilter = ""
@@ -445,6 +448,12 @@ class MainActivity : ComponentActivity() {
                                     destinationLimit += nextCount
                                 }, modifier = Modifier.testTag("home-show-more-destinations")) {
                                     Text(if (nextCount == 1) "Show 1 more project" else "Show $nextCount more projects")
+                                }
+                            }
+                            if (projects.size < WorkspaceRules.MAX_PROJECTS) {
+                                TextButton(onClick = beginDestinationCreation,
+                                    modifier = Modifier.testTag("home-create-destination-from-picker")) {
+                                    Text("Create a new project")
                                 }
                             }
                         }

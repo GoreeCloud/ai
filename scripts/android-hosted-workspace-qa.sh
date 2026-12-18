@@ -445,22 +445,22 @@ tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="androi
 call("shell","input","text","First%slocal%sdraft")
 def open_first_project():
     tap(wait_node(lambda n:tagged(n,"home-draft-project"),"draft destination with no projects",down))
-    return wait_node(lambda n:tagged(n,"home-first-project-name") and n.get("class")=="android.widget.EditText",
+    return wait_node(lambda n:tagged(n,"home-new-destination-name") and n.get("class")=="android.widget.EditText",
                      "inline project creation")
 tap(open_first_project())
 call("shell","input","text","Discarded%sproject%sname")
-wait_node(lambda n:tagged(n,"home-first-project-name") and n.get("text")=="Discarded project name",
+wait_node(lambda n:tagged(n,"home-new-destination-name") and n.get("text")=="Discarded project name",
           "pending name remains in the dialog")
 tap(wait_node(lambda n:n.get("text")=="Cancel","cancel first project creation"))
 wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="First local draft",
           "cancel keeps the unsaved first draft",up)
 empty_name=open_first_project()
 assert empty_name.get("text","") in {"","Project name"}, "Cancelled project name leaked into the next attempt"
-wait_node(lambda n:tagged(n,"home-create-first-project") and n.get("enabled")=="false",
+wait_node(lambda n:tagged(n,"home-create-destination-confirm") and n.get("enabled")=="false",
           "blank project name cannot be submitted")
 tap(empty_name)
 call("shell","input","text","QA%sFirst")
-tap(wait_node(lambda n:tagged(n,"home-create-first-project") and n.get("enabled")=="true",
+tap(wait_node(lambda n:tagged(n,"home-create-destination-confirm") and n.get("enabled")=="true",
               "create first destination"))
 wait_node(lambda n:n.get("text")=="Project: QA First","new project is selected on Home",down)
 wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="First local draft",
@@ -471,6 +471,30 @@ tap(wait_node(lambda n:n.get("text")=="Confirm","confirm first local save"))
 wait_node(lambda n:n.get("text")=="First local draft" and n.get("class")!="android.widget.EditText",
           "first draft saved into the newly created project",down)
 print("PASS: inline first-project creation preserves the composer until explicit save")
+Path(os.environ["QA_OUT"],"first-project-workspace.png").write_bytes(call("exec-out","screencap","-p"))
+tap(wait_node(lambda n:n.get("text")=="All projects","leave first saved project",up))
+tap(wait_node(lambda n:n.get("text")=="Home","return to Home for another local draft",up))
+tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
+              "new local draft editor",down))
+call("shell","input","text","Second%slocal%sdraft")
+tap(wait_node(lambda n:tagged(n,"home-draft-project"),"open picker with an existing destination",down))
+def open_new_destination():
+    tap(wait_node(lambda n:tagged(n,"home-create-destination-from-picker"),"create from existing picker",down))
+    return wait_node(lambda n:tagged(n,"home-new-destination-name") and n.get("class")=="android.widget.EditText",
+                     "new destination name from picker")
+open_new_destination()
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel new destination"))
+wait_node(lambda n:destination(n,"QA First"),"cancel returns to the same existing project picker",down)
+tap(open_new_destination())
+call("shell","input","text","QA%sSecond")
+tap(wait_node(lambda n:tagged(n,"home-create-destination-confirm") and n.get("enabled")=="true",
+              "create another destination"))
+wait_node(lambda n:n.get("text")=="Project: QA Second","second project selected on Home",down)
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Second local draft",
+          "draft survives creation of a second project",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="true",
+          "new destination still requires an explicit save",down)
+print("PASS: create or cancel a new destination without losing the current draft")
 PY_UI
-"$adb" -s "$serial" exec-out screencap -p > "$out/first-project-workspace.png"
+"$adb" -s "$serial" exec-out screencap -p > "$out/new-destination-workspace.png"
 printf '%s\n' "$expected" > "$out/installed-apk-sha256.txt"
