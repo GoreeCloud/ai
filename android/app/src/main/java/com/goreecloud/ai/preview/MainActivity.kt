@@ -102,6 +102,30 @@ class MainActivity : ComponentActivity() {
     private val projectDraft by lazy {
         ViewModelProvider(this, viewModelFactory { initializer { ProjectDraftMemory() } })[ProjectDraftMemory::class.java]
     }
+    /** This draft survives configuration changes only; no title goes in saved instance state. */
+    private class ConversationTitleMemory : ViewModel() {
+        val text = mutableStateOf("")
+        private var id = -1L
+        private var revision = -1L
+
+        fun bind(target: PersonalConversationStore.Conversation?) {
+            val nextId = target?.id ?: -1L
+            val nextRevision = target?.revision ?: -1L
+            if (id == nextId && revision == nextRevision) return
+            id = nextId
+            revision = nextRevision
+            text.value = target?.title ?: ""
+        }
+
+        fun clear() {
+            id = -1L
+            revision = -1L
+            text.value = ""
+        }
+    }
+    private val conversationTitle by lazy {
+        ViewModelProvider(this, viewModelFactory { initializer { ConversationTitleMemory() } })[ConversationTitleMemory::class.java]
+    }
     private lateinit var store: WorkspaceStore
     private lateinit var personalStore: PersonalDraftStore
     private lateinit var conversationStore: PersonalConversationStore
@@ -130,7 +154,7 @@ class MainActivity : ComponentActivity() {
             val restoredConversationId = savedInstanceState?.getLong("selectedConversation", -1L) ?: -1L
             if (id >= 0) open(id)
             else if (savedInstanceState?.getBoolean("conversationsPage") == true)
-                openConversations(restoredConversationId)
+                openConversations(restoredConversationId, restoreDraft = true)
             else if (savedInstanceState?.getBoolean("personalPage") == true) openPersonal()
             else home(savedInstanceState?.getBoolean("projectsPage") ?: false)
         }
@@ -198,17 +222,19 @@ class MainActivity : ComponentActivity() {
         conversations = emptyList()
         clearConversationSelection()
     }
-    private fun clearConversationSelection() {
+    private fun clearConversationSelection(preserveTitleDraft: Boolean = false) {
         conversationSelection = null
         conversationHistory = emptyList()
+        if (!preserveTitleDraft) conversationTitle.clear()
     }
     private fun openConversationDetail(id: Long) {
         val item = conversationStore.read(id)
         val history = conversationStore.turns(item.id, item.revision)
         conversationSelection = item
         conversationHistory = history
+        conversationTitle.bind(item)
     }
-    private fun openConversations(restoreId: Long = -1L) {
+    private fun openConversations(restoreId: Long = -1L, restoreDraft: Boolean = false) {
         val loaded = conversationStore.conversations()
         projectDraft.enter(null)
         personalDraft.clear()
@@ -219,10 +245,11 @@ class MainActivity : ComponentActivity() {
         showPersonal = false
         personalDrafts = emptyList()
         conversations = loaded
-        clearConversationSelection()
+        clearConversationSelection(preserveTitleDraft = restoreDraft)
         showConversations = true
-        // Restore only the selected ID; reload saved content, never a stale UI copy.
+        // Reload saved content; retain a volatile draft only for the same ID and revision.
         if (loaded.any { it.id == restoreId }) openConversationDetail(restoreId)
+        else conversationTitle.bind(null)
     }
     private fun confirm(title: String, message: String, action: () -> Unit) {
         review = Review(title, message, action)
@@ -837,7 +864,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun ConversationsScreen() {
         val target = conversationSelection
         val turns = conversationHistory
-        var title by remember(target?.id, target?.revision) { mutableStateOf(target?.title ?: "") }
+        var title by conversationTitle.text
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         val dirty = title != (target?.title ?: "")
