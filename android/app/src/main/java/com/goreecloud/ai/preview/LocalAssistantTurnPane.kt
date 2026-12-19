@@ -76,6 +76,7 @@ private fun BoundAssistantTurnPane(
     var prompt by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
+    var stopRequestFailed by remember { mutableStateOf(false) }
 
     DisposableEffect(session) {
         onDispose {
@@ -115,7 +116,8 @@ private fun BoundAssistantTurnPane(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 OutlinedButton(onClick = {
-                    session.cancel(shown.id)
+                    stopRequestFailed =
+                        session.cancel(shown.id) == LocalTurnSession.Cancellation.PROVIDER_STOP_FAILED
                     shown = session.snapshot()
                 }) { Text("Stop reply") }
             } else {
@@ -125,6 +127,7 @@ private fun BoundAssistantTurnPane(
                         gate?.cancel()
                         saveStatus = null
                         couldNotStart = false
+                        stopRequestFailed = false
                         try {
                             val submitted = prompt
                             session.start(submitted, selectCall(submitted))
@@ -143,7 +146,9 @@ private fun BoundAssistantTurnPane(
         val status = if (couldNotStart) "Couldn’t start the local assistant." else when (shown.phase) {
             LocalTurnController.Phase.RUNNING -> "Generating a reply…"
             LocalTurnController.Phase.COMPLETE -> "Reply complete"
-            LocalTurnController.Phase.CANCELLED -> "Reply stopped. Any text below is incomplete."
+            LocalTurnController.Phase.CANCELLED -> if (stopRequestFailed)
+                "Reply updates stopped, but the local model may still be running. This reply is incomplete."
+            else "Reply updates stopped. Any text below is incomplete."
             LocalTurnController.Phase.FAILED -> localTurnFailureText(shown.failure)
             else -> null
         }

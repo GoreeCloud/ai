@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
@@ -25,6 +26,7 @@ class LocalAssistantTurnRuntimeTest {
         val scopeKey = mutableStateOf<Any>(Any())
         val compositionReady = CountDownLatch(1)
         val stops = AtomicInteger()
+        val failStop = AtomicBoolean(false)
         val activity = inst.startActivitySync(Intent(inst.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
 
@@ -91,6 +93,7 @@ class LocalAssistantTurnRuntimeTest {
 
                                     override fun requestStop() {
                                         stops.incrementAndGet()
+                                        if (failStop.get()) error("Synthetic provider stop failed")
                                     }
                                 }
                             }
@@ -116,12 +119,12 @@ class LocalAssistantTurnRuntimeTest {
             callback.onText("Synthetic partial reply")
             assertTrue(text("Synthetic partial reply").isVisibleToUser)
             click("Stop reply")
-            text("Reply stopped. Any text below is incomplete.")
+            text("Reply updates stopped. Any text below is incomplete.")
             callback.onText("Synthetic late reply")
             callback.onComplete()
             inst.waitForIdleSync()
             assertTrue(text("Synthetic partial reply").isVisibleToUser)
-            assertNotNull(text("Reply stopped. Any text below is incomplete."))
+            assertNotNull(text("Reply updates stopped. Any text below is incomplete."))
             assertEquals(1, stops.get())
             assertEquals(1, starts.get())
             click("Use last prompt as draft")
@@ -185,6 +188,31 @@ class LocalAssistantTurnRuntimeTest {
             assertFalse(visibleOwnNodes(root).any { it.text?.toString() == "Stale reply from previous scope" })
             assertEquals(3, starts.get())
             assertEquals(2, stops.get())
+
+            failStop.set(true)
+            val failurePrompt = awaitNode("prompt for stop failure", ::editablePrompt)
+            assertTrue(failurePrompt.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit))
+            awaitNode("draft for stop failure") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Synthetic prompt" }
+            }
+            click("Send to local assistant")
+            text("Generating a reply…")
+            val failing = requireNotNull(listener.get())
+            failing.onText("Partial reply when stop fails")
+            text("Partial reply when stop fails")
+            click("Stop reply")
+            text("Reply updates stopped, but the local model may still be running. This reply is incomplete.")
+            failing.onText("Late reply after failed stop")
+            failing.onComplete()
+            inst.waitForIdleSync()
+            assertTrue(text("Partial reply when stop fails").isVisibleToUser)
+            val afterFailure = requireNotNull(inst.uiAutomation.rootInActiveWindow)
+            assertFalse(visibleOwnNodes(afterFailure).any {
+                it.text?.toString()?.contains("Late reply after failed stop") == true ||
+                    it.text?.toString() == "Review save to selected conversation"
+            })
+            assertEquals(4, starts.get())
+            assertEquals(3, stops.get())
         } finally {
             inst.runOnMainSync { activity.finish() }
         }
