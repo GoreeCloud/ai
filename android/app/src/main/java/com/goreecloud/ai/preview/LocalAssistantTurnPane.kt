@@ -51,13 +51,19 @@ internal fun LocalAssistantTurnPane(
     }
 }
 
+internal class QualificationHistoryBinding(
+    val rejection: (String, LocalTurnController.Snapshot) -> String?,
+    val call: (String, LocalTurnController.Snapshot) -> LocalTurnSession.ProviderCall
+)
+
 /** Only an isolated development caller opts into the gateway's narrower prompt policy. */
 @Composable
 internal fun LocalAssistantQualificationPane(
     promptIssue: (String) -> String?,
+    historyBinding: QualificationHistoryBinding?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
-    BoundAssistantTurnPane(null, promptIssue, selectCall, qualification = true)
+    BoundAssistantTurnPane(null, promptIssue, selectCall, qualification = true, historyBinding = historyBinding)
 }
 
 @Composable
@@ -65,7 +71,8 @@ private fun BoundAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     promptIssue: ((String) -> String?)?,
     selectCall: (String) -> LocalTurnSession.ProviderCall,
-    qualification: Boolean = false
+    qualification: Boolean = false,
+    historyBinding: QualificationHistoryBinding? = null
 ) {
     val session = remember { LocalTurnSession() }
     val gate = remember(session, saveBinding) { saveBinding?.let { CompletedTurnSave(session, it.append) } }
@@ -76,6 +83,7 @@ private fun BoundAssistantTurnPane(
     var prompt by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
+    var selectedPreviousId by remember { mutableStateOf<Long?>(null) }
 
     DisposableEffect(session) {
         onDispose {
@@ -92,7 +100,10 @@ private fun BoundAssistantTurnPane(
     }
 
     val running = shown.phase == LocalTurnController.Phase.RUNNING
-    val draftIssue = if (prompt.isEmpty()) null else promptIssue?.invoke(prompt)
+    val previous = shown.takeIf { historyBinding != null && it.phase == LocalTurnController.Phase.COMPLETE }
+    val selectedPrevious = previous?.takeIf { it.id == selectedPreviousId }
+    val draftIssue = if (prompt.isEmpty()) null else
+        promptIssue?.invoke(prompt) ?: selectedPrevious?.let { historyBinding?.rejection?.invoke(prompt, it) }
     Column(
         Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }
             .verticalScroll(rememberScrollState()).padding(16.dp),
@@ -132,17 +143,41 @@ private fun BoundAssistantTurnPane(
                         couldNotStart = false
                         try {
                             val submitted = prompt
-                            session.start(submitted, selectCall(submitted))
-                            prompt = ""
+                            val selection = selectedPreviousId
+                            val current = session.snapshot()
+                            if (selection == null || (historyBinding != null &&
+                                    current.id == selection && current.phase == LocalTurnController.Phase.COMPLETE &&
+                                    historyBinding.rejection(submitted, current) == null)
+                            ) {
+                                val call = if (selection == null) selectCall(submitted)
+                                    else requireNotNull(historyBinding).call(submitted, current)
+                                session.start(submitted, call)
+                                selectedPreviousId = null
+                                prompt = ""
+                            }
                             shown = session.snapshot()
                         } catch (_: RuntimeException) {
                             session.clear()
+                            selectedPreviousId = null
                             shown = session.snapshot()
                             couldNotStart = true
                         }
                     }
                 }) { Text("Send to local assistant") }
             }
+        }
+
+        if (previous != null && !readingDestination && saveReview == null) {
+            FilterChip(
+                selected = selectedPrevious != null,
+                onClick = {
+                    val current = session.snapshot()
+                    if (current.id == previous.id && current.phase == LocalTurnController.Phase.COMPLETE) {
+                        selectedPreviousId = if (selectedPreviousId == current.id) null else current.id
+                    }
+                },
+                label = { Text("Include previous exchange") }
+            )
         }
 
         val status = if (couldNotStart) "Couldn’t start the local assistant." else when (shown.phase) {

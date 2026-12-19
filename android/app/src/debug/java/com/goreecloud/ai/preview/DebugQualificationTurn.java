@@ -19,6 +19,12 @@ final class DebugQualificationTurn implements AutoCloseable {
         return makeCall(prompt, LocalQualificationRequest.create(port, credential, prompt), reader, stopWorker);
     }
 
+    static LocalTurnSession.ProviderCall prepareCallWithPrevious(int port, String credential, String prompt,
+            Executor reader, Executor stopWorker, LocalTurnController.Snapshot previous) {
+        return makeCall(prompt, LocalQualificationRequest.createWithSelectedHistory(port, credential, prompt, previous),
+                reader, stopWorker);
+    }
+
     static DebugQualificationTurn beginWithSelectedHistory(int port, String credential, String prompt,
             Executor reader, Executor stopWorker, LocalTurnController.Snapshot... selected) {
         // Validate and copy the explicitly selected context before any network work can be queued.

@@ -23,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONObject;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -30,6 +31,7 @@ import static org.junit.Assert.*;
 public final class LocalQualificationRuntimeTest {
     private static final String TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     private static final String PROMPT = "Disposable fixture prompt";
+    private static final String FOLLOWUP = "Disposable follow-up prompt";
     private static final String SSE =
             "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Fixture \"},\"finish_reason\":null}]}\n\n"
             + "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"reply\"},\"finish_reason\":null}]}\n\n"
@@ -72,7 +74,7 @@ public final class LocalQualificationRuntimeTest {
             var activity = (LocalQualificationActivity) inst.startActivitySync(launch);
             try {
                 awaitNode("unbound qualifier", node -> hasText(node, "Local qualification is not connected"));
-                inst.runOnMainSync(() -> activity.bindLoopback(listener.getLocalPort(), TOKEN, reader, stopper));
+                inst.runOnMainSync(() -> activity.bindLoopback(listener.getLocalPort(), TOKEN, reader, stopper, true));
                 fillPrompt("é".repeat(257));
                 awaitNode("gateway byte limit", node -> hasText(node, "Shorten the prompt to 512 UTF-8 bytes."));
                 assertEquals("Oversized draft opened a connection", 1, accepted.getCount());
@@ -89,13 +91,14 @@ public final class LocalQualificationRuntimeTest {
                 var refusal = server.submit(() -> {
                     try (Socket socket = listener.accept()) {
                         socket.setSoTimeout(4_000);
-                        expectFixtureRequest(socket);
+                        expectFixtureRequest(socket, true);
                         String response = "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                         socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
                     }
                     return null;
                 });
-                fillPrompt(PROMPT);
+                fillPrompt(FOLLOWUP);
+                clickAction("Include previous exchange");
                 sendPrompt();
                 refusal.get(7, TimeUnit.SECONDS);
                 awaitNode("expired session guidance", node -> hasText(node,
@@ -170,6 +173,10 @@ public final class LocalQualificationRuntimeTest {
     }
 
     private static void expectFixtureRequest(Socket socket) throws Exception {
+        expectFixtureRequest(socket, false);
+    }
+
+    private static void expectFixtureRequest(Socket socket, boolean withPrevious) throws Exception {
         assertTrue(socket.getInetAddress().isLoopbackAddress());
         var in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
         assertEquals("POST /v1/chat/completions HTTP/1.1", in.readLine());
@@ -191,7 +198,17 @@ public final class LocalQualificationRuntimeTest {
             assertTrue(c >= 0 && c < 128);
             body.append((char)c);
         }
-        assertTrue(body.toString().contains("\"content\":\"" + PROMPT + "\""));
+        var messages = new JSONObject(body.toString()).getJSONArray("messages");
+        assertEquals(withPrevious ? 3 : 1, messages.length());
+        if (withPrevious) {
+            assertEquals("user", messages.getJSONObject(0).getString("role"));
+            assertEquals(PROMPT, messages.getJSONObject(0).getString("content"));
+            assertEquals("assistant", messages.getJSONObject(1).getString("role"));
+            assertEquals("Fixture reply", messages.getJSONObject(1).getString("content"));
+        }
+        var current = messages.getJSONObject(messages.length() - 1);
+        assertEquals("user", current.getString("role"));
+        assertEquals(withPrevious ? FOLLOWUP : PROMPT, current.getString("content"));
     }
 
     private static void fillPrompt(String prompt) {
