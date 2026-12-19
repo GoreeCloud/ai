@@ -138,6 +138,15 @@ private fun BoundAssistantTurnPane(
         }
     }
 
+    LaunchedEffect(shown.id, shown.phase) {
+        // The test session keeps its own request-specific recovery rules.
+        if (!qualification && shown.phase == LocalTurnController.Phase.FAILED &&
+            prompt.isEmpty() && !rejectedOversizedEdit
+        ) {
+            prompt = shown.prompt
+        }
+    }
+
     val sessionClosed = qualification && shown.isClosedQualificationSession()
     val running = shown.phase == LocalTurnController.Phase.RUNNING
     val previous = shown.takeIf { historyBinding != null && it.phase == LocalTurnController.Phase.COMPLETE }
@@ -404,29 +413,34 @@ private fun BoundAssistantTurnPane(
                 }) { Text("Clear reply from view") }
             }
             Text(shown.reply, modifier = Modifier.testTag("local-assistant-reply"))
-            if (!qualification && shown.phase == LocalTurnController.Phase.COMPLETE && clipboard != null &&
-                !readingDestination && saveReview == null
+            val canCopyIncomplete = shown.phase == LocalTurnController.Phase.CANCELLED ||
+                shown.phase == LocalTurnController.Phase.FAILED
+            if (!qualification && (shown.phase == LocalTurnController.Phase.COMPLETE || canCopyIncomplete) &&
+                clipboard != null && !readingDestination && saveReview == null
             ) {
                 val replyId = shown.id
+                val replyPhase = shown.phase
+                val clipLabel = if (canCopyIncomplete) "Incomplete assistant reply" else "Assistant reply"
                 OutlinedButton(onClick = {
                     val current = session.snapshot()
-                    if (current.id == replyId && current.phase == LocalTurnController.Phase.COMPLETE &&
+                    if (current.id == replyId && current.phase == replyPhase &&
                         current.reply.isNotEmpty() && !readingDestination && saveReview == null
                     ) {
-                        val clip = ClipData.newPlainText("Assistant reply", current.reply)
+                        val clip = ClipData.newPlainText(clipLabel, current.reply)
                         clip.description.extras = PersistableBundle().apply {
                             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
                         }
                         try {
                             clipboard.setPrimaryClip(clip)
                             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                                Toast.makeText(context, "Reply copied", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, if (canCopyIncomplete) "Incomplete reply copied" else "Reply copied",
+                                    Toast.LENGTH_SHORT).show()
                             }
                         } catch (_: RuntimeException) {
                             Toast.makeText(context, "Couldn’t copy the reply", Toast.LENGTH_SHORT).show()
                         }
                     }
-                }) { Text("Copy reply") }
+                }) { Text(if (canCopyIncomplete) "Copy incomplete reply" else "Copy reply") }
             }
         }
     }

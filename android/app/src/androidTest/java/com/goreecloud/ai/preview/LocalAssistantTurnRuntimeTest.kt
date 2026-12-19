@@ -178,6 +178,22 @@ class LocalAssistantTurnRuntimeTest {
             assertNotNull(text("Reply updates stopped. Any text below is incomplete."))
             val afterStop = requireNotNull(inst.uiAutomation.rootInActiveWindow)
             assertFalse(visibleOwnNodes(afterStop).any { it.text?.toString() == "Copy reply" })
+            val partial = "Synthetic partial reply"
+            val partialLabel = "Incomplete assistant reply"
+            inst.runOnMainSync {
+                val clipboard = requireNotNull(activity.getSystemService(ClipboardManager::class.java))
+                assertFalse(clipboard.primaryClipDescription?.label?.toString() == partialLabel)
+            }
+            click("Copy incomplete reply")
+            inst.runOnMainSync {
+                val clipboard = requireNotNull(activity.getSystemService(ClipboardManager::class.java))
+                val clip = requireNotNull(clipboard.primaryClip)
+                assertEquals(partialLabel, clip.description.label.toString())
+                assertEquals(1, clip.itemCount)
+                assertEquals(partial, clip.getItemAt(0).text?.toString())
+                assertTrue(clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
+                clipboard.clearPrimaryClip()
+            }
             assertEquals(1, stops.get())
             assertEquals(1, starts.get())
             val retained = awaitNode("next draft after stopping the reply") { nodes ->
@@ -321,6 +337,43 @@ class LocalAssistantTurnRuntimeTest {
                 )
             })
             assertEquals(4, starts.get())
+            assertEquals(3, stops.get())
+
+            fun sendRecoveredPrompt() {
+                val send = awaitNode("Send enabled with recovered prompt") { nodes ->
+                    val draftReady = editablePrompt(nodes)?.text?.toString() == "Synthetic prompt"
+                    sendButton(nodes)?.takeIf { draftReady && it.isEnabled && it.isClickable }
+                }
+                assertTrue("Ready Send did not accept the synthetic tap",
+                    send.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                text("Generating a reply…")
+            }
+
+            click("Use last prompt as draft")
+            sendRecoveredPrompt()
+            val failedBeforeReply = requireNotNull(listener.get())
+            failedBeforeReply.onFailure()
+            text("Couldn’t finish the local reply. Any text below is incomplete.")
+            awaitNode("failed prompt returns as editable draft") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Synthetic prompt" }
+            }
+            assertEquals(5, starts.get())
+
+            sendRecoveredPrompt()
+            val failedAfterDraft = requireNotNull(listener.get())
+            assertTrue(awaitNode("editor while the next reply streams", ::editablePrompt)
+                .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Keep my next draft")
+                }))
+            awaitNode("new draft ready before failure") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Keep my next draft" }
+            }
+            failedAfterDraft.onFailure()
+            text("Couldn’t finish the local reply. Any text below is incomplete.")
+            awaitNode("failure does not replace next draft") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Keep my next draft" }
+            }
+            assertEquals(6, starts.get())
             assertEquals(3, stops.get())
         } finally {
             inst.runOnMainSync { activity.finish() }
