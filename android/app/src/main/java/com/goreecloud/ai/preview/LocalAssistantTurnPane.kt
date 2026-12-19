@@ -1,11 +1,18 @@
 package com.goreecloud.ai.preview
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -67,6 +74,8 @@ private fun BoundAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
+    val context = LocalContext.current
+    val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
     val session = remember { LocalTurnSession() }
     val gate = remember(session, saveBinding) { saveBinding?.let { CompletedTurnSave(session, it.append) } }
     var saveReview by remember { mutableStateOf<AssistantSaveReview?>(null) }
@@ -240,6 +249,30 @@ private fun BoundAssistantTurnPane(
                 }) { Text("Clear reply from view") }
             }
             Text(shown.reply, modifier = Modifier.testTag("local-assistant-reply"))
+            if (shown.phase == LocalTurnController.Phase.COMPLETE && clipboard != null &&
+                !readingDestination && saveReview == null
+            ) {
+                val replyId = shown.id
+                OutlinedButton(onClick = {
+                    val current = session.snapshot()
+                    if (current.id == replyId && current.phase == LocalTurnController.Phase.COMPLETE &&
+                        current.reply.isNotEmpty() && !readingDestination && saveReview == null
+                    ) {
+                        val clip = ClipData.newPlainText("Assistant reply", current.reply)
+                        clip.description.extras = PersistableBundle().apply {
+                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                        try {
+                            clipboard.setPrimaryClip(clip)
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                Toast.makeText(context, "Reply copied", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (_: RuntimeException) {
+                            Toast.makeText(context, "Couldn’t copy the reply", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("Copy reply") }
+            }
         }
     }
     val activeReview = saveReview

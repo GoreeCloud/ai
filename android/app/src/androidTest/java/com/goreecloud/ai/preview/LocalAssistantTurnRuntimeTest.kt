@@ -1,5 +1,7 @@
 package com.goreecloud.ai.preview
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -159,6 +161,8 @@ class LocalAssistantTurnRuntimeTest {
             inst.waitForIdleSync()
             assertTrue(text("Synthetic partial reply").isVisibleToUser)
             assertNotNull(text("Reply updates stopped. Any text below is incomplete."))
+            val afterStop = requireNotNull(inst.uiAutomation.rootInActiveWindow)
+            assertFalse(visibleOwnNodes(afterStop).any { it.text?.toString() == "Copy reply" })
             assertEquals(1, stops.get())
             assertEquals(1, starts.get())
             click("Use last prompt as draft")
@@ -191,10 +195,26 @@ class LocalAssistantTurnRuntimeTest {
             assertEquals(2, starts.get())
             val next = requireNotNull(listener.get())
             assertNotSame(callback, next)
-            next.onText("Fresh synthetic reply")
+            val exactReply = "Fresh synthetic reply\nSecond line: café"
+            next.onText(exactReply)
             next.onComplete()
             text("Reply complete")
-            assertTrue(text("Fresh synthetic reply").isVisibleToUser)
+            assertTrue(text(exactReply).isVisibleToUser)
+            click("Copy reply")
+            inst.waitForIdleSync()
+            inst.runOnMainSync {
+                val clipboard = requireNotNull(activity.getSystemService(ClipboardManager::class.java))
+                val clip = requireNotNull(clipboard.primaryClip) { "Synthetic reply was not copied" }
+                try {
+                    assertEquals(1, clip.itemCount)
+                    assertEquals(exactReply, clip.getItemAt(0).text?.toString())
+                    assertTrue(clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
+                } finally {
+                    if (clip.itemCount == 1 && clip.getItemAt(0).text?.toString() == exactReply) {
+                        clipboard.clearPrimaryClip()
+                    }
+                }
+            }
             assertEquals(1, stops.get())
 
             click("Use last prompt as draft")
