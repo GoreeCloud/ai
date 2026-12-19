@@ -214,6 +214,17 @@ class LocalAssistantSaveRuntimeTest {
                     reopened.remove(destinationId, saved.revision)
                     assertEquals(listOf(seed.id), reopened.conversations().map { it.id })
                     verifySeed(reopened)
+                    // Only after the isolation assertions: stage the real recovery UI fixture.
+                    val attempts = reopened.recoveryAttempts(seed.id)
+                    check(attempts.size == 1 && attempts.single().saved == null) {
+                        "Requires the exact disposable unknown save attempt"
+                    }
+                    val confirmed = reopened.appendRecoverable(seed.id, 1, "Confirmed fixture prompt", "Confirmed fixture reply")
+                    val staged = reopened.recoveryAttempts(seed.id)
+                    assertEquals(2, staged.size)
+                    assertEquals(1, staged.count { it.saved == null })
+                    assertEquals(confirmed.turnId, staged.single { it.saved != null }.saved!!.turnId)
+                    assertEquals(2, reopened.turns(seed.id, 2).size)
                 }
             } finally {
                 inst.runOnMainSync { activity.finish() }

@@ -25,6 +25,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -861,6 +864,72 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    @Composable private fun ConversationSaveStatus(target: PersonalConversationStore.Conversation) {
+        var requests by remember(target.id, target.revision) { mutableIntStateOf(0) }
+        var checking by remember(target.id, target.revision) { mutableStateOf(false) }
+        var status by remember(target.id, target.revision) { mutableStateOf<String?>(null) }
+        var confirmedReceipt by remember(target.id, target.revision) { mutableStateOf<String?>(null) }
+        var reviewedReceipt by remember(target.id, target.revision) { mutableStateOf<String?>(null) }
+        LaunchedEffect(target.id, target.revision, requests) {
+            if (requests == 0) return@LaunchedEffect
+            val receipt = reviewedReceipt
+            reviewedReceipt = null
+            confirmedReceipt = null
+            status = try {
+                val (dismissed, attempts) = withContext(Dispatchers.IO) {
+                    val removed = receipt?.let { conversationStore.acknowledgeCommittedRecovery(target.id, it) }
+                    removed to conversationStore.recoveryAttempts(target.id)
+                }
+                confirmedReceipt = attempts.firstOrNull { it.saved != null }?.receipt
+                val unknown = attempts.count { it.saved == null }
+                val committed = attempts.size - unknown
+                val result = when {
+                    unknown > 0 -> "Unconfirmed saves: $unknown. Check saved exchanges before trying again." +
+                        (if (committed > 0) " Confirmed saves: $committed." else "")
+                    committed > 0 -> "Confirmed saves: $committed."
+                    else -> "No save recovery records."
+                }
+                when (dismissed) {
+                    true -> "Confirmed notice dismissed. $result"
+                    false -> "That notice is no longer available. $result"
+                    null -> result
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                if (receipt == null) "Couldn’t check saved exchanges."
+                else "Couldn’t verify dismissal. Check save status again."
+            }
+            checking = false
+        }
+        TextButton(enabled = !checking, onClick = {
+            if (!checking) {
+                checking = true
+                status = null
+                requests++
+            }
+        }) { Text("Check save status") }
+        val available = confirmedReceipt
+        if (!checking && available != null) {
+            TextButton(onClick = {
+                if (!checking && confirmedReceipt == available) {
+                    reviewedReceipt = available
+                    checking = true
+                    status = null
+                    requests++
+                }
+            }) { Text("Dismiss one confirmed save notice") }
+            Text("Dismisses only the notice. Saved exchanges stay here.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (checking) Text("Checking saved exchanges…",
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        status?.let {
+            Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+
     @Composable private fun ConversationsScreen() {
         val target = conversationSelection
         val turns = conversationHistory
@@ -926,6 +995,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else {
+                item { ConversationSaveStatus(target) }
                 if (turns.isEmpty()) item { Text("No saved exchanges.") }
                 items(turns, key = { it.id }) { turn ->
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
