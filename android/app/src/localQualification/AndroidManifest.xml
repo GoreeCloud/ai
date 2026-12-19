@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:networkSecurityConfig="@xml/qualification_network_security">
         <activity android:name=".MainActivity" tools:node="remove" />
+        <activity android:name=".LocalQualificationActivity" android:exported="false" />
         <!-- The headless fixture needs no external profile-install or benchmark commands. -->
         <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
     </application>
