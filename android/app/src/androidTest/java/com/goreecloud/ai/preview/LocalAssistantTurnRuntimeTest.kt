@@ -178,6 +178,22 @@ class LocalAssistantTurnRuntimeTest {
             assertNotNull(text("Reply updates stopped. Any text below is incomplete."))
             val afterStop = requireNotNull(inst.uiAutomation.rootInActiveWindow)
             assertFalse(visibleOwnNodes(afterStop).any { it.text?.toString() == "Copy reply" })
+            val partial = "Synthetic partial reply"
+            val partialLabel = "Incomplete assistant reply"
+            inst.runOnMainSync {
+                val clipboard = requireNotNull(activity.getSystemService(ClipboardManager::class.java))
+                assertFalse(clipboard.primaryClipDescription?.label?.toString() == partialLabel)
+            }
+            click("Copy incomplete reply")
+            inst.runOnMainSync {
+                val clipboard = requireNotNull(activity.getSystemService(ClipboardManager::class.java))
+                val clip = requireNotNull(clipboard.primaryClip)
+                assertEquals(partialLabel, clip.description.label.toString())
+                assertEquals(1, clip.itemCount)
+                assertEquals(partial, clip.getItemAt(0).text?.toString())
+                assertTrue(clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
+                clipboard.clearPrimaryClip()
+            }
             assertEquals(1, stops.get())
             assertEquals(1, starts.get())
             val retained = awaitNode("next draft after stopping the reply") { nodes ->
