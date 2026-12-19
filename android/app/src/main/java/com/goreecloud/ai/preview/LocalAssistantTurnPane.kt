@@ -98,8 +98,12 @@ private fun BoundAssistantTurnPane(
             delay(100)
             shown = session.snapshot()
         }
+        if (qualification && shown.isClosedQualificationSession() && prompt.isEmpty()) {
+            prompt = shown.prompt
+        }
     }
 
+    val sessionClosed = qualification && shown.isClosedQualificationSession()
     val running = shown.phase == LocalTurnController.Phase.RUNNING
     val previous = shown.takeIf { historyBinding != null && it.phase == LocalTurnController.Phase.COMPLETE }
     val selectedPrevious = previous?.takeIf { it.id == selectedPreviousId }
@@ -137,9 +141,10 @@ private fun BoundAssistantTurnPane(
                     shown = session.snapshot()
                 }) { Text("Stop reply") }
             } else {
-                Button(enabled = prompt.isNotBlank() && draftIssue == null && !readingDestination && saveReview == null && reviewPreviousId == null, onClick = {
+                Button(enabled = prompt.isNotBlank() && draftIssue == null && !readingDestination && saveReview == null && reviewPreviousId == null && !sessionClosed, onClick = {
                     // Guard a repeated tap before Compose publishes the next button state.
-                    if (prompt.isNotBlank() && promptIssue?.invoke(prompt) == null && !readingDestination && saveReview == null && reviewPreviousId == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
+                    val live = session.snapshot()
+                    if ((!qualification || !live.isClosedQualificationSession()) && prompt.isNotBlank() && promptIssue?.invoke(prompt) == null && !readingDestination && saveReview == null && reviewPreviousId == null && live.phase != LocalTurnController.Phase.RUNNING) {
                         gate?.cancel()
                         saveStatus = null
                         couldNotStart = false
@@ -277,6 +282,11 @@ private fun BoundAssistantTurnPane(
         }
     }
 }
+
+private fun LocalTurnController.Snapshot.isClosedQualificationSession(): Boolean =
+    phase == LocalTurnController.Phase.FAILED &&
+        (failure == LocalTurnController.Failure.GATEWAY_SESSION_EXPIRED ||
+            failure == LocalTurnController.Failure.GATEWAY_SESSION_STOPPED)
 
 private fun localTurnFailureText(reason: LocalTurnController.Failure?): String = when (reason) {
     LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "The local gateway rejected access."

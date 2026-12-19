@@ -87,13 +87,14 @@ public final class LocalQualificationRuntimeTest {
                 result.get(7, TimeUnit.SECONDS);
                 awaitNode("completed reply", node -> hasText(node, "Fixture reply"));
                 awaitNode("completed state", node -> hasText(node, "Reply complete"));
-                // A second explicit turn gets a safe refusal, never its content or an implicit retry.
-                var refusal = server.submit(() -> {
+                // Explicitly selected context reaches only this next request.
+                var followup = server.submit(() -> {
                     try (Socket socket = listener.accept()) {
                         socket.setSoTimeout(4_000);
                         expectFixtureRequest(socket, true);
-                        String response = "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                        socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
+                        var out = startFixtureReply(socket);
+                        out.write(SSE.substring(firstEventEnd()).getBytes(StandardCharsets.US_ASCII));
+                        out.flush();
                     }
                     return null;
                 });
@@ -109,9 +110,8 @@ public final class LocalQualificationRuntimeTest {
                 clickAction("Review previous exchange");
                 clickAction("Include exchange");
                 sendPrompt();
-                refusal.get(7, TimeUnit.SECONDS);
-                awaitNode("expired session guidance", node -> hasText(node,
-                        "This local session expired. Start a new session before sending again."));
+                followup.get(7, TimeUnit.SECONDS);
+                awaitNode("follow-up completed with selected context", node -> hasText(node, "Reply complete"));
 
                 // Attempt a late fixture event after the user stops. The socket may already
                 // be disconnected; neither result says anything about a real model worker.
@@ -146,6 +146,29 @@ public final class LocalQualificationRuntimeTest {
                 awaitNode("partial reply kept without late completion", node -> hasText(node, "Fixture ") || hasText(node, "Fixture"));
                 awaitNode("local Stop remains explicit", node -> hasText(node,
                         "Reply updates stopped. This doesn’t confirm the model stopped."));
+                var expired = server.submit(() -> {
+                    try (Socket socket = listener.accept()) {
+                        socket.setSoTimeout(4_000);
+                        expectFixtureRequest(socket);
+                        String response = "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
+                    }
+                    return null;
+                });
+                fillPrompt(PROMPT);
+                sendPrompt();
+                expired.get(7, TimeUnit.SECONDS);
+                awaitNode("expired session guidance", node -> hasText(node,
+                        "This local session expired. Start a new session before sending again."));
+                awaitNode("submitted prompt restored to editable draft", node ->
+                        node.isEditable() && hasText(node, PROMPT));
+                fillPrompt(FOLLOWUP);
+                awaitNode("send disabled for closed session despite valid draft", node -> {
+                    if (!hasText(node, "Send to local assistant")) return false;
+                    var action = node;
+                    while (action != null && !action.isClickable()) action = action.getParent();
+                    return action == null ? !node.isEnabled() : !action.isEnabled();
+                });
                 awaitNode("private lifecycle explanation", node -> hasText(node,
                         "Local test only. Leaving this screen closes this Android session."));
                 assertEquals(0, context.databaseList().length);
