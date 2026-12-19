@@ -105,6 +105,13 @@ private fun BoundAssistantTurnPane(
         }
     }
 
+    LaunchedEffect(shown.id, shown.phase) {
+        // Don't overwrite a next draft or resend a failed exchange.
+        if (shown.phase == LocalTurnController.Phase.FAILED && prompt.isEmpty() && !rejectedOversizedEdit) {
+            prompt = shown.prompt
+        }
+    }
+
     val running = shown.phase == LocalTurnController.Phase.RUNNING
     Column(
         Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }

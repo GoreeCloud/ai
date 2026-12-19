@@ -322,6 +322,35 @@ class LocalAssistantTurnRuntimeTest {
             })
             assertEquals(4, starts.get())
             assertEquals(3, stops.get())
+
+            click("Use last prompt as draft")
+            click("Send to local assistant")
+            text("Generating a reply…")
+            val failedBeforeReply = requireNotNull(listener.get())
+            failedBeforeReply.onFailure()
+            text("Couldn’t finish the local reply. Any text below is incomplete.")
+            awaitNode("failed prompt returns as editable draft") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Synthetic prompt" }
+            }
+            assertEquals(5, starts.get())
+
+            click("Send to local assistant")
+            text("Generating a reply…")
+            val failedAfterDraft = requireNotNull(listener.get())
+            assertTrue(awaitNode("editor while the next reply streams", ::editablePrompt)
+                .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Keep my next draft")
+                }))
+            awaitNode("new draft ready before failure") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Keep my next draft" }
+            }
+            failedAfterDraft.onFailure()
+            text("Couldn’t finish the local reply. Any text below is incomplete.")
+            awaitNode("failure does not replace next draft") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Keep my next draft" }
+            }
+            assertEquals(6, starts.get())
+            assertEquals(3, stops.get())
         } finally {
             inst.runOnMainSync { activity.finish() }
         }
