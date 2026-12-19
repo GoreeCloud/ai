@@ -203,8 +203,9 @@ assert requested == {"android.permission.INTERNET", package + ".DYNAMIC_RECEIVER
 app = manifest.find("application")
 assert app.get(a + "allowBackup") == "false"
 assert app.get(a + "networkSecurityConfig")
-assert not any(n.get(a + "exported") == "true" for n in app
-               if n.tag in ("activity", "activity-alias", "service", "receiver", "provider"))
+exported = [n.get(a + "name") for n in app if n.get(a + "exported") == "true"
+            and n.tag in ("activity", "activity-alias", "service", "receiver", "provider")]
+assert not exported, exported
 PY_QUAL_MANIFEST
 [[ -z "$("$adb" -s "$serial" shell pm list packages "$qual" | tr -d '\r')" ]]
 "$adb" -s "$serial" install "$qual_apk"
