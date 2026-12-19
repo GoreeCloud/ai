@@ -43,7 +43,7 @@ jobs:
       - name: Build and validate Android
         id: android_build
         working-directory: android
-        run: gradle --no-daemon --stacktrace --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+        run: bash ../scripts/android-gradle-ci.sh --no-daemon --stacktrace --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - name: Diagnose Compose plugin resolution
         if: ${{ failure() && steps.android_build.outcome == 'failure' }}
         run: |
@@ -113,6 +113,10 @@ jobs:
           path: ${{ runner.temp }}/gcai-android-preview/
           retention-days: 7
           if-no-files-found: error
+
+      - name: Compile isolated Android loopback qualifier
+        working-directory: android
+        run: bash ../scripts/android-gradle-ci.sh --no-daemon --max-workers=2 -PgcLocalQualification=true :app:assembleLocalQualification :app:assembleLocalQualificationAndroidTest
 
       - name: Prepare disposable hosted Android emulator
         run: |

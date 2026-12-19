@@ -1,0 +1,156 @@
+package com.goreecloud.ai.preview;
+
+import android.content.ComponentName;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.security.NetworkSecurityPolicy;
+import android.view.accessibility.AccessibilityNodeInfo;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.function.Predicate;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/** Actual Android screen and HTTP/SSE transport with a synthetic numeric-loopback fixture. */
+public final class LocalQualificationRuntimeTest {
+    private static final String TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    private static final String PROMPT = "Disposable fixture prompt";
+    private static final String SSE =
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Fixture \"},\"finish_reason\":null}]}\n\n"
+            + "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"reply\"},\"finish_reason\":null}]}\n\n"
+            + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+            + "data: [DONE]\n\n";
+
+    @Test public void executesAuthorizedLoopbackTurnWithoutStorage() throws Exception {
+        var inst = InstrumentationRegistry.getInstrumentation();
+        var context = inst.getTargetContext();
+        assertEquals("com.goreecloud.ai.preview.qualification", context.getPackageName());
+        assertEquals("fresh-hosted-loopback",
+                InstrumentationRegistry.getArguments().getString("gcLocalQualification"));
+        var policy = NetworkSecurityPolicy.getInstance();
+        assertTrue(policy.isCleartextTrafficPermitted("127.0.0.1"));
+        assertFalse(policy.isCleartextTrafficPermitted("example.invalid"));
+        assertEquals(0, context.databaseList().length);
+
+        ExecutorService server = Executors.newSingleThreadExecutor();
+        ExecutorService reader = Executors.newSingleThreadExecutor();
+        ExecutorService stopper = Executors.newSingleThreadExecutor();
+        var allowFinish = new CountDownLatch(1);
+        var accepted = new CountDownLatch(1);
+        try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            listener.setSoTimeout(20_000);
+            Future<Void> result = server.submit(() -> {
+                try (Socket socket = listener.accept()) {
+                    accepted.countDown();
+                    socket.setSoTimeout(4_000);
+                    assertTrue(socket.getInetAddress().isLoopbackAddress());
+                    var in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                    assertEquals("POST /v1/chat/completions HTTP/1.1", in.readLine());
+                    boolean bearer = false;
+                    int bytes = -1;
+                    boolean ended = false;
+                    for (int i = 0; i < 40; i++) {
+                        String header = in.readLine();
+                        assertNotNull(header);
+                        if (header.isEmpty()) { ended = true; break; }
+                        String lower = header.toLowerCase(Locale.ROOT);
+                        if (lower.startsWith("authorization:")) bearer = ("Bearer " + TOKEN).equals(header.substring(14).trim());
+                        if (lower.startsWith("content-length:")) bytes = Integer.parseInt(header.substring(15).trim());
+                    }
+                    assertTrue(ended && bearer && bytes > 0 && bytes < 1024);
+                    var body = new StringBuilder();
+                    for (int i = 0; i < bytes; i++) {
+                        int c = in.read();
+                        assertTrue(c >= 0 && c < 128);
+                        body.append((char)c);
+                    }
+                    assertTrue(body.toString().contains("\"content\":\"" + PROMPT + "\""));
+                    String headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+                            + SSE.length() + "\r\nConnection: close\r\n\r\n";
+                    int firstEnd = SSE.indexOf("\n\n") + 2;
+                    var out = socket.getOutputStream();
+                    out.write((headers + SSE.substring(0, firstEnd)).getBytes(StandardCharsets.US_ASCII));
+                    out.flush();
+                    assertTrue("Android did not display the partial reply",
+                            allowFinish.await(18, TimeUnit.SECONDS));
+                    out.write(SSE.substring(firstEnd).getBytes(StandardCharsets.US_ASCII));
+                    out.flush();
+                }
+                return null;
+            });
+            var launch = new Intent().setComponent(new ComponentName(context.getPackageName(),
+                    LocalQualificationActivity.class.getName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            var activity = (LocalQualificationActivity) inst.startActivitySync(launch);
+            try {
+                awaitNode("unbound qualifier", node -> hasText(node, "Local qualification is not connected"));
+                inst.runOnMainSync(() -> activity.bindLoopback(listener.getLocalPort(), TOKEN, reader, stopper));
+                var input = awaitNode("fixture prompt field", AccessibilityNodeInfo::isEditable);
+                var edit = new Bundle();
+                edit.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PROMPT);
+                assertTrue(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit));
+                awaitNode("entered fixture prompt", node -> node.isEditable() && hasText(node, PROMPT));
+                assertEquals("Fixture was contacted before explicit Send", 1, accepted.getCount());
+                var send = awaitNode("Send to local assistant", node -> hasText(node, "Send to local assistant"));
+                while (send != null && !send.isClickable()) send = send.getParent();
+                assertNotNull(send);
+                assertTrue(send.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+                awaitNode("first reply fragment", node -> hasText(node, "Fixture ") || hasText(node, "Fixture"));
+                awaitNode("still generating", node -> hasText(node, "Generating a reply…"));
+                allowFinish.countDown();
+                result.get(7, TimeUnit.SECONDS);
+                awaitNode("completed reply", node -> hasText(node, "Fixture reply"));
+                awaitNode("completed state", node -> hasText(node, "Reply complete"));
+                assertEquals(0, context.databaseList().length);
+            } finally {
+                allowFinish.countDown();
+                inst.runOnMainSync(activity::finish);
+            }
+        } finally {
+            server.shutdownNow();
+            reader.shutdownNow();
+            stopper.shutdownNow();
+        }
+    }
+
+    private static boolean hasText(AccessibilityNodeInfo node, String value) {
+        return node.getText() != null && value.contentEquals(node.getText());
+    }
+
+    private static AccessibilityNodeInfo awaitNode(String label, Predicate<AccessibilityNodeInfo> select) {
+        var inst = InstrumentationRegistry.getInstrumentation();
+        String own = inst.getTargetContext().getPackageName();
+        long end = SystemClock.uptimeMillis() + 12_000;
+        while (SystemClock.uptimeMillis() < end) {
+            var root = inst.getUiAutomation().getRootInActiveWindow();
+            if (root != null && own.equals(String.valueOf(root.getPackageName()))) {
+                var pending = new ArrayDeque<AccessibilityNodeInfo>();
+                pending.add(root);
+                for (int i = 0; i < 256 && !pending.isEmpty(); i++) {
+                    var node = pending.removeFirst();
+                    if (node.isVisibleToUser() && own.equals(String.valueOf(node.getPackageName())) && select.test(node))
+                        return node;
+                    for (int child = 0; child < node.getChildCount(); child++) {
+                        var next = node.getChild(child);
+                        if (next != null) pending.addLast(next);
+                    }
+                }
+            }
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError("Missing synthetic qualification control: " + label);
+    }
+
+}
