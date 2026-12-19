@@ -38,15 +38,26 @@ internal fun LocalAssistantTurnPane(selectCall: (String) -> LocalTurnSession.Pro
     LocalAssistantTurnPane(null, selectCall)
 }
 
-/** One explicitly supplied provider and optional explicitly selected destination; no discovery or fallback.
- *  Callers must replace the binding when the account or destination scope changes.
- */
+/** Fixed-scope callers only; switching callers must use the explicit scope overload. */
 @Composable
 internal fun LocalAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
-    key(saveBinding) {
+    LocalAssistantTurnPane(Unit, saveBinding, selectCall)
+}
+
+/** Pass a stable, opaque scope key that changes with the selected context or provider configuration.
+ * Replacing the scope drops volatile state, cancels work, and invalidates pending save review.
+ * This is a UI lifecycle boundary, not authenticated account isolation.
+ */
+@Composable
+internal fun LocalAssistantTurnPane(
+    scopeKey: Any,
+    saveBinding: AssistantSaveBinding?,
+    selectCall: (String) -> LocalTurnSession.ProviderCall
+) {
+    key(scopeKey, saveBinding) {
         BoundAssistantTurnPane(saveBinding, selectCall)
     }
 }

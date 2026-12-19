@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -21,6 +22,7 @@ class LocalAssistantTurnRuntimeTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         val listener = AtomicReference<LocalTurnSession.Listener>()
         val starts = AtomicInteger()
+        val scopeKey = mutableStateOf<Any>(Any())
         val compositionReady = CountDownLatch(1)
         val stops = AtomicInteger()
         val activity = inst.startActivitySync(Intent(inst.targetContext, MainActivity::class.java)
@@ -79,7 +81,7 @@ class LocalAssistantTurnRuntimeTest {
                     setContent {
                         MaterialTheme {
                             SideEffect { compositionReady.countDown() }
-                            LocalAssistantTurnPane {
+                            LocalAssistantTurnPane(scopeKey.value, null) {
                                 object : LocalTurnSession.ProviderCall {
                                     override fun start(prompt: String, target: LocalTurnSession.Listener) {
                                         check(prompt == "Synthetic prompt")
@@ -157,6 +159,32 @@ class LocalAssistantTurnRuntimeTest {
             text("Reply complete")
             assertTrue(text("Fresh synthetic reply").isVisibleToUser)
             assertEquals(1, stops.get())
+
+            click("Use last prompt as draft")
+            awaitNode("third draft") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Synthetic prompt" }
+            }
+            click("Send to local assistant")
+            text("Generating a reply…")
+            val outgoing = requireNotNull(listener.get())
+            outgoing.onText("Partial reply before scope change")
+            text("Partial reply before scope change")
+            inst.runOnMainSync { scopeKey.value = Any() }
+            awaitNode("empty new assistant scope") { nodes ->
+                editablePrompt(nodes)?.takeIf { inputNode ->
+                    inputNode.text?.toString() != "Synthetic prompt" &&
+                        nodes.none { it.text?.toString() == "Partial reply before scope change" }
+                }
+            }
+            inst.waitForIdleSync()
+            assertEquals(2, stops.get())
+            outgoing.onText("Stale reply from previous scope")
+            outgoing.onComplete()
+            text("Send to local assistant")
+            val root = requireNotNull(inst.uiAutomation.rootInActiveWindow)
+            assertFalse(visibleOwnNodes(root).any { it.text?.toString() == "Stale reply from previous scope" })
+            assertEquals(3, starts.get())
+            assertEquals(2, stops.get())
         } finally {
             inst.runOnMainSync { activity.finish() }
         }
