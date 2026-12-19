@@ -193,6 +193,8 @@ private fun localTurnFailureText(reason: LocalTurnController.Failure?): String =
     LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "The local gateway rejected access."
     LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "The local gateway is limiting requests. Try again later."
     LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "The local gateway is unavailable."
+    LocalTurnController.Failure.GATEWAY_SESSION_EXPIRED -> "This local session expired. Start a new session before sending again."
+    LocalTurnController.Failure.GATEWAY_SESSION_STOPPED -> "This local session was stopped. Start a new session before sending again."
     LocalTurnController.Failure.TIMEOUT -> "The local gateway timed out. Any text below is incomplete."
     LocalTurnController.Failure.INVALID_REPLY -> "The local gateway sent an invalid reply. Any text below is incomplete."
     LocalTurnController.Failure.INCOMPLETE_REPLY -> "The reply ended early. Any text below is incomplete."

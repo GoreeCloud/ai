@@ -56,28 +56,7 @@ public final class LocalQualificationRuntimeTest {
                 try (Socket socket = listener.accept()) {
                     accepted.countDown();
                     socket.setSoTimeout(4_000);
-                    assertTrue(socket.getInetAddress().isLoopbackAddress());
-                    var in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
-                    assertEquals("POST /v1/chat/completions HTTP/1.1", in.readLine());
-                    boolean bearer = false;
-                    int bytes = -1;
-                    boolean ended = false;
-                    for (int i = 0; i < 40; i++) {
-                        String header = in.readLine();
-                        assertNotNull(header);
-                        if (header.isEmpty()) { ended = true; break; }
-                        String lower = header.toLowerCase(Locale.ROOT);
-                        if (lower.startsWith("authorization:")) bearer = ("Bearer " + TOKEN).equals(header.substring(14).trim());
-                        if (lower.startsWith("content-length:")) bytes = Integer.parseInt(header.substring(15).trim());
-                    }
-                    assertTrue(ended && bearer && bytes > 0 && bytes < 1024);
-                    var body = new StringBuilder();
-                    for (int i = 0; i < bytes; i++) {
-                        int c = in.read();
-                        assertTrue(c >= 0 && c < 128);
-                        body.append((char)c);
-                    }
-                    assertTrue(body.toString().contains("\"content\":\"" + PROMPT + "\""));
+                    expectFixtureRequest(socket);
                     String headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
                             + SSE.length() + "\r\nConnection: close\r\n\r\n";
                     int firstEnd = SSE.indexOf("\n\n") + 2;
@@ -97,22 +76,30 @@ public final class LocalQualificationRuntimeTest {
             try {
                 awaitNode("unbound qualifier", node -> hasText(node, "Local qualification is not connected"));
                 inst.runOnMainSync(() -> activity.bindLoopback(listener.getLocalPort(), TOKEN, reader, stopper));
-                var input = awaitNode("fixture prompt field", AccessibilityNodeInfo::isEditable);
-                var edit = new Bundle();
-                edit.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PROMPT);
-                assertTrue(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit));
-                awaitNode("entered fixture prompt", node -> node.isEditable() && hasText(node, PROMPT));
+                fillPrompt();
                 assertEquals("Fixture was contacted before explicit Send", 1, accepted.getCount());
-                var send = awaitNode("Send to local assistant", node -> hasText(node, "Send to local assistant"));
-                while (send != null && !send.isClickable()) send = send.getParent();
-                assertNotNull(send);
-                assertTrue(send.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+                sendPrompt();
                 awaitNode("first reply fragment", node -> hasText(node, "Fixture ") || hasText(node, "Fixture"));
                 awaitNode("still generating", node -> hasText(node, "Generating a reply…"));
                 allowFinish.countDown();
                 result.get(7, TimeUnit.SECONDS);
                 awaitNode("completed reply", node -> hasText(node, "Fixture reply"));
                 awaitNode("completed state", node -> hasText(node, "Reply complete"));
+                // A second explicit turn gets a safe refusal, never its content or an implicit retry.
+                var refusal = server.submit(() -> {
+                    try (Socket socket = listener.accept()) {
+                        socket.setSoTimeout(4_000);
+                        expectFixtureRequest(socket);
+                        String response = "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
+                    }
+                    return null;
+                });
+                fillPrompt();
+                sendPrompt();
+                refusal.get(7, TimeUnit.SECONDS);
+                awaitNode("expired session guidance", node -> hasText(node,
+                        "This local session expired. Start a new session before sending again."));
                 assertEquals(0, context.databaseList().length);
             } finally {
                 allowFinish.countDown();
@@ -123,6 +110,46 @@ public final class LocalQualificationRuntimeTest {
             reader.shutdownNow();
             stopper.shutdownNow();
         }
+    }
+
+    private static void expectFixtureRequest(Socket socket) throws Exception {
+        assertTrue(socket.getInetAddress().isLoopbackAddress());
+        var in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+        assertEquals("POST /v1/chat/completions HTTP/1.1", in.readLine());
+        boolean bearer = false;
+        int bytes = -1;
+        boolean ended = false;
+        for (int i = 0; i < 40; i++) {
+            String header = in.readLine();
+            assertNotNull(header);
+            if (header.isEmpty()) { ended = true; break; }
+            String lower = header.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("authorization:")) bearer = ("Bearer " + TOKEN).equals(header.substring(14).trim());
+            if (lower.startsWith("content-length:")) bytes = Integer.parseInt(header.substring(15).trim());
+        }
+        assertTrue(ended && bearer && bytes > 0 && bytes < 1024);
+        var body = new StringBuilder();
+        for (int i = 0; i < bytes; i++) {
+            int c = in.read();
+            assertTrue(c >= 0 && c < 128);
+            body.append((char)c);
+        }
+        assertTrue(body.toString().contains("\"content\":\"" + PROMPT + "\""));
+    }
+
+    private static void fillPrompt() {
+        var input = awaitNode("fixture prompt field", AccessibilityNodeInfo::isEditable);
+        var edit = new Bundle();
+        edit.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PROMPT);
+        assertTrue(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit));
+        awaitNode("entered fixture prompt", node -> node.isEditable() && hasText(node, PROMPT));
+    }
+
+    private static void sendPrompt() {
+        var send = awaitNode("Send to local assistant", node -> hasText(node, "Send to local assistant"));
+        while (send != null && !send.isClickable()) send = send.getParent();
+        assertNotNull(send);
+        assertTrue(send.performAction(AccessibilityNodeInfo.ACTION_CLICK));
     }
 
     private static boolean hasText(AccessibilityNodeInfo node, String value) {
