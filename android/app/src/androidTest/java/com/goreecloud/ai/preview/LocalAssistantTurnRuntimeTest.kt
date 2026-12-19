@@ -154,6 +154,21 @@ class LocalAssistantTurnRuntimeTest {
             val callback = requireNotNull(listener.get())
             callback.onText("Synthetic partial reply")
             assertTrue(text("Synthetic partial reply").isVisibleToUser)
+            val nextDraft = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Next synthetic draft")
+            }
+            val empty = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+            }
+            assertTrue(awaitNode("next-prompt editor while streaming", ::editablePrompt)
+                .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, nextDraft))
+            awaitNode("next draft stays unsent while streaming") { nodes ->
+                editablePrompt(nodes)?.takeIf { field ->
+                    field.text?.toString() == "Next synthetic draft" &&
+                        nodes.none { it.viewIdResourceName?.endsWith("local-assistant-send") == true }
+                }
+            }
+            assertEquals(1, starts.get())
             click("Stop reply")
             text("Reply updates stopped. Any text below is incomplete.")
             callback.onText("Synthetic late reply")
@@ -165,6 +180,13 @@ class LocalAssistantTurnRuntimeTest {
             assertFalse(visibleOwnNodes(afterStop).any { it.text?.toString() == "Copy reply" })
             assertEquals(1, stops.get())
             assertEquals(1, starts.get())
+            val retained = awaitNode("next draft after stopping the reply") { nodes ->
+                editablePrompt(nodes)?.takeIf { field ->
+                    field.text?.toString() == "Next synthetic draft" &&
+                        nodes.none { it.text?.toString() == "Use last prompt as draft" }
+                }
+            }
+            assertTrue(retained.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, empty))
             click("Use last prompt as draft")
             awaitNode("restored prompt without implicit send") { nodes ->
                 editablePrompt(nodes)?.takeIf { inputNode ->
@@ -190,9 +212,6 @@ class LocalAssistantTurnRuntimeTest {
             }
             assertEquals(1, starts.get())
             assertEquals(1, stops.get())
-            val empty = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
-            }
             assertTrue(awaitNode("draft after reply dismissal", ::editablePrompt)
                 .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, empty))
             click("Use last prompt as draft")

@@ -121,7 +121,7 @@ private fun BoundAssistantTurnPane(
                 if (!rejectedOversizedEdit) prompt = text
             },
             modifier = Modifier.fillMaxWidth().testTag("local-assistant-prompt"),
-            label = { Text("Prompt") },
+            label = { Text(if (running) "Next prompt draft" else "Prompt") },
             isError = rejectedOversizedEdit,
             supportingText = if (rejectedOversizedEdit) {
                 {
@@ -133,7 +133,7 @@ private fun BoundAssistantTurnPane(
             } else null,
             minLines = 2,
             maxLines = 5,
-            enabled = !running && !readingDestination && saveReview == null
+            enabled = !readingDestination && saveReview == null
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
