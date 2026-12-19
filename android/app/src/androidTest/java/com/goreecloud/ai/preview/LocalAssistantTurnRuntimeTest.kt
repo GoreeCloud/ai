@@ -122,6 +122,37 @@ class LocalAssistantTurnRuntimeTest {
             assertNotNull(text("Reply stopped. Any text below is incomplete."))
             assertEquals(1, stops.get())
             assertEquals(1, starts.get())
+            val nextDraft = awaitNode("next prompt", ::editablePrompt)
+            assertTrue(nextDraft.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit))
+            awaitNode("next draft on screen") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Synthetic prompt" }
+            }
+            click("Clear reply from view")
+            text("Reply cleared from this view.")
+            callback.onText("Another stale fragment")
+            callback.onComplete()
+            awaitNode("cleared reply with draft preserved") { nodes ->
+                editablePrompt(nodes)?.takeIf { inputNode ->
+                    inputNode.text?.toString() == "Synthetic prompt" &&
+                        nodes.none { node ->
+                            val label = node.text?.toString()
+                            label == "Synthetic partial reply" || label == "Another stale fragment" ||
+                                label == "Clear reply from view"
+                        }
+                }
+            }
+            assertEquals(1, starts.get())
+            assertEquals(1, stops.get())
+            click("Send to local assistant")
+            text("Generating a reply…")
+            assertEquals(2, starts.get())
+            val next = requireNotNull(listener.get())
+            assertNotSame(callback, next)
+            next.onText("Fresh synthetic reply")
+            next.onComplete()
+            text("Reply complete")
+            assertTrue(text("Fresh synthetic reply").isVisibleToUser)
+            assertEquals(1, stops.get())
         } finally {
             inst.runOnMainSync { activity.finish() }
         }

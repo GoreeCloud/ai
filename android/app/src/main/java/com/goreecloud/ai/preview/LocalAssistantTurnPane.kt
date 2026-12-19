@@ -172,6 +172,20 @@ private fun BoundAssistantTurnPane(
         saveStatus?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         if (shown.reply.isNotEmpty()) {
             // Announce phase changes, not every arriving fragment.
+            if (!running && !readingDestination && saveReview == null) {
+                OutlinedButton(onClick = {
+                    val current = session.snapshot()
+                    if (current.id == shown.id && current.reply.isNotEmpty() &&
+                        current.phase != LocalTurnController.Phase.RUNNING &&
+                        !readingDestination && saveReview == null
+                    ) {
+                        gate?.cancel()
+                        session.clear()
+                        shown = session.snapshot()
+                        saveStatus = "Reply cleared from this view."
+                    }
+                }) { Text("Clear reply from view") }
+            }
             Text(shown.reply, modifier = Modifier.testTag("local-assistant-reply"))
         }
     }
