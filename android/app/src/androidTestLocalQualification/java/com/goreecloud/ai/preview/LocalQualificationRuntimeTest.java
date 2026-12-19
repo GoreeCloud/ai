@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -133,7 +134,17 @@ public final class LocalQualificationRuntimeTest {
                 awaitNode("partial reply kept without late completion", node -> hasText(node, "Fixture ") || hasText(node, "Fixture"));
                 awaitNode("local Stop remains explicit", node -> hasText(node,
                         "Reply updates stopped. This doesn’t confirm the model stopped."));
+                awaitNode("private lifecycle explanation", node -> hasText(node,
+                        "Local test only. Leaving this screen closes this Android session."));
                 assertEquals(0, context.databaseList().length);
+                inst.runOnMainSync(() -> assertTrue(activity.moveTaskToBack(true)));
+                var finished = new AtomicBoolean();
+                long finishDeadline = SystemClock.uptimeMillis() + 6_000;
+                do {
+                    inst.runOnMainSync(() -> finished.set(activity.isFinishing() || activity.isDestroyed()));
+                    if (!finished.get()) SystemClock.sleep(100);
+                } while (!finished.get() && SystemClock.uptimeMillis() < finishDeadline);
+                assertTrue("The qualification activity remained available after leaving it", finished.get());
             } finally {
                 allowFinish.countDown();
                 inst.runOnMainSync(activity::finish);
