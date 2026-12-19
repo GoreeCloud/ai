@@ -1,5 +1,7 @@
 package com.goreecloud.ai.preview;
 
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Bundle;
@@ -169,6 +171,32 @@ public final class LocalQualificationRuntimeTest {
                     while (action != null && !action.isClickable()) action = action.getParent();
                     return action == null ? !node.isEnabled() : !action.isEnabled();
                 });
+                var clipboard = activity.getSystemService(ClipboardManager.class);
+                assertNotNull(clipboard);
+                inst.runOnMainSync(() -> {
+                    var info = clipboard.getPrimaryClipDescription();
+                    assertTrue("Draft was copied before tapping Copy", info == null
+                            || !"Local assistant draft".contentEquals(info.getLabel()));
+                });
+                try {
+                    clickAction("Copy draft to clipboard");
+                    awaitNode("explicit copy feedback", node -> hasText(node, "Draft copied to the device clipboard."));
+                    inst.runOnMainSync(() -> {
+                        var clip = clipboard.getPrimaryClip();
+                        assertNotNull(clip);
+                        assertEquals(1, clip.getItemCount());
+                        assertEquals(FOLLOWUP, clip.getItemAt(0).getText().toString());
+                        assertTrue(clip.getDescription().getExtras().getBoolean(ClipDescription.EXTRA_IS_SENSITIVE));
+                    });
+                } finally {
+                    if (android.os.Build.VERSION.SDK_INT >= 28) inst.runOnMainSync(() -> {
+                        var clip = clipboard.getPrimaryClip();
+                        if (clip != null && "Local assistant draft".contentEquals(clip.getDescription().getLabel())
+                                && clip.getItemCount() == 1 && FOLLOWUP.contentEquals(clip.getItemAt(0).getText())) {
+                            clipboard.clearPrimaryClip();
+                        }
+                    });
+                }
                 awaitNode("private lifecycle explanation", node -> hasText(node,
                         "Local test only. Leaving this screen closes this Android session."));
                 assertEquals(0, context.databaseList().length);

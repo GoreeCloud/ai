@@ -174,6 +174,8 @@ private fun BoundAssistantTurnPane(
             }
         }
 
+        if (sessionClosed) ClosedQualificationDraftCopy(prompt)
+
         if (previous != null && !readingDestination && saveReview == null) {
             OutlinedButton(onClick = {
                 val current = session.snapshot()
