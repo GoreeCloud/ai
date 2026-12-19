@@ -182,6 +182,22 @@ public final class LocalQualificationRuntimeTest {
                 awaitNode("partial reply kept without late completion", node -> hasText(node, "Fixture ") || hasText(node, "Fixture"));
                 awaitNode("local Stop remains explicit", node -> hasText(node,
                         "Reply updates stopped. This doesn’t confirm the model stopped."));
+                var rejected = server.submit(() -> {
+                    try (Socket socket = listener.accept()) {
+                        socket.setSoTimeout(4_000);
+                        expectFixtureRequest(socket);
+                        String response = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
+                    }
+                    return null;
+                });
+                fillPrompt(PROMPT);
+                sendPrompt();
+                rejected.get(7, TimeUnit.SECONDS);
+                awaitNode("rejected request guidance", node -> hasText(node,
+                        "The local gateway rejected this request. Review the draft before trying again."));
+                awaitNode("rejected prompt stays editable",
+                        node -> node.isEditable() && hasText(node, PROMPT));
                 var expired = server.submit(() -> {
                     try (Socket socket = listener.accept()) {
                         socket.setSoTimeout(4_000);

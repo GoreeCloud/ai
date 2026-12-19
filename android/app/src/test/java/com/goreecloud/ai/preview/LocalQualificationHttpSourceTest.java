@@ -26,6 +26,8 @@ public final class LocalQualificationHttpSourceTest {
     }
 
     @Test public void turnDistinguishesGatewayRefusalsWithoutReadingErrorText() throws Exception {
+        rejectedTurn(400, LocalTurnController.Failure.GATEWAY_REQUEST_REJECTED);
+        rejectedTurn(413, LocalTurnController.Failure.GATEWAY_REQUEST_REJECTED);
         rejectedTurn(401, LocalTurnController.Failure.AUTHORIZATION_REJECTED);
         rejectedTurn(403, LocalTurnController.Failure.AUTHORIZATION_REJECTED);
         rejectedTurn(409, LocalTurnController.Failure.GATEWAY_SESSION_STOPPED);

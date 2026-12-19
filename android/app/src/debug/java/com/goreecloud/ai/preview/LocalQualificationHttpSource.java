@@ -82,6 +82,10 @@ final class LocalQualificationHttpSource implements LocalGatewayTurnCall.StreamS
             int status = connection.getResponseCode();
             requireRunning(startedAt);
             switch (status) {
+                case 400:
+                case 413:
+                    throw new LocalGatewayTurnCall.OpenRejected(
+                            LocalTurnController.Failure.GATEWAY_REQUEST_REJECTED);
                 case 401:
                 case 403:
                     throw new LocalGatewayTurnCall.OpenRejected(
