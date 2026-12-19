@@ -83,6 +83,8 @@ private fun BoundAssistantTurnPane(
     var readingDestination by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
+    // Reply dismissal does not discard the last submitted prompt in this live scope.
+    var lastSubmittedPrompt by remember { mutableStateOf("") }
     var rejectedOversizedEdit by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
@@ -156,6 +158,7 @@ private fun BoundAssistantTurnPane(
                             try {
                                 val submitted = prompt
                                 session.start(submitted, selectCall(submitted))
+                                lastSubmittedPrompt = submitted
                                 prompt = ""
                                 rejectedOversizedEdit = false
                                 shown = session.snapshot()
@@ -219,16 +222,17 @@ private fun BoundAssistantTurnPane(
         }
         if (readingDestination) Text("Reading selected conversation…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         saveStatus?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        val reusablePrompt = lastSubmittedPrompt
         if (!running && !readingDestination && saveReview == null &&
-            prompt.isEmpty() && shown.prompt.isNotEmpty()
+            !rejectedOversizedEdit && prompt.isEmpty() && reusablePrompt.isNotEmpty()
         ) {
             OutlinedButton(onClick = {
                 val current = session.snapshot()
                 if (current.id == shown.id && current.phase != LocalTurnController.Phase.RUNNING &&
-                    !readingDestination && saveReview == null && prompt.isEmpty()
+                    !readingDestination && saveReview == null && !rejectedOversizedEdit &&
+                    prompt.isEmpty() && lastSubmittedPrompt == reusablePrompt
                 ) {
-                    prompt = current.prompt
-                    rejectedOversizedEdit = false
+                    prompt = reusablePrompt
                 }
             }) { Text("Use last prompt as draft") }
         }

@@ -184,12 +184,25 @@ class LocalAssistantTurnRuntimeTest {
                         nodes.none { node ->
                             val label = node.text?.toString()
                             label == "Synthetic partial reply" || label == "Another stale fragment" ||
-                                label == "Clear reply from view"
+                                label == "Clear reply from view" || label == "Use last prompt as draft"
                         }
                 }
             }
             assertEquals(1, starts.get())
             assertEquals(1, stops.get())
+            val empty = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+            }
+            assertTrue(awaitNode("draft after reply dismissal", ::editablePrompt)
+                .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, empty))
+            click("Use last prompt as draft")
+            awaitNode("restored prompt after clearing reply") { nodes ->
+                editablePrompt(nodes)?.takeIf { field ->
+                    field.text?.toString() == "Synthetic prompt" &&
+                        nodes.none { it.text?.toString() == "Synthetic partial reply" }
+                }
+            }
+            assertEquals(1, starts.get())
             click("Send to local assistant")
             text("Generating a reply…")
             assertEquals(2, starts.get())
@@ -230,7 +243,9 @@ class LocalAssistantTurnRuntimeTest {
             awaitNode("empty new assistant scope") { nodes ->
                 editablePrompt(nodes)?.takeIf { inputNode ->
                     inputNode.text?.toString() != "Synthetic prompt" &&
-                        nodes.none { it.text?.toString() == "Partial reply before scope change" }
+                        nodes.none {
+                            it.text?.toString() in setOf("Partial reply before scope change", "Use last prompt as draft")
+                        }
                 }
             }
             inst.waitForIdleSync()
