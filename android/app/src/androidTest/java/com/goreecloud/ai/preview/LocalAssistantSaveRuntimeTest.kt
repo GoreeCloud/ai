@@ -158,7 +158,7 @@ class LocalAssistantSaveRuntimeTest {
                 assertEquals(0, writes.get())
                 callback.onText(" not saved")
                 click("Stop reply")
-                text("Reply stopped. Any text below is incomplete.")
+                text("Reply updates stopped. Any text below is incomplete.")
                 callback.onComplete()
                 inst.waitForIdleSync()
                 assertEquals(0, reads.get())
