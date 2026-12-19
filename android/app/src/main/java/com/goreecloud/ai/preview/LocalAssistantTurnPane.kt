@@ -47,13 +47,23 @@ internal fun LocalAssistantTurnPane(
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
     key(saveBinding) {
-        BoundAssistantTurnPane(saveBinding, selectCall)
+        BoundAssistantTurnPane(saveBinding, null, selectCall)
     }
+}
+
+/** Only an isolated development caller opts into the gateway's narrower prompt policy. */
+@Composable
+internal fun LocalAssistantQualificationPane(
+    promptIssue: (String) -> String?,
+    selectCall: (String) -> LocalTurnSession.ProviderCall
+) {
+    BoundAssistantTurnPane(null, promptIssue, selectCall)
 }
 
 @Composable
 private fun BoundAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
+    promptIssue: ((String) -> String?)?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
     val session = remember { LocalTurnSession() }
@@ -81,6 +91,7 @@ private fun BoundAssistantTurnPane(
     }
 
     val running = shown.phase == LocalTurnController.Phase.RUNNING
+    val draftIssue = if (prompt.isEmpty()) null else promptIssue?.invoke(prompt)
     Column(
         Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }
             .verticalScroll(rememberScrollState()).padding(16.dp),
@@ -97,6 +108,10 @@ private fun BoundAssistantTurnPane(
             },
             modifier = Modifier.fillMaxWidth().testTag("local-assistant-prompt"),
             label = { Text("Prompt") },
+            isError = draftIssue != null,
+            supportingText = draftIssue?.let { message ->
+                { Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            },
             minLines = 2,
             maxLines = 5,
             enabled = !running && !readingDestination && saveReview == null
@@ -108,9 +123,9 @@ private fun BoundAssistantTurnPane(
                     shown = session.snapshot()
                 }) { Text("Stop reply") }
             } else {
-                Button(enabled = prompt.isNotBlank() && !readingDestination && saveReview == null, onClick = {
+                Button(enabled = prompt.isNotBlank() && draftIssue == null && !readingDestination && saveReview == null, onClick = {
                     // Guard a repeated tap before Compose publishes the next button state.
-                    if (prompt.isNotBlank() && !readingDestination && saveReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
+                    if (prompt.isNotBlank() && promptIssue?.invoke(prompt) == null && !readingDestination && saveReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
                         gate?.cancel()
                         saveStatus = null
                         couldNotStart = false

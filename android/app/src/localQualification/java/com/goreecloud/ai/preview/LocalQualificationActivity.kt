@@ -24,7 +24,7 @@ class LocalQualificationActivity : ComponentActivity() {
         bound = true
         setContent {
             MaterialTheme {
-                LocalAssistantTurnPane { prompt ->
+                LocalAssistantQualificationPane(LocalQualificationRequest::promptIssue) { prompt ->
                     DebugQualificationTurn.prepareCall(port, credential, prompt, reader, stopper)
                 }
             }

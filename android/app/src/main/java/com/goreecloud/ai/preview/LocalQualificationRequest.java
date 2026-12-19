@@ -50,6 +50,19 @@ final class LocalQualificationRequest {
         return new LocalQualificationRequest(port, token, body);
     }
 
+    /** Validate with the same bounded encoder used by the request, without opening a connection. */
+    static String promptIssue(String prompt) {
+        String limit = "Shorten the prompt to " + MAX_PROMPT_BYTES + " UTF-8 bytes.";
+        if (prompt != null && prompt.length() > MAX_PROMPT_BYTES) return limit;
+        try {
+            appendMessage(new StringBuilder(), "user", prompt);
+            return null;
+        } catch (IllegalArgumentException invalid) {
+            if ("Qualification prompt exceeds byte limit".equals(invalid.getMessage())) return limit;
+            return "Enter a prompt without unsupported characters.";
+        }
+    }
+
     private static int appendMessage(StringBuilder json, String role, String prompt) {
         if (prompt == null || prompt.length() > MAX_PROMPT_BYTES)
             throw new IllegalArgumentException("Invalid qualification prompt");

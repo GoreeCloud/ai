@@ -76,7 +76,10 @@ public final class LocalQualificationRuntimeTest {
             try {
                 awaitNode("unbound qualifier", node -> hasText(node, "Local qualification is not connected"));
                 inst.runOnMainSync(() -> activity.bindLoopback(listener.getLocalPort(), TOKEN, reader, stopper));
-                fillPrompt();
+                fillPrompt("é".repeat(257));
+                awaitNode("gateway byte limit", node -> hasText(node, "Shorten the prompt to 512 UTF-8 bytes."));
+                assertEquals("Oversized draft opened a connection", 1, accepted.getCount());
+                fillPrompt(PROMPT);
                 assertEquals("Fixture was contacted before explicit Send", 1, accepted.getCount());
                 sendPrompt();
                 awaitNode("first reply fragment", node -> hasText(node, "Fixture ") || hasText(node, "Fixture"));
@@ -95,7 +98,7 @@ public final class LocalQualificationRuntimeTest {
                     }
                     return null;
                 });
-                fillPrompt();
+                fillPrompt(PROMPT);
                 sendPrompt();
                 refusal.get(7, TimeUnit.SECONDS);
                 awaitNode("expired session guidance", node -> hasText(node,
@@ -137,12 +140,12 @@ public final class LocalQualificationRuntimeTest {
         assertTrue(body.toString().contains("\"content\":\"" + PROMPT + "\""));
     }
 
-    private static void fillPrompt() {
+    private static void fillPrompt(String prompt) {
         var input = awaitNode("fixture prompt field", AccessibilityNodeInfo::isEditable);
         var edit = new Bundle();
-        edit.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PROMPT);
+        edit.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, prompt);
         assertTrue(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit));
-        awaitNode("entered fixture prompt", node -> node.isEditable() && hasText(node, PROMPT));
+        awaitNode("entered fixture prompt", node -> node.isEditable() && hasText(node, prompt));
     }
 
     private static void sendPrompt() {
