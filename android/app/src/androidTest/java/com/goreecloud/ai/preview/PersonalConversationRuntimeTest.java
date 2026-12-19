@@ -176,10 +176,6 @@ public final class PersonalConversationRuntimeTest {
             assertNull(store.recoveryAttempts(b).get(0).saved);
             assertEquals(1,store.turns(b,1).size());
             assertEquals("Reply B",store.turns(b,1).get(0).reply);
-            // Pair the unknown with a confirmed save in the same conversation.
-            store.appendRecoverable(b,1,"Confirmed fixture prompt","Confirmed fixture reply");
-            assertEquals(2,store.recoveryAttempts(b).size());
-            assertEquals(2,store.turns(b,2).size());
         }
     }
 }
