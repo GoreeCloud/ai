@@ -91,17 +91,26 @@ public final class LocalQualificationRuntimeTest {
                 awaitNode("completed state", node -> hasText(node, "Reply complete"));
                 // Regenerating resends the last completed prompt, never the unsent draft.
                 fillPrompt(FOLLOWUP);
+                var finishRegeneration = new CountDownLatch(1);
                 var regenerated = server.submit(() -> {
                     try (Socket socket = listener.accept()) {
                         socket.setSoTimeout(4_000);
                         expectFixtureRequest(socket);
                         var out = startFixtureReply(socket);
+                        assertTrue("Regeneration did not reach a fresh visible running state",
+                                finishRegeneration.await(18, TimeUnit.SECONDS));
                         out.write(SSE.substring(firstEventEnd()).getBytes(StandardCharsets.US_ASCII));
                         out.flush();
                     }
                     return null;
                 });
-                clickAction("Regenerate without history");
+                try {
+                    clickAction("Regenerate without history");
+                    awaitNode("fresh regeneration started",
+                            node -> hasText(node, "Generating a reply…"));
+                } finally {
+                    finishRegeneration.countDown();
+                }
                 regenerated.get(7, TimeUnit.SECONDS);
                 awaitNode("regeneration completed and kept the draft",
                         node -> node.isEditable() && hasText(node, FOLLOWUP));
@@ -119,6 +128,7 @@ public final class LocalQualificationRuntimeTest {
                 });
                 // Regeneration must already have left this exact draft in the editor.
                 clickAction("Review previous exchange");
+                awaitNode("history review dialog", node -> hasText(node, "Include this exchange?"));
                 awaitNode("exact earlier prompt in review", node -> hasText(node, PROMPT));
                 awaitNode("exact earlier reply in review", node -> hasText(node, "Fixture reply"));
                 clickAction("Cancel review");

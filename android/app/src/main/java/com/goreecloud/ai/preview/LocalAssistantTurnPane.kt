@@ -6,6 +6,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -80,6 +82,8 @@ private fun BoundAssistantTurnPane(
     var saveStatus by remember { mutableStateOf<String?>(null) }
     var readingDestination by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var prompt by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
@@ -174,6 +178,28 @@ private fun BoundAssistantTurnPane(
             }
         }
 
+        if (sessionClosed) ClosedQualificationDraftCopy(prompt)
+
+        if (previous != null && !readingDestination && saveReview == null) {
+            OutlinedButton(onClick = {
+                val current = session.snapshot()
+                if (current.id == previous.id && current.phase == LocalTurnController.Phase.COMPLETE) {
+                    if (selectedPreviousId == current.id) selectedPreviousId = null
+                    else {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        reviewPreviousId = current.id
+                    }
+                }
+            }) {
+                Text(if (selectedPrevious != null) "Remove previous exchange" else "Review previous exchange")
+            }
+            if (selectedPrevious != null) Text(
+                "Previous exchange selected for the next send.",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+
         if (qualification && shown.phase == LocalTurnController.Phase.COMPLETE) {
             val renderedTurnId = shown.id
             OutlinedButton(
@@ -196,23 +222,6 @@ private fun BoundAssistantTurnPane(
             ) { Text("Regenerate without history") }
             Text("Resends the last prompt alone and keeps your draft.",
                 style = MaterialTheme.typography.bodySmall)
-        }
-        if (sessionClosed) ClosedQualificationDraftCopy(prompt)
-
-        if (previous != null && !readingDestination && saveReview == null) {
-            OutlinedButton(onClick = {
-                val current = session.snapshot()
-                if (current.id == previous.id && current.phase == LocalTurnController.Phase.COMPLETE) {
-                    if (selectedPreviousId == current.id) selectedPreviousId = null
-                    else reviewPreviousId = current.id
-                }
-            }) {
-                Text(if (selectedPrevious != null) "Remove previous exchange" else "Review previous exchange")
-            }
-            if (selectedPrevious != null) Text(
-                "Previous exchange selected for the next send.",
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            )
         }
 
         if (reviewedPrevious != null) {
