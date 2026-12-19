@@ -140,7 +140,8 @@ private fun BoundAssistantTurnPane(
             },
             minLines = 2,
             maxLines = 5,
-            enabled = !running && !readingDestination && saveReview == null
+            enabled = (!running || (qualification && priorRegenerationReply != null)) &&
+                !readingDestination && saveReview == null
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {

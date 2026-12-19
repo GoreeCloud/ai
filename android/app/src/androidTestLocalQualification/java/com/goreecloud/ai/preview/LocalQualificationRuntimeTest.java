@@ -90,7 +90,7 @@ public final class LocalQualificationRuntimeTest {
                 awaitNode("completed reply", node -> hasText(node, "Fixture reply"));
                 awaitNode("completed state", node -> hasText(node, "Reply complete"));
                 // Regenerating resends the last completed prompt, never the unsent draft.
-                fillPrompt(FOLLOWUP);
+                fillPrompt("Disposable draft before regeneration");
                 var finishRegeneration = new CountDownLatch(1);
                 var regenerated = server.submit(() -> {
                     try (Socket socket = listener.accept()) {
@@ -112,6 +112,9 @@ public final class LocalQualificationRuntimeTest {
                             node -> hasText(node, "Previous reply while regenerating"));
                     awaitNode("previous completed reply stays visible",
                             node -> hasText(node, "Fixture reply"));
+                    fillPrompt(FOLLOWUP);
+                    awaitNode("only Stop remains available during regeneration",
+                            node -> hasText(node, "Stop reply"));
                 } finally {
                     finishRegeneration.countDown();
                 }
