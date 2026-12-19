@@ -57,14 +57,15 @@ internal fun LocalAssistantQualificationPane(
     promptIssue: (String) -> String?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
-    BoundAssistantTurnPane(null, promptIssue, selectCall)
+    BoundAssistantTurnPane(null, promptIssue, selectCall, qualification = true)
 }
 
 @Composable
 private fun BoundAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     promptIssue: ((String) -> String?)?,
-    selectCall: (String) -> LocalTurnSession.ProviderCall
+    selectCall: (String) -> LocalTurnSession.ProviderCall,
+    qualification: Boolean = false
 ) {
     val session = remember { LocalTurnSession() }
     val gate = remember(session, saveBinding) { saveBinding?.let { CompletedTurnSave(session, it.append) } }
@@ -147,7 +148,9 @@ private fun BoundAssistantTurnPane(
         val status = if (couldNotStart) "Couldn’t start the local assistant." else when (shown.phase) {
             LocalTurnController.Phase.RUNNING -> "Generating a reply…"
             LocalTurnController.Phase.COMPLETE -> "Reply complete"
-            LocalTurnController.Phase.CANCELLED -> "Reply stopped. Any text below is incomplete."
+            LocalTurnController.Phase.CANCELLED -> if (qualification)
+                "Reply updates stopped. This doesn’t confirm the model stopped."
+            else "Reply stopped. Any text below is incomplete."
             LocalTurnController.Phase.FAILED -> localTurnFailureText(shown.failure)
             else -> null
         }

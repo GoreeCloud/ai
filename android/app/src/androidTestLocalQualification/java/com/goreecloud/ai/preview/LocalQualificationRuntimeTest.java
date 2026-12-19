@@ -12,6 +12,7 @@ import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Locale;
@@ -57,15 +58,10 @@ public final class LocalQualificationRuntimeTest {
                     accepted.countDown();
                     socket.setSoTimeout(4_000);
                     expectFixtureRequest(socket);
-                    String headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
-                            + SSE.length() + "\r\nConnection: close\r\n\r\n";
-                    int firstEnd = SSE.indexOf("\n\n") + 2;
-                    var out = socket.getOutputStream();
-                    out.write((headers + SSE.substring(0, firstEnd)).getBytes(StandardCharsets.US_ASCII));
-                    out.flush();
+                    var out = startFixtureReply(socket);
                     assertTrue("Android did not display the partial reply",
                             allowFinish.await(18, TimeUnit.SECONDS));
-                    out.write(SSE.substring(firstEnd).getBytes(StandardCharsets.US_ASCII));
+                    out.write(SSE.substring(firstEventEnd()).getBytes(StandardCharsets.US_ASCII));
                     out.flush();
                 }
                 return null;
@@ -103,6 +99,40 @@ public final class LocalQualificationRuntimeTest {
                 refusal.get(7, TimeUnit.SECONDS);
                 awaitNode("expired session guidance", node -> hasText(node,
                         "This local session expired. Start a new session before sending again."));
+
+                // Attempt a late fixture event after the user stops. The socket may already
+                // be disconnected; neither result says anything about a real model worker.
+                var lateAllowed = new CountDownLatch(1);
+                var stoppedStream = server.submit(() -> {
+                    try (Socket socket = listener.accept()) {
+                        socket.setSoTimeout(4_000);
+                        expectFixtureRequest(socket);
+                        var out = startFixtureReply(socket);
+                        assertTrue(lateAllowed.await(18, TimeUnit.SECONDS));
+                        try {
+                            out.write(SSE.substring(firstEventEnd()).getBytes(StandardCharsets.US_ASCII));
+                            out.flush();
+                        } catch (SocketException disconnected) {
+                            // A disconnected client is also a valid outcome.
+                        }
+                    }
+                    return null;
+                });
+                try {
+                    fillPrompt(PROMPT);
+                    sendPrompt();
+                    awaitNode("partial reply before Stop", node -> hasText(node, "Fixture ") || hasText(node, "Fixture"));
+                    clickAction("Stop reply");
+                    awaitNode("local Stop acknowledgement", node -> hasText(node,
+                            "Reply updates stopped. This doesn’t confirm the model stopped."));
+                } finally {
+                    lateAllowed.countDown();
+                }
+                stoppedStream.get(7, TimeUnit.SECONDS);
+                reader.submit(() -> {}).get(7, TimeUnit.SECONDS);
+                awaitNode("partial reply kept without late completion", node -> hasText(node, "Fixture ") || hasText(node, "Fixture"));
+                awaitNode("local Stop remains explicit", node -> hasText(node,
+                        "Reply updates stopped. This doesn’t confirm the model stopped."));
                 assertEquals(0, context.databaseList().length);
             } finally {
                 allowFinish.countDown();
@@ -113,6 +143,19 @@ public final class LocalQualificationRuntimeTest {
             reader.shutdownNow();
             stopper.shutdownNow();
         }
+    }
+
+    private static int firstEventEnd() {
+        return SSE.indexOf("\n\n") + 2;
+    }
+
+    private static java.io.OutputStream startFixtureReply(Socket socket) throws Exception {
+        String headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+                + SSE.length() + "\r\nConnection: close\r\n\r\n";
+        var out = socket.getOutputStream();
+        out.write((headers + SSE.substring(0, firstEventEnd())).getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+        return out;
     }
 
     private static void expectFixtureRequest(Socket socket) throws Exception {
@@ -149,7 +192,11 @@ public final class LocalQualificationRuntimeTest {
     }
 
     private static void sendPrompt() {
-        var send = awaitNode("Send to local assistant", node -> hasText(node, "Send to local assistant"));
+        clickAction("Send to local assistant");
+    }
+
+    private static void clickAction(String name) {
+        var send = awaitNode(name, node -> hasText(node, name));
         while (send != null && !send.isClickable()) send = send.getParent();
         assertNotNull(send);
         assertTrue(send.performAction(AccessibilityNodeInfo.ACTION_CLICK));
