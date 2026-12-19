@@ -33,6 +33,7 @@ public final class LocalQualificationHttpSourceTest {
         rejectedTurn(409, LocalTurnController.Failure.GATEWAY_SESSION_STOPPED);
         rejectedTurn(410, LocalTurnController.Failure.GATEWAY_SESSION_EXPIRED);
         rejectedTurn(429, LocalTurnController.Failure.GATEWAY_RATE_LIMITED);
+        rejectedTurn(502, LocalTurnController.Failure.GATEWAY_GENERATION_FAILED);
         rejectedTurn(503, LocalTurnController.Failure.GATEWAY_UNAVAILABLE);
         rejectedTurn(500, LocalTurnController.Failure.TRANSPORT);
     }

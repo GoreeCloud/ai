@@ -99,6 +99,9 @@ final class LocalQualificationHttpSource implements LocalGatewayTurnCall.StreamS
                 case 429:
                     throw new LocalGatewayTurnCall.OpenRejected(
                             LocalTurnController.Failure.GATEWAY_RATE_LIMITED);
+                case 502:
+                    throw new LocalGatewayTurnCall.OpenRejected(
+                            LocalTurnController.Failure.GATEWAY_GENERATION_FAILED);
                 case 503:
                     throw new LocalGatewayTurnCall.OpenRejected(
                             LocalTurnController.Failure.GATEWAY_UNAVAILABLE);

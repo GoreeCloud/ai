@@ -198,6 +198,21 @@ public final class LocalQualificationRuntimeTest {
                         "The local gateway rejected this request. Review the draft before trying again."));
                 awaitNode("rejected prompt stays editable",
                         node -> node.isEditable() && hasText(node, PROMPT));
+                var generationFailed = server.submit(() -> {
+                    try (Socket socket = listener.accept()) {
+                        socket.setSoTimeout(4_000);
+                        expectFixtureRequest(socket);
+                        String response = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
+                    }
+                    return null;
+                });
+                sendPrompt();
+                generationFailed.get(7, TimeUnit.SECONDS);
+                awaitNode("local model failure guidance", node -> hasText(node,
+                        "The local model did not return a reply. Review the draft before trying again."));
+                awaitNode("failed generation retains submitted prompt",
+                        node -> node.isEditable() && hasText(node, PROMPT));
                 var expired = server.submit(() -> {
                     try (Socket socket = listener.accept()) {
                         socket.setSoTimeout(4_000);
