@@ -89,6 +89,7 @@ private fun BoundAssistantTurnPane(
     var couldNotStart by remember { mutableStateOf(false) }
     var selectedPreviousId by remember { mutableStateOf<Long?>(null) }
     var reviewPreviousId by remember { mutableStateOf<Long?>(null) }
+    var priorRegenerationReply by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(session) {
         onDispose {
@@ -101,6 +102,9 @@ private fun BoundAssistantTurnPane(
         while (shown.phase == LocalTurnController.Phase.RUNNING) {
             delay(100)
             shown = session.snapshot()
+        }
+        if (qualification && shown.phase == LocalTurnController.Phase.COMPLETE) {
+            priorRegenerationReply = null
         }
         if (qualification && shown.isClosedQualificationSession() && prompt.isEmpty()) {
             prompt = shown.prompt
@@ -163,6 +167,7 @@ private fun BoundAssistantTurnPane(
                                 val call = if (selection == null) selectCall(submitted)
                                     else requireNotNull(historyBinding).call(submitted, current)
                                 session.start(submitted, call)
+                                priorRegenerationReply = null
                                 selectedPreviousId = null
                                 prompt = ""
                             }
@@ -212,6 +217,7 @@ private fun BoundAssistantTurnPane(
                     ) {
                         try {
                             session.start(current.prompt, selectCall(current.prompt))
+                            priorRegenerationReply = current.reply
                             couldNotStart = false
                         } catch (_: RuntimeException) {
                             couldNotStart = true
@@ -298,6 +304,13 @@ private fun BoundAssistantTurnPane(
         }
         if (readingDestination) Text("Reading selected conversation…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         saveStatus?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (qualification && shown.phase != LocalTurnController.Phase.COMPLETE) {
+            priorRegenerationReply?.let { previousReply ->
+                Text(if (running) "Previous reply while regenerating" else "Previous reply, not regenerated",
+                    style = MaterialTheme.typography.labelLarge)
+                Text(previousReply)
+            }
+        }
         if (shown.reply.isNotEmpty()) {
             // Announce phase changes, not every arriving fragment.
             Text(shown.reply, modifier = Modifier.testTag("local-assistant-reply"))

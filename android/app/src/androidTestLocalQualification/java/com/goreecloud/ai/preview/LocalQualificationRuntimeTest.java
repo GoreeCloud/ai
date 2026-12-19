@@ -108,6 +108,10 @@ public final class LocalQualificationRuntimeTest {
                     clickAction("Regenerate without history");
                     awaitNode("fresh regeneration started",
                             node -> hasText(node, "Generating a reply…"));
+                    awaitNode("previous reply is labelled during regeneration",
+                            node -> hasText(node, "Previous reply while regenerating"));
+                    awaitNode("previous completed reply stays visible",
+                            node -> hasText(node, "Fixture reply"));
                 } finally {
                     finishRegeneration.countDown();
                 }
