@@ -224,7 +224,7 @@ class LocalAssistantSaveRuntimeTest {
                     assertEquals(2, staged.size)
                     assertEquals(1, staged.count { it.saved == null })
                     assertEquals(confirmed.turnId, staged.single { it.saved != null }.saved!!.turnId)
-                    assertEquals(2, reopened.turns(seed.id, 2).size())
+                    assertEquals(2, reopened.turns(seed.id, 2).size)
                 }
             } finally {
                 inst.runOnMainSync { activity.finish() }
