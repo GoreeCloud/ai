@@ -1,11 +1,18 @@
 package com.goreecloud.ai.preview
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -38,15 +45,26 @@ internal fun LocalAssistantTurnPane(selectCall: (String) -> LocalTurnSession.Pro
     LocalAssistantTurnPane(null, selectCall)
 }
 
-/** One explicitly supplied provider and optional explicitly selected destination; no discovery or fallback.
- *  Callers must replace the binding when the account or destination scope changes.
- */
+/** Fixed-scope callers only; switching callers must use the explicit scope overload. */
 @Composable
 internal fun LocalAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
-    key(saveBinding) {
+    LocalAssistantTurnPane(Unit, saveBinding, selectCall)
+}
+
+/** Pass a stable, opaque scope key that changes with the selected context or provider configuration.
+ * Replacing the scope drops volatile state, cancels work, and invalidates pending save review.
+ * This is a UI lifecycle boundary, not authenticated account isolation.
+ */
+@Composable
+internal fun LocalAssistantTurnPane(
+    scopeKey: Any,
+    saveBinding: AssistantSaveBinding?,
+    selectCall: (String) -> LocalTurnSession.ProviderCall
+) {
+    key(scopeKey, saveBinding) {
         BoundAssistantTurnPane(saveBinding, selectCall)
     }
 }
@@ -56,6 +74,8 @@ private fun BoundAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
+    val context = LocalContext.current
+    val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
     val session = remember { LocalTurnSession() }
     val gate = remember(session, saveBinding) { saveBinding?.let { CompletedTurnSave(session, it.append) } }
     var saveReview by remember { mutableStateOf<AssistantSaveReview?>(null) }
@@ -63,8 +83,13 @@ private fun BoundAssistantTurnPane(
     var readingDestination by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
+    var draftClearReview by remember { mutableStateOf<String?>(null) }
+    // Reply dismissal does not discard the last submitted prompt in this live scope.
+    var lastSubmittedPrompt by remember { mutableStateOf("") }
+    var rejectedOversizedEdit by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
+    var stopRequestFailed by remember { mutableStateOf(false) }
 
     DisposableEffect(session) {
         onDispose {
@@ -93,48 +118,90 @@ private fun BoundAssistantTurnPane(
         OutlinedTextField(
             value = prompt,
             onValueChange = { text ->
-                if (text.length <= LocalTurnController.MAX_PROMPT_CHARS) prompt = text
+                rejectedOversizedEdit = text.length > LocalTurnController.MAX_PROMPT_CHARS
+                if (!rejectedOversizedEdit) prompt = text
             },
             modifier = Modifier.fillMaxWidth().testTag("local-assistant-prompt"),
-            label = { Text("Prompt") },
+            label = { Text(if (running) "Next prompt draft" else "Prompt") },
+            isError = rejectedOversizedEdit,
+            supportingText = if (rejectedOversizedEdit) {
+                {
+                    Text(
+                        "That edit exceeded the prompt limit. Your previous draft is unchanged.",
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            } else null,
             minLines = 2,
             maxLines = 5,
-            enabled = !running && !readingDestination && saveReview == null
+            enabled = !readingDestination && saveReview == null && draftClearReview == null
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 OutlinedButton(onClick = {
-                    session.cancel(shown.id)
+                    stopRequestFailed =
+                        session.cancel(shown.id) == LocalTurnSession.Cancellation.PROVIDER_STOP_FAILED
                     shown = session.snapshot()
                 }) { Text("Stop reply") }
             } else {
-                Button(enabled = prompt.isNotBlank() && !readingDestination && saveReview == null, onClick = {
-                    // Guard a repeated tap before Compose publishes the next button state.
-                    if (prompt.isNotBlank() && !readingDestination && saveReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
-                        gate?.cancel()
-                        saveStatus = null
-                        couldNotStart = false
-                        try {
-                            val submitted = prompt
-                            session.start(submitted, selectCall(submitted))
-                            prompt = ""
-                            shown = session.snapshot()
-                        } catch (_: RuntimeException) {
-                            session.clear()
-                            shown = session.snapshot()
-                            couldNotStart = true
+                Button(
+                    modifier = Modifier.testTag("local-assistant-send"),
+                    enabled = prompt.isNotBlank() && !rejectedOversizedEdit && !readingDestination &&
+                        saveReview == null && draftClearReview == null,
+                    onClick = {
+                        // Guard a repeated tap before Compose publishes the next button state.
+                        if (prompt.isNotBlank() && !rejectedOversizedEdit && !readingDestination && saveReview == null &&
+                            draftClearReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING
+                        ) {
+                            gate?.cancel()
+                            saveStatus = null
+                            couldNotStart = false
+                            stopRequestFailed = false
+                            try {
+                                val submitted = prompt
+                                session.start(submitted, selectCall(submitted))
+                                lastSubmittedPrompt = submitted
+                                prompt = ""
+                                rejectedOversizedEdit = false
+                                shown = session.snapshot()
+                            } catch (_: RuntimeException) {
+                                session.clear()
+                                shown = session.snapshot()
+                                couldNotStart = true
+                            }
                         }
                     }
-                }) { Text("Send to local assistant") }
+                ) { Text("Send to local assistant") }
             }
+        }
+
+        if (rejectedOversizedEdit) {
+            TextButton(onClick = { rejectedOversizedEdit = false }) { Text("Dismiss prompt limit notice") }
+        }
+
+        if (!running && !readingDestination && saveReview == null && prompt.isNotEmpty()) {
+            TextButton(
+                enabled = draftClearReview == null,
+                onClick = {
+                    if (draftClearReview == null && !readingDestination && saveReview == null &&
+                        session.snapshot().phase != LocalTurnController.Phase.RUNNING && prompt.isNotEmpty()
+                    ) {
+                        draftClearReview = prompt
+                    }
+                }
+            ) { Text("Clear prompt draft") }
         }
 
         val status = if (couldNotStart) "Couldn’t start the local assistant." else when (shown.phase) {
             LocalTurnController.Phase.RUNNING -> "Generating a reply…"
             LocalTurnController.Phase.COMPLETE -> "Reply complete"
-            LocalTurnController.Phase.CANCELLED -> "Reply stopped. Any text below is incomplete."
+            LocalTurnController.Phase.CANCELLED -> if (stopRequestFailed)
+                "Reply updates stopped, but the local model may still be running. This reply is incomplete."
+            else "Reply updates stopped. Any text below is incomplete."
             LocalTurnController.Phase.FAILED -> localTurnFailureText(shown.failure)
-            else -> null
+            LocalTurnController.Phase.IDLE -> if (stopRequestFailed)
+                "The reply is hidden, but the local model may still be running."
+            else null
         }
         if (status != null) {
             Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -170,11 +237,84 @@ private fun BoundAssistantTurnPane(
         }
         if (readingDestination) Text("Reading selected conversation…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         saveStatus?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        val reusablePrompt = lastSubmittedPrompt
+        if (!running && !readingDestination && saveReview == null &&
+            !rejectedOversizedEdit && prompt.isEmpty() && reusablePrompt.isNotEmpty()
+        ) {
+            OutlinedButton(onClick = {
+                val current = session.snapshot()
+                if (current.id == shown.id && current.phase != LocalTurnController.Phase.RUNNING &&
+                    !readingDestination && saveReview == null && !rejectedOversizedEdit &&
+                    prompt.isEmpty() && lastSubmittedPrompt == reusablePrompt
+                ) {
+                    prompt = reusablePrompt
+                }
+            }) { Text("Use last prompt as draft") }
+        }
         if (shown.reply.isNotEmpty()) {
             // Announce phase changes, not every arriving fragment.
+            if (!running && !readingDestination && saveReview == null) {
+                OutlinedButton(onClick = {
+                    val current = session.snapshot()
+                    if (current.id == shown.id && current.reply.isNotEmpty() &&
+                        current.phase != LocalTurnController.Phase.RUNNING &&
+                        !readingDestination && saveReview == null
+                    ) {
+                        gate?.cancel()
+                        session.clear()
+                        shown = session.snapshot()
+                        saveStatus = "Reply cleared from this view."
+                    }
+                }) { Text("Clear reply from view") }
+            }
             Text(shown.reply, modifier = Modifier.testTag("local-assistant-reply"))
+            if (shown.phase == LocalTurnController.Phase.COMPLETE && clipboard != null &&
+                !readingDestination && saveReview == null
+            ) {
+                val replyId = shown.id
+                OutlinedButton(onClick = {
+                    val current = session.snapshot()
+                    if (current.id == replyId && current.phase == LocalTurnController.Phase.COMPLETE &&
+                        current.reply.isNotEmpty() && !readingDestination && saveReview == null
+                    ) {
+                        val clip = ClipData.newPlainText("Assistant reply", current.reply)
+                        clip.description.extras = PersistableBundle().apply {
+                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                        try {
+                            clipboard.setPrimaryClip(clip)
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                Toast.makeText(context, "Reply copied", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (_: RuntimeException) {
+                            Toast.makeText(context, "Couldn’t copy the reply", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("Copy reply") }
+            }
         }
     }
+    val draftToClear = draftClearReview
+    if (draftToClear != null) {
+        AlertDialog(
+            onDismissRequest = { draftClearReview = null },
+            title = { Text("Clear this draft?") },
+            text = { Text("Only the unsent prompt will be cleared. Your reply and saved conversations won’t change.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (draftClearReview == draftToClear && prompt == draftToClear) {
+                        prompt = ""
+                        rejectedOversizedEdit = false
+                    }
+                    draftClearReview = null
+                }) { Text("Clear text") }
+            },
+            dismissButton = {
+                TextButton(onClick = { draftClearReview = null }) { Text("Keep draft") }
+            }
+        )
+    }
+
     val activeReview = saveReview
     if (activeReview != null && gate != null) {
         CompletedTurnReviewDialog(gate, activeReview.review, activeReview.destination) { saved ->
