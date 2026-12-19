@@ -172,7 +172,9 @@ private fun BoundAssistantTurnPane(
                 "Reply updates stopped, but the local model may still be running. This reply is incomplete."
             else "Reply updates stopped. Any text below is incomplete."
             LocalTurnController.Phase.FAILED -> localTurnFailureText(shown.failure)
-            else -> null
+            LocalTurnController.Phase.IDLE -> if (stopRequestFailed)
+                "The reply is hidden, but the local model may still be running."
+            else null
         }
         if (status != null) {
             Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })

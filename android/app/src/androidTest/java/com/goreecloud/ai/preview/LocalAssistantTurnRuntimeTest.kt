@@ -245,6 +245,16 @@ class LocalAssistantTurnRuntimeTest {
                 it.text?.toString()?.contains("Late reply after failed stop") == true ||
                     it.text?.toString() == "Review save to selected conversation"
             })
+            click("Clear reply from view")
+            text("The reply is hidden, but the local model may still be running.")
+            text("Reply cleared from this view.")
+            val afterHide = requireNotNull(inst.uiAutomation.rootInActiveWindow)
+            assertFalse(visibleOwnNodes(afterHide).any {
+                it.text?.toString() in setOf(
+                    "Partial reply when stop fails", "Clear reply from view",
+                    "Review save to selected conversation"
+                )
+            })
             assertEquals(4, starts.get())
             assertEquals(3, stops.get())
         } finally {
