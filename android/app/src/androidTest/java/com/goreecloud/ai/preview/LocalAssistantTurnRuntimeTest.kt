@@ -120,16 +120,30 @@ class LocalAssistantTurnRuntimeTest {
             assertTrue(awaitNode("prompt before rejected edit", ::editablePrompt)
                 .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, oversized))
             text("That edit exceeded the prompt limit. Your previous draft is unchanged.")
-            awaitNode("unchanged prompt and blocked send") { nodes ->
-                editablePrompt(nodes)?.takeIf { field ->
-                    field.text?.toString() == "Synthetic prompt" &&
-                        nodes.any { it.text?.toString() == "Send to local assistant" && !it.isEnabled }
-                }
+            awaitNode("prompt retained after rejected paste") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Synthetic prompt" }
             }
+            fun sendButton(nodes: List<AccessibilityNodeInfo>) = nodes.singleOrNull {
+                it.viewIdResourceName == "local-assistant-send" ||
+                    it.viewIdResourceName == "$targetPackage:id/local-assistant-send"
+            }
+            val blockedSend = awaitNode("tagged Send action while limit notice is shown", ::sendButton)
+            // Compose may describe an action on a disabled node; actually request the action and
+            // verify that no provider is invoked. Test the button rather than its child label.
+            if (blockedSend.isEnabled) {
+                assertFalse("Blocked Send offered an actionable click",
+                    blockedSend.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            } else {
+                blockedSend.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+            inst.waitForIdleSync()
             assertEquals(0, starts.get())
+            text("That edit exceeded the prompt limit. Your previous draft is unchanged.")
             click("Dismiss prompt limit notice")
-            awaitNode("send enabled after dismissing prompt limit") { nodes ->
-                nodes.singleOrNull { it.text?.toString() == "Send to local assistant" && it.isEnabled }
+            awaitNode("tagged Send is available after dismissing prompt limit") { nodes ->
+                sendButton(nodes)?.takeIf { button ->
+                    button.isEnabled && button.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+                }
             }
             assertEquals(0, starts.get())
             click("Send to local assistant")

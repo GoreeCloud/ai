@@ -124,9 +124,6 @@ private fun BoundAssistantTurnPane(
             maxLines = 5,
             enabled = !running && !readingDestination && saveReview == null
         )
-        if (rejectedOversizedEdit) {
-            TextButton(onClick = { rejectedOversizedEdit = false }) { Text("Dismiss prompt limit notice") }
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 OutlinedButton(onClick = {
@@ -136,6 +133,7 @@ private fun BoundAssistantTurnPane(
                 }) { Text("Stop reply") }
             } else {
                 Button(
+                    modifier = Modifier.testTag("local-assistant-send"),
                     enabled = prompt.isNotBlank() && !rejectedOversizedEdit && !readingDestination && saveReview == null,
                     onClick = {
                         // Guard a repeated tap before Compose publishes the next button state.
@@ -161,6 +159,10 @@ private fun BoundAssistantTurnPane(
                     }
                 ) { Text("Send to local assistant") }
             }
+        }
+
+        if (rejectedOversizedEdit) {
+            TextButton(onClick = { rejectedOversizedEdit = false }) { Text("Dismiss prompt limit notice") }
         }
 
         val status = if (couldNotStart) "Couldn’t start the local assistant." else when (shown.phase) {
