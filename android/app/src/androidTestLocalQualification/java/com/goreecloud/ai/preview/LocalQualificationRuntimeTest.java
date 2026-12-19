@@ -117,7 +117,7 @@ public final class LocalQualificationRuntimeTest {
                     }
                     return null;
                 });
-                fillPrompt(FOLLOWUP);
+                // Regeneration must already have left this exact draft in the editor.
                 clickAction("Review previous exchange");
                 awaitNode("exact earlier prompt in review", node -> hasText(node, PROMPT));
                 awaitNode("exact earlier reply in review", node -> hasText(node, "Fixture reply"));
@@ -301,10 +301,25 @@ public final class LocalQualificationRuntimeTest {
     }
 
     private static void clickAction(String name) {
-        var send = awaitNode(name, node -> hasText(node, name));
-        while (send != null && !send.isClickable()) send = send.getParent();
-        assertNotNull(send);
-        assertTrue(send.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+        // Compose may replace the semantics node just after the completed-turn layout changes.
+        // Retry only a rejected accessibility action, never an accepted click.
+        for (int attempt = 0; attempt < 3; attempt++) {
+            var action = awaitNode(name, node -> {
+                if (!hasText(node, name)) return false;
+                var clickable = clickableAncestor(node);
+                return clickable != null && clickable.isEnabled();
+            });
+            var clickable = clickableAncestor(action);
+            if (clickable != null && clickable.isEnabled()
+                    && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+            SystemClock.sleep(100);
+        }
+        fail("Accessibility click rejected for " + name);
+    }
+
+    private static AccessibilityNodeInfo clickableAncestor(AccessibilityNodeInfo node) {
+        while (node != null && !node.isClickable()) node = node.getParent();
+        return node;
     }
 
     private static boolean hasText(AccessibilityNodeInfo node, String value) {
