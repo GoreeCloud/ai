@@ -98,7 +98,16 @@ public final class LocalQualificationRuntimeTest {
                     return null;
                 });
                 fillPrompt(FOLLOWUP);
-                clickAction("Include previous exchange");
+                clickAction("Review previous exchange");
+                awaitNode("exact earlier prompt in review", node -> hasText(node, PROMPT));
+                awaitNode("exact earlier reply in review", node -> hasText(node, "Fixture reply"));
+                clickAction("Cancel review");
+                clickAction("Review previous exchange");
+                clickAction("Include exchange");
+                awaitNode("explicit selection", node -> hasText(node, "Previous exchange selected for the next send."));
+                clickAction("Remove previous exchange");
+                clickAction("Review previous exchange");
+                clickAction("Include exchange");
                 sendPrompt();
                 refusal.get(7, TimeUnit.SECONDS);
                 awaitNode("expired session guidance", node -> hasText(node,

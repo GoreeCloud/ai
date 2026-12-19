@@ -84,6 +84,7 @@ private fun BoundAssistantTurnPane(
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
     var selectedPreviousId by remember { mutableStateOf<Long?>(null) }
+    var reviewPreviousId by remember { mutableStateOf<Long?>(null) }
 
     DisposableEffect(session) {
         onDispose {
@@ -102,6 +103,7 @@ private fun BoundAssistantTurnPane(
     val running = shown.phase == LocalTurnController.Phase.RUNNING
     val previous = shown.takeIf { historyBinding != null && it.phase == LocalTurnController.Phase.COMPLETE }
     val selectedPrevious = previous?.takeIf { it.id == selectedPreviousId }
+    val reviewedPrevious = previous?.takeIf { it.id == reviewPreviousId }
     val draftIssue = if (prompt.isEmpty()) null else
         promptIssue?.invoke(prompt) ?: selectedPrevious?.let { historyBinding?.rejection?.invoke(prompt, it) }
     Column(
@@ -135,9 +137,9 @@ private fun BoundAssistantTurnPane(
                     shown = session.snapshot()
                 }) { Text("Stop reply") }
             } else {
-                Button(enabled = prompt.isNotBlank() && draftIssue == null && !readingDestination && saveReview == null, onClick = {
+                Button(enabled = prompt.isNotBlank() && draftIssue == null && !readingDestination && saveReview == null && reviewPreviousId == null, onClick = {
                     // Guard a repeated tap before Compose publishes the next button state.
-                    if (prompt.isNotBlank() && promptIssue?.invoke(prompt) == null && !readingDestination && saveReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
+                    if (prompt.isNotBlank() && promptIssue?.invoke(prompt) == null && !readingDestination && saveReview == null && reviewPreviousId == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
                         gate?.cancel()
                         saveStatus = null
                         couldNotStart = false
@@ -168,15 +170,49 @@ private fun BoundAssistantTurnPane(
         }
 
         if (previous != null && !readingDestination && saveReview == null) {
-            FilterChip(
-                selected = selectedPrevious != null,
-                onClick = {
-                    val current = session.snapshot()
-                    if (current.id == previous.id && current.phase == LocalTurnController.Phase.COMPLETE) {
-                        selectedPreviousId = if (selectedPreviousId == current.id) null else current.id
+            OutlinedButton(onClick = {
+                val current = session.snapshot()
+                if (current.id == previous.id && current.phase == LocalTurnController.Phase.COMPLETE) {
+                    if (selectedPreviousId == current.id) selectedPreviousId = null
+                    else reviewPreviousId = current.id
+                }
+            }) {
+                Text(if (selectedPrevious != null) "Remove previous exchange" else "Review previous exchange")
+            }
+            if (selectedPrevious != null) Text(
+                "Previous exchange selected for the next send.",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+
+        if (reviewedPrevious != null) {
+            AlertDialog(
+                onDismissRequest = { reviewPreviousId = null },
+                title = { Text("Include this exchange?") },
+                text = {
+                    Column(
+                        Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("These messages go to the local assistant only when you send your next prompt.")
+                        Text("Previous prompt", style = MaterialTheme.typography.labelLarge)
+                        Text(reviewedPrevious.prompt)
+                        Text("Previous reply", style = MaterialTheme.typography.labelLarge)
+                        Text(reviewedPrevious.reply)
                     }
                 },
-                label = { Text("Include previous exchange") }
+                confirmButton = {
+                    TextButton(onClick = {
+                        val current = session.snapshot()
+                        if (current.id == reviewedPrevious.id && current.phase == LocalTurnController.Phase.COMPLETE) {
+                            selectedPreviousId = current.id
+                        }
+                        reviewPreviousId = null
+                    }) { Text("Include exchange") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { reviewPreviousId = null }) { Text("Cancel review") }
+                }
             )
         }
 
