@@ -336,7 +336,8 @@ private fun BoundAssistantTurnPane(
 private fun LocalTurnController.Snapshot.isClosedQualificationSession(): Boolean =
     phase == LocalTurnController.Phase.FAILED &&
         (failure == LocalTurnController.Failure.GATEWAY_SESSION_EXPIRED ||
-            failure == LocalTurnController.Failure.GATEWAY_SESSION_STOPPED)
+            failure == LocalTurnController.Failure.GATEWAY_SESSION_STOPPED ||
+            failure == LocalTurnController.Failure.GATEWAY_RATE_LIMITED)
 
 private fun localTurnFailureText(reason: LocalTurnController.Failure?): String = when (reason) {
     LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "The local gateway rejected access."
@@ -344,7 +345,8 @@ private fun localTurnFailureText(reason: LocalTurnController.Failure?): String =
         "The local gateway rejected this request. Review the draft before trying again."
     LocalTurnController.Failure.GATEWAY_GENERATION_FAILED ->
         "The local model did not return a reply. Review the draft before trying again."
-    LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "The local gateway is limiting requests. Try again later."
+    LocalTurnController.Failure.GATEWAY_RATE_LIMITED ->
+        "This local session reached its request limit. Start a new session before sending again."
     LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "The local gateway is unavailable."
     LocalTurnController.Failure.GATEWAY_SESSION_EXPIRED -> "This local session expired. Start a new session before sending again."
     LocalTurnController.Failure.GATEWAY_SESSION_STOPPED -> "This local session was stopped. Start a new session before sending again."

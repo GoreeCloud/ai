@@ -213,20 +213,20 @@ public final class LocalQualificationRuntimeTest {
                         "The local model did not return a reply. Review the draft before trying again."));
                 awaitNode("failed generation retains submitted prompt",
                         node -> node.isEditable() && hasText(node, PROMPT));
-                var expired = server.submit(() -> {
+                var exhausted = server.submit(() -> {
                     try (Socket socket = listener.accept()) {
                         socket.setSoTimeout(4_000);
                         expectFixtureRequest(socket);
-                        String response = "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        String response = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                         socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
                     }
                     return null;
                 });
                 fillPrompt(PROMPT);
                 sendPrompt();
-                expired.get(7, TimeUnit.SECONDS);
-                awaitNode("expired session guidance", node -> hasText(node,
-                        "This local session expired. Start a new session before sending again."));
+                exhausted.get(7, TimeUnit.SECONDS);
+                awaitNode("session request limit guidance", node -> hasText(node,
+                        "This local session reached its request limit. Start a new session before sending again."));
                 awaitNode("submitted prompt restored to editable draft", node ->
                         node.isEditable() && hasText(node, PROMPT));
                 fillPrompt(FOLLOWUP);
