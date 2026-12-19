@@ -868,22 +868,37 @@ class MainActivity : ComponentActivity() {
         var requests by remember(target.id, target.revision) { mutableIntStateOf(0) }
         var checking by remember(target.id, target.revision) { mutableStateOf(false) }
         var status by remember(target.id, target.revision) { mutableStateOf<String?>(null) }
+        var confirmedReceipt by remember(target.id, target.revision) { mutableStateOf<String?>(null) }
+        var reviewedReceipt by remember(target.id, target.revision) { mutableStateOf<String?>(null) }
         LaunchedEffect(target.id, target.revision, requests) {
             if (requests == 0) return@LaunchedEffect
+            val receipt = reviewedReceipt
+            reviewedReceipt = null
+            confirmedReceipt = null
             status = try {
-                val attempts = withContext(Dispatchers.IO) { conversationStore.recoveryAttempts(target.id) }
+                val (dismissed, attempts) = withContext(Dispatchers.IO) {
+                    val removed = receipt?.let { conversationStore.acknowledgeCommittedRecovery(target.id, it) }
+                    removed to conversationStore.recoveryAttempts(target.id)
+                }
+                confirmedReceipt = attempts.firstOrNull { it.saved != null }?.receipt
                 val unknown = attempts.count { it.saved == null }
                 val committed = attempts.size - unknown
-                when {
+                val result = when {
                     unknown > 0 -> "Unconfirmed saves: $unknown. Check saved exchanges before trying again." +
                         (if (committed > 0) " Confirmed saves: $committed." else "")
                     committed > 0 -> "Confirmed saves: $committed."
                     else -> "No save recovery records."
                 }
+                when (dismissed) {
+                    true -> "Confirmed notice dismissed. $result"
+                    false -> "That notice is no longer available. $result"
+                    null -> result
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: RuntimeException) {
-                "Couldn’t check saved exchanges."
+                if (receipt == null) "Couldn’t check saved exchanges."
+                else "Couldn’t verify dismissal. Check save status again."
             }
             checking = false
         }
@@ -894,6 +909,19 @@ class MainActivity : ComponentActivity() {
                 requests++
             }
         }) { Text("Check save status") }
+        val available = confirmedReceipt
+        if (!checking && available != null) {
+            TextButton(onClick = {
+                if (!checking && confirmedReceipt == available) {
+                    reviewedReceipt = available
+                    checking = true
+                    status = null
+                    requests++
+                }
+            }) { Text("Dismiss one confirmed save notice") }
+            Text("Dismisses only the notice. Saved exchanges stay here.",
+                style = MaterialTheme.typography.bodySmall)
+        }
         if (checking) Text("Checking saved exchanges…",
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         status?.let {

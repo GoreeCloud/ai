@@ -340,10 +340,19 @@ def open_seeded_conversation(prefix, verify_detail_rotation=False):
     conversation_checkpoint(prefix+"-saved-exchange")
     if not verify_detail_rotation:
         conversation_click(lambda n:conversation_action(n,"Check save status"),prefix+": explicit recovery lookup",up)
-        conversation_wait(lambda n:n.get("text")=="Unconfirmed saves: 1. Check saved exchanges before trying again.",
-                          prefix+": unknown save status is visible",down)
-        conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": existing reply preserved after lookup",down)
-        print("PASS: selected conversation checks unknown save status without retrying")
+        unknown = "Unconfirmed saves: 1. Check saved exchanges before trying again."
+        conversation_wait(lambda n:n.get("text")==unknown+" Confirmed saves: 1.",
+                          prefix+": confirmed and unknown saves are distinguished",down)
+        conversation_click(lambda n:conversation_action(n,"Dismiss one confirmed save notice"),
+                           prefix+": explicit dismissal of confirmed notice",up)
+        conversation_wait(lambda n:n.get("text")=="Confirmed notice dismissed. "+unknown,
+                          prefix+": unknown notice survives confirmed dismissal",down)
+        conversation_click(lambda n:conversation_action(n,"Check save status"),prefix+": verify renewed recovery lookup",up)
+        conversation_wait(lambda n:n.get("text")==unknown,prefix+": dismissal persists",down)
+        conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": existing reply preserved after dismissal",down)
+        conversation_wait(lambda n:n.get("text")=="Confirmed fixture reply",
+                          prefix+": confirmed reply preserved after dismissal",down)
+        print("PASS: confirmed notice dismissal preserves the saved exchange and unknown attempt")
     if verify_detail_rotation:
         conversation_click(lambda n:conversation_tag(n,"conversation-title") and n.get("class")=="android.widget.EditText",
                            prefix+": edit the conversation title before rotation",up)
