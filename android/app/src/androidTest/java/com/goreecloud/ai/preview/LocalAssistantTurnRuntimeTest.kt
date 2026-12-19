@@ -323,9 +323,18 @@ class LocalAssistantTurnRuntimeTest {
             assertEquals(4, starts.get())
             assertEquals(3, stops.get())
 
+            fun sendRecoveredPrompt() {
+                val send = awaitNode("Send enabled with recovered prompt") { nodes ->
+                    val draftReady = editablePrompt(nodes)?.text?.toString() == "Synthetic prompt"
+                    sendButton(nodes)?.takeIf { draftReady && it.isEnabled && it.isClickable }
+                }
+                assertTrue("Ready Send did not accept the synthetic tap",
+                    send.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                text("Generating a reply…")
+            }
+
             click("Use last prompt as draft")
-            click("Send to local assistant")
-            text("Generating a reply…")
+            sendRecoveredPrompt()
             val failedBeforeReply = requireNotNull(listener.get())
             failedBeforeReply.onFailure()
             text("Couldn’t finish the local reply. Any text below is incomplete.")
@@ -334,8 +343,7 @@ class LocalAssistantTurnRuntimeTest {
             }
             assertEquals(5, starts.get())
 
-            click("Send to local assistant")
-            text("Generating a reply…")
+            sendRecoveredPrompt()
             val failedAfterDraft = requireNotNull(listener.get())
             assertTrue(awaitNode("editor while the next reply streams", ::editablePrompt)
                 .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
