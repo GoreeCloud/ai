@@ -111,6 +111,26 @@ class LocalAssistantTurnRuntimeTest {
             awaitNode("entered synthetic prompt") { root ->
                 editablePrompt(root)?.takeIf { it.text?.toString() == "Synthetic prompt" }
             }
+            val oversized = Bundle().apply {
+                putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    "x".repeat(LocalTurnController.MAX_PROMPT_CHARS + 1)
+                )
+            }
+            assertTrue(awaitNode("prompt before rejected edit", ::editablePrompt)
+                .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, oversized))
+            text("That edit exceeded the prompt limit. Your previous draft is unchanged.")
+            awaitNode("unchanged prompt and blocked send") { nodes ->
+                editablePrompt(nodes)?.takeIf { field ->
+                    field.text?.toString() == "Synthetic prompt" &&
+                        nodes.any { it.text?.toString() == "Send to local assistant" && !it.isEnabled }
+                }
+            }
+            assertEquals(0, starts.get())
+            click("Dismiss prompt limit notice")
+            awaitNode("send enabled after dismissing prompt limit") { nodes ->
+                nodes.singleOrNull { it.text?.toString() == "Send to local assistant" && it.isEnabled }
+            }
             assertEquals(0, starts.get())
             click("Send to local assistant")
             text("Generating a reply…")

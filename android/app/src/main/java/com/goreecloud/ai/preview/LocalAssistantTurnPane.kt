@@ -74,6 +74,7 @@ private fun BoundAssistantTurnPane(
     var readingDestination by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
+    var rejectedOversizedEdit by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(session.snapshot()) }
     var couldNotStart by remember { mutableStateOf(false) }
     var stopRequestFailed by remember { mutableStateOf(false) }
@@ -105,14 +106,27 @@ private fun BoundAssistantTurnPane(
         OutlinedTextField(
             value = prompt,
             onValueChange = { text ->
-                if (text.length <= LocalTurnController.MAX_PROMPT_CHARS) prompt = text
+                rejectedOversizedEdit = text.length > LocalTurnController.MAX_PROMPT_CHARS
+                if (!rejectedOversizedEdit) prompt = text
             },
             modifier = Modifier.fillMaxWidth().testTag("local-assistant-prompt"),
             label = { Text("Prompt") },
+            isError = rejectedOversizedEdit,
+            supportingText = if (rejectedOversizedEdit) {
+                {
+                    Text(
+                        "That edit exceeded the prompt limit. Your previous draft is unchanged.",
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            } else null,
             minLines = 2,
             maxLines = 5,
             enabled = !running && !readingDestination && saveReview == null
         )
+        if (rejectedOversizedEdit) {
+            TextButton(onClick = { rejectedOversizedEdit = false }) { Text("Dismiss prompt limit notice") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 OutlinedButton(onClick = {
@@ -121,25 +135,31 @@ private fun BoundAssistantTurnPane(
                     shown = session.snapshot()
                 }) { Text("Stop reply") }
             } else {
-                Button(enabled = prompt.isNotBlank() && !readingDestination && saveReview == null, onClick = {
-                    // Guard a repeated tap before Compose publishes the next button state.
-                    if (prompt.isNotBlank() && !readingDestination && saveReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING) {
-                        gate?.cancel()
-                        saveStatus = null
-                        couldNotStart = false
-                        stopRequestFailed = false
-                        try {
-                            val submitted = prompt
-                            session.start(submitted, selectCall(submitted))
-                            prompt = ""
-                            shown = session.snapshot()
-                        } catch (_: RuntimeException) {
-                            session.clear()
-                            shown = session.snapshot()
-                            couldNotStart = true
+                Button(
+                    enabled = prompt.isNotBlank() && !rejectedOversizedEdit && !readingDestination && saveReview == null,
+                    onClick = {
+                        // Guard a repeated tap before Compose publishes the next button state.
+                        if (prompt.isNotBlank() && !rejectedOversizedEdit && !readingDestination && saveReview == null &&
+                            session.snapshot().phase != LocalTurnController.Phase.RUNNING
+                        ) {
+                            gate?.cancel()
+                            saveStatus = null
+                            couldNotStart = false
+                            stopRequestFailed = false
+                            try {
+                                val submitted = prompt
+                                session.start(submitted, selectCall(submitted))
+                                prompt = ""
+                                rejectedOversizedEdit = false
+                                shown = session.snapshot()
+                            } catch (_: RuntimeException) {
+                                session.clear()
+                                shown = session.snapshot()
+                                couldNotStart = true
+                            }
                         }
                     }
-                }) { Text("Send to local assistant") }
+                ) { Text("Send to local assistant") }
             }
         }
 
@@ -195,6 +215,7 @@ private fun BoundAssistantTurnPane(
                     !readingDestination && saveReview == null && prompt.isEmpty()
                 ) {
                     prompt = current.prompt
+                    rejectedOversizedEdit = false
                 }
             }) { Text("Use last prompt as draft") }
         }
