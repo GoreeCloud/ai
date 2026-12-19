@@ -122,11 +122,15 @@ class LocalAssistantTurnRuntimeTest {
             assertNotNull(text("Reply stopped. Any text below is incomplete."))
             assertEquals(1, stops.get())
             assertEquals(1, starts.get())
-            val nextDraft = awaitNode("next prompt", ::editablePrompt)
-            assertTrue(nextDraft.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit))
-            awaitNode("next draft on screen") { nodes ->
-                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Synthetic prompt" }
+            click("Use last prompt as draft")
+            awaitNode("restored prompt without implicit send") { nodes ->
+                editablePrompt(nodes)?.takeIf { inputNode ->
+                    inputNode.text?.toString() == "Synthetic prompt" &&
+                        nodes.none { it.text?.toString() == "Use last prompt as draft" }
+                }
             }
+            assertEquals(1, starts.get())
+            assertTrue(text("Synthetic partial reply").isVisibleToUser)
             click("Clear reply from view")
             text("Reply cleared from this view.")
             callback.onText("Another stale fragment")

@@ -170,6 +170,18 @@ private fun BoundAssistantTurnPane(
         }
         if (readingDestination) Text("Reading selected conversation…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         saveStatus?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (!running && !readingDestination && saveReview == null &&
+            prompt.isEmpty() && shown.prompt.isNotEmpty()
+        ) {
+            OutlinedButton(onClick = {
+                val current = session.snapshot()
+                if (current.id == shown.id && current.phase != LocalTurnController.Phase.RUNNING &&
+                    !readingDestination && saveReview == null && prompt.isEmpty()
+                ) {
+                    prompt = current.prompt
+                }
+            }) { Text("Use last prompt as draft") }
+        }
         if (shown.reply.isNotEmpty()) {
             // Announce phase changes, not every arriving fragment.
             if (!running && !readingDestination && saveReview == null) {
