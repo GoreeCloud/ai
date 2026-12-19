@@ -178,6 +178,43 @@ grep -F 'OK (1 test)' "$out/local-assistant-save-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/local-assistant-save-instrumentation.txt"; then
   echo 'Assistant save integration instrumentation reported a failure'; exit 1
 fi
+# Qualification APKs have a different application ID and are never uploaded as preview artifacts.
+qual="$pkg.qualification"
+qual_apk=android/app/build/outputs/apk/localQualification/app-localQualification.apk
+qual_test=android/app/build/outputs/apk/androidTest/localQualification/app-localQualification-androidTest.apk
+tools="$ANDROID_HOME/build-tools/36.0.0"
+for f in "$qual_apk" "$qual_test"; do
+  test -s "$f"
+  "$tools/apksigner" verify "$f"
+done
+"$tools/aapt" dump badging "$qual_apk" > "$out/qualification-badging.txt"
+grep -F "package: name='$qual'" "$out/qualification-badging.txt"
+if grep -q '^launchable-activity:' "$out/qualification-badging.txt"; then exit 1; fi
+"$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$qual_apk" > "$out/qualification-manifest.xml"
+python3 - "$out/qualification-manifest.xml" "$qual" <<'PY_QUAL_MANIFEST'
+import sys
+from xml.etree import ElementTree as ET
+manifest = ET.parse(sys.argv[1]).getroot()
+package = sys.argv[2]
+a = "{http://schemas.android.com/apk/res/android}"
+assert manifest.attrib["package"] == package
+requested = {n.get(a + "name") for n in manifest if n.tag.startswith("uses-permission")}
+assert requested == {"android.permission.INTERNET", package + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}, requested
+app = manifest.find("application")
+assert app.get(a + "allowBackup") == "false"
+assert app.get(a + "networkSecurityConfig")
+assert not any(n.get(a + "exported") == "true" for n in app
+               if n.tag in ("activity", "activity-alias", "service", "receiver", "provider"))
+PY_QUAL_MANIFEST
+[[ -z "$("$adb" -s "$serial" shell pm list packages "$qual" | tr -d '\r')" ]]
+"$adb" -s "$serial" install "$qual_apk"
+"$adb" -s "$serial" install "$qual_test"
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.LocalQualificationRuntimeTest" \
+  -e gcLocalQualification fresh-hosted-loopback "$qual.test/androidx.test.runner.AndroidJUnitRunner" \
+  | tee "$out/local-qualification-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/local-qualification-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/local-qualification-instrumentation.txt"; then exit 1; fi
+echo "PASS: isolated Android qualifier runs a synthetic loopback stream without storage"
 "$adb" -s "$serial" shell am force-stop "$pkg"
 "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/launch.txt"
 grep -F 'Status: ok' "$out/launch.txt"

@@ -13,6 +13,18 @@ android {
         versionName '0.1.5-dev'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
+    // This package exists only for an explicit, disposable local inference qualification build.
+    if (providers.gradleProperty('gcLocalQualification').orNull == 'true') {
+        buildTypes {
+            localQualification {
+                initWith debug
+                applicationIdSuffix '.qualification'
+                matchingFallbacks = ['debug']
+            }
+        }
+        sourceSets.localQualification.java.srcDir 'src/debug/java'
+        testBuildType 'localQualification'
+    }
     buildFeatures { compose true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

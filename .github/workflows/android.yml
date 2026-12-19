@@ -114,6 +114,10 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Compile isolated Android loopback qualifier
+        working-directory: android
+        run: gradle --no-daemon --max-workers=2 -PgcLocalQualification=true :app:assembleLocalQualification :app:assembleLocalQualificationAndroidTest
+
       - name: Prepare disposable hosted Android emulator
         run: |
           set -euo pipefail
