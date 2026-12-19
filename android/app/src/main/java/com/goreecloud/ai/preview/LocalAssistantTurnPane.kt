@@ -83,6 +83,7 @@ private fun BoundAssistantTurnPane(
     var readingDestination by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
+    var draftClearReview by remember { mutableStateOf<String?>(null) }
     // Reply dismissal does not discard the last submitted prompt in this live scope.
     var lastSubmittedPrompt by remember { mutableStateOf("") }
     var rejectedOversizedEdit by remember { mutableStateOf(false) }
@@ -133,7 +134,7 @@ private fun BoundAssistantTurnPane(
             } else null,
             minLines = 2,
             maxLines = 5,
-            enabled = !readingDestination && saveReview == null
+            enabled = !readingDestination && saveReview == null && draftClearReview == null
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
@@ -145,11 +146,12 @@ private fun BoundAssistantTurnPane(
             } else {
                 Button(
                     modifier = Modifier.testTag("local-assistant-send"),
-                    enabled = prompt.isNotBlank() && !rejectedOversizedEdit && !readingDestination && saveReview == null,
+                    enabled = prompt.isNotBlank() && !rejectedOversizedEdit && !readingDestination &&
+                        saveReview == null && draftClearReview == null,
                     onClick = {
                         // Guard a repeated tap before Compose publishes the next button state.
                         if (prompt.isNotBlank() && !rejectedOversizedEdit && !readingDestination && saveReview == null &&
-                            session.snapshot().phase != LocalTurnController.Phase.RUNNING
+                            draftClearReview == null && session.snapshot().phase != LocalTurnController.Phase.RUNNING
                         ) {
                             gate?.cancel()
                             saveStatus = null
@@ -175,6 +177,19 @@ private fun BoundAssistantTurnPane(
 
         if (rejectedOversizedEdit) {
             TextButton(onClick = { rejectedOversizedEdit = false }) { Text("Dismiss prompt limit notice") }
+        }
+
+        if (!running && !readingDestination && saveReview == null && prompt.isNotEmpty()) {
+            TextButton(
+                enabled = draftClearReview == null,
+                onClick = {
+                    if (draftClearReview == null && !readingDestination && saveReview == null &&
+                        session.snapshot().phase != LocalTurnController.Phase.RUNNING && prompt.isNotEmpty()
+                    ) {
+                        draftClearReview = prompt
+                    }
+                }
+            ) { Text("Clear prompt draft") }
         }
 
         val status = if (couldNotStart) "Couldn’t start the local assistant." else when (shown.phase) {
@@ -279,6 +294,27 @@ private fun BoundAssistantTurnPane(
             }
         }
     }
+    val draftToClear = draftClearReview
+    if (draftToClear != null) {
+        AlertDialog(
+            onDismissRequest = { draftClearReview = null },
+            title = { Text("Clear this draft?") },
+            text = { Text("Only the unsent prompt will be cleared. Your reply and saved conversations won’t change.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (draftClearReview == draftToClear && prompt == draftToClear) {
+                        prompt = ""
+                        rejectedOversizedEdit = false
+                    }
+                    draftClearReview = null
+                }) { Text("Clear text") }
+            },
+            dismissButton = {
+                TextButton(onClick = { draftClearReview = null }) { Text("Keep draft") }
+            }
+        )
+    }
+
     val activeReview = saveReview
     if (activeReview != null && gate != null) {
         CompletedTurnReviewDialog(gate, activeReview.review, activeReview.destination) { saved ->

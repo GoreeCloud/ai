@@ -186,7 +186,18 @@ class LocalAssistantTurnRuntimeTest {
                         nodes.none { it.text?.toString() == "Use last prompt as draft" }
                 }
             }
-            assertTrue(retained.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, empty))
+            assertEquals("Next synthetic draft", retained.text?.toString())
+            click("Clear prompt draft")
+            text("Clear this draft?")
+            click("Keep draft")
+            awaitNode("draft kept after canceling clear") { nodes ->
+                editablePrompt(nodes)?.takeIf { it.text?.toString() == "Next synthetic draft" }
+            }
+            click("Clear prompt draft")
+            text("Clear this draft?")
+            click("Clear text")
+            assertTrue(text("Synthetic partial reply").isVisibleToUser)
+            assertEquals(1, starts.get())
             click("Use last prompt as draft")
             awaitNode("restored prompt without implicit send") { nodes ->
                 editablePrompt(nodes)?.takeIf { inputNode ->
