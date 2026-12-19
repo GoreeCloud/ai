@@ -174,6 +174,29 @@ private fun BoundAssistantTurnPane(
             }
         }
 
+        if (qualification && shown.phase == LocalTurnController.Phase.COMPLETE) {
+            val renderedTurnId = shown.id
+            OutlinedButton(
+                enabled = selectedPreviousId == null && reviewPreviousId == null,
+                onClick = {
+                    val current = session.snapshot()
+                    if (current.id == renderedTurnId && current.phase == LocalTurnController.Phase.COMPLETE &&
+                        selectedPreviousId == null && reviewPreviousId == null &&
+                        promptIssue?.invoke(current.prompt) == null
+                    ) {
+                        try {
+                            session.start(current.prompt, selectCall(current.prompt))
+                            couldNotStart = false
+                        } catch (_: RuntimeException) {
+                            couldNotStart = true
+                        }
+                        shown = session.snapshot()
+                    }
+                }
+            ) { Text("Regenerate without history") }
+            Text("Resends the last prompt alone and keeps your draft.",
+                style = MaterialTheme.typography.bodySmall)
+        }
         if (sessionClosed) ClosedQualificationDraftCopy(prompt)
 
         if (previous != null && !readingDestination && saveReview == null) {

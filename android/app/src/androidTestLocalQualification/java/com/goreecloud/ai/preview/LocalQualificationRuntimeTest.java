@@ -89,6 +89,23 @@ public final class LocalQualificationRuntimeTest {
                 result.get(7, TimeUnit.SECONDS);
                 awaitNode("completed reply", node -> hasText(node, "Fixture reply"));
                 awaitNode("completed state", node -> hasText(node, "Reply complete"));
+                // Regenerating resends the last completed prompt, never the unsent draft.
+                fillPrompt(FOLLOWUP);
+                var regenerated = server.submit(() -> {
+                    try (Socket socket = listener.accept()) {
+                        socket.setSoTimeout(4_000);
+                        expectFixtureRequest(socket);
+                        var out = startFixtureReply(socket);
+                        out.write(SSE.substring(firstEventEnd()).getBytes(StandardCharsets.US_ASCII));
+                        out.flush();
+                    }
+                    return null;
+                });
+                clickAction("Regenerate without history");
+                regenerated.get(7, TimeUnit.SECONDS);
+                awaitNode("regeneration completed and kept the draft",
+                        node -> node.isEditable() && hasText(node, FOLLOWUP));
+                awaitNode("regenerated reply complete", node -> hasText(node, "Reply complete"));
                 // Explicitly selected context reaches only this next request.
                 var followup = server.submit(() -> {
                     try (Socket socket = listener.accept()) {
