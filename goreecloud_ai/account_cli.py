@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 from .accounts import Account, AccountStore, AccountError
+from .reasoning import EFFORTS, MAX_QUESTION_BYTES, ReasoningLimits, reason
 from .gateway import GatewayError, MAX_PROMPT_BYTES, MAX_CONTEXT_TURNS, MAX_RESPONSE_BYTES
 from .history import HistoryStore, HistoryError, MAX_EXPORT_BYTES
 from .models import ModelCatalog
@@ -149,6 +150,16 @@ def main(argv):
     q.add_argument("--project", required=True)
     q.add_argument("--revision", type=int, required=True, help="reviewed workspace revision")
     q.add_argument("--limit", type=int, default=MAX_CHAT_SEARCH_RESULTS)
+    reasoning = sub.add_parser("reason", help="Explicit unsaved local model-assisted reasoning")
+    reasoning.add_argument("--id", required=True)
+    reasoning.add_argument("--effort", choices=EFFORTS, required=True)
+    defaults = ReasoningLimits()
+    reasoning.add_argument("--prompt-budget-bytes", type=int, default=defaults.prompt_bytes,
+                           help="Maximum UTF-8 bytes in each complete composed prompt")
+    reasoning.add_argument("--intermediate-budget-bytes", type=int, default=defaults.intermediate_bytes,
+                           help="Maximum UTF-8 bytes accepted per intermediate reply")
+    reasoning.add_argument("--final-budget-bytes", type=int, default=defaults.final_bytes,
+                           help="Maximum UTF-8 bytes accepted in the final reply")
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
     chat.add_argument("--web-search", help="Exact user-reviewed public search query, not the chat prompt")
@@ -349,6 +360,23 @@ def main(argv):
         elif a.action == "list":
             for account in store.list():
                 print(f"{account.id}\t{account.name}")
+        elif a.action == "reason":
+            import json
+            limits = ReasoningLimits(a.prompt_budget_bytes, a.intermediate_budget_bytes,
+                                     a.final_budget_bytes)
+            account = store.get(a.id)
+            gateway = account.gateway(os.environ)
+            raw = sys.stdin.buffer.read(MAX_QUESTION_BYTES + 1)
+            if len(raw) > MAX_QUESTION_BYTES:
+                raise GatewayError("Question exceeds size limit")
+
+            def check_scope():
+                if store.get(a.id) != account:
+                    raise AccountError("Account changed; review current profile")
+
+            result = reason(gateway, account.model, raw.decode("utf-8"),
+                            effort=a.effort, check_scope=check_scope, limits=limits)
+            print(json.dumps(result, ensure_ascii=True))
         elif a.action.startswith("mcp-tools-"):
             import json
             review=MCPToolReview(store)
