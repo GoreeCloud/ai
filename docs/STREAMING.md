@@ -12,3 +12,25 @@ Tests exercise real synthetic loopback HTTP fixtures, incremental output before 
 With --conversation, read the selected account conversation revision before transport. With --resume, include the bounded recent complete-turn suffix using the existing gateway validation; otherwise send only the new prompt. Buffer raw text fragments in bounded process memory, display escaped text incrementally, and append exactly one complete turn only after successful finish and DONE, using the original revision in the existing transactional compare-and-append. Transport failure, premature termination or concurrent revision change does not append the response. Already displayed text may remain visible even if saving fails; a nonzero exit indicates failure. No automatic retry, conflict merge or retention of partial output. Saved history remains plaintext owner-local development state, not authenticated tenant isolation. Model provider retention and cancellation remain unverified.
 
 Completed saved streams preserve the requested model and selected alias in the same revision-checked transaction. Registered alternate models may be selected for saved and resumed requests. Private mode remains unsaved. Failed or stale streams do not record a turn or provenance.
+
+## Opt-in account-scoped streaming deadlines
+
+For private or personal conversation streaming, specify
+`--stream --stream-deadline-seconds N` with an integer from 1 to 300.
+The deadline starts when the bounded stream iterator is created, not at
+process startup or stdin reading. Explicit personal history replay uses
+the existing bounded suffix selection; without --resume no saved turns
+are transmitted. The account and selected model alias are rechecked before
+streaming, before displaying each fragment and after normal exhaustion.
+These snapshot checks do not establish atomic revocation or interrupt a
+blocked request. The original conversation revision still governs append.
+
+Only normal stream completion with a valid finish reason and DONE can
+reach the existing save path. Timeout or incomplete stream rejects the
+turn; previously printed text is provisional. KeyboardInterrupt during
+bounded iteration closes the iterator and returns 130 without saving.
+Private requests remain unsaved. The deadline does not bound a subsequent
+database commit. The new option rejects nonstreaming and project-context
+requests before transmission; project support requires separate
+qualification. Existing unbounded callers are unchanged. No automatic
+provider cancellation or live-model qualification is implied.

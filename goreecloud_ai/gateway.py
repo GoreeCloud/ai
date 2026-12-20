@@ -192,7 +192,10 @@ class ModelGateway:
         return self.stream_chat_with_history(model,prompt,())
 
     def stream_chat_with_deadline(self, model, prompt, *, seconds):
-        """Opt-in direct SSE stream with a monotonic deadline starting at creation.
+        return self.stream_chat_with_history_and_deadline(model, prompt, (), seconds=seconds)
+
+    def stream_chat_with_history_and_deadline(self, model, prompt, turns, *, seconds):
+        """Opt-in bounded SSE stream with a monotonic deadline starting at creation.
 
         The caller must close the iterator on abandonment. Paused consumer time
         counts toward the budget; no background interruption is implied.
@@ -201,7 +204,7 @@ class ModelGateway:
                 or not math.isfinite(seconds)):
             raise GatewayError("Invalid local transport deadline")
         deadline = time.monotonic() + seconds
-        payload = self._payload(model, prompt, (), stream=True)
+        payload = self._payload(model, prompt, turns, stream=True)
         return self._stream(payload, deadline=deadline)
 
     def stream_chat_with_history(self, model, prompt, turns):
