@@ -408,6 +408,18 @@ conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("te
                   "Home draft contains only the saved prompt",up)
 conversation_wait(lambda n:conversation_tag(n,"home-save-draft") and n.get("enabled")=="false",
                   "reused prompt has no project destination",down)
+conversation_click(lambda n:conversation_tag(n,"open-personal-conversations") and n.get("clickable")=="true",
+                   "browse saved conversations without discarding a Home draft",down)
+conversation_wait(lambda n:conversation_tag(n,"home-draft-open-in-library"),
+                  "library shows the uncommitted Home draft is still open",up)
+conversation_click(lambda n:conversation_action(n,"Synthetic B"),"open history while the Home draft is held",down)
+conversation_wait(lambda n:conversation_tag(n,"reuse-conversation-prompt-0") and n.get("enabled")=="false",
+                  "saved prompt cannot overwrite the held Home draft",down)
+conversation_click(lambda n:conversation_action(n,"All conversations"),"return to library",up)
+conversation_click(lambda n:conversation_action(n,"Home"),"return to existing Home draft",up)
+conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("text")=="First B",
+                  "Home draft is unchanged after browsing history",up)
+print("PASS: browsing saved conversations preserves the Home draft and prevents prompt overwrite")
 conversation_click(lambda n:conversation_action(n,"Projects"),"fresh: restore project list",up)
 conversation_wait(lambda n:n.get("text")=="Discard unsaved edits?","reused prompt was not saved")
 conversation_click(lambda n:conversation_action(n,"Confirm"),"discard only the unsaved prompt copy")

@@ -683,8 +683,12 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.testTag("open-personal-drafts")) {
                         Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal drafts · No project")
                     }
-                    TextButton(onClick = { leaveLanding { openConversations() } },
-                        modifier = Modifier.testTag("open-personal-conversations")) {
+                    TextButton(onClick = {
+                        // Opening saved history is not a decision to discard the Home editor.
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        safely { openConversations() }
+                    }, modifier = Modifier.testTag("open-personal-conversations")) {
                         Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal conversations")
                     }
                     Text("Recent projects", style = MaterialTheme.typography.titleMedium)
@@ -1010,6 +1014,10 @@ class MainActivity : ComponentActivity() {
                 Text("Local only · Synthetic data only", style = MaterialTheme.typography.bodySmall)
                 Text("AI replies are not connected. Saved history is read-only in this preview.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                if (landingDraft.prompt.value.isNotEmpty()) Text(
+                    "Your unsaved Home draft is still open.",
+                    modifier = Modifier.testTag("home-draft-open-in-library"),
+                    style = MaterialTheme.typography.bodySmall)
             }
             if (target == null && (conversations.isNotEmpty() || titleFilter.isNotEmpty())) item {
                 OutlinedTextField(value = titleFilter,
@@ -1076,6 +1084,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Text("Assistant · Saved reply", style = MaterialTheme.typography.labelMedium)
                         Text(turn.reply, style = MaterialTheme.typography.bodyMedium)
+                        // Browsing does not grant permission to replace the current Home draft.
                         TextButton(enabled = !dirty && landingDraft.prompt.value.isEmpty(), onClick = {
                             if (!dirty && landingDraft.prompt.value.isEmpty()) {
                                 confirm("Reuse this prompt?", "Only the prompt is copied to an unsaved Home draft. No reply or conversation history is included.") {
