@@ -160,6 +160,10 @@ def main(argv):
                            help="Maximum UTF-8 bytes accepted per intermediate reply")
     reasoning.add_argument("--final-budget-bytes", type=int, default=defaults.final_bytes,
                            help="Maximum UTF-8 bytes accepted in the final reply")
+    reasoning.add_argument("--acceptance-deadline-seconds", type=int,
+                           help="Reject late results at execution checkpoints (1–300 seconds)")
+    reasoning.add_argument("--execution-receipt", action="store_true",
+                           help="Include minimized successful execution receipt")
     chat = sub.add_parser("chat")
     chat.add_argument("--id", required=True)
     chat.add_argument("--web-search", help="Exact user-reviewed public search query, not the chat prompt")
@@ -374,8 +378,14 @@ def main(argv):
                 if store.get(a.id) != account:
                     raise AccountError("Account changed; review current profile")
 
-            result = reason(gateway, account.model, raw.decode("utf-8"),
-                            effort=a.effort, check_scope=check_scope, limits=limits)
+            try:
+                result = reason(gateway, account.model, raw.decode("utf-8"),
+                                effort=a.effort, check_scope=check_scope, limits=limits,
+                                acceptance_seconds=a.acceptance_deadline_seconds,
+                                include_receipt=a.execution_receipt)
+            except KeyboardInterrupt:
+                print("GoreeCloud AI: Reasoning interrupted", file=sys.stderr)
+                return 130
             print(json.dumps(result, ensure_ascii=True))
         elif a.action.startswith("mcp-tools-"):
             import json

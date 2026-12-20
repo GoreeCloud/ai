@@ -3,6 +3,7 @@ import json
 from dataclasses import dataclass
 
 from .gateway import GatewayError, MAX_PROMPT_BYTES
+from .execution import ExecutionController
 
 EFFORTS = ("low", "medium", "high")
 MAX_QUESTION_BYTES = 12 * 1024
@@ -56,7 +57,8 @@ def _stage_prompt(stage, question, **references):
     return _checked_text(prompt, MAX_PROMPT_BYTES, "Reasoning stage prompt")
 
 
-def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLimits()):
+def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLimits(),
+           acceptance_seconds=None, cancel_event=None, include_receipt=False):
     """Return only a completed answer. One, two or three explicit local requests.
 
     The same gateway/model is used throughout. Intermediate responses are
@@ -78,6 +80,12 @@ def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLim
         "high": (("draft", {}), ("critique", {"candidate": "x"}),
                  ("revise", {"candidate": "x", "critique": "x"})),
     }
+    if type(include_receipt) is not bool:
+        raise GatewayError("Invalid execution receipt option")
+    control = ExecutionController(request_limit=len(stages[effort]),
+                                  acceptance_seconds=acceptance_seconds,
+                                  cancel_event=cancel_event)
+    control.checkpoint()
     for stage, references in stages[effort]:
         _checked_text(_stage_prompt(stage, question, **references),
                       limits.prompt_bytes, "Reasoning stage prompt")
@@ -87,10 +95,15 @@ def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLim
         nonlocal completed
         prompt = _checked_text(_stage_prompt(stage, question, **references),
                                limits.prompt_bytes, "Reasoning stage prompt")
-        check_scope()
-        answer = gateway.chat(model, prompt)
-        check_scope()
-        answer = _checked_text(answer, maximum, "Model response")
+        def complete():
+            check_scope()
+            control.checkpoint()
+            answer = gateway.chat(model, prompt)
+            control.checkpoint()
+            check_scope()
+            return _checked_text(answer, maximum, "Model response")
+
+        answer = control.step(complete)
         completed += 1
         return answer
 
@@ -104,10 +117,14 @@ def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLim
                 "critique", limits.intermediate_bytes, candidate=candidate
             )
         answer = run("revise", limits.final_bytes, **references)
-    return {
+    receipt = control.finish()
+    result = {
         "effort": effort,
         "passes_completed": completed,
         "requested_model": model,
         "answer": answer,
         "verification": "model-assisted-only",
     }
+    if include_receipt:
+        result["execution_receipt"] = receipt
+    return result
