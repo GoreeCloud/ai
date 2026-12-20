@@ -161,6 +161,12 @@ grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
   echo 'Instrumentation reported a failure'; exit 1
 fi
+# OpenRouter wire-format fixture only; no Internet permission, real key or provider request.
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.OpenRouterReplyRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/openrouter-reply-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/openrouter-reply-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/openrouter-reply-instrumentation.txt"; then
+  echo 'OpenRouter response fixture reported a failure'; exit 1
+fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.LocalAssistantTurnRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/local-assistant-turn-instrumentation.txt"
 grep -F 'OK (1 test)' "$out/local-assistant-turn-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/local-assistant-turn-instrumentation.txt"; then
