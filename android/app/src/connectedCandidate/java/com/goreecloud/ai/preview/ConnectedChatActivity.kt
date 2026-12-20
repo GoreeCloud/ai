@@ -8,6 +8,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -318,6 +321,46 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
+    @Composable private fun AssistantMessage(message: String, completed: Boolean, modifier: Modifier = Modifier) {
+        // The original bytes are kept for history and request review. Formatting is presentation only.
+        if (!completed) {
+            Text(message, style = MaterialTheme.typography.bodyLarge, modifier = modifier)
+            return
+        }
+        val blocks = remember(message) { ResponseBlocks.parse(message) }
+        var raw by remember(message) { mutableStateOf(false) }
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (blocks.any { it.kind != ResponseBlocks.Kind.TEXT }) {
+                TextButton(onClick = { raw = !raw }, modifier = Modifier.testTag("connected-response-source")) {
+                    Text(if (raw) "Formatted response" else "Original text")
+                }
+            }
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (raw) Text(message, style = MaterialTheme.typography.bodyLarge)
+                    else blocks.forEach { block ->
+                        when (block.kind) {
+                            ResponseBlocks.Kind.HEADING -> Text(block.text,
+                                style = if (block.level <= 2) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
+                            ResponseBlocks.Kind.LIST -> Text(block.text, style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(start = 8.dp))
+                            ResponseBlocks.Kind.CODE -> Surface(shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(block.language.ifEmpty { "Code" }, style = MaterialTheme.typography.labelMedium)
+                                    Text(block.text, fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.bodyMedium, softWrap = false,
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()))
+                                }
+                            }
+                            else -> Text(block.text, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Composable private fun UserMessage(message: String) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
@@ -483,7 +526,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         UserMessage(exchange.prompt)
                         Text("OpenRouter", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(exchange.reply, style = MaterialTheme.typography.bodyLarge)
+                        AssistantMessage(exchange.reply, completed = true)
                     }
                 }
                 if (shown.phase == LocalTurnController.Phase.IDLE && history.exchanges().isEmpty()) {
@@ -516,7 +559,8 @@ class ConnectedChatActivity : ComponentActivity() {
                         }
                         else -> ""
                     }, style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    if (shown.reply.isNotEmpty()) Text(shown.reply, style = MaterialTheme.typography.bodyLarge,
+                    if (shown.reply.isNotEmpty()) AssistantMessage(shown.reply,
+                        completed = shown.phase == LocalTurnController.Phase.COMPLETE,
                         modifier = Modifier.testTag("connected-reply"))
                 }
                 }

@@ -185,3 +185,19 @@ The connected disposable smoke verifies initial welcome, configuration entry,
 model/provider controls, return to chat and empty-request denial without
 entering a real credential or dispatching a request. Visual acceptance, rich
 response rendering and device qualification remain outstanding.
+
+## Native response presentation subset
+
+Completed assistant responses may display top-level ATX headings, list lines,
+and simple closed backtick/tilde code fences in native themed Compose
+components. Original-text toggle and text selection retain access to the
+unmodified response. Formatting does not alter saved history or reviewed
+outbound context. Streaming, failed, and stopped replies remain plain text.
+Unsupported inline Markdown, links, HTML, tables, images, and malformed
+fences are not executed or loaded; they remain literal. The bounded parser
+falls back to complete plain text above 64 Ki characters, 4096 lines, or
+256 presentation blocks. No WebView, new dependency, external image loader,
+automatic link opening, tool execution, or clipboard action is introduced.
+This is a limited presentation subset, not full CommonMark/GFM conformance.
+Parser JVM fixtures cover source preservation, malformed fences, literal
+untrusted content and bounds; rendered-device acceptance remains required.
