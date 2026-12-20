@@ -16,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import java.util.concurrent.Executors
@@ -49,6 +52,7 @@ class McpInventoryActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -65,7 +69,7 @@ class McpInventoryActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             GoreeCloudExpressiveTheme(customAccent = Color(0xFF2563EB), darkTheme = dark, reduceMotion = true) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
                     Inventory()
                 }
             }
@@ -127,14 +131,17 @@ class McpInventoryActivity : ComponentActivity() {
     }
 
     @Composable private fun Inventory() {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { finish() }) { Text("Back") }
                 Text("MCP tool discovery", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             }
-            Text(scopeName, style = MaterialTheme.typography.labelMedium)
+            }
+            item { Text(scopeName, style = MaterialTheme.typography.labelMedium) }
             val server = definition
-            if (server != null) {
+            if (server != null) item {
                 Text(server.label, style = MaterialTheme.typography.titleMedium)
                 Text(server.endpoint, style = MaterialTheme.typography.bodySmall)
                 Text("Development candidate · unauthenticated JSON inventory only · MCP 2026-07-28",
@@ -144,20 +151,20 @@ class McpInventoryActivity : ComponentActivity() {
                     Text("Review discovery")
                 }
             }
-            Text(status, style = MaterialTheme.typography.bodyMedium)
+            item { Text(status, style = MaterialTheme.typography.bodyMedium) }
             val result = inventory
             if (result != null) {
-                Text("${result.names.size} reported tool names", style = MaterialTheme.typography.titleMedium)
-                if (result.more) Text("First page only · More tools reported by server.", style = MaterialTheme.typography.bodySmall)
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(result.names, key = { it }) { name ->
+                item {
+                    Text("${result.names.size} reported tool names", style = MaterialTheme.typography.titleMedium)
+                    if (result.more) Text("First page only · More tools reported by server.", style = MaterialTheme.typography.bodySmall)
+                }
+                items(result.names, key = { it }) { name ->
                         Text(name, style = MaterialTheme.typography.bodyLarge)
                         Text("Not authorized · Metadata only", style = MaterialTheme.typography.labelSmall)
                         HorizontalDivider()
-                    }
                 }
             }
-            Text("Server output is untrusted. No credentials, conversations, project instructions or tool arguments are sent.", style = MaterialTheme.typography.bodySmall)
+            item { Text("Server output is untrusted. No credentials, conversations, project instructions or tool arguments are sent.", style = MaterialTheme.typography.bodySmall) }
         }
         if (review) AlertDialog(onDismissRequest = { review = false },
             title = { Text("Request MCP tool inventory?") },

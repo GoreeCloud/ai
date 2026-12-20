@@ -94,7 +94,52 @@ wait(lambda n: tagged(n,"connected-review") and n.get("enabled")=="false", "empt
 # Do not fill a credential or press Send. Verify the user can leave the separate view.
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"open-navigation"), "return to local workspace")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: isolated candidate launches, exposes model/provider input, denies empty submission and returns to local workspace; no network request attempted.\n")
+# Exercise the real MCP definition -> review path using a reserved invalid domain.
+# Cancel the confirmation; do not dispatch any MCP or provider network request.
+size = call("shell","wm","size").decode().strip().splitlines()[-1]
+width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
+def scroll(down):
+    x=str(width//2)
+    upper,lower=str(height*3//10),str(height*7//10)
+    call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300")
+def find_visible(predicate, label):
+    for _ in range(12):
+        match = next((n for n in nodes() if predicate(n)), None)
+        if match is not None:
+            return match
+        scroll(True)
+        time.sleep(0.5)
+    raise SystemExit("Missing visible connected control: " + label)
+tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer again"))
+tap(wait(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "connection settings"))
+wait(lambda n: n.get("text")=="Models and connections", "connections heading")
+tap(find_visible(lambda n: tagged(n,"mcp-name"), "connection name"))
+call("shell","input","text","QA%sInventory")
+call("shell","input","keyevent","KEYCODE_BACK")
+tap(find_visible(lambda n: tagged(n,"mcp-endpoint"), "connection endpoint"))
+call("shell","input","text","https://example.invalid/mcp")
+call("shell","input","keyevent","KEYCODE_BACK")
+tap(find_visible(lambda n: tagged(n,"mcp-save") and n.get("enabled")=="true", "save definition"))
+wait(lambda n: n.get("text")=="Save MCP definition?", "definition review")
+tap(wait(lambda n: n.get("text")=="Confirm" and n.get("clickable")=="true", "confirm local definition"))
+# Scroll back to the saved definition if the lazy list retained its earlier position.
+for _ in range(8):
+    if any(tagged(n,"mcp-open-discovery") for n in nodes()):
+        break
+    scroll(False)
+    time.sleep(0.5)
+tap(wait(lambda n: tagged(n,"mcp-open-discovery") and n.get("enabled")=="true", "discovery entry"))
+wait(lambda n: n.get("text")=="MCP tool discovery", "inventory screen")
+wait(lambda n: n.get("text")=="QA Inventory", "exact saved definition")
+wait(lambda n: n.get("text")=="https://example.invalid/mcp", "exact reviewed endpoint")
+tap(find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true", "review discovery"))
+wait(lambda n: n.get("text")=="Request MCP tool inventory?", "explicit review")
+tap(wait(lambda n: n.get("text")=="Cancel" and n.get("clickable")=="true", "cancel discovery"))
+wait(lambda n: tagged(n,"mcp-review-discovery"), "review dismissed")
+assert not any("Inventory received" in n.get("text","") or "Requesting tool names" in n.get("text","") for n in nodes())
+call("shell","input","keyevent","KEYCODE_BACK")
+wait(lambda n: n.get("text")=="Models and connections", "return to definitions")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: connected chat launch, empty-send denial, saved MCP definition, scoped discovery screen and cancelled approval; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
