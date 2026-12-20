@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
 import android.os.Build;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import android.system.OsConstants;
@@ -18,7 +19,11 @@ import org.junit.Test;
 
 /** Instrumented descriptor checks with synthetic bytes that never reach an engine. */
 public final class QualificationModelDescriptorRuntimeTest {
+    private static native int readSyntheticTail(int fd);
+
     @Test public void verifiesTheSameReadOnlyFileItReturns() throws Exception {
+        boolean nativeFixture = "true".equals(
+                InstrumentationRegistry.getArguments().getString("gcNativeDescriptor"));
         File dir = Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
                 .getTargetContext().getCacheDir().toPath(), "gcai-model-fixture-").toFile();
         File model = new File(dir, QualificationModelDescriptor.FILE_NAME);
@@ -32,6 +37,7 @@ public final class QualificationModelDescriptorRuntimeTest {
         byte[] pin = MessageDigest.getInstance("SHA-256").digest(original);
         try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                if (nativeFixture) throw new AssertionError("Native fixture requires API 30+");
                 IOException unsupported = assertThrows(IOException.class, () ->
                         QualificationModelDescriptor.openPinned(dir, original.length, pin));
                 assertEquals("Private model qualification requires Android API 30 or later",
@@ -72,8 +78,20 @@ public final class QualificationModelDescriptorRuntimeTest {
                 assertEquals(OsConstants.FD_CLOEXEC,
                         Os.fcntlInt(held.getFileDescriptor(), OsConstants.F_GETFD, 0)
                                 & OsConstants.FD_CLOEXEC);
+                if (nativeFixture) {
+                    System.loadLibrary("gc_descriptor_fixture");
+                    // File path now points elsewhere. JNI calls the same native gate as the probe.
+                    assertEquals(7, readSyntheticTail(held.getFd()));
+                }
                 assertEquals(4, Os.read(held.getFileDescriptor(), first, 0, first.length));
                 assertArrayEquals(new byte[]{'G', 'G', 'U', 'F'}, first);
+                if (nativeFixture) {
+                    assertEquals(-1, readSyntheticTail(held.getFd()));
+                    assertEquals(-1, readSyntheticTail(-1));
+                    Bundle evidence = new Bundle();
+                    evidence.putString("gcNativeDescriptor", "GC_DESCRIPTOR_JNI_PASSED");
+                    InstrumentationRegistry.getInstrumentation().sendStatus(2, evidence);
+                }
                 byte[] last = new byte[1];
                 assertEquals(1, Os.pread(held.getFileDescriptor(), last, 0, 1, original.length - 1));
                 assertEquals(7, last[0]);

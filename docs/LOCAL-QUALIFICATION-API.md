@@ -45,3 +45,11 @@ The hosted Android test uses only synthetic bytes and proves that a later path
 replacement does not redirect the verified descriptor. No UI, JNI handoff,
 system permission, model admission, engine invocation, or device inference is
 enabled by this layer.
+
+The disposable hosted run also builds a tiny JNI fixture from repository source
+using the runner's preinstalled NDK. Only the instrumentation APK contains its
+library. It calls the same native descriptor gate as the standalone probe, reads
+a synthetic byte without moving the original offset, and checks that the gate
+rejects a descriptor after the caller has advanced it. A successful test is not
+evidence of JNI runtime integration in the normal APK, engine admission, or
+model execution.
