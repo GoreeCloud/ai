@@ -72,3 +72,34 @@ These are caller-declared byte ceilings, not automatic capability discovery,
 token counts, provider output controls, or an end-to-end timeout. The 512-byte
 example does not establish the native qualification API's 128-token limit,
 model compatibility, or permission to start a qualification session.
+
+
+## Cooperative execution controller
+
+Optionally specify `--acceptance-deadline-seconds N` (integer 1–300) to
+reject results at or beyond the shared monotonic acceptance deadline,
+starting before stage preflight. Each workflow has a fixed request-step
+budget equal to its selected effort. The internal caller can supply a
+cancellation event; no external cancellation service is introduced. Before
+and after each synchronous completion and at final acceptance, the controller
+checks its boundary. A late or cancelled result is discarded and further
+steps stop; no partial answer, retry or fallback. A scope check is still
+required before and after inference. The controller is single-owner and
+does not launch threads or execute model-selected operations.
+
+`--execution-receipt` adds a successful result's execution_receipt object
+with schema, status, request limit, attempted and accepted step counts,
+configured acceptance seconds, elapsed milliseconds and deadline semantics.
+The existing output format is unchanged without this flag. No prompts,
+provider identity, endpoint, token or intermediate output are recorded
+in the receipt. Errors still produce no result JSON. The CLI handles
+KeyboardInterrupt during reasoning with a sanitized error and exit 130.
+
+**This is cooperative acceptance, not a hard wall-clock timeout.**
+A synchronous provider call can remain blocked past the deadline until the
+existing transport returns or fails. Cancellation is observed only at
+checkpoints; it does not guarantee that provider generation stops. The
+deadline covers the reasoning call, not stdin reading or process startup.
+The current socket inactivity timeout is unchanged. A hard transport
+deadline, disconnect handling and provider-side cancellation need separate
+implementation and qualification.
