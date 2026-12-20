@@ -335,3 +335,25 @@ def test_reasoning_cli_receipt_opt_in(tmp_path):
         assert receipt["deadline_semantics"] == "cooperative-checkpoints"
         assert "fixture-token" not in result.stdout.decode()
         assert endpoint not in result.stdout.decode()
+
+
+@pytest.mark.parametrize("with_budget", [True, False])
+def test_shared_transport_cli_explicit_opt_in(tmp_path, with_budget):
+    with fixture_model(["12"]) as (endpoint, requests):
+        store = AccountStore(tmp_path / "profiles")
+        store.add(Account("personal", "Personal", endpoint, "selected"))
+        env = dict(os.environ, GCAI_ACCOUNT_TOKEN_PERSONAL="fixture-token")
+        args = [sys.executable, "-m", "goreecloud_ai", "accounts", "--state-dir",
+                str(store.root), "reason", "--id", "personal", "--effort", "low",
+                "--shared-transport-deadline", "--execution-receipt"]
+        if with_budget:
+            args.extend(["--acceptance-deadline-seconds", "10"])
+        result = subprocess.run(args, input=b"What is 7 + 5?", env=env,
+                                capture_output=True, timeout=15)
+        if with_budget:
+            assert result.returncode == 0, result.stderr
+            report = json.loads(result.stdout)
+            assert report["answer"] == "12" and len(requests) == 1
+            assert report["execution_receipt"]["deadline_semantics"] == "shared-transport"
+        else:
+            assert result.returncode != 0 and not result.stdout and not requests
