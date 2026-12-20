@@ -60,6 +60,58 @@ public final class WorkspaceRuntimeTest {
             assertTrue(reopened.drafts(alpha).isEmpty());
             assertEquals("Synthetic Beta draft", reopened.drafts(beta).get(0).text);
         }
+        OpenRouterKeyVault vault = new OpenRouterKeyVault(context);
+        assertFalse(vault.configured(0));
+        assertFalse(vault.configured(alpha));
+        byte[] fixture = "gcai-test-SyntheticFixtureOne".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] replacement = "gcai-test-SyntheticFixtureTwo".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        try {
+            assertThrows(IllegalArgumentException.class, () -> vault.saveFixture(0, "not-a-real-provider-key".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+            vault.saveFixture(0, fixture);
+            assertTrue(vault.configured(0));
+            assertFalse(vault.configured(alpha));
+            vault.saveFixture(alpha, replacement);
+            assertTrue(vault.configured(alpha));
+            vault.saveFixture(0, replacement);
+            assertTrue(new OpenRouterKeyVault(context).configured(0));
+            java.io.File encrypted = new java.io.File(context.getNoBackupFilesDir(), "gcai.preview.openrouter.fixture.v1.0.bin");
+            try {
+                byte[] raw = java.nio.file.Files.readAllBytes(encrypted.toPath());
+                assertFalse(new String(raw, java.nio.charset.StandardCharsets.ISO_8859_1).contains("SyntheticFixture"));
+            } catch (java.io.IOException e) { throw new AssertionError("Encrypted fixture readback failed"); }
+            vault.remove(0);
+            assertFalse(vault.configured(0));
+            assertTrue(vault.configured(alpha));
+            vault.remove(alpha);
+            assertFalse(vault.configured(alpha));
+        } finally {
+            java.util.Arrays.fill(fixture, (byte) 0);
+            java.util.Arrays.fill(replacement, (byte) 0);
+        }
+        assertFalse(context.getDatabasePath(McpDefinitionStore.DATABASE).exists());
+        long mcpId;
+        try (WorkspaceStore projects = new WorkspaceStore(context);
+             McpDefinitionStore mcp = new McpDefinitionStore(context, projects)) {
+            mcp.add(McpDefinitionStore.PERSONAL, 0, "Personal synthetic", "https://example.invalid/mcp", "general");
+            mcp.add(alpha, 0, "Alpha synthetic", "https://example.invalid/alpha", "search");
+            mcpId = mcp.list(alpha).definitions.get(0).id;
+            assertTrue(mcp.list(beta).definitions.isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> mcp.remove(beta, 0, mcpId));
+            assertThrows(IllegalArgumentException.class, () -> mcp.add(alpha, 0, "Stale", "https://example.invalid", "general"));
+            assertThrows(IllegalArgumentException.class, () -> mcp.add(alpha, 1, "Alpha synthetic", "https://example.invalid", "general"));
+            assertThrows(IllegalArgumentException.class, () -> mcp.list(Long.MAX_VALUE));
+            assertEquals(1L, mcp.list(alpha).revision);
+            assertEquals(0L, mcp.list(beta).revision);
+        }
+        try (WorkspaceStore projects = new WorkspaceStore(context);
+             McpDefinitionStore mcp = new McpDefinitionStore(context, projects)) {
+            assertEquals("Alpha synthetic", mcp.list(alpha).definitions.get(0).label);
+            assertEquals("Personal synthetic", mcp.list(0).definitions.get(0).label);
+            mcp.remove(alpha, 1, mcpId);
+            assertTrue(mcp.list(alpha).definitions.isEmpty());
+            assertEquals(2L, mcp.list(alpha).revision);
+            assertEquals(1, mcp.list(0).definitions.size());
+        }
         assertFalse(context.getDatabasePath(PersonalDraftStore.DATABASE).exists());
         long personal;
         try (PersonalDraftStore store = new PersonalDraftStore(context)) {

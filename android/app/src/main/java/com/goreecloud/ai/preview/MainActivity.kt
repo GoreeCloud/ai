@@ -3,6 +3,10 @@ package com.goreecloud.ai.preview
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
 import android.provider.Settings
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -36,9 +40,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -135,6 +136,9 @@ class MainActivity : ComponentActivity() {
         ViewModelProvider(this, viewModelFactory { initializer { ConversationTitleMemory() } })[ConversationTitleMemory::class.java]
     }
     private lateinit var store: WorkspaceStore
+    private lateinit var mcpStore: McpDefinitionStore
+    private lateinit var openRouterVault: OpenRouterKeyVault
+    private var showConnections by mutableStateOf(false)
     private lateinit var personalStore: PersonalDraftStore
     private lateinit var conversationStore: PersonalConversationStore
     private var showConversations by mutableStateOf(false)
@@ -155,6 +159,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = WorkspaceStore(this)
+        mcpStore = McpDefinitionStore(this, store)
+        openRouterVault = OpenRouterKeyVault(this)
         personalStore = PersonalDraftStore(this)
         conversationStore = PersonalConversationStore(this)
         safely {
@@ -166,11 +172,13 @@ class MainActivity : ComponentActivity() {
             else if (savedInstanceState?.getBoolean("personalPage") == true) openPersonal()
             else home(savedInstanceState?.getBoolean("projectsPage") ?: false)
         }
+        showConnections = savedInstanceState?.getBoolean("connectionsPage") == true
         setContent { Workspace() }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("project", project?.id ?: -1L)
         outState.putBoolean("projectsPage", showProjects)
+        outState.putBoolean("connectionsPage", showConnections)
         outState.putBoolean("personalPage", showPersonal)
         outState.putBoolean("conversationsPage", showConversations)
         outState.putLong("selectedConversation", if (showConversations) conversationSelection?.id ?: -1L else -1L)
@@ -179,6 +187,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (::conversationStore.isInitialized) conversationStore.close()
         if (::personalStore.isInitialized) personalStore.close()
+        if (::mcpStore.isInitialized) mcpStore.close()
         if (::store.isInitialized) store.close()
         super.onDestroy()
     }
@@ -282,47 +291,33 @@ class MainActivity : ComponentActivity() {
             val transparent = android.graphics.Color.TRANSPARENT
             val bars = if (dark) SystemBarStyle.dark(transparent)
                 else SystemBarStyle.light(transparent, transparent)
-            enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = SystemBarStyle.dark(transparent))
+            enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = false
+                isAppearanceLightNavigationBars = !dark
             }
         }
         GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion) {
             Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
-                val navigation = WindowInsets.navigationBars
-                Column(Modifier.fillMaxSize().drawWithContent {
-                    drawContent()
-                    // Paint under the OS buttons rather than relying on a navigation-bar color
-                    // that edge-to-edge Android can ignore.
-                    val scrim = Color(0xFF20252D)
-                    val bottom = navigation.getBottom(this).toFloat().coerceIn(0f, size.height)
-                    val left = navigation.getLeft(this, layoutDirection).toFloat().coerceIn(0f, size.width)
-                    val right = navigation.getRight(this, layoutDirection).toFloat().coerceIn(0f, size.width)
-                    if (bottom > 0f) drawRect(scrim, Offset(0f, size.height - bottom), Size(size.width, bottom))
-                    if (left > 0f) drawRect(scrim, size = Size(left, size.height))
-                    if (right > 0f) drawRect(scrim, Offset(size.width - right, 0f), Size(right, size.height))
-                }.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                     val enlarged = LocalDensity.current.fontScale > 1.2f
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GlyphTile("spark", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 36)
-                        Column(Modifier.weight(1f)) {
-                            Text("GoreeCloud AI", style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                            if (enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (!enlarged) Surface(shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Text("Offline preview", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelSmall)
-                        }
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_ai_mark), contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
+                        Text("GoreeCloud AI", modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium)
+                        if (!enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Synthetic data only · Nothing is sent",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp))
-                    if (p == null) {
+                        modifier = Modifier.padding(bottom = 4.dp))
+                    if (showConnections) key(p?.id) { ConnectionsScreen(p) }
+                    else if (p == null) {
                         if (showConversations) ConversationsScreen()
                         else if (showPersonal) PersonalScreen()
                         else if (showProjects) HomeScreen() else LandingScreen()
@@ -361,6 +356,7 @@ class MainActivity : ComponentActivity() {
         "back" -> R.drawable.gcai_glyph_back; "plus" -> R.drawable.gcai_glyph_plus
         "settings" -> R.drawable.gcai_glyph_settings; "chevron" -> R.drawable.gcai_glyph_chevron
         "save" -> R.drawable.gcai_glyph_save; "spark" -> R.drawable.gcai_glyph_spark
+        "menu" -> R.drawable.gcai_glyph_menu
         else -> R.drawable.gcai_glyph_folder
     }
     @Composable private fun Glyph(name: String, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
@@ -376,9 +372,9 @@ class MainActivity : ComponentActivity() {
     } catch (_: IllegalArgumentException) { Color(0xFF64748B) }
 
     @Composable private fun ProjectTile(p: WorkspaceStore.Project, onClick: () -> Unit) {
-        Surface(onClick = onClick, shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically,
+        Surface(onClick = onClick, color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(vertical = 8.dp, horizontal = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlyphTile(p.glyph, accentColor(p.color).copy(alpha = .15f), MaterialTheme.colorScheme.onSurface)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -455,37 +451,21 @@ class MainActivity : ComponentActivity() {
         val landingScroll = rememberLazyListState()
         val landingScope = rememberCoroutineScope()
         LaunchedEffect(expanded) { if (expanded) landingScroll.scrollToItem(0) }
-        LazyColumn(Modifier.fillMaxSize().testTag("conversation-home"),
-            state = landingScroll,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
-            if (!expanded) item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Home", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { leaveLanding { home(true) } },
-                        modifier = Modifier.testTag("open-projects")) { Glyph("folder"); Spacer(Modifier.width(6.dp)); Text("Projects") }
-                }
-                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("What would you like to work on?", style = MaterialTheme.typography.titleLarge,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-            }
-            item {
-                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        val composer: @Composable () -> Unit = {
+                Surface(shape = if (expanded) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
+                    color = if (expanded) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = if (expanded) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (!expanded) {
-                            Text("New conversation draft", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                            Text("New conversation draft", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
                             TextField(value = prompt, onValueChange = { if (it.length <= 32768) prompt = it },
-                                placeholder = { Text("Write a draft…") }, minLines = 2, maxLines = 5,
+                                placeholder = { Text("Write a message…") }, minLines = 1, maxLines = 4,
                                 modifier = Modifier.fillMaxWidth().testTag("home-draft-editor"),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-                            OutlinedButton(onClick = {
+                            TextButton(onClick = {
                                 if (projects.isEmpty()) beginDestinationCreation()
                                 else {
                                     focus.clearFocus()
@@ -675,33 +655,214 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-            }
-
-            if (!expanded) item {
-                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { leaveLanding { openPersonal() } },
-                        modifier = Modifier.testTag("open-personal-drafts")) {
-                        Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal drafts · No project")
-                    }
-                    TextButton(onClick = {
-                        // Opening saved history is not a decision to discard the Home editor.
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        safely { openConversations() }
-                    }, modifier = Modifier.testTag("open-personal-conversations")) {
-                        Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal conversations")
-                    }
-                    Text("Recent projects", style = MaterialTheme.typography.titleMedium)
-                    if (projects.isEmpty()) {
-                        Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { leaveLanding { home(true) } }) { Glyph("plus"); Text("Create your first project") }
-                    } else {
-                        projects.take(3).forEach { item -> ProjectTile(item) { leaveLanding { open(item.id) } } }
-                        if (projects.size > 3) TextButton(onClick = { leaveLanding { home(true) } }) { Text("Browse projects (" + projects.size + ")") }
+        }
+        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        val navigationScope = rememberCoroutineScope()
+        val closeNavigation: () -> Unit = { navigationScope.launch { drawerState.close() }; Unit }
+        BackHandler(drawerState.isOpen) { closeNavigation() }
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = !expanded && drawerState.isOpen,
+            drawerContent = {
+                ModalDrawerSheet {
+                    Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Workspace", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            TextButton(onClick = closeNavigation) { Text("Close") }
+                        }
+                        TextButton(onClick = { closeNavigation(); leaveLanding { home(true) } },
+                            modifier = Modifier.fillMaxWidth().testTag("open-projects")) {
+                            Glyph("folder"); Spacer(Modifier.width(8.dp)); Text("Projects", modifier = Modifier.weight(1f))
+                        }
+                        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(onClick = { closeNavigation(); leaveLanding { openPersonal() } },
+                                modifier = Modifier.fillMaxWidth().testTag("open-personal-drafts")) {
+                                Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal drafts")
+                            }
+                            TextButton(onClick = {
+                                closeNavigation()
+                                // Opening saved history is not a decision to discard the Home editor.
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                safely { openConversations() }
+                            }, modifier = Modifier.fillMaxWidth().testTag("open-personal-conversations")) {
+                                Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal conversations")
+                            }
+                            TextButton(onClick = { closeNavigation(); showConnections = true },
+                                modifier = Modifier.fillMaxWidth().testTag("open-connections")) {
+                                Glyph("settings"); Spacer(Modifier.width(8.dp)); Text("Models and connections", modifier = Modifier.weight(1f))
+                            }
+                            HorizontalDivider()
+                            Text("Recent projects", style = MaterialTheme.typography.titleMedium)
+                            if (projects.isEmpty()) {
+                                Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = { closeNavigation(); leaveLanding { home(true) } }) { Glyph("plus"); Text("Create your first project") }
+                            } else {
+                                projects.take(3).forEach { item -> ProjectTile(item) { closeNavigation(); leaveLanding { open(item.id) } } }
+                                if (projects.size > 3) TextButton(onClick = { closeNavigation(); leaveLanding { home(true) } }) { Text("Browse projects (" + projects.size + ")") }
+                            }
+                        }
                     }
                 }
             }
-
+        ) {
+            BoxWithConstraints(Modifier.fillMaxSize().testTag("conversation-home")) {
+                if (expanded) {
+                    LazyColumn(Modifier.fillMaxSize(), state = landingScroll,
+                        contentPadding = PaddingValues(bottom = 12.dp)) {
+                        item { composer() }
+                    }
+                } else {
+                    val viewport = maxHeight
+                    // The editor stays in this composition through IME, text changes and resize.
+                    // The whole workspace can scroll when text or the viewport needs more room.
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Column(Modifier.fillMaxWidth().heightIn(min = viewport),
+                            verticalArrangement = Arrangement.SpaceBetween) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    navigationScope.launch { drawerState.open() }
+                                }, modifier = Modifier.testTag("open-navigation").semantics {
+                                    contentDescription = "Open navigation"
+                                }) { Glyph("menu") }
+                                Text(chosen?.name ?: "Personal workspace", modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelLarge, maxLines = 2,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("What would you like to work on?", style = MaterialTheme.typography.headlineMedium,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                            Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp)) {
+                                composer()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    @Composable private fun ConnectionsScreen(p: WorkspaceStore.Project?) {
+        val scope = p?.id ?: McpDefinitionStore.PERSONAL
+        var snapshot by remember { mutableStateOf<McpDefinitionStore.Snapshot?>(null) }
+        var label by remember { mutableStateOf("") }
+        var endpoint by remember { mutableStateOf("") }
+        var purpose by remember { mutableStateOf("general") }
+        val dirty = label.isNotEmpty() || endpoint.isNotEmpty()
+        var keyConfigured by remember { mutableStateOf<Boolean?>(null) }
+        var keyDialog by remember { mutableStateOf(false) }
+        var fixtureKey by remember { mutableStateOf("") }
+        fun readKeyStatus() { safely { keyConfigured = openRouterVault.configured(scope) } }
+        val back = { leave(dirty) { showConnections = false } }
+        fun reload() { safely { snapshot = mcpStore.list(scope) } }
+        LaunchedEffect(scope) { reload(); readKeyStatus() }
+        if (keyDialog) {
+            val dismiss = { fixtureKey = ""; keyDialog = false }
+            AlertDialog(onDismissRequest = dismiss,
+                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                title = { Text("OpenRouter credential storage") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Synthetic test keys only (gcai-test-…). Real API keys are rejected. No network request is made.")
+                        OutlinedTextField(value = fixtureKey,
+                            onValueChange = { if (it.length <= 512) fixtureKey = it },
+                            label = { Text("Test API key") }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth().testTag("openrouter-key-fixture"))
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = fixtureKey.isNotBlank(), onClick = {
+                        val bytes = fixtureKey.toByteArray(Charsets.UTF_8)
+                        try {
+                            safely {
+                                openRouterVault.saveFixture(scope, bytes)
+                                dismiss(); readKeyStatus()
+                            }
+                        } finally { bytes.fill(0); fixtureKey = "" }
+                    }) { Text("Store encrypted test key") }
+                },
+                dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+        }
+        BackHandler(onBack = back)
+        LazyColumn(Modifier.fillMaxSize().testTag("connections-screen"),
+            contentPadding = PaddingValues(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back to workspace" }) { Glyph("back") }
+                    Text("Models and connections", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                }
+                Text(p?.name ?: "Personal workspace", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item {
+                Text("OpenRouter", style = MaterialTheme.typography.titleMedium)
+                Text("Not connected. Real keys and cloud requests are disabled in this offline build.",
+                    style = MaterialTheme.typography.bodyMedium)
+                Text(when (keyConfigured) {
+                    true -> "Encrypted test key stored"
+                    false -> "No test key stored"
+                    null -> "Credential status not verified"
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { keyDialog = true }, enabled = keyConfigured != null) {
+                    Text(if (keyConfigured == true) "Replace test API key" else "Set test API key")
+                }
+                if (keyConfigured == true) TextButton(onClick = {
+                    confirm("Remove test API key?", "Remove only this workspace's encrypted test key.") {
+                        openRouterVault.remove(scope); readKeyStatus()
+                    }
+                }) { Text("Remove test API key") }
+                HorizontalDivider(Modifier.padding(top = 12.dp))
+            }
+            item {
+                Text("MCP server definitions", style = MaterialTheme.typography.titleMedium)
+                Text("Save synthetic HTTPS definitions in this workspace. No server is contacted, no tools are discovered, and nothing is authorized. Never include secrets in an endpoint.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { reload() }) { Text("Reload definitions") }
+            }
+            val current = snapshot
+            if (current != null) {
+                items(current.definitions, key = { it.id }) { definition ->
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(definition.label, style = MaterialTheme.typography.titleMedium)
+                        Text(definition.endpoint, style = MaterialTheme.typography.bodySmall)
+                        Text("Not connected · " + definition.purpose, style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = {
+                            confirm("Remove MCP definition?", "Only this local definition in " + (p?.name ?: "Personal") + " is removed.") {
+                                mcpStore.remove(scope, current.revision, definition.id); reload()
+                            }
+                        }) { Text("Remove definition") }
+                        HorizontalDivider()
+                    }
+                }
+                if (current.definitions.isEmpty()) item { Text("No saved definitions") }
+                if (current.definitions.size < McpDefinitionStore.MAX) item {
+                    Text("Add an MCP server", style = MaterialTheme.typography.titleMedium)
+                    Field("Connection name", label, 64, modifier = Modifier.testTag("mcp-name")) { label = it }
+                    Field("HTTPS endpoint", endpoint, 512, modifier = Modifier.testTag("mcp-endpoint")) { endpoint = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = purpose == "general", onClick = { purpose = "general" }, label = { Text("General") })
+                        FilterChip(selected = purpose == "search", onClick = { purpose = "search" }, label = { Text("Search") })
+                    }
+                    Button(enabled = label.isNotBlank() && endpoint.isNotBlank(), onClick = {
+                        safely {
+                            val name = McpDefinitionStore.label(label)
+                            val url = McpDefinitionStore.endpoint(endpoint)
+                            val selectedPurpose = McpDefinitionStore.purpose(purpose)
+                            confirm("Save MCP definition?", "Workspace: " + (p?.name ?: "Personal") + "\n" + name + "\n" + url + "\nNo network request is sent.") {
+                                mcpStore.add(scope, current.revision, name, url, selectedPurpose)
+                                label = ""; endpoint = ""; purpose = "general"; reload()
+                            }
+                        }
+                    }, modifier = Modifier.testTag("mcp-save")) { Text("Save definition") }
+                }
+            }
         }
     }
     @Composable private fun HomeScreen() {
@@ -1211,6 +1372,10 @@ class MainActivity : ComponentActivity() {
                 Field("Description", description, 2048, true) { description = it }
                 Field("Saved instructions (not sent)", instructions, 16384, true) { instructions = it }
                 Field("Model preference (not connected)", model, 128) { model = it }
+                TextButton(enabled = !dirty, onClick = { showConnections = true },
+                    modifier = Modifier.fillMaxWidth().testTag("open-project-connections")) {
+                    Glyph("settings"); Spacer(Modifier.width(8.dp)); Text("Project MCP connections")
+                }
             }
             HorizontalDivider()
             Button(enabled = dirty, onClick = {

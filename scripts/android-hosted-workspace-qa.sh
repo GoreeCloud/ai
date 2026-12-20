@@ -198,12 +198,15 @@ for _ in range(10):
         tree=ET.fromstring(call("exec-out","cat",remote))
         app_nodes=[n for n in tree.iter("node") if n.get("package")==pkg]
         labels=[n.get("text","") for n in app_nodes]
+        menu=next((n for n in app_nodes if n.get("resource-id","").split("/")[-1]=="open-navigation"),None)
         nav=next((n for n in app_nodes if n.get("text")=="Projects"),None)
-        if nav is not None:
-            assert any("What would you like to work on?" in x for x in labels)
-            assert any("Offline preview" in x for x in labels)
-            Path(os.environ["QA_OUT"],"home-screen.png").write_bytes(call("exec-out","screencap","-p"))
-            x1,y1,x2,y2=map(int,re.findall(r"\d+",nav.get("bounds","")))
+        if nav is not None or menu is not None:
+            if nav is None:
+                assert any("What would you like to work on?" in x for x in labels)
+                assert any("Offline preview" in x for x in labels)
+                Path(os.environ["QA_OUT"],"home-screen.png").write_bytes(call("exec-out","screencap","-p"))
+            target=nav if nav is not None else menu
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",target.get("bounds","")))
             call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
             time.sleep(1)
             continue
@@ -331,6 +334,7 @@ def conversation_checkpoint(name):
 def open_seeded_conversation(prefix, verify_detail_rotation=False):
     conversation_click(lambda n:conversation_action(n,"Home"),prefix+": return to Home",up)
     conversation_wait(lambda n:n.get("text")=="What would you like to work on?",prefix+": Home page",up)
+    conversation_click(lambda n:conversation_tag(n,"open-navigation"),prefix+": open navigation drawer",up)
     conversation_click(lambda n:conversation_tag(n,"open-personal-conversations") and n.get("clickable")=="true",
                        prefix+": open personal conversation library",down)
     conversation_wait(lambda n:n.get("text")=="Local only · Synthetic data only",prefix+": library page",up)
@@ -408,6 +412,7 @@ conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("te
                   "Home draft contains only the saved prompt",up)
 conversation_wait(lambda n:conversation_tag(n,"home-save-draft") and n.get("enabled")=="false",
                   "reused prompt has no project destination",down)
+conversation_click(lambda n:conversation_tag(n,"open-navigation"),"open navigation with an unsaved draft",up)
 conversation_click(lambda n:conversation_tag(n,"open-personal-conversations") and n.get("clickable")=="true",
                    "browse saved conversations without discarding a Home draft",down)
 conversation_wait(lambda n:conversation_tag(n,"home-draft-open-in-library"),
@@ -584,7 +589,7 @@ picker_nodes=workspace_nodes()
 assert any(tagged(n,"home-destination-filter") for n in picker_nodes)
 assert any(n.get("text")=="Your draft text is kept while you choose." for n in picker_nodes)
 assert not any(tagged(n,"home-draft-editor") or tagged(n,"home-save-draft") for n in picker_nodes)
-assert not any(n.get("text") in {"Home","Projects","Recent projects"} or tagged(n,"open-projects")
+assert not any(n.get("text") in {"Home","Projects","Recent projects"} or tagged(n,"open-projects") or tagged(n,"open-navigation")
                for n in picker_nodes), "Home navigation took space inside the focused destination picker"
 assert sum(n.get("text")=="QA Alpha" for n in picker_nodes)==1, "Expected one visible QA Alpha option"
 assert any(destination(n,"QA Alpha") and any(c.get("text")=="Current destination" for c in n.iter("node"))
@@ -720,6 +725,7 @@ wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!
           "independent saved draft",down)
 Path(os.environ["QA_OUT"],"personal-drafts.png").write_bytes(call("exec-out","screencap","-p"))
 tap(wait_node(lambda n:n.get("text")=="Home","leave personal drafts",up))
+tap(wait_node(lambda n:tagged(n,"open-navigation"),"open navigation drawer",up))
 tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"reopen independent workspace",down))
 wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
           "personal draft persists across navigation",down)
@@ -757,6 +763,7 @@ wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Synthetic p
           "Personal text is editable at Home",up)
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
           "copied draft has no project destination",down)
+tap(wait_node(lambda n:tagged(n,"open-navigation"),"open navigation drawer",up))
 tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"return to Personal after making an unsaved copy",down))
 wait_node(lambda n:n.get("text")=="Discard unsaved edits?","only the Home copy needs discarding")
 tap(wait_node(lambda n:n.get("text")=="Confirm","discard only the Home copy"))
