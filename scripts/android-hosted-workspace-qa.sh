@@ -69,6 +69,19 @@ def nodes():
     call("shell", "uiautomator", "dump", remote)
     raw = call("exec-out", "cat", remote)
     return [n for n in ET.fromstring(raw).iter("node") if n.get("package") == package]
+def failure(label):
+    # Only a fresh synthetic disposable emulator; retain precise failure evidence.
+    out = Path(os.environ["QA_OUT"])
+    for name,args in [("failure.png",("exec-out","screencap","-p")),
+                      ("failure-activity.txt",("shell","dumpsys","activity","activities")),
+                      ("failure-ime.txt",("shell","dumpsys","input_method"))]:
+        try: (out/name).write_bytes(call(*args))
+        except (OSError,subprocess.SubprocessError): pass
+    try:
+        call("shell","uiautomator","dump",remote)
+        (out/"failure.xml").write_bytes(call("exec-out","cat",remote))
+    except (OSError,subprocess.SubprocessError): pass
+    raise SystemExit("Connected candidate control not verified: " + label)
 def wait(predicate, label):
     for _ in range(10):
         try:
@@ -78,7 +91,7 @@ def wait(predicate, label):
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(1)
-    raise SystemExit("Connected candidate control not verified: " + label)
+    failure(label)
 def tagged(n, name):
     return n.get("resource-id", "").split("/")[-1] == name
 def tap(n):
@@ -99,8 +112,16 @@ wait(lambda n: tagged(n,"open-navigation"), "return to local workspace")
 size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
-    x=str(width//2)
-    upper,lower=str(height*3//10),str(height*7//10)
+    # Use the current application viewport, not the keyboard-covered display.
+    viewport = next((n for n in nodes() if tagged(n,"connections-screen")), None)
+    if viewport is not None:
+        left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
+    else:
+        left,top,right,bottom=0,0,width,height
+    if bottom-top < 100 or right-left < 80:
+        failure("scrollable viewport too small")
+    x=str((left+right)//2)
+    upper,lower=str(top+(bottom-top)*2//10),str(top+(bottom-top)*8//10)
     call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300")
 def find_visible(predicate, label):
     for _ in range(12):
@@ -109,16 +130,23 @@ def find_visible(predicate, label):
             return match
         scroll(True)
         time.sleep(0.5)
-    raise SystemExit("Missing visible connected control: " + label)
+    failure("Missing visible connected control: " + label)
 tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer again"))
 tap(wait(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "connection settings"))
 wait(lambda n: n.get("text")=="Models and connections", "connections heading")
-tap(find_visible(lambda n: tagged(n,"mcp-name"), "connection name"))
-call("shell","input","text","QA%sInventory")
-call("shell","input","keyevent","KEYCODE_BACK")
-tap(find_visible(lambda n: tagged(n,"mcp-endpoint"), "connection endpoint"))
-call("shell","input","text","https://example.invalid/mcp")
-call("shell","input","keyevent","KEYCODE_BACK")
+def enter_field(tag, encoded, expected):
+    edit = lambda n: tagged(n,tag) and n.get("class")=="android.widget.EditText"
+    tap(find_visible(edit, tag))
+    wait(lambda n: edit(n) and n.get("focused")=="true", tag + " focused")
+    call("shell","input","text",encoded)
+    wait(lambda n: edit(n) and n.get("text")==expected, tag + " exact entered value")
+    # Back may leave the screen when no IME is showing. Only dismiss a visible IME.
+    ime = call("shell","dumpsys","input_method").decode(errors="replace")
+    if re.search(r"\bmInputShown=true\b|\bmIsInputViewShown=true\b",ime):
+        call("shell","input","keyevent","KEYCODE_BACK")
+    wait(lambda n: tagged(n,"connections-screen"), tag + " still on connection settings")
+enter_field("mcp-name","QA%sInventory","QA Inventory")
+enter_field("mcp-endpoint","https://example.invalid/mcp","https://example.invalid/mcp")
 tap(find_visible(lambda n: tagged(n,"mcp-save") and n.get("enabled")=="true", "save definition"))
 wait(lambda n: n.get("text")=="Save MCP definition?", "definition review")
 tap(wait(lambda n: n.get("text")=="Confirm" and n.get("clickable")=="true", "confirm local definition"))
@@ -138,7 +166,7 @@ tap(wait(lambda n: n.get("text")=="Cancel" and n.get("clickable")=="true", "canc
 wait(lambda n: tagged(n,"mcp-review-discovery"), "review dismissed")
 assert not any("Inventory received" in n.get("text","") or "Requesting tool names" in n.get("text","") for n in nodes())
 call("shell","input","keyevent","KEYCODE_BACK")
-wait(lambda n: n.get("text")=="Models and connections", "return to definitions")
+wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
 Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: connected chat launch, empty-send denial, saved MCP definition, scoped discovery screen and cancelled approval; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED

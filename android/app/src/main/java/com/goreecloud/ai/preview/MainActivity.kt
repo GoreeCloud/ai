@@ -762,6 +762,8 @@ class MainActivity : ComponentActivity() {
         var endpoint by remember { mutableStateOf("") }
         var purpose by remember { mutableStateOf("general") }
         val dirty = label.isNotEmpty() || endpoint.isNotEmpty()
+        val focus = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
         var keyConfigured by remember { mutableStateOf<Boolean?>(null) }
         var keyDialog by remember { mutableStateOf(false) }
         var fixtureKey by remember { mutableStateOf("") }
@@ -860,15 +862,17 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (current.definitions.isEmpty()) item { Text("No saved definitions") }
-                if (current.definitions.size < McpDefinitionStore.MAX) item {
-                    Text("Add an MCP server", style = MaterialTheme.typography.titleMedium)
-                    Field("Connection name", label, 64, modifier = Modifier.testTag("mcp-name")) { label = it }
-                    Field("HTTPS endpoint", endpoint, 512, modifier = Modifier.testTag("mcp-endpoint")) { endpoint = it }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (current.definitions.size < McpDefinitionStore.MAX) {
+                    item { Text("Add an MCP server", style = MaterialTheme.typography.titleMedium) }
+                    item { Field("Connection name", label, 64, modifier = Modifier.testTag("mcp-name")) { label = it } }
+                    item { Field("HTTPS endpoint", endpoint, 512, modifier = Modifier.testTag("mcp-endpoint")) { endpoint = it } }
+                    item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = purpose == "general", onClick = { purpose = "general" }, label = { Text("General") })
                         FilterChip(selected = purpose == "search", onClick = { purpose = "search" }, label = { Text("Search") })
-                    }
-                    Button(enabled = label.isNotBlank() && endpoint.isNotBlank(), onClick = {
+                    } }
+                    item { Button(enabled = label.isNotBlank() && endpoint.isNotBlank(), onClick = {
+                        focus.clearFocus()
+                        keyboard?.hide()
                         safely {
                             val name = McpDefinitionStore.label(label)
                             val url = McpDefinitionStore.endpoint(endpoint)
@@ -878,7 +882,7 @@ class MainActivity : ComponentActivity() {
                                 label = ""; endpoint = ""; purpose = "general"; reload()
                             }
                         }
-                    }, modifier = Modifier.testTag("mcp-save")) { Text("Save definition") }
+                    }, modifier = Modifier.testTag("mcp-save")) { Text("Save definition") } }
                 }
             }
         }
