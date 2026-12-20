@@ -153,6 +153,12 @@ for boundary in JOURNAL_COMMITTED TURN_WRITTEN TURN_COMMITTED; do
   if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$verify_log"; then exit 1; fi
   echo "PASS: fresh-process save recovery after $boundary without replay"
 done
+timeout 60s "$adb" -s "$serial" shell am instrument -w -r -e gcNativeDescriptor true -e class "$pkg.QualificationModelDescriptorRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/model-descriptor-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/model-descriptor-instrumentation.txt"
+grep -F GC_DESCRIPTOR_JNI_PASSED "$out/model-descriptor-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/model-descriptor-instrumentation.txt"; then
+  echo 'Private model descriptor instrumentation reported a failure'; exit 1
+fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.WorkspaceRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.txt"
 grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then

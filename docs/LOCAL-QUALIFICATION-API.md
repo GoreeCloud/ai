@@ -17,3 +17,39 @@ An operator may explicitly create a local_chat_session with an already verified 
 ### Explicit multi-turn development context
 
 History is off by default. An operator may enable allow_history=True with the reviewed native worker's --history-stdin mode. The client supplies an alternating user/assistant sequence ending in a user message, at most two complete preceding turns plus current prompt, 512 UTF-8 bytes per message and 1024 total, framed with bounded lengths and implicit roles. Native worker validates framing and separately tokenizes each content segment without special-token parsing; the existing 128 combined prompt token/64 generated token limit remains. Oversize or malformed context fails closed, never silently truncated by this endpoint. The caller must submit only its own completed, explicitly selected history; server retains none and starts a fresh worker per request. This does not prove account isolation or authenticated multiuser service. No automatic replay or storage. Existing single-prompt mode unchanged.
+
+### Android native descriptor preflight
+
+The standalone qualification probe also accepts `--model-fd-stdin` for a single
+synthetic prompt. It requires a separately admitted model, provided as an
+exclusively handed-off, read-only regular file on descriptor 3 at offset zero.
+It checks the file size and GGUF marker before calling the pinned native
+loader, without falling back to a path. This check does not admit an artifact
+or make a mutable file safe. The existing Linux path modes are unchanged.
+This mode is not enabled in the Android application and does not grant new
+file or network access.
+
+The Android debug qualification intake can verify a fixed model slot in a
+caller-controlled app-private directory. It receives a separately trusted byte
+count and SHA-256 pin, requires a regular file with no write bits, does not
+follow a final symlink, and returns a read-only descriptor for the same open file
+at offset zero. Digest verification runs off the UI thread and is interruptible
+between reads. This debug-only entry requires API 30 for explicit atomic close-on-exec
+on both open and duplication, and declines on older Android versions before opening the file.
+The ordinary app minimum is unchanged. The caller must exclude writers for the full descriptor lifetime;
+these checks do not freeze a file or defend against an already-open writer.
+The Android framework primitives are documented in [Os](https://developer.android.com/reference/android/system/Os)
+and [ParcelFileDescriptor](https://developer.android.com/reference/android/os/ParcelFileDescriptor).
+
+The hosted Android test uses only synthetic bytes and proves that a later path
+replacement does not redirect the verified descriptor. No UI, JNI handoff,
+system permission, model admission, engine invocation, or device inference is
+enabled by this layer.
+
+The disposable hosted run also builds a tiny JNI fixture from repository source
+using the runner's preinstalled NDK. Only the instrumentation APK contains its
+library. It calls the same native descriptor gate as the standalone probe, reads
+a synthetic byte without moving the original offset, and checks that the gate
+rejects a descriptor after the caller has advanced it. A successful test is not
+evidence of JNI runtime integration in the normal APK, engine admission, or
+model execution.
