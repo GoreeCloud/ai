@@ -138,3 +138,7 @@ The project conversation browser has independent system, light and dark display 
 Project browser themes extend to its composer and application-owned dialogs.
 
 Android is the first client build target, followed by web and Linux. The [native Android offline development preview](docs/ANDROID.md) is a separate application with local project settings and saved drafts, no inference or provider connectivity.
+
+### Local model-assisted reasoning (development)
+
+Use the explicit account-scoped `reason` command for bounded direct, draft/revise or draft/critique/revise workflows. See [reasoning](docs/REASONING.md) for configuration, effort options, response format and limitations. No additional model, provider, tool access or independent verification is implied.
