@@ -156,10 +156,13 @@ class MainActivity : ComponentActivity() {
     internal fun bindHomeAssistant(provider: ((String) -> LocalTurnSession.ProviderCall)?) {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (boundHomeAssistant !== provider) {
-            if (assistantDraftCopy != null || conversationAssistant != null) review = null
+            val selected = conversationAssistant
+            if (assistantDraftCopy != null || selected != null) review = null
             assistantDraftCopy = null
             conversationAssistant = null
             boundHomeAssistant = provider
+            // A save already confirmed may have changed the selected record before disconnection.
+            if (selected != null) safely { openConversationDetail(selected.binding.conversationId) }
         }
     }
 

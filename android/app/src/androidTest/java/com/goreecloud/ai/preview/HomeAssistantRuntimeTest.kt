@@ -111,9 +111,21 @@ class HomeAssistantRuntimeTest {
             await("save confirmation") { it.text?.toString() == "Exchange saved to selected conversation." }
             assertEquals(1, store.turns(selected, store.read(selected).revision).count { it.prompt == newPrompt && it.reply == newReply })
             assertTrue(store.turns(other, store.read(other).revision).isEmpty())
-            click(byTag("assistant-return-conversation"))
-            await("return to saved conversation") { it.text?.toString() == "Return to saved conversation?" }
-            click(await("confirm return") { it.text?.toString() == "Confirm" })
+            // Provider loss must leave the saved conversation visible with its latest confirmed exchange.
+            inst.runOnMainSync { activity.bindHomeAssistant(null) }
+            byTag("conversation-title") { it.text?.toString() == title }
+            assertFalse(nodes().any { tagged(it, "conversation-open-local-assistant") })
+            for (attempt in 0 until 4) {
+                if (nodes().any { it.text?.toString() == newReply }) break
+                if (!byTag("personal-conversations").performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break
+                SystemClock.sleep(300)
+            }
+            await("newly saved history") { it.text?.toString() == newReply }
+            for (attempt in 0 until 4) {
+                if (nodes().any { it.text?.toString() == "All conversations" }) break
+                if (!byTag("personal-conversations").performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) break
+                SystemClock.sleep(300)
+            }
             click(await("All conversations") { it.text?.toString() == "All conversations" })
             click(await("Home") { it.text?.toString() == "Home" })
             byTag("home-draft-editor") { it.isEditable }
