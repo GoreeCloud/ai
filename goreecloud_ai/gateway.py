@@ -107,7 +107,17 @@ class ModelGateway:
         if (type(seconds) not in (int, float) or not 0 < seconds <= MAX_TRANSPORT_SECONDS
                 or not math.isfinite(seconds)):
             raise GatewayError("Invalid local transport deadline")
-        deadline = time.monotonic() + seconds
+        return self.chat_until(model, prompt, deadline=time.monotonic() + seconds)
+
+    def chat_until(self, model: str, prompt: str, *, deadline) -> str:
+        """Use a trusted caller's absolute monotonic deadline, never reset it."""
+        now = time.monotonic()
+        if (type(deadline) not in (int, float)
+                or not deadline <= now + MAX_TRANSPORT_SECONDS
+                or (type(deadline) is float and not math.isfinite(deadline))):
+            raise GatewayError("Invalid local transport deadline")
+        if deadline <= now:
+            raise TransportDeadlineExceeded("Local model transport deadline exceeded")
         payload = self._payload(model, prompt, (), stream=False)
         return self._complete(payload, deadline=deadline)
 

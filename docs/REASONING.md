@@ -103,3 +103,25 @@ deadline covers the reasoning call, not stdin reading or process startup.
 The current socket inactivity timeout is unchanged. A hard transport
 deadline, disconnect handling and provider-side cancellation need separate
 implementation and qualification.
+
+
+## Opt-in shared transport deadline
+
+Combine --acceptance-deadline-seconds N with --shared-transport-deadline
+to propagate the controller's single absolute monotonic deadline through
+all nonstreaming model calls. The original deadline starts before stage
+preflight and is never reset when another stage begins. The gateway
+validates the same absolute deadline and recomputes remaining time at
+each raw socket operation. Scope checks and request/byte limits remain.
+A transport expiration is terminal and classified as deadline-exceeded.
+No partial answer, fallback or retry is accepted. Missing acceptance
+budget or unsupported gateway fails before inference.
+
+With --execution-receipt the successful receipt identifies
+deadline_semantics as shared-transport. Without the new flag, the
+cooperative-checkpoint behavior and receipt format remain unchanged.
+This does not bound stdin reading or process startup, guarantee
+real-time CPU scheduling, interrupt a cancellation event during blocked
+I/O, establish streaming deadline behavior, or prove provider termination.
+Only a trusted same-process monotonic timestamp may be passed to
+ModelGateway.chat_until; never interpret it as a Unix timestamp.
