@@ -50,6 +50,11 @@ class ConnectedChatActivity : ComponentActivity() {
     private var reviewedPrompt by mutableStateOf("")
     private var shown by mutableStateOf(session.snapshot())
     private var failure by mutableStateOf<String?>(null)
+    private var history by mutableStateOf(OpenRouterHistory.empty())
+    private var historyFull by mutableStateOf(false)
+    private var recordedId = 0L
+    private var includeHistory by mutableStateOf(false)
+    private var resetReview by mutableStateOf(false)
     private var catalogCall: OpenRouterCatalogCall? = null
     private var catalogLoading by mutableStateOf(false)
     private var catalog by mutableStateOf<List<OpenRouterCatalog.Model>>(emptyList())
@@ -83,6 +88,8 @@ class ConnectedChatActivity : ComponentActivity() {
         foreground = false
         stopCatalog()
         catalogReview = false
+        resetReview = false
+        includeHistory = false
         catalogOpen = false
         catalog = emptyList()
         catalogStatus = null
@@ -140,11 +147,38 @@ class ConnectedChatActivity : ComponentActivity() {
             catalogStatus = "Check the OpenRouter key format."
         }
     }
+    private fun refreshTurn() {
+        shown = session.snapshot()
+        if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
+            recordedId = shown.id
+            try {
+                history = history.append(shown)
+            } catch (_: IllegalArgumentException) {
+                // Never silently drop a completed exchange or send a truncated history.
+                historyFull = true
+            }
+        }
+    }
+
+    private fun resetConversation() {
+        if (session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        clearReview()
+        session.clear()
+        shown = session.snapshot()
+        history = OpenRouterHistory.empty()
+        historyFull = false
+        includeHistory = false
+        recordedId = shown.id
+        prompt = ""
+        failure = null
+        resetReview = false
+    }
+
     private fun stopTurn() {
         session.cancel(session.snapshot().id)
         lease?.close()
         lease = null
-        shown = session.snapshot()
+        refreshTurn()
     }
 
     private fun approve(review: OpenRouterRequest) {
@@ -159,7 +193,11 @@ class ConnectedChatActivity : ComponentActivity() {
             lease?.close()
             lease = oneUse
             session.start(submitted, OpenRouterTurnCall(review, oneUse, worker, stopper))
-            shown = session.snapshot()
+            refreshTurn()
+            if (shown.phase != LocalTurnController.Phase.FAILED) {
+                prompt = ""
+                includeHistory = false
+            }
             if (shown.phase == LocalTurnController.Phase.FAILED) {
                 lease?.close(); lease = null
             }
@@ -183,7 +221,7 @@ class ConnectedChatActivity : ComponentActivity() {
         LaunchedEffect(shown.id, shown.phase) {
             while (shown.phase == LocalTurnController.Phase.RUNNING) {
                 delay(100)
-                shown = session.snapshot()
+                refreshTurn()
             }
             if (shown.phase != LocalTurnController.Phase.RUNNING) {
                 lease?.close(); lease = null
@@ -202,7 +240,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { settingsOpen = !settingsOpen }, enabled = !running) {
-                    Text(if (settingsOpen) "Hide" else "Model")
+                    Text(if (settingsOpen) "Hide" else "Model & key")
                 }
             }
             Text("Connected development candidate · Synthetic prompts only", style = MaterialTheme.typography.labelMedium,
@@ -238,9 +276,26 @@ class ConnectedChatActivity : ComponentActivity() {
                     catalogStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     HorizontalDivider()
                 }
+                if (history.exchanges().isNotEmpty() || historyFull || shown.phase != LocalTurnController.Phase.IDLE) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Session history · ${history.exchanges().size} completed", modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium)
+                        TextButton(enabled = !running && !catalogLoading, onClick = { resetReview = true },
+                            modifier = Modifier.testTag("connected-new-conversation")) { Text("New chat") }
+                    }
+                    if (historyFull) Text("History limit reached. Start a new chat to continue.",
+                        color = MaterialTheme.colorScheme.error)
+                    history.exchanges().filter { it.id != shown.id }.forEach { exchange ->
+                        Text("You", style = MaterialTheme.typography.labelMedium)
+                        Text(exchange.prompt, style = MaterialTheme.typography.bodyLarge)
+                        Text("OpenRouter", style = MaterialTheme.typography.labelMedium)
+                        Text(exchange.reply, style = MaterialTheme.typography.bodyLarge)
+                        HorizontalDivider()
+                    }
+                }
                 if (shown.phase == LocalTurnController.Phase.IDLE) {
                     Text("Start a test conversation", style = MaterialTheme.typography.headlineSmall)
-                    Text("Only your reviewed message is sent. No project context, saved history, tools, attachments, or memory are included.",
+                    Text("Only reviewed messages are sent. Earlier completed session turns are optional. No project context, tools, attachments, or saved history.",
                         style = MaterialTheme.typography.bodyMedium)
                 } else {
                     Text(shown.prompt, style = MaterialTheme.typography.bodyLarge)
@@ -276,19 +331,34 @@ class ConnectedChatActivity : ComponentActivity() {
                         colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent))
+                    if (history.exchanges().isNotEmpty() && !historyFull) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = includeHistory, enabled = !running,
+                                onCheckedChange = { includeHistory = it },
+                                modifier = Modifier.testTag("connected-include-history"))
+                            Text("Include ${history.exchanges().size} earlier completed exchanges",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (!running && apiKey.text.isBlank() && !settingsOpen)
+                        TextButton(onClick = { settingsOpen = true }) { Text("Enter API key for next request") }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("OpenRouter · No fallback", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                         if (running) Button(onClick = { stopTurn() }) { Text("Stop") }
-                        else Button(enabled = foreground && !catalogLoading && apiKey.text.isNotBlank() && prompt.isNotBlank(), onClick = {
+                        else Button(enabled = foreground && !catalogLoading && !historyFull && apiKey.text.isNotBlank() && prompt.isNotBlank(), onClick = {
                             focus.clearFocus(); keyboard?.hide()
                             failure = null
                             try {
                                 // Preparing a review does not acquire credentials or transmit anything.
-                                val request = OpenRouterRequest.approved(model, provider, tokens.toIntOrNull() ?: 0, prompt, true)
+                                refreshTurn()
+                                check(!historyFull)
+                                val request = OpenRouterRequest.approvedWithHistory(model, provider,
+                                    tokens.toIntOrNull() ?: 0, prompt,
+                                    if (includeHistory) history else OpenRouterHistory.empty(), true)
                                 reviewedPrompt = prompt
                                 pending = request
                             } catch (_: RuntimeException) {
-                                failure = "Check the model, provider, output limit and message."
+                                failure = "Check the model, provider, output limit and total reviewed context."
                             }
                         }, modifier = Modifier.testTag("connected-review")) { Text("Review") }
                     }
@@ -296,6 +366,11 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(4.dp))
         }
+        if (resetReview) AlertDialog(onDismissRequest = { resetReview = false },
+            title = { Text("Start a new chat?") },
+            text = { Text("Clear this unsaved test conversation and its draft from the session. This does not delete anything from OpenRouter.") },
+            confirmButton = { TextButton(onClick = { resetConversation() }) { Text("New chat") } },
+            dismissButton = { TextButton(onClick = { resetReview = false }) { Text("Cancel") } })
         if (catalogReview) AlertDialog(onDismissRequest = { catalogReview = false },
             title = { Text("Load OpenRouter model catalog?") },
             text = { Text("Send only your one-use API key to openrouter.ai to request model metadata. No message, project context or inference request is sent. The key field is cleared after use.") },
@@ -344,11 +419,19 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text("Provider: " + review.provider)
                         Text("Output limit: " + review.maxTokens)
                         Text("Zero-retention routing requested; upstream policy is not independently verified. No fallback.")
-                        Text("Message", style = MaterialTheme.typography.titleSmall)
+                        if (review.history.exchanges().isNotEmpty()) {
+                            Text("Earlier completed exchanges to resend", style = MaterialTheme.typography.titleSmall)
+                            review.history.exchanges().forEach { exchange ->
+                                Text("You: " + exchange.prompt)
+                                Text("Assistant: " + exchange.reply)
+                                HorizontalDivider()
+                            }
+                        } else Text("No earlier messages included.")
+                        Text("New message", style = MaterialTheme.typography.titleSmall)
                         Text(reviewedPrompt)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = chargeAccepted, onCheckedChange = { chargeAccepted = it })
-                            Text("I authorize this synthetic message and accept that my OpenRouter account may be charged.")
+                            Text("I authorize all displayed synthetic messages and accept that my OpenRouter account may be charged.")
                         }
                     }
                 },

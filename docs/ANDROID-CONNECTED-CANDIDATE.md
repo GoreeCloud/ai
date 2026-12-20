@@ -54,3 +54,18 @@ deployment or release authorization is established by this work. Do not distribu
 this candidate or enter actual keys until the remaining security and device gates
 are qualified. The existing offline installation is not modified. Roll back via
 protected source revert, not device-data deletion.
+
+## Reviewed follow-up context (development only)
+
+The connected Personal test session retains up to eight completed exchanges,
+with a 64 KiB UTF-8 aggregate text limit including a new prompt when context is
+selected. History is RAM-only; no saved workspace, other project, instructions,
+tools, attachments, or partial failed/stopped reply enters the request. Each
+send defaults to a new message only. A user may explicitly select earlier
+completed exchanges; the review displays all exact outgoing messages in order
+with model, provider and destination before charge acknowledgment. Context
+selection is cleared on submission and backgrounding. If a completed exchange
+exceeds retention bounds, the last reply remains visible and a new chat is
+required rather than silently truncating context. New chat confirms clearing
+local session content, not remote deletion. This is not persistent history or
+authenticated multi-account support. Keys remain one-use and memory-only.
