@@ -17,3 +17,31 @@ An operator may explicitly create a local_chat_session with an already verified 
 ### Explicit multi-turn development context
 
 History is off by default. An operator may enable allow_history=True with the reviewed native worker's --history-stdin mode. The client supplies an alternating user/assistant sequence ending in a user message, at most two complete preceding turns plus current prompt, 512 UTF-8 bytes per message and 1024 total, framed with bounded lengths and implicit roles. Native worker validates framing and separately tokenizes each content segment without special-token parsing; the existing 128 combined prompt token/64 generated token limit remains. Oversize or malformed context fails closed, never silently truncated by this endpoint. The caller must submit only its own completed, explicitly selected history; server retains none and starts a fresh worker per request. This does not prove account isolation or authenticated multiuser service. No automatic replay or storage. Existing single-prompt mode unchanged.
+
+## Opt-in absolute local completion transport deadline
+
+The development Python gateway offers a separate direct-completion method:
+
+    gateway.chat_with_deadline(model_id, prompt, seconds=2.5)
+
+The caller must use its already configured, authenticated numeric-loopback
+gateway. A finite positive number of seconds, at most 300, sets one monotonic
+deadline across payload construction, connect, request write, HTTP headers,
+body read and final result acceptance. Every raw socket I/O receives the
+smaller of the remaining budget and the existing 30-second inactivity
+timeout. The standard HTTP parser, original request and response byte
+ceilings, authentication and no-redirect/no-fallback behavior remain in use.
+Incomplete declared bodies fail closed. No partial answer or retry is returned.
+Response and connection resources are closed on exit.
+
+The opt-in API applies only to nonstreaming direct completion without history.
+Existing chat, history and SSE methods keep their current semantics. No
+existing CLI or reasoning caller is silently switched to this API. The
+deadline is an I/O budget with final acceptance checks, not a real-time
+scheduler or a guarantee that CPU parsing returns at the exact deadline.
+Client disconnection is not proof of provider-side cancellation. No native
+runtime cap, permission, token limit or inference admission is changed.
+Future integration must explicitly propagate one shared remaining workflow
+budget across reasoning stages and qualify cancellation against a real
+approved runtime. Synthetic slow-header/body tests demonstrate client
+transport behavior, not model performance.
