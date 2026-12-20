@@ -10,9 +10,9 @@ import sys
 import pytest
 
 from goreecloud_ai.accounts import Account, AccountStore
-from goreecloud_ai.gateway import GatewayError, ModelGateway
+from goreecloud_ai.gateway import GatewayError, ModelGateway, MAX_PROMPT_BYTES
 from goreecloud_ai.reasoning import (
-    MAX_INTERMEDIATE_BYTES, MAX_QUESTION_BYTES, MAX_FINAL_BYTES, reason,
+    MAX_INTERMEDIATE_BYTES, MAX_QUESTION_BYTES, MAX_FINAL_BYTES, ReasoningLimits, reason, _stage_prompt,
 )
 
 
@@ -176,3 +176,107 @@ def test_cli_denies_without_fallback(tmp_path, case):
         result = _cli(store, "high", env, account="unknown" if case == "unknown" else "personal")
         assert result.returncode == 1 and not result.stdout
         assert len(requests) == (1 if case == "wrong" else 0)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"prompt_bytes": 0}, {"prompt_bytes": MAX_PROMPT_BYTES + 1},
+    {"prompt_bytes": True}, {"intermediate_bytes": -1},
+    {"intermediate_bytes": MAX_INTERMEDIATE_BYTES + 1},
+    {"final_bytes": 1.5}, {"final_bytes": MAX_FINAL_BYTES + 1},
+])
+def test_invalid_reasoning_budgets(kwargs):
+    with pytest.raises(GatewayError, match="byte budget"):
+        ReasoningLimits(**kwargs)
+
+
+def test_impossible_later_stage_rejected_before_first_request():
+    q = "What is 7 + 5? Answer with a number."
+    cap = len(_stage_prompt("draft", q).encode("utf-8"))
+    with fixture_model([]) as (endpoint, requests):
+        with pytest.raises(GatewayError, match="Reasoning stage prompt"):
+            reason(ModelGateway(endpoint, "fixture-token"), "fixture-model",
+                   q, effort="high", check_scope=lambda: None,
+                   limits=ReasoningLimits(prompt_bytes=cap))
+        assert requests == []
+
+
+@pytest.mark.parametrize("candidate", ["x" * 300, "\x01" * 32, "é" * 100])
+def test_actual_json_utf8_stage_cap_stops_before_next_request(candidate):
+    q = "What is 7 + 5? Answer with a number."
+    cap = len(_stage_prompt("revise", q, candidate="x").encode("utf-8"))
+    with fixture_model([candidate]) as (endpoint, requests):
+        with pytest.raises(GatewayError, match="Reasoning stage prompt"):
+            reason(ModelGateway(endpoint, "fixture-token"), "fixture-model",
+                   q, effort="medium", check_scope=lambda: None,
+                   limits=ReasoningLimits(prompt_bytes=cap))
+        assert len(requests) == 1
+
+
+def test_exact_prompt_budget_is_accepted():
+    q = "What is 7 + 5?"
+    cap = len(_stage_prompt("answer", q).encode("utf-8"))
+    with fixture_model(["12"]) as (endpoint, requests):
+        result = reason(ModelGateway(endpoint, "fixture-token"), "fixture-model",
+                        q, effort="low", check_scope=lambda: None,
+                        limits=ReasoningLimits(prompt_bytes=cap))
+        assert result["answer"] == "12"
+        assert len(requests) == 1
+
+
+def test_native_byte_cap_allows_short_high_effort_fixture():
+    q = "What is 7 + 5? Answer with a number."
+    with fixture_model(["12", "Correct.", "12"]) as (endpoint, requests):
+        result = reason(ModelGateway(endpoint, "fixture-token"), "fixture-model",
+                        q, effort="high", check_scope=lambda: None,
+                        limits=ReasoningLimits(prompt_bytes=512))
+        assert result["passes_completed"] == 3
+        assert all(len(r[2]["messages"][0]["content"].encode("utf-8")) <= 512
+                   for r in requests)
+
+
+@pytest.mark.parametrize("effort,replies,limits", [
+    ("medium", ["éé"], ReasoningLimits(intermediate_bytes=3)),
+    ("low", ["éé"], ReasoningLimits(final_bytes=3)),
+])
+def test_response_budget_counts_utf8_bytes(effort, replies, limits):
+    with fixture_model(replies) as (endpoint, requests):
+        with pytest.raises(GatewayError, match="Model response"):
+            reason(ModelGateway(endpoint, "fixture-token"), "fixture-model",
+                   "Question", effort=effort, check_scope=lambda: None, limits=limits)
+        assert len(requests) == 1
+
+
+def test_cli_prompt_budget_rejects_before_model_request(tmp_path):
+    with fixture_model([]) as (endpoint, requests):
+        store = AccountStore(tmp_path / "profiles")
+        store.add(Account("personal", "Personal", endpoint, "selected"))
+        env = dict(os.environ, GCAI_ACCOUNT_TOKEN_PERSONAL="fixture-token")
+        result = subprocess.run(
+            [sys.executable, "-m", "goreecloud_ai", "accounts", "--state-dir",
+             str(store.root), "reason", "--id", "personal", "--effort", "high",
+             "--prompt-budget-bytes", "300"],
+            input=b"Question", env=env, capture_output=True, timeout=15,
+        )
+        assert result.returncode == 1 and not result.stdout
+        assert b"Reasoning stage prompt" in result.stderr
+        assert not requests
+
+
+def test_cli_budget_success_and_response_shape(tmp_path):
+    with fixture_model(["12", "Correct.", "12"]) as (endpoint, requests):
+        store = AccountStore(tmp_path / "profiles")
+        store.add(Account("personal", "Personal", endpoint, "selected"))
+        env = dict(os.environ, GCAI_ACCOUNT_TOKEN_PERSONAL="fixture-token")
+        result = subprocess.run(
+            [sys.executable, "-m", "goreecloud_ai", "accounts", "--state-dir",
+             str(store.root), "reason", "--id", "personal", "--effort", "high",
+             "--prompt-budget-bytes", "512", "--intermediate-budget-bytes", "32",
+             "--final-budget-bytes", "8"],
+            input=b"What is 7 + 5?", env=env, capture_output=True, timeout=15,
+        )
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == {
+            "effort": "high", "passes_completed": 3, "requested_model": "selected",
+            "answer": "12", "verification": "model-assisted-only",
+        }
+        assert len(requests) == 3
