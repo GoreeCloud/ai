@@ -69,3 +69,7 @@ Modes: Auto, Instant, Reason, Deep Research, Council, Agent, Private; each must 
 - Project instruction management and explicit project snapshot context in unsaved complete-response and streaming chat.
 
 - Separate owner-local project conversations, project-only bounded replay, and transactional model/context metadata.
+
+## Unified intelligence replacement plan
+
+Planned: composable intelligence modes, reasoning effort, native autonomous coding harness, deep research, durable agents, computer use, InteractiveUI, editable artifacts, multimodal creation, voice and model management. See the [unified intelligence platform and replacement plan](UNIFIED-INTELLIGENCE-PLATFORM.md) for detailed feature and acceptance scope. Existing implemented-feature evidence remains distinct; no feature admission is claimed by this plan.
