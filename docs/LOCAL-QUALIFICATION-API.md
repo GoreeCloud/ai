@@ -28,3 +28,18 @@ loader, without falling back to a path. This check does not admit an artifact
 or make a mutable file safe. The existing Linux path modes are unchanged.
 This mode is not enabled in the Android application and does not grant new
 file or network access.
+
+The Android debug qualification intake can verify a fixed model slot in a
+caller-controlled app-private directory. It receives a separately trusted byte
+count and SHA-256 pin, requires a regular file with no write bits, does not
+follow a final symlink, and returns a read-only descriptor for the same open file
+at offset zero. Digest verification runs off the UI thread and is interruptible
+between reads. The caller must exclude writers for the full descriptor lifetime;
+these checks do not freeze a file or defend against an already-open writer.
+The Android framework primitives are documented in [Os](https://developer.android.com/reference/android/system/Os)
+and [ParcelFileDescriptor](https://developer.android.com/reference/android/os/ParcelFileDescriptor).
+
+The hosted Android test uses only synthetic bytes and proves that a later path
+replacement does not redirect the verified descriptor. No UI, JNI handoff,
+system permission, model admission, engine invocation, or device inference is
+enabled by this layer.
