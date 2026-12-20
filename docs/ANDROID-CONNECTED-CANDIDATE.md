@@ -109,3 +109,33 @@ A synthetic instrumentation fixture tests actual Keystore/AtomicFile
 round-trip, replacement, stale refusal, ciphertext tampering and removal.
 Real data admission, multiple saved chats, account/project isolation,
 recovery, device acceptance and synchronized history remain outstanding.
+
+## Scoped MCP inventory discovery (development subset)
+
+The connected package exposes Discover tools on saved Personal or project
+MCP definitions. The internal non-exported screen resolves the definition
+ID, workspace and revision from local storage, rechecks it before sending,
+and displays the exact endpoint for explicit approval. It sends a single
+HTTPS tools/list JSON-RPC POST with the 2026-07-28 protocol version, matching
+method header and generic client identity, no capabilities, authorization
+header, prompt, key, project name, or tool arguments. No automatic redirect,
+fallback, retry, pagination, background subscription or tool execution.
+Network metadata and the configured path are necessarily visible to the
+endpoint. A remote server may perform side effects despite the read-only
+protocol intent; only select endpoints you control or trust.
+
+The bounded candidate accepts JSON response bodies only, matching request ID,
+complete result, unique bounded tool names and object-shaped input schema.
+Nested data and field counts are bounded. It displays names as untrusted
+metadata, discards descriptions and schemas, and indicates additional pages
+without fetching them. It is not a full MCP client: SSE responses, older
+handshake-based versions, OAuth, authenticated discovery, schema validation,
+pagination, endpoint security qualification, Mesh/Identity admission and all
+tool grants/execution remain outstanding. No automatic model exposure or tool
+call is implemented. The ordinary offline package has neither this activity
+nor Internet permission. The Android fixture parses synthetic messages
+without accessing any server.
+
+Specification references:
+- https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
+- https://modelcontextprotocol.io/specification/2026-07-28/server/tools

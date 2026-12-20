@@ -831,7 +831,9 @@ class MainActivity : ComponentActivity() {
             }
             item {
                 Text("MCP server definitions", style = MaterialTheme.typography.titleMedium)
-                Text("Save synthetic HTTPS definitions in this workspace. No server is contacted, no tools are discovered, and nothing is authorized. Never include secrets in an endpoint.",
+                Text(if (BuildConfig.CONNECTED_CANDIDATE)
+                    "Save credential-free HTTPS definitions. Discovery is explicit and never authorizes tool execution. Never include secrets in an endpoint."
+                    else "Save synthetic HTTPS definitions in this workspace. No server is contacted, no tools are discovered, and nothing is authorized. Never include secrets in an endpoint.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { reload() }) { Text("Reload definitions") }
             }
@@ -843,6 +845,12 @@ class MainActivity : ComponentActivity() {
                         Text(definition.endpoint, style = MaterialTheme.typography.bodySmall)
                         Text("Not connected · " + definition.purpose, style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (BuildConfig.CONNECTED_CANDIDATE) TextButton(enabled = !dirty, onClick = {
+                            startActivity(android.content.Intent().setClassName(packageName,
+                                "com.goreecloud.ai.preview.McpInventoryActivity")
+                                .putExtra("scope", scope).putExtra("revision", current.revision)
+                                .putExtra("definition", definition.id))
+                        }, modifier = Modifier.testTag("mcp-open-discovery")) { Text("Discover tools") }
                         TextButton(onClick = {
                             confirm("Remove MCP definition?", "Only this local definition in " + (p?.name ?: "Personal") + " is removed.") {
                                 mcpStore.remove(scope, current.revision, definition.id); reload()

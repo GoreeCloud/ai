@@ -224,6 +224,12 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/i
 fi
 # OpenRouter wire-format fixture only; no Internet permission, real key or provider request.
 # Read-only catalog fixtures; no credentials, HTTP requests or actual catalog data.
+# MCP inventory parser fixture; no endpoint contact or credentials.
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.McpInventoryRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/mcp-inventory-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/mcp-inventory-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/mcp-inventory-instrumentation.txt"; then
+  echo 'MCP inventory fixture reported a failure'; exit 1
+fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.OpenRouterCatalogRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/openrouter-catalog-instrumentation.txt"
 grep -F 'OK (1 test)' "$out/openrouter-catalog-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/openrouter-catalog-instrumentation.txt"; then

@@ -32,10 +32,12 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     assert app.get(a+"usesCleartextTraffic")=="false"
     activities = {n.get(a+"name"):n for n in app.findall("activity")}
     chat = activities.get("com.goreecloud.ai.preview.ConnectedChatActivity")
+    mcp = activities.get("com.goreecloud.ai.preview.McpInventoryActivity")
     if connected:
         assert app.get(a+"debuggable", "false") == "false"
         assert chat is not None and chat.get(a+"exported")=="false" and not chat.findall("intent-filter")
+        assert mcp is not None and mcp.get(a+"exported")=="false" and not mcp.findall("intent-filter")
     else:
-        assert chat is None
+        assert chat is None and mcp is None
     print("PASS:", package, "exact permission and internal activity boundary")
 PY_MANIFEST
