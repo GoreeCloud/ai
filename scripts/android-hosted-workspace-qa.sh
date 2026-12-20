@@ -123,12 +123,12 @@ def scroll(down):
     x=str((left+right)//2)
     upper,lower=str(top+(bottom-top)*2//10),str(top+(bottom-top)*8//10)
     call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300")
-def find_visible(predicate, label):
+def find_visible(predicate, label, down=True):
     for _ in range(12):
         match = next((n for n in nodes() if predicate(n)), None)
         if match is not None:
             return match
-        scroll(True)
+        scroll(down)
         time.sleep(0.5)
     failure("Missing visible connected control: " + label)
 tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer again"))
@@ -165,9 +165,19 @@ wait(lambda n: n.get("text")=="Request MCP tool inventory?", "explicit review")
 tap(wait(lambda n: n.get("text")=="Cancel" and n.get("clickable")=="true", "cancel discovery"))
 wait(lambda n: tagged(n,"mcp-review-discovery"), "review dismissed")
 assert not any("Inventory received" in n.get("text","") or "Requesting tool names" in n.get("text","") for n in nodes())
+# No actual or synthetic token is entered through the UI. Verify an empty
+# credential cannot be reviewed and disabling bearer mode returns to anonymous.
+bearer=lambda n: tagged(n,"mcp-use-bearer") and n.get("clickable")=="true"
+tap(find_visible(bearer,"optional bearer mode",down=False))
+find_visible(lambda n: tagged(n,"mcp-access-token"), "secure token field")
+find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="false",
+             "empty bearer token denies review")
+tap(find_visible(bearer,"return to anonymous",down=False))
+find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true",
+             "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: connected chat launch, empty-send denial, saved MCP definition, scoped discovery screen and cancelled approval; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: connected chat launch, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0

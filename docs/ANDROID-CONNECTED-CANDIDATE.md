@@ -117,8 +117,8 @@ MCP definitions. The internal non-exported screen resolves the definition
 ID, workspace and revision from local storage, rechecks it before sending,
 and displays the exact endpoint for explicit approval. It sends a single
 HTTPS tools/list JSON-RPC POST with the 2026-07-28 protocol version, matching
-method header and generic client identity, no capabilities, authorization
-header, prompt, key, project name, or tool arguments. No automatic redirect,
+method header and generic client identity, no capabilities, prompt, project name, or tool arguments. Anonymous discovery
+remains the default; see optional bearer admission below. No automatic redirect,
 fallback, retry, pagination, background subscription or tool execution.
 Network metadata and the configured path are necessarily visible to the
 endpoint. A remote server may perform side effects despite the read-only
@@ -139,3 +139,29 @@ without accessing any server.
 Specification references:
 - https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
 - https://modelcontextprotocol.io/specification/2026-07-28/server/tools
+
+
+## Optional one-use MCP bearer admission
+
+This dependent development slice accepts a manually supplied short-lived bearer
+access token specifically issued for the selected MCP resource. Anonymous
+inventory stays the default. The secure input is cleared after approval,
+cancellation, backgrounding or leaving. A single-use authorization object
+binds the owned character array to the exact saved scope, revision, definition
+ID, endpoint, POST method and redirects-disabled connection. Invalid or
+mismatched admission clears the owned array without adding a header. The
+known OpenRouter key prefix is refused; no model credentials are reused.
+Token format follows RFC 6750, not proof of issuer, audience or expiry.
+Only the reviewed destination receives the optional Authorization header.
+No token in the definition database, request body, URL, archive, tool output
+or synchronization. No automatic token refresh, challenge retry or tool grant.
+
+This is manual token admission, not a complete OAuth client or authenticated
+Identity integration. A user must independently obtain a least-privilege
+token for the exact resource. Managed HTTP header strings and platform memory
+are not guaranteed erased. Actual protected-server interoperability, OAuth
+metadata/discovery and secure authorization flow, endpoint admission, account
+and project identity, tool schemas/grants/execution and device qualification
+remain outstanding. No live server or real token is used by the JVM fixtures.
+
+Reference: https://www.rfc-editor.org/rfc/rfc6750.html

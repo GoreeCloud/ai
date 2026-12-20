@@ -12,13 +12,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.HttpsURLConnection;
 
-/** Explicit user-selected endpoint only. No auth, tools/call, retries, redirects, or model context. */
+/** Explicit user-selected endpoint and one-use credential only. No tool execution or model context. */
 final class McpInventoryCall implements AutoCloseable {
     private final URI endpoint;
     private final AtomicBoolean started = new AtomicBoolean(), stopped = new AtomicBoolean();
     private final AtomicReference<HttpsURLConnection> active = new AtomicReference<>();
-    McpInventoryCall(String endpoint) {
+    private final long scope, revision, definition;
+    private final McpInventoryAuthorization authorization;
+    McpInventoryCall(String endpoint, long scope, long revision, long definition,
+            McpInventoryAuthorization authorization) {
         this.endpoint = URI.create(McpDefinitionStore.endpoint(endpoint));
+        this.scope = scope;
+        this.revision = revision;
+        this.definition = definition;
+        this.authorization = java.util.Objects.requireNonNull(authorization);
     }
     McpToolInventory fetch() throws IOException {
         if (!started.compareAndSet(false, true)) throw new IOException("Request already used");
@@ -39,6 +46,8 @@ final class McpInventoryCall implements AutoCloseable {
             c.setRequestProperty("MCP-Protocol-Version", McpToolInventory.VERSION);
             c.setRequestProperty("Mcp-Method", McpToolInventory.METHOD);
             c.setRequestProperty("Connection", "close");
+            check();
+            authorization.apply(c, scope, revision, definition);
             byte[] body = McpToolInventory.REQUEST.getBytes(StandardCharsets.UTF_8);
             c.setFixedLengthStreamingMode(body.length);
             check();
@@ -69,7 +78,7 @@ final class McpInventoryCall implements AutoCloseable {
         } finally { close(); }
     }
     private void check() throws IOException { if (stopped.get()) throw new IOException("MCP request stopped"); }
-    void cancel() { stopped.set(true); }
+    void cancel() { stopped.set(true); authorization.close(); }
     @Override public void close() {
         cancel();
         HttpsURLConnection c = active.getAndSet(null);

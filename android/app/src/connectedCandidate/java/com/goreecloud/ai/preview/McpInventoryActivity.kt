@@ -5,6 +5,12 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.maxLengthReject
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
@@ -35,6 +41,16 @@ class McpInventoryActivity : ComponentActivity() {
     private var inventory by mutableStateOf<McpToolInventory?>(null)
     private var loading by mutableStateOf(false)
     private var review by mutableStateOf(false)
+    private var token by mutableStateOf(TextFieldState())
+    private var useBearer by mutableStateOf(false)
+    private fun clearCredential() {
+        token = TextFieldState()
+        useBearer = false
+    }
+    private fun dismissReview() {
+        review = false
+        clearCredential()
+    }
     private var status by mutableStateOf("")
     private val scope get() = intent.getLongExtra("scope", -1)
     private val revision get() = intent.getLongExtra("revision", -1)
@@ -79,12 +95,13 @@ class McpInventoryActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); foreground = true }
     override fun onStop() {
         foreground = false
-        review = false
+        dismissReview()
         cancel()
         inventory = null
         super.onStop()
     }
     override fun onDestroy() {
+        dismissReview()
         cancel()
         worker.shutdownNow()
         stopper.shutdown()
@@ -102,10 +119,15 @@ class McpInventoryActivity : ComponentActivity() {
         review = false
         if (!foreground || loading) return
         val approved = definition ?: return
+        var admission: McpInventoryAuthorization? = null
         try {
             val current = readDefinition()
             require(current.endpoint == approved.endpoint && current.label == approved.label)
-            val call = McpInventoryCall(current.endpoint)
+            val entered = token.text
+            val owned = if (useBearer) CharArray(entered.length) { entered[it] } else null
+            admission = McpInventoryAuthorization(scope, revision, definitionId, current.endpoint, owned)
+            clearCredential()
+            val call = McpInventoryCall(current.endpoint, scope, revision, definitionId, admission)
             active = call
             loading = true
             inventory = null
@@ -125,13 +147,17 @@ class McpInventoryActivity : ComponentActivity() {
                 }
             }
         } catch (_: Exception) {
+            admission?.close()
+            clearCredential()
             cancel()
-            status = "Definition changed or request could not start. Return and reload."
+            status = "Definition changed, token format rejected, or request could not start. Return and reload."
         }
     }
 
     @Composable private fun Inventory() {
-        LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp),
+        val focus = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
             contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -141,14 +167,37 @@ class McpInventoryActivity : ComponentActivity() {
             }
             item { Text(scopeName, style = MaterialTheme.typography.labelMedium) }
             val server = definition
-            if (server != null) item {
-                Text(server.label, style = MaterialTheme.typography.titleMedium)
-                Text(server.endpoint, style = MaterialTheme.typography.bodySmall)
-                Text("Development candidate · unauthenticated JSON inventory only · MCP 2026-07-28",
-                    style = MaterialTheme.typography.bodySmall)
-                if (loading) TextButton(onClick = { cancel(); status = "Discovery stopped locally." }) { Text("Stop") }
-                else Button(enabled = foreground, onClick = { review = true }, modifier = Modifier.testTag("mcp-review-discovery")) {
-                    Text("Review discovery")
+            if (server != null) {
+                item {
+                    Text(server.label, style = MaterialTheme.typography.titleMedium)
+                    Text(server.endpoint, style = MaterialTheme.typography.bodySmall)
+                    Text("Development candidate · JSON inventory only · MCP 2026-07-28",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = useBearer, enabled = foreground && !loading,
+                            onCheckedChange = { checked ->
+                                if (!checked) clearCredential() else useBearer = true
+                            }, modifier = Modifier.testTag("mcp-use-bearer"))
+                        Text("Use a server-specific bearer access token")
+                    }
+                }
+                if (useBearer) {
+                    item {
+                        OutlinedSecureTextField(state = token, label = { Text("MCP access token") },
+                            enabled = !loading, textObfuscationMode = TextObfuscationMode.Hidden,
+                            inputTransformation = InputTransformation.maxLengthReject(McpInventoryAuthorization.MAX_TOKEN),
+                            modifier = Modifier.fillMaxWidth().testTag("mcp-access-token"))
+                    }
+                    item { Text("Use only a short-lived token issued for this exact MCP server. Never enter an OpenRouter key or another service's token. It is not saved or reused.",
+                        style = MaterialTheme.typography.bodySmall) }
+                }
+                item {
+                    if (loading) TextButton(onClick = { cancel(); status = "Discovery stopped locally." }) { Text("Stop") }
+                    else Button(enabled = foreground && (!useBearer || token.text.isNotEmpty()), onClick = {
+                        focus.clearFocus(); keyboard?.hide(); review = true
+                    }, modifier = Modifier.testTag("mcp-review-discovery")) { Text("Review discovery") }
                 }
             }
             item { Text(status, style = MaterialTheme.typography.bodyMedium) }
@@ -164,12 +213,18 @@ class McpInventoryActivity : ComponentActivity() {
                         HorizontalDivider()
                 }
             }
-            item { Text("Server output is untrusted. No credentials, conversations, project instructions or tool arguments are sent.", style = MaterialTheme.typography.bodySmall) }
+            item { Text("Server output is untrusted. Only the explicitly reviewed optional server token is sent. No conversations, project instructions or tool arguments are sent.", style = MaterialTheme.typography.bodySmall) }
         }
-        if (review) AlertDialog(onDismissRequest = { review = false },
+        if (review) AlertDialog(onDismissRequest = { dismissReview() },
             title = { Text("Request MCP tool inventory?") },
-            text = { Text("Send tools/list to ${definition?.endpoint} for this workspace. The server receives a network request and generic client identity. No tool is executed, no API key is sent, and this does not grant access.") },
-            confirmButton = { TextButton(enabled = foreground, onClick = { discover() }) { Text("Discover tools") } },
-            dismissButton = { TextButton(onClick = { review = false }) { Text("Cancel") } })
+            text = {
+                Text("Send tools/list to ${definition?.endpoint} for this workspace. " +
+                    (if (useBearer) "The entered bearer token will be sent once to this endpoint. You confirm it was issued for this exact resource. "
+                    else "No credential will be sent. ") +
+                    "The server receives a network request and generic client identity. No tool is executed and this does not grant access.")
+            },
+            confirmButton = { TextButton(enabled = foreground && (!useBearer || token.text.isNotEmpty()),
+                onClick = { discover() }) { Text("Discover tools") } },
+            dismissButton = { TextButton(onClick = { dismissReview() }) { Text("Cancel") } })
     }
 }
