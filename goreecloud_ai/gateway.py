@@ -201,6 +201,19 @@ class ModelGateway:
     def stream_chat(self, model, prompt):
         return self.stream_chat_with_history(model,prompt,())
 
+    def stream_chat_with_deadline(self, model, prompt, *, seconds):
+        """Opt-in direct SSE stream with a monotonic deadline starting at creation.
+
+        The caller must close the iterator on abandonment. Paused consumer time
+        counts toward the budget; no background interruption is implied.
+        """
+        if (type(seconds) not in (int, float) or not 0 < seconds <= MAX_TRANSPORT_SECONDS
+                or not math.isfinite(seconds)):
+            raise GatewayError("Invalid local transport deadline")
+        deadline = time.monotonic() + seconds
+        payload = self._payload(model, prompt, (), stream=True)
+        return self._stream(payload, deadline=deadline)
+
     def stream_chat_with_history(self, model, prompt, turns):
         """Yield text-only SSE deltas; normal exhaustion requires explicit completion.
 
@@ -208,8 +221,16 @@ class ModelGateway:
         until the iterator finishes normally; a failure never falls back or retries.
         """
         payload = self._payload(model,prompt,turns,stream=True)
-        c = http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=30)
+        yield from self._stream(payload)
+
+    def _stream(self, payload, *, deadline=None):
+        c = (http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=30)
+             if deadline is None else
+             _DeadlineConnection(self._endpoint.host,self._endpoint.port,deadline))
+        r = None
         try:
+            if deadline is not None:
+                _remaining(deadline)
             c.request("POST","/v1/chat/completions",body=payload,
                       headers={"Content-Type":"application/json","Authorization":"Bearer "+self._token,
                                "Accept":"text/event-stream"})
@@ -222,7 +243,11 @@ class ModelGateway:
             data=[]
             finished=False
             while True:
+                if deadline is not None:
+                    _remaining(deadline)
                 line=r.readline(MAX_STREAM_LINE_BYTES+1)
+                if deadline is not None:
+                    _remaining(deadline)
                 if not line:
                     raise GatewayError("Local model stream ended without completion")
                 total+=len(line)
@@ -249,6 +274,8 @@ class ModelGateway:
                 if event==b"[DONE]":
                     if not finished:
                         raise GatewayError("Local model stream missing finish reason")
+                    if deadline is not None:
+                        _remaining(deadline)
                     return
                 obj=json.loads(event.decode("utf-8"))
                 choices=obj["choices"]
@@ -270,12 +297,20 @@ class ModelGateway:
                     raise GatewayError("Unsupported model stream finish reason")
                 if content:
                     content.encode("utf-8")
+                    if deadline is not None:
+                        _remaining(deadline)
                     yield content
                 if reason is not None:
                     finished=True
         except GatewayError:
             raise
         except (OSError,http.client.HTTPException,ValueError,KeyError,IndexError,TypeError,AttributeError,UnicodeError,RecursionError):
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TransportDeadlineExceeded("Local model transport deadline exceeded") from None
             raise GatewayError("Local model stream failed") from None
         finally:
-            c.close()
+            try:
+                if r is not None:
+                    r.close()
+            finally:
+                c.close()
