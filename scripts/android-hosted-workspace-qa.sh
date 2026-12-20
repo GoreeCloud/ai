@@ -91,13 +91,16 @@ for _ in range(10):
         nodes=ET.fromstring(subprocess.check_output(adb+["exec-out","cat",remote],timeout=30))
         app_nodes=[n for n in nodes.iter("node") if n.get("package")=="com.goreecloud.ai.preview"]
         labels=[n.get("text","") for n in app_nodes]
+        menu=next((n for n in app_nodes if n.get("resource-id","").split("/")[-1]=="open-navigation"),None)
         nav=next((n for n in app_nodes if n.get("text")=="Projects"),None)
-        if nav is not None:
+        if nav is not None or menu is not None:
             import re
-            x1,y1,x2,y2=map(int,re.findall(r"\d+",nav.get("bounds","")))
+            target=nav if nav is not None else menu
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",target.get("bounds","")))
             subprocess.check_output(adb+["shell","input","tap",str((x1+x2)//2),str((y1+y2)//2)],timeout=30)
             time.sleep(1)
             continue
+        assert "Your local projects" in labels
         assert any("Upgrade Alpha" in x for x in labels) and any("Upgrade Beta" in x for x in labels)
         break
     except (AssertionError,subprocess.SubprocessError,ET.ParseError):
@@ -211,6 +214,7 @@ for _ in range(10):
             time.sleep(1)
             continue
         assert any("GoreeCloud AI" in x for x in labels)
+        assert "Your local projects" in labels
         assert any("QA Alpha" in x for x in labels) and any("QA Beta" in x for x in labels)
         break
     except (AssertionError,subprocess.SubprocessError,ET.ParseError):
@@ -425,7 +429,9 @@ conversation_click(lambda n:conversation_action(n,"Home"),"return to existing Ho
 conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("text")=="First B",
                   "Home draft is unchanged after browsing history",up)
 print("PASS: browsing saved conversations preserves the Home draft and prevents prompt overwrite")
-conversation_click(lambda n:conversation_action(n,"Projects"),"fresh: restore project list",up)
+conversation_click(lambda n:conversation_tag(n,"open-navigation"),"fresh: open drawer to restore project list",up)
+conversation_click(lambda n:conversation_tag(n,"open-projects") and n.get("clickable")=="true",
+                   "fresh: restore project list",up)
 conversation_wait(lambda n:n.get("text")=="Discard unsaved edits?","reused prompt was not saved")
 conversation_click(lambda n:conversation_action(n,"Confirm"),"discard only the unsaved prompt copy")
 conversation_wait(lambda n:n.get("text")=="Your local projects","fresh: project list restored",up)
