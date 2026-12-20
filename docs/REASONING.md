@@ -46,3 +46,29 @@ evaluation remain future work. A critique from the same model is not an
 independent fact check, nor evidence that higher effort improves accuracy.
 The test fixture verifies orchestration and real local HTTP transport with
 synthetic responses; it does not measure reasoning ability.
+
+## Caller-declared context budgets
+
+An operator may narrow the existing limits with `--prompt-budget-bytes`,
+`--intermediate-budget-bytes`, and `--final-budget-bytes`. Each accepts a
+positive integer up to its original ceiling (32768, 8192, and 32768,
+respectively). Omit the flags to retain the original limits.
+
+Example for a separately qualified endpoint with a 512-byte prompt limit:
+
+    printf '%s' 'What is 7 + 5?' | python3 -m goreecloud_ai accounts --state-dir "$HOME/.gcai-accounts" reason --id personal --effort high --prompt-budget-bytes 512
+
+Before any inference, the client checks every planned stage using the shortest
+possible nonempty reference placeholders. This rejects workflows that cannot
+fit even their minimum text framing. Before each actual request it measures
+the entire composed prompt, including JSON escaping and UTF-8 encoding.
+If a real intermediate response makes a later stage too large, the client
+stops without truncating text, changing effort, sending the oversized stage,
+or returning a partial result. Intermediate/final response budgets constrain
+accepted response text after receipt, not provider generation or HTTP body
+size. The original gateway transport bounds still apply.
+
+These are caller-declared byte ceilings, not automatic capability discovery,
+token counts, provider output controls, or an end-to-end timeout. The 512-byte
+example does not establish the native qualification API's 128-token limit,
+model compatibility, or permission to start a qualification session.
