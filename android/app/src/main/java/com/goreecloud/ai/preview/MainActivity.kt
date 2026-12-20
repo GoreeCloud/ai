@@ -17,6 +17,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -106,9 +109,10 @@ class MainActivity : ComponentActivity() {
     private val projectDraft by lazy {
         ViewModelProvider(this, viewModelFactory { initializer { ProjectDraftMemory() } })[ProjectDraftMemory::class.java]
     }
-    /** This draft survives configuration changes only; no title goes in saved instance state. */
+    /** Unsaved title edits and searches live only in memory across configuration changes. */
     private class ConversationTitleMemory : ViewModel() {
         val text = mutableStateOf("")
+        val titleFilter = mutableStateOf("")
         private var id = -1L
         private var revision = -1L
 
@@ -193,6 +197,7 @@ class MainActivity : ComponentActivity() {
         personalDrafts = emptyList()
         showConversations = false
         conversations = emptyList()
+        conversationTitle.titleFilter.value = ""
         clearConversationSelection()
         showProjects = projectList
         project = null
@@ -208,6 +213,7 @@ class MainActivity : ComponentActivity() {
         personalDrafts = emptyList()
         showConversations = false
         conversations = emptyList()
+        conversationTitle.titleFilter.value = ""
         clearConversationSelection()
         project = loaded
         drafts = saved
@@ -224,6 +230,7 @@ class MainActivity : ComponentActivity() {
         showPersonal = true
         showConversations = false
         conversations = emptyList()
+        conversationTitle.titleFilter.value = ""
         clearConversationSelection()
     }
     private fun clearConversationSelection(preserveTitleDraft: Boolean = false) {
@@ -249,6 +256,7 @@ class MainActivity : ComponentActivity() {
         showPersonal = false
         personalDrafts = emptyList()
         conversations = loaded
+        if (!restoreDraft) conversationTitle.titleFilter.value = ""
         clearConversationSelection(preserveTitleDraft = restoreDraft)
         showConversations = true
         // Reload saved content; retain a volatile draft only for the same ID and revision.
@@ -970,6 +978,12 @@ class MainActivity : ComponentActivity() {
         val target = conversationSelection
         val turns = conversationHistory
         var title by conversationTitle.text
+        var titleFilter by conversationTitle.titleFilter
+        val term = titleFilter.trim()
+        // Match only the already loaded titles. Do not fetch turns or store the query.
+        val visibleConversations = if (term.isEmpty()) conversations else conversations.filter {
+            it.title.contains(term, ignoreCase = true)
+        }
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         val dirty = title != (target?.title ?: "")
@@ -997,6 +1011,23 @@ class MainActivity : ComponentActivity() {
                 Text("AI replies are not connected. Saved history is read-only in this preview.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
+            if (target == null && (conversations.isNotEmpty() || titleFilter.isNotEmpty())) item {
+                OutlinedTextField(value = titleFilter,
+                    onValueChange = { if (it.length <= 128) titleFilter = it },
+                    label = { Text("Search conversation titles") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth().testTag("conversation-title-filter"))
+                if (titleFilter.isNotEmpty()) TextButton(onClick = {
+                    titleFilter = ""
+                    focus.clearFocus()
+                    keyboard?.hide()
+                }, modifier = Modifier.testTag("clear-conversation-title-filter")) {
+                    Text("Clear title search")
+                }
+                if (conversations.isNotEmpty() && visibleConversations.isEmpty()) Text("No conversations match that title.",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
             item {
                 Field(if (target == null) "New conversation title" else "Conversation title", title, 128,
                     modifier = Modifier.testTag("conversation-title")) { title = it }
@@ -1022,8 +1053,12 @@ class MainActivity : ComponentActivity() {
             }
             if (target == null) {
                 if (conversations.isEmpty()) item { Text("No saved conversations.") }
-                items(conversations, key = { it.id }) { item ->
-                    OutlinedCard(onClick = { leave(dirty) { openConversationDetail(item.id) } }, modifier = Modifier.fillMaxWidth()) {
+                items(visibleConversations, key = { it.id }) { item ->
+                    OutlinedCard(onClick = {
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        leave(dirty) { openConversationDetail(item.id) }
+                    }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(item.title, style = MaterialTheme.typography.titleMedium)
                             Text("Open saved conversation", style = MaterialTheme.typography.labelMedium)

@@ -335,6 +335,20 @@ def open_seeded_conversation(prefix, verify_detail_rotation=False):
                        prefix+": open personal conversation library",down)
     conversation_wait(lambda n:n.get("text")=="Local only · Synthetic data only",prefix+": library page",up)
     conversation_checkpoint(prefix+"-library")
+    search = lambda n: conversation_tag(n,"conversation-title-filter") and n.get("class")=="android.widget.EditText"
+    clear_search = lambda n: conversation_tag(n,"clear-conversation-title-filter") and n.get("clickable")=="true"
+    conversation_click(search,prefix+": focus title search",up)
+    if verify_detail_rotation:
+        call("shell","input","text","sYnThEtIc%sB")
+        conversation_wait(lambda n:search(n) and n.get("text")=="sYnThEtIc B",
+                          prefix+": case-insensitive title filter entered")
+    else:
+        call("shell","input","text","Reply%sB")
+        conversation_wait(lambda n:n.get("text")=="No conversations match that title.",
+                          prefix+": reply content does not match a title search")
+        conversation_click(clear_search,prefix+": clear title filter",up)
+        conversation_wait(lambda n:conversation_action(n,"Synthetic B"),
+                          prefix+": saved conversation restored after clearing",down)
     conversation_click(lambda n:conversation_action(n,"Synthetic B"),prefix+": open independent saved conversation",down)
     conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": read previously saved synthetic reply",down)
     conversation_checkpoint(prefix+"-saved-exchange")
@@ -376,6 +390,10 @@ def open_seeded_conversation(prefix, verify_detail_rotation=False):
     conversation_wait(lambda n:n.get("text")=="Personal conversations",prefix+": list restored",up)
     if verify_detail_rotation:
         conversation_wait(lambda n:n.get("text")=="Synthetic B",prefix+": saved title remains unchanged",down)
+        conversation_wait(lambda n:search(n) and n.get("text")=="sYnThEtIc B",
+                          prefix+": in-memory filter survives detail rotation",up)
+        conversation_click(clear_search,prefix+": restore unfiltered list",up)
+        print("PASS: title search survives detail rotation and can be cleared")
 
 # Isolate the simple read/navigation case before the existing long rotation flow.
 # Restore the project list and still repeat library navigation after rotation below.
