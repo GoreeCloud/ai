@@ -175,6 +175,8 @@ def main(argv):
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
     chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicitly selected personal or project conversation")
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
+    chat.add_argument("--stream-deadline-seconds", type=int,
+                      help="Opt-in personal streaming transport budget (1–300 seconds)")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
     chat.add_argument("--project-context",nargs=2,metavar=("ID","REVISION"),help="Explicit reviewed project context; optional dedicated project conversation")
@@ -349,6 +351,11 @@ def main(argv):
         if a.action == "chat" and a.stream and a.use_memory:
             raise HistoryError("Streaming does not yet support saved memory selection")
         if a.action=="chat":
+            if a.stream_deadline_seconds is not None:
+                if not a.stream or not 1 <= a.stream_deadline_seconds <= 300:
+                    raise HistoryError("Streaming deadline requires --stream and 1–300 seconds")
+                if a.project_context or a.project_conversation or a.project_item or a.project_source or a.project_instructions:
+                    raise HistoryError("Streaming deadline does not yet support project context")
             if a.web_search is not None:
                 if not a.confirm_search or a.private or a.stream or a.resume or a.conversation or a.project_conversation or a.use_memory or a.project_item or a.project_source or a.project_instructions or a.model_alias not in (None,"default"):
                     raise HistoryError("Web search requires explicit consent, default model selection and an unsaved non-private request without attached context")
@@ -798,12 +805,36 @@ def main(argv):
             if a.stream:
                 from contextlib import closing
                 fragments = []
-                stream = gateway.stream_chat_with_history(model,prompt,turns) if a.resume else gateway.stream_chat(model,prompt)
-                with closing(stream) as chunks:
-                    for chunk in chunks:
-                        if history is not None or project_chats is not None:
-                            fragments.append(chunk)
-                        print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in chunk),end="",flush=True)
+                bounded = a.stream_deadline_seconds is not None
+
+                def check_stream_scope():
+                    if store.get(a.id) != account:
+                        raise HistoryError("Account changed; review current profile")
+                    if a.model_alias not in (None, "default"):
+                        if ModelCatalog(store).resolve(a.id, a.model_alias, streaming=True) != model:
+                            raise HistoryError("Model selection changed; review current profile")
+
+                if bounded:
+                    check_stream_scope()
+                    stream = gateway.stream_chat_with_history_and_deadline(
+                        model, prompt, turns if a.resume else (), seconds=a.stream_deadline_seconds)
+                else:
+                    stream = gateway.stream_chat_with_history(model,prompt,turns) if a.resume else gateway.stream_chat(model,prompt)
+                try:
+                    with closing(stream) as chunks:
+                        for chunk in chunks:
+                            if bounded:
+                                check_stream_scope()
+                            if history is not None or project_chats is not None:
+                                fragments.append(chunk)
+                            print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in chunk),end="",flush=True)
+                    if bounded:
+                        check_stream_scope()
+                except KeyboardInterrupt:
+                    if not bounded:
+                        raise
+                    print("GoreeCloud AI: Stream interrupted; no turn saved", file=sys.stderr)
+                    return 130
                 if history is not None:
                     history.append(a.id,a.conversation,revision,prompt,"".join(fragments),requested_model=model,model_alias=a.model_alias or "default")
                 if project_chats is not None:
