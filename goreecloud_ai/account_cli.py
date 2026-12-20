@@ -162,6 +162,8 @@ def main(argv):
                            help="Maximum UTF-8 bytes accepted in the final reply")
     reasoning.add_argument("--acceptance-deadline-seconds", type=int,
                            help="Reject late results at execution checkpoints (1–300 seconds)")
+    reasoning.add_argument("--shared-transport-deadline", action="store_true",
+                           help="Apply the acceptance deadline across all model socket I/O")
     reasoning.add_argument("--execution-receipt", action="store_true",
                            help="Include minimized successful execution receipt")
     chat = sub.add_parser("chat")
@@ -387,7 +389,8 @@ def main(argv):
                 result = reason(gateway, account.model, raw.decode("utf-8"),
                                 effort=a.effort, check_scope=check_scope, limits=limits,
                                 acceptance_seconds=a.acceptance_deadline_seconds,
-                                include_receipt=a.execution_receipt)
+                                include_receipt=a.execution_receipt,
+                                shared_transport=a.shared_transport_deadline)
             except KeyboardInterrupt:
                 print("GoreeCloud AI: Reasoning interrupted", file=sys.stderr)
                 return 130

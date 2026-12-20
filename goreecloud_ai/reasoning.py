@@ -58,7 +58,8 @@ def _stage_prompt(stage, question, **references):
 
 
 def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLimits(),
-           acceptance_seconds=None, cancel_event=None, include_receipt=False):
+           acceptance_seconds=None, cancel_event=None, include_receipt=False,
+           shared_transport=False):
     """Return only a completed answer. One, two or three explicit local requests.
 
     The same gateway/model is used throughout. Intermediate responses are
@@ -82,9 +83,13 @@ def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLim
     }
     if type(include_receipt) is not bool:
         raise GatewayError("Invalid execution receipt option")
+    if type(shared_transport) is not bool:
+        raise GatewayError("Invalid shared transport option")
+    if shared_transport and not callable(getattr(gateway, "chat_until", None)):
+        raise GatewayError("Gateway does not support shared transport deadlines")
     control = ExecutionController(request_limit=len(stages[effort]),
                                   acceptance_seconds=acceptance_seconds,
-                                  cancel_event=cancel_event)
+                                  cancel_event=cancel_event, shared_transport=shared_transport)
     control.checkpoint()
     for stage, references in stages[effort]:
         _checked_text(_stage_prompt(stage, question, **references),
@@ -98,7 +103,10 @@ def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLim
         def complete():
             check_scope()
             control.checkpoint()
-            answer = gateway.chat(model, prompt)
+            if shared_transport:
+                answer = gateway.chat_until(model, prompt, deadline=control.transport_deadline())
+            else:
+                answer = gateway.chat(model, prompt)
             control.checkpoint()
             check_scope()
             return _checked_text(answer, maximum, "Model response")
