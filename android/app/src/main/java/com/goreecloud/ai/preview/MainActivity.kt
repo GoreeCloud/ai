@@ -17,9 +17,13 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -105,9 +109,10 @@ class MainActivity : ComponentActivity() {
     private val projectDraft by lazy {
         ViewModelProvider(this, viewModelFactory { initializer { ProjectDraftMemory() } })[ProjectDraftMemory::class.java]
     }
-    /** This draft survives configuration changes only; no title goes in saved instance state. */
+    /** Unsaved title edits and searches live only in memory across configuration changes. */
     private class ConversationTitleMemory : ViewModel() {
         val text = mutableStateOf("")
+        val titleFilter = mutableStateOf("")
         private var id = -1L
         private var revision = -1L
 
@@ -192,6 +197,7 @@ class MainActivity : ComponentActivity() {
         personalDrafts = emptyList()
         showConversations = false
         conversations = emptyList()
+        conversationTitle.titleFilter.value = ""
         clearConversationSelection()
         showProjects = projectList
         project = null
@@ -207,6 +213,7 @@ class MainActivity : ComponentActivity() {
         personalDrafts = emptyList()
         showConversations = false
         conversations = emptyList()
+        conversationTitle.titleFilter.value = ""
         clearConversationSelection()
         project = loaded
         drafts = saved
@@ -223,6 +230,7 @@ class MainActivity : ComponentActivity() {
         showPersonal = true
         showConversations = false
         conversations = emptyList()
+        conversationTitle.titleFilter.value = ""
         clearConversationSelection()
     }
     private fun clearConversationSelection(preserveTitleDraft: Boolean = false) {
@@ -248,6 +256,7 @@ class MainActivity : ComponentActivity() {
         showPersonal = false
         personalDrafts = emptyList()
         conversations = loaded
+        if (!restoreDraft) conversationTitle.titleFilter.value = ""
         clearConversationSelection(preserveTitleDraft = restoreDraft)
         showConversations = true
         // Reload saved content; retain a volatile draft only for the same ID and revision.
@@ -674,8 +683,12 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.testTag("open-personal-drafts")) {
                         Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal drafts · No project")
                     }
-                    TextButton(onClick = { leaveLanding { openConversations() } },
-                        modifier = Modifier.testTag("open-personal-conversations")) {
+                    TextButton(onClick = {
+                        // Opening saved history is not a decision to discard the Home editor.
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        safely { openConversations() }
+                    }, modifier = Modifier.testTag("open-personal-conversations")) {
                         Glyph("book"); Spacer(Modifier.width(6.dp)); Text("Personal conversations")
                     }
                     Text("Recent projects", style = MaterialTheme.typography.titleMedium)
@@ -969,6 +982,12 @@ class MainActivity : ComponentActivity() {
         val target = conversationSelection
         val turns = conversationHistory
         var title by conversationTitle.text
+        var titleFilter by conversationTitle.titleFilter
+        val term = titleFilter.trim()
+        // Match only the already loaded titles. Do not fetch turns or store the query.
+        val visibleConversations = if (term.isEmpty()) conversations else conversations.filter {
+            it.title.contains(term, ignoreCase = true)
+        }
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         val dirty = title != (target?.title ?: "")
@@ -995,6 +1014,27 @@ class MainActivity : ComponentActivity() {
                 Text("Local only · Synthetic data only", style = MaterialTheme.typography.bodySmall)
                 Text("AI replies are not connected. Saved history is read-only in this preview.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                if (landingDraft.prompt.value.isNotEmpty()) Text(
+                    "Your unsaved Home draft is still open.",
+                    modifier = Modifier.testTag("home-draft-open-in-library"),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (target == null && (conversations.isNotEmpty() || titleFilter.isNotEmpty())) item {
+                OutlinedTextField(value = titleFilter,
+                    onValueChange = { if (it.length <= 128) titleFilter = it },
+                    label = { Text("Search conversation titles") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth().testTag("conversation-title-filter"))
+                if (titleFilter.isNotEmpty()) TextButton(onClick = {
+                    titleFilter = ""
+                    focus.clearFocus()
+                    keyboard?.hide()
+                }, modifier = Modifier.testTag("clear-conversation-title-filter")) {
+                    Text("Clear title search")
+                }
+                if (conversations.isNotEmpty() && visibleConversations.isEmpty()) Text("No conversations match that title.",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             item {
                 Field(if (target == null) "New conversation title" else "Conversation title", title, 128,
@@ -1021,8 +1061,12 @@ class MainActivity : ComponentActivity() {
             }
             if (target == null) {
                 if (conversations.isEmpty()) item { Text("No saved conversations.") }
-                items(conversations, key = { it.id }) { item ->
-                    OutlinedCard(onClick = { leave(dirty) { openConversationDetail(item.id) } }, modifier = Modifier.fillMaxWidth()) {
+                items(visibleConversations, key = { it.id }) { item ->
+                    OutlinedCard(onClick = {
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        leave(dirty) { openConversationDetail(item.id) }
+                    }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(item.title, style = MaterialTheme.typography.titleMedium)
                             Text("Open saved conversation", style = MaterialTheme.typography.labelMedium)
@@ -1032,7 +1076,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 item { ConversationSaveStatus(target) }
                 if (turns.isEmpty()) item { Text("No saved exchanges.") }
-                items(turns, key = { it.id }) { turn ->
+                itemsIndexed(turns, key = { _, item -> item.id }) { index, turn ->
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("You", style = MaterialTheme.typography.labelMedium)
                         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
@@ -1040,6 +1084,19 @@ class MainActivity : ComponentActivity() {
                         }
                         Text("Assistant · Saved reply", style = MaterialTheme.typography.labelMedium)
                         Text(turn.reply, style = MaterialTheme.typography.bodyMedium)
+                        // Browsing does not grant permission to replace the current Home draft.
+                        TextButton(enabled = !dirty && landingDraft.prompt.value.isEmpty(), onClick = {
+                            if (!dirty && landingDraft.prompt.value.isEmpty()) {
+                                confirm("Reuse this prompt?", "Only the prompt is copied to an unsaved Home draft. No reply or conversation history is included.") {
+                                    check(landingDraft.prompt.value.isEmpty())
+                                    home(false)
+                                    landingDraft.selectedId.value = null
+                                    landingDraft.prompt.value = turn.prompt
+                                }
+                            }
+                        }, modifier = Modifier.testTag("reuse-conversation-prompt-" + index)) {
+                            Text("Use prompt in Home draft")
+                        }
                         HorizontalDivider()
                     }
                 }

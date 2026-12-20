@@ -373,6 +373,20 @@ def open_seeded_conversation(prefix, verify_detail_rotation=False):
                        prefix+": open personal conversation library",down)
     conversation_wait(lambda n:n.get("text")=="Local only · Synthetic data only",prefix+": library page",up)
     conversation_checkpoint(prefix+"-library")
+    search = lambda n: conversation_tag(n,"conversation-title-filter") and n.get("class")=="android.widget.EditText"
+    clear_search = lambda n: conversation_tag(n,"clear-conversation-title-filter") and n.get("clickable")=="true"
+    conversation_click(search,prefix+": focus title search",up)
+    if verify_detail_rotation:
+        call("shell","input","text","sYnThEtIc%sB")
+        conversation_wait(lambda n:search(n) and n.get("text")=="sYnThEtIc B",
+                          prefix+": case-insensitive title filter entered")
+    else:
+        call("shell","input","text","Reply%sB")
+        conversation_wait(lambda n:n.get("text")=="No conversations match that title.",
+                          prefix+": reply content does not match a title search")
+        conversation_click(clear_search,prefix+": clear title filter",up)
+        conversation_wait(lambda n:conversation_action(n,"Synthetic B"),
+                          prefix+": saved conversation restored after clearing",down)
     conversation_click(lambda n:conversation_action(n,"Synthetic B"),prefix+": open independent saved conversation",down)
     conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": read previously saved synthetic reply",down)
     conversation_checkpoint(prefix+"-saved-exchange")
@@ -414,12 +428,39 @@ def open_seeded_conversation(prefix, verify_detail_rotation=False):
     conversation_wait(lambda n:n.get("text")=="Personal conversations",prefix+": list restored",up)
     if verify_detail_rotation:
         conversation_wait(lambda n:n.get("text")=="Synthetic B",prefix+": saved title remains unchanged",down)
+        conversation_wait(lambda n:search(n) and n.get("text")=="sYnThEtIc B",
+                          prefix+": in-memory filter survives detail rotation",up)
+        conversation_click(clear_search,prefix+": restore unfiltered list",up)
+        print("PASS: title search survives detail rotation and can be cleared")
 
 # Isolate the simple read/navigation case before the existing long rotation flow.
 # Restore the project list and still repeat library navigation after rotation below.
 open_seeded_conversation("fresh")
-conversation_click(lambda n:conversation_action(n,"Home"),"fresh: return to Home",up)
+conversation_click(lambda n:conversation_action(n,"Synthetic B"),"reopen saved conversation to reuse its prompt",down)
+conversation_wait(lambda n:n.get("text")=="Reply B","locate first saved turn",down)
+conversation_click(lambda n:conversation_tag(n,"reuse-conversation-prompt-0")
+                   and n.get("enabled")=="true","copy only the saved prompt",down)
+conversation_wait(lambda n:n.get("text")=="Reuse this prompt?","explicit prompt-only review")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"confirm prompt reuse")
+conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("text")=="First B",
+                  "Home draft contains only the saved prompt",up)
+conversation_wait(lambda n:conversation_tag(n,"home-save-draft") and n.get("enabled")=="false",
+                  "reused prompt has no project destination",down)
+conversation_click(lambda n:conversation_tag(n,"open-personal-conversations") and n.get("clickable")=="true",
+                   "browse saved conversations without discarding a Home draft",down)
+conversation_wait(lambda n:conversation_tag(n,"home-draft-open-in-library"),
+                  "library shows the uncommitted Home draft is still open",up)
+conversation_click(lambda n:conversation_action(n,"Synthetic B"),"open history while the Home draft is held",down)
+conversation_wait(lambda n:conversation_tag(n,"reuse-conversation-prompt-0") and n.get("enabled")=="false",
+                  "saved prompt cannot overwrite the held Home draft",down)
+conversation_click(lambda n:conversation_action(n,"All conversations"),"return to library",up)
+conversation_click(lambda n:conversation_action(n,"Home"),"return to existing Home draft",up)
+conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("text")=="First B",
+                  "Home draft is unchanged after browsing history",up)
+print("PASS: browsing saved conversations preserves the Home draft and prevents prompt overwrite")
 conversation_click(lambda n:conversation_action(n,"Projects"),"fresh: restore project list",up)
+conversation_wait(lambda n:n.get("text")=="Discard unsaved edits?","reused prompt was not saved")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"discard only the unsaved prompt copy")
 conversation_wait(lambda n:n.get("text")=="Your local projects","fresh: project list restored",up)
 print("PASS: independent saved conversation opens from fresh Home and returns to project list")
 
