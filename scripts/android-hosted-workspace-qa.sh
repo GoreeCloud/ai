@@ -682,6 +682,13 @@ tap(wait_node(lambda n:n.get("text")=="Home","leave personal drafts",up))
 tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"reopen independent workspace",down))
 wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
           "personal draft persists across navigation",down)
+tap(wait_node(lambda n:tagged(n,"personal-draft-filter") and n.get("class")=="android.widget.EditText",
+              "focus independent draft filter",up))
+call("shell","input","text","NoSuchPersonalDraft")
+wait_node(lambda n:n.get("text")=="No matching personal drafts.","filter hides nonmatching Personal drafts",down)
+tap(wait_node(lambda n:tagged(n,"clear-personal-draft-filter"),"clear the Personal draft filter",up))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
+          "clearing the filter restores the saved Personal draft",down)
 tap(wait_node(lambda n:n.get("text")=="Edit personal draft","edit saved personal draft",down))
 tap(wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("class")=="android.widget.EditText",
               "focus personal editor",up))

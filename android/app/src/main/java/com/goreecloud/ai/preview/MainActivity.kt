@@ -864,8 +864,17 @@ class MainActivity : ComponentActivity() {
             }
             if (personalDrafts.isEmpty()) item { Text("No saved personal drafts.") }
             else item {
-                Field("Filter personal drafts", filter, 128) { filter = it }
-                if (visible.isEmpty()) Text("No matching personal drafts.")
+                Field("Filter personal drafts", filter, 128,
+                    modifier = Modifier.testTag("personal-draft-filter")) { filter = it }
+                if (filter.isNotEmpty()) {
+                    TextButton(onClick = { filter = "" },
+                        modifier = Modifier.testTag("clear-personal-draft-filter")) { Text("Clear draft filter") }
+                }
+                if (visible.isEmpty()) {
+                    Text("No matching personal drafts.", modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    })
+                }
             }
             items(visible, key = { it.id }) { draft ->
                 Text(draft.text, style = MaterialTheme.typography.bodyMedium)
