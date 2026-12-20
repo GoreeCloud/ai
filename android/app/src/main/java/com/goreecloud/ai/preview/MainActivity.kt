@@ -627,8 +627,7 @@ class MainActivity : ComponentActivity() {
                             }
                             if (chosen == null && prompt.isNotBlank()) {
                                 Text(
-                                    if (projects.isEmpty()) "Create a project before saving this draft."
-                                    else "Choose a project to save this draft.",
+                                    "Save to Personal drafts, or choose a project.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(start = 6.dp).testTag("home-draft-destination-hint")
@@ -644,6 +643,23 @@ class MainActivity : ComponentActivity() {
                                 }
                             }, modifier = Modifier.fillMaxWidth().testTag("home-save-draft")) {
                                 Glyph("save"); Spacer(Modifier.width(8.dp)); Text("Save draft locally")
+                            }
+                            if (chosen == null && prompt.isNotBlank()) {
+                                OutlinedButton(onClick = {
+                                    safely {
+                                        if (selectedId != null) return@safely
+                                        val value = WorkspaceRules.text(prompt, 32768, true)
+                                        focus.clearFocus()
+                                        keyboard?.hide()
+                                        confirm("Save personal draft?", "This draft stays on this device, outside any project. Nothing is sent.") {
+                                            personalStore.save(value)
+                                            landingDraft.clear()
+                                            openPersonal()
+                                        }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth().testTag("home-save-personal-draft")) {
+                                    Text("Save to Personal drafts")
+                                }
                             }
                             Text("Local drafts only. AI responses are not connected.", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
@@ -848,12 +864,31 @@ class MainActivity : ComponentActivity() {
             }
             if (personalDrafts.isEmpty()) item { Text("No saved personal drafts.") }
             else item {
-                Field("Filter personal drafts", filter, 128) { filter = it }
-                if (visible.isEmpty()) Text("No matching personal drafts.")
+                Field("Filter personal drafts", filter, 128,
+                    modifier = Modifier.testTag("personal-draft-filter")) { filter = it }
+                if (filter.isNotEmpty()) {
+                    TextButton(onClick = { filter = "" },
+                        modifier = Modifier.testTag("clear-personal-draft-filter")) { Text("Clear draft filter") }
+                }
+                if (visible.isEmpty()) {
+                    Text("No matching personal drafts.", modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    })
+                }
             }
             items(visible, key = { it.id }) { draft ->
                 Text(draft.text, style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { load(draft) }) { Text("Edit personal draft") }
+                TextButton(enabled = !dirty && landingDraft.prompt.value.isEmpty(), onClick = {
+                    if (!dirty && landingDraft.prompt.value.isEmpty()) {
+                        confirm("Copy to Home editor?", "The saved personal draft stays unchanged. The copy is unsaved and nothing is sent.") {
+                            check(landingDraft.prompt.value.isEmpty())
+                            home(false)
+                            landingDraft.selectedId.value = null
+                            landingDraft.prompt.value = draft.text
+                        }
+                    }
+                }) { Text("Copy to Home editor") }
                 TextButton(enabled = editing?.id != draft.id, onClick = {
                     confirm("Remove personal draft?", "This removes the local record, not a secure erase guarantee.") {
                         personalStore.remove(draft.id, draft.revision)
