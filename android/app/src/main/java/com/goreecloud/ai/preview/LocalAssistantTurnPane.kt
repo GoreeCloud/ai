@@ -53,7 +53,7 @@ internal fun LocalAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
-    LocalAssistantTurnPane(Unit, saveBinding, selectCall)
+    LocalAssistantTurnPane(Unit, saveBinding, selectCall = selectCall)
 }
 
 /** Pass a stable, opaque scope key that changes with the selected context or provider configuration.
@@ -64,10 +64,13 @@ internal fun LocalAssistantTurnPane(
 internal fun LocalAssistantTurnPane(
     scopeKey: Any,
     saveBinding: AssistantSaveBinding?,
+    initialPrompt: String = "",
+    onReturnDraft: ((String) -> Unit)? = null,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
     key(scopeKey, saveBinding) {
-        BoundAssistantTurnPane(saveBinding, null, selectCall)
+        BoundAssistantTurnPane(saveBinding, null, selectCall,
+            initialPrompt = initialPrompt, onReturnDraft = onReturnDraft)
     }
 }
 
@@ -92,7 +95,9 @@ private fun BoundAssistantTurnPane(
     promptIssue: ((String) -> String?)?,
     selectCall: (String) -> LocalTurnSession.ProviderCall,
     qualification: Boolean = false,
-    historyBinding: QualificationHistoryBinding? = null
+    historyBinding: QualificationHistoryBinding? = null,
+    initialPrompt: String = "",
+    onReturnDraft: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -104,7 +109,10 @@ private fun BoundAssistantTurnPane(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var prompt by remember { mutableStateOf("") }
+    // Caller supplies a one-time copy for this scope, never a request.
+    var prompt by remember { mutableStateOf(initialPrompt.takeIf {
+        it.length <= LocalTurnController.MAX_PROMPT_CHARS
+    }.orEmpty()) }
     var draftClearReview by remember { mutableStateOf<String?>(null) }
     // Reply dismissal does not discard the last submitted prompt in this live scope.
     var lastSubmittedPrompt by remember { mutableStateOf("") }
@@ -182,6 +190,16 @@ private fun BoundAssistantTurnPane(
             enabled = (!qualification || !running || priorRegenerationReply != null) &&
                 !readingDestination && saveReview == null && draftClearReview == null
         )
+        if (onReturnDraft != null && !running && prompt.isNotBlank() && prompt != initialPrompt &&
+            !rejectedOversizedEdit && !readingDestination && saveReview == null && draftClearReview == null) {
+            OutlinedButton(
+                modifier = Modifier.testTag("local-assistant-return-draft"),
+                onClick = {
+                    if (session.snapshot().phase != LocalTurnController.Phase.RUNNING &&
+                        prompt.isNotBlank() && prompt != initialPrompt && !rejectedOversizedEdit) onReturnDraft(prompt)
+                }
+            ) { Text("Use edit on Home") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 OutlinedButton(onClick = {

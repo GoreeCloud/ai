@@ -2,6 +2,7 @@ package com.goreecloud.ai.preview
 
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -151,6 +152,18 @@ class MainActivity : ComponentActivity() {
     private var error by mutableStateOf<String?>(null)
     private data class Review(val title: String, val message: String, val action: () -> Unit)
     private var review by mutableStateOf<Review?>(null)
+    private var boundHomeAssistant by mutableStateOf<((String) -> LocalTurnSession.ProviderCall)?>(null)
+    private var assistantDraftCopy by mutableStateOf<String?>(null)
+
+    /** In-process capability only. No installed provider is selected by the ordinary preview. */
+    internal fun bindHomeAssistant(provider: ((String) -> LocalTurnSession.ProviderCall)?) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (boundHomeAssistant !== provider) {
+            if (assistantDraftCopy != null) review = null
+            assistantDraftCopy = null
+            boundHomeAssistant = provider
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -318,12 +331,37 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Text("Synthetic data only · Nothing is sent",
+                    Text(if (assistantDraftCopy == null) "Synthetic data only · Nothing is sent"
+                        else "Local assistant preview · Explicit Send only",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp))
+                    val assistantProvider = boundHomeAssistant
+                    val seed = assistantDraftCopy
                     if (p == null) {
-                        if (showConversations) ConversationsScreen()
+                        if (assistantProvider != null && seed != null) {
+                            val returnHome = {
+                                confirm("Return to Home?",
+                                    "This closes the assistant and requests any active reply to stop. Your original Home draft stays open.") {
+                                    assistantDraftCopy = null
+                                }
+                            }
+                            BackHandler { returnHome() }
+                            TextButton(onClick = returnHome, modifier = Modifier.testTag("assistant-return-home")) {
+                                Text("Back to Home draft")
+                            }
+                            LocalAssistantTurnPane(assistantProvider, null, seed, onReturnDraft = { edited ->
+                                confirm("Replace Home draft?",
+                                    "This returns to Home with the edited prompt. It won’t send or save it.") {
+                                    if (boundHomeAssistant === assistantProvider && assistantDraftCopy == seed &&
+                                        landingDraft.selectedId.value == null && landingDraft.prompt.value == seed &&
+                                        edited.isNotBlank() && edited.length <= LocalTurnController.MAX_PROMPT_CHARS) {
+                                        landingDraft.prompt.value = edited
+                                        assistantDraftCopy = null
+                                    }
+                                }
+                            }, selectCall = assistantProvider)
+                        } else if (showConversations) ConversationsScreen()
                         else if (showPersonal) PersonalScreen()
                         else if (showProjects) HomeScreen() else LandingScreen()
                     }
@@ -485,6 +523,18 @@ class MainActivity : ComponentActivity() {
                                 colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                            val assistantProvider = boundHomeAssistant
+                            if (assistantProvider != null && selectedId == null) OutlinedButton(
+                                enabled = prompt.isNotBlank() && prompt.length <= LocalTurnController.MAX_PROMPT_CHARS,
+                                onClick = {
+                                    if (boundHomeAssistant === assistantProvider && selectedId == null &&
+                                        prompt.isNotBlank() && prompt.length <= LocalTurnController.MAX_PROMPT_CHARS) {
+                                        focus.clearFocus()
+                                        keyboard?.hide()
+                                        assistantDraftCopy = prompt
+                                    }
+                                }, modifier = Modifier.fillMaxWidth().testTag("home-open-local-assistant")
+                            ) { Text("Open local assistant") }
                             OutlinedButton(onClick = {
                                 if (projects.isEmpty()) beginDestinationCreation()
                                 else {
