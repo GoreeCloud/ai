@@ -94,6 +94,11 @@ def wait(predicate, label):
     failure(label)
 def tagged(n, name):
     return n.get("resource-id", "").split("/")[-1] == name
+def dialog_action(n, label):
+    # M3 Expressive exposes a clickable parent and a non-clickable TextView.
+    # Require the actual enabled click target, not merely matching text.
+    return (n.get("clickable")=="true" and n.get("enabled")=="true"
+            and any(c.get("text")==label and c.get("enabled")=="true" for c in n.iter("node")))
 def tap(n):
     x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.get("bounds","")))
     assert x2>x1 and y2>y1
@@ -149,7 +154,7 @@ enter_field("mcp-name","QA%sInventory","QA Inventory")
 enter_field("mcp-endpoint","https://example.invalid/mcp","https://example.invalid/mcp")
 tap(find_visible(lambda n: tagged(n,"mcp-save") and n.get("enabled")=="true", "save definition"))
 wait(lambda n: n.get("text")=="Save MCP definition?", "definition review")
-tap(wait(lambda n: n.get("text")=="Confirm" and n.get("clickable")=="true", "confirm local definition"))
+tap(wait(lambda n: dialog_action(n,"Confirm"), "confirm local definition"))
 # Scroll back to the saved definition if the lazy list retained its earlier position.
 for _ in range(8):
     if any(tagged(n,"mcp-open-discovery") for n in nodes()):
@@ -162,7 +167,7 @@ wait(lambda n: n.get("text")=="QA Inventory", "exact saved definition")
 wait(lambda n: n.get("text")=="https://example.invalid/mcp", "exact reviewed endpoint")
 tap(find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true", "review discovery"))
 wait(lambda n: n.get("text")=="Request MCP tool inventory?", "explicit review")
-tap(wait(lambda n: n.get("text")=="Cancel" and n.get("clickable")=="true", "cancel discovery"))
+tap(wait(lambda n: dialog_action(n,"Cancel"), "cancel discovery"))
 wait(lambda n: tagged(n,"mcp-review-discovery"), "review dismissed")
 assert not any("Inventory received" in n.get("text","") or "Requesting tool names" in n.get("text","") for n in nodes())
 call("shell","input","keyevent","KEYCODE_BACK")
