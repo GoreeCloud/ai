@@ -380,8 +380,19 @@ def open_seeded_conversation(prefix, verify_detail_rotation=False):
 # Isolate the simple read/navigation case before the existing long rotation flow.
 # Restore the project list and still repeat library navigation after rotation below.
 open_seeded_conversation("fresh")
-conversation_click(lambda n:conversation_action(n,"Home"),"fresh: return to Home",up)
+conversation_click(lambda n:conversation_action(n,"Synthetic B"),"reopen saved conversation to reuse its prompt",down)
+conversation_wait(lambda n:n.get("text")=="Reply B","locate first saved turn",down)
+conversation_click(lambda n:conversation_tag(n,"reuse-conversation-prompt-0")
+                   and n.get("enabled")=="true","copy only the saved prompt",down)
+conversation_wait(lambda n:n.get("text")=="Reuse this prompt?","explicit prompt-only review")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"confirm prompt reuse")
+conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("text")=="First B",
+                  "Home draft contains only the saved prompt",up)
+conversation_wait(lambda n:conversation_tag(n,"home-save-draft") and n.get("enabled")=="false",
+                  "reused prompt has no project destination",down)
 conversation_click(lambda n:conversation_action(n,"Projects"),"fresh: restore project list",up)
+conversation_wait(lambda n:n.get("text")=="Discard unsaved edits?","reused prompt was not saved")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"discard only the unsaved prompt copy")
 conversation_wait(lambda n:n.get("text")=="Your local projects","fresh: project list restored",up)
 print("PASS: independent saved conversation opens from fresh Home and returns to project list")
 

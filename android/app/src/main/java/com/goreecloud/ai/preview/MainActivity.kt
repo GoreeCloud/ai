@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -1032,7 +1033,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 item { ConversationSaveStatus(target) }
                 if (turns.isEmpty()) item { Text("No saved exchanges.") }
-                items(turns, key = { it.id }) { turn ->
+                itemsIndexed(turns, key = { _, item -> item.id }) { index, turn ->
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("You", style = MaterialTheme.typography.labelMedium)
                         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
@@ -1040,6 +1041,18 @@ class MainActivity : ComponentActivity() {
                         }
                         Text("Assistant · Saved reply", style = MaterialTheme.typography.labelMedium)
                         Text(turn.reply, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(enabled = !dirty && landingDraft.prompt.value.isEmpty(), onClick = {
+                            if (!dirty && landingDraft.prompt.value.isEmpty()) {
+                                confirm("Reuse this prompt?", "Only the prompt is copied to an unsaved Home draft. No reply or conversation history is included.") {
+                                    check(landingDraft.prompt.value.isEmpty())
+                                    home(false)
+                                    landingDraft.selectedId.value = null
+                                    landingDraft.prompt.value = turn.prompt
+                                }
+                            }
+                        }, modifier = Modifier.testTag("reuse-conversation-prompt-" + index)) {
+                            Text("Use prompt in Home draft")
+                        }
                         HorizontalDivider()
                     }
                 }
