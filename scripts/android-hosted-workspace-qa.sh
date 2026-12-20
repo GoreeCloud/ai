@@ -702,6 +702,19 @@ tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal update"))
 wait_node(lambda n:n.get("text")=="Synthetic personal draft revised" and n.get("class")!="android.widget.EditText",
           "retained edit updates original personal record",down)
 print("PASS: personal draft text and edit identity survive rotation without implicit persistence")
+tap(wait_node(lambda n:n.get("text")=="Copy to Home editor","explicit copy of saved Personal draft",down))
+wait_node(lambda n:n.get("text")=="Copy to Home editor?","review Personal copy")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm Personal copy"))
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Synthetic personal draft revised",
+          "Personal text is editable at Home",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
+          "copied draft has no project destination",down)
+tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"return to Personal after making an unsaved copy",down))
+wait_node(lambda n:n.get("text")=="Discard unsaved edits?","only the Home copy needs discarding")
+tap(wait_node(lambda n:n.get("text")=="Confirm","discard only the Home copy"))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft revised" and n.get("class")!="android.widget.EditText",
+          "Personal original remains intact after discarding the copy",down)
+print("PASS: explicitly copy a Personal draft to Home without changing its original or choosing a project")
 tap(wait_node(lambda n:n.get("text")=="Remove personal draft","remove personal draft",down))
 wait_node(lambda n:n.get("text")=="Remove personal draft?","explicit personal removal")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal removal"))

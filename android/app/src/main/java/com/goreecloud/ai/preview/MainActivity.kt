@@ -870,6 +870,16 @@ class MainActivity : ComponentActivity() {
             items(visible, key = { it.id }) { draft ->
                 Text(draft.text, style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { load(draft) }) { Text("Edit personal draft") }
+                TextButton(enabled = !dirty && landingDraft.prompt.value.isEmpty(), onClick = {
+                    if (!dirty && landingDraft.prompt.value.isEmpty()) {
+                        confirm("Copy to Home editor?", "The saved personal draft stays unchanged. The copy is unsaved and nothing is sent.") {
+                            check(landingDraft.prompt.value.isEmpty())
+                            home(false)
+                            landingDraft.selectedId.value = null
+                            landingDraft.prompt.value = draft.text
+                        }
+                    }
+                }) { Text("Copy to Home editor") }
                 TextButton(enabled = editing?.id != draft.id, onClick = {
                     confirm("Remove personal draft?", "This removes the local record, not a secure erase guarantee.") {
                         personalStore.remove(draft.id, draft.revision)
