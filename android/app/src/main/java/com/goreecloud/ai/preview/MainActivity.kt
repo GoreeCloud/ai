@@ -627,8 +627,7 @@ class MainActivity : ComponentActivity() {
                             }
                             if (chosen == null && prompt.isNotBlank()) {
                                 Text(
-                                    if (projects.isEmpty()) "Create a project before saving this draft."
-                                    else "Choose a project to save this draft.",
+                                    "Save to Personal drafts, or choose a project.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(start = 6.dp).testTag("home-draft-destination-hint")
@@ -644,6 +643,23 @@ class MainActivity : ComponentActivity() {
                                 }
                             }, modifier = Modifier.fillMaxWidth().testTag("home-save-draft")) {
                                 Glyph("save"); Spacer(Modifier.width(8.dp)); Text("Save draft locally")
+                            }
+                            if (chosen == null && prompt.isNotBlank()) {
+                                OutlinedButton(onClick = {
+                                    safely {
+                                        if (selectedId != null) return@safely
+                                        val value = WorkspaceRules.text(prompt, 32768, true)
+                                        focus.clearFocus()
+                                        keyboard?.hide()
+                                        confirm("Save personal draft?", "This draft stays on this device, outside any project. Nothing is sent.") {
+                                            personalStore.save(value)
+                                            landingDraft.clear()
+                                            openPersonal()
+                                        }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth().testTag("home-save-personal-draft")) {
+                                    Text("Save to Personal drafts")
+                                }
                             }
                             Text("Local drafts only. AI responses are not connected.", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))

@@ -582,7 +582,7 @@ wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" i
           "clear project preserves the home draft",up)
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
           "saving disabled until explicit destination chosen",down)
-wait_node(lambda n:tagged(n,"home-draft-destination-hint") and n.get("text")=="Choose a project to save this draft.",
+wait_node(lambda n:tagged(n,"home-draft-destination-hint") and n.get("text")=="Save to Personal drafts, or choose a project.",
           "explain why draft save is disabled",down)
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reselect project after clear",up))
 tap(wait_node(lambda n:destination(n,"QA Alpha"),"select destination for preserved text",down))
@@ -659,15 +659,21 @@ def rotate_and_return():
     finally:
         call("shell","wm","user-rotation","lock","0")
     wait_rotation("0")
-tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"open independent personal drafts with no projects",down))
-wait_node(lambda n:n.get("text")=="No saved personal drafts.","empty independent workspace",down)
-tap(wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("class")=="android.widget.EditText",
-              "personal draft editor",up))
+tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
+              "Home editor with no projects",up))
 call("shell","input","text","Synthetic%spersonal%sdraft")
-tap(wait_node(lambda n:tagged(n,"personal-save-draft") and n.get("enabled")=="true",
-              "personal save without a project",down))
+call("shell","input","keyevent","KEYCODE_BACK")
+tap(wait_node(lambda n:tagged(n,"home-save-personal-draft") and n.get("enabled")=="true",
+              "explicit Personal destination from Home",down))
 wait_node(lambda n:n.get("text")=="Save personal draft?","explicit personal save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel personal save"))
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Synthetic personal draft",
+          "cancel keeps the Home draft",up)
+tap(wait_node(lambda n:tagged(n,"home-save-personal-draft") and n.get("enabled")=="true",
+              "choose Personal again",down))
+wait_node(lambda n:n.get("text")=="Save personal draft?","review Personal destination")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal save"))
+wait_node(lambda n:tagged(n,"personal-drafts"),"open Personal drafts after explicit save",up)
 wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
           "independent saved draft",down)
 Path(os.environ["QA_OUT"],"personal-drafts.png").write_bytes(call("exec-out","screencap","-p"))
