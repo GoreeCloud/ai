@@ -55,6 +55,12 @@ class ConnectedChatActivity : ComponentActivity() {
     private var failure by mutableStateOf<String?>(null)
     private var history by mutableStateOf(OpenRouterHistory.empty())
     private var historyFull by mutableStateOf(false)
+    private val archive by lazy { OpenRouterArchiveStore(applicationContext) }
+    private var archiveRevision by mutableStateOf<String?>(null)
+    private var archiveReady by mutableStateOf(false)
+    private var archiveBusy by mutableStateOf(false)
+    private var archiveAction by mutableStateOf<String?>(null)
+    private var archiveStatus by mutableStateOf<String?>(null)
     private var recordedId = 0L
     private var rejectedKeyTurnId = 0L
     private var includeHistory by mutableStateOf(false)
@@ -87,12 +93,17 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); foreground = true }
+    override fun onStart() {
+        super.onStart()
+        foreground = true
+        if (!archiveBusy) refreshArchive()
+    }
     override fun onStop() {
         foreground = false
         stopCatalog()
         catalogReview = false
         resetReview = false
+        archiveAction = null
         includeHistory = false
         catalogOpen = false
         catalog = emptyList()
@@ -151,7 +162,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun fetchCatalog() {
-        if (!foreground || catalogLoading || shown.phase == LocalTurnController.Phase.RUNNING) return
+        if (!foreground || archiveBusy || catalogLoading || shown.phase == LocalTurnController.Phase.RUNNING) return
         catalogReview = false
         try {
             val oneUse = requestKey()
@@ -185,6 +196,60 @@ class ConnectedChatActivity : ComponentActivity() {
             catalogStatus = "Check the OpenRouter key format."
         }
     }
+    private fun refreshArchive() {
+        try {
+            archiveRevision = archive.revision()
+            archiveReady = true
+        } catch (_: Exception) {
+            archiveReady = false
+            archiveStatus = "Saved conversation storage unavailable. Do not retry until reviewed."
+        }
+    }
+
+    private fun manageArchive(action: String) {
+        archiveAction = null
+        if (!foreground || archiveBusy || !archiveReady || catalogLoading ||
+            session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        refreshTurn()
+        val expected = archiveRevision
+        val snapshot = history
+        if (action == "save" && (historyFull || snapshot.exchanges().isEmpty())) return
+        if (action != "save" && expected == null) return
+        archiveBusy = true
+        archiveStatus = null
+        try {
+            worker.execute {
+                var restored: OpenRouterHistory? = null
+                var message = ""
+                try {
+                    when (action) {
+                        "save" -> { archive.save(snapshot, expected); message = "Encrypted conversation saved." }
+                        "load" -> { restored = archive.load(expected); message = "Saved conversation opened locally." }
+                        "remove" -> { archive.remove(expected); message = "Saved conversation removed from this device." }
+                        else -> error("Invalid archive action")
+                    }
+                } catch (_: Exception) {
+                    message = "Saved conversation operation failed. No automatic retry."
+                }
+                runOnUiThread {
+                    archiveBusy = false
+                    refreshArchive()
+                    if (foreground) {
+                        if (restored != null) {
+                            resetConversation()
+                            history = restored!!
+                            includeHistory = false
+                        }
+                        if (archiveReady) archiveStatus = message
+                    }
+                }
+            }
+        } catch (_: RuntimeException) {
+            archiveBusy = false
+            archiveStatus = "Saved conversation operation could not start."
+        }
+    }
+
     private fun refreshTurn() {
         shown = session.snapshot()
         if (shown.phase == LocalTurnController.Phase.FAILED &&
@@ -196,7 +261,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
-                history = history.append(shown)
+                history = history.appendNext(shown)
             } catch (_: IllegalArgumentException) {
                 // Never silently drop a completed exchange or send a truncated history.
                 historyFull = true
@@ -226,7 +291,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun approve(review: OpenRouterRequest) {
-        if (!foreground || catalogLoading || pending !== review || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        if (!foreground || archiveBusy || catalogLoading || pending !== review || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         val submitted = reviewedPrompt
         clearReview()
         try {
@@ -256,6 +321,7 @@ class ConnectedChatActivity : ComponentActivity() {
         var provider by remember { mutableStateOf("") }
         var tokens by remember { mutableStateOf("512") }
         var settingsOpen by remember { mutableStateOf(true) }
+        var archiveOpen by remember { mutableStateOf(false) }
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         val running = shown.phase == LocalTurnController.Phase.RUNNING
@@ -318,7 +384,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     Text("Keys are never saved to disk. A session key is optional and cleared when leaving or backgrounding this screen. Otherwise the key is used once. Your keyboard may access entered text.",
                         style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = foreground && !running && !catalogLoading && (sessionKeyReady || apiKey.text.isNotBlank()),
+                        TextButton(enabled = foreground && !archiveBusy && !running && !catalogLoading && (sessionKeyReady || apiKey.text.isNotBlank()),
                             onClick = { focus.clearFocus(); keyboard?.hide(); catalogReview = true },
                             modifier = Modifier.testTag("connected-catalog-load")) { Text("Load model catalog") }
                         if (catalogLoading) TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
@@ -328,16 +394,48 @@ class ConnectedChatActivity : ComponentActivity() {
                     catalogStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     HorizontalDivider()
                 }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (archiveRevision != null) "Saved chat on device" else "Local chat storage",
+                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { archiveOpen = !archiveOpen },
+                        modifier = Modifier.testTag("connected-archive-toggle")) {
+                        Text(if (archiveOpen) "Hide" else "Manage")
+                    }
+                }
+                if (archiveOpen) {
+                    Text(when {
+                        archiveBusy -> "Working locally…"
+                        !archiveReady -> "Storage unavailable"
+                        archiveRevision != null -> "One encrypted transcript on this device"
+                        else -> "No saved transcript"
+                    }, style = MaterialTheme.typography.bodySmall)
+                    val canArchive = foreground && archiveReady && !archiveBusy && !running && !catalogLoading
+                    TextButton(enabled = canArchive && history.exchanges().isNotEmpty() && !historyFull,
+                        onClick = { archiveAction = "save" },
+                        modifier = Modifier.testTag("connected-archive-save")) {
+                        Text(if (archiveRevision == null) "Save completed conversation" else "Replace saved conversation")
+                    }
+                    if (archiveRevision != null) {
+                        TextButton(enabled = canArchive, onClick = { archiveAction = "load" },
+                            modifier = Modifier.testTag("connected-archive-load")) { Text("Open saved conversation") }
+                        TextButton(enabled = canArchive, onClick = { archiveAction = "remove" }) { Text("Remove saved conversation") }
+                    }
+                    archiveStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                }
                 if (history.exchanges().isNotEmpty() || historyFull || shown.phase != LocalTurnController.Phase.IDLE) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Session history · ${history.exchanges().size} completed", modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.labelMedium)
-                        TextButton(enabled = !running && !catalogLoading, onClick = { resetReview = true },
+                        TextButton(enabled = !archiveBusy && !running && !catalogLoading, onClick = { resetReview = true },
                             modifier = Modifier.testTag("connected-new-conversation")) { Text("New chat") }
                     }
                     if (historyFull) Text("History limit reached. Start a new chat to continue.",
                         color = MaterialTheme.colorScheme.error)
-                    history.exchanges().filter { it.id != shown.id }.forEach { exchange ->
+                    val earlier = if (shown.phase == LocalTurnController.Phase.COMPLETE &&
+                        shown.id == recordedId && !historyFull) history.exchanges().dropLast(1)
+                        else history.exchanges()
+                    earlier.forEach { exchange ->
                         Text("You", style = MaterialTheme.typography.labelMedium)
                         Text(exchange.prompt, style = MaterialTheme.typography.bodyLarge)
                         Text("OpenRouter", style = MaterialTheme.typography.labelMedium)
@@ -347,7 +445,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 if (shown.phase == LocalTurnController.Phase.IDLE) {
                     Text("Start a test conversation", style = MaterialTheme.typography.headlineSmall)
-                    Text("Only reviewed messages are sent. Earlier completed session turns are optional. No project context, tools, attachments, or saved history.",
+                    Text("Only reviewed messages are sent. Earlier completed or explicitly restored turns are optional. No project context, tools or attachments are sent.",
                         style = MaterialTheme.typography.bodyMedium)
                 } else {
                     Text(shown.prompt, style = MaterialTheme.typography.bodyLarge)
@@ -378,7 +476,7 @@ class ConnectedChatActivity : ComponentActivity() {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextField(prompt, { if (it.length <= OpenRouterRequest.MAX_PROMPT_BYTES) prompt = it },
-                        placeholder = { Text("Write a synthetic test message…") }, enabled = !running,
+                        placeholder = { Text("Write a synthetic test message…") }, enabled = !running && !archiveBusy,
                         minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("connected-prompt"),
                         colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
@@ -397,7 +495,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("OpenRouter · No fallback", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                         if (running) Button(onClick = { stopTurn() }) { Text("Stop") }
-                        else Button(enabled = foreground && !catalogLoading && !historyFull && (sessionKeyReady || apiKey.text.isNotBlank()) && prompt.isNotBlank(), onClick = {
+                        else Button(enabled = foreground && !archiveBusy && !catalogLoading && !historyFull && (sessionKeyReady || apiKey.text.isNotBlank()) && prompt.isNotBlank(), onClick = {
                             focus.clearFocus(); keyboard?.hide()
                             failure = null
                             try {
@@ -417,6 +515,23 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
             }
             Spacer(Modifier.height(4.dp))
+        }
+        archiveAction?.let { action ->
+            AlertDialog(onDismissRequest = { archiveAction = null },
+                title = { Text(when (action) {
+                    "save" -> if (archiveRevision == null) "Save conversation?" else "Replace saved conversation?"
+                    "load" -> "Open saved conversation?"
+                    else -> "Remove saved conversation?"
+                }) },
+                text = { Text(when (action) {
+                    "save" -> "Encrypt only completed synthetic test exchanges on this device. No API key or draft is saved by this action. One slot only; replacing it overwrites the prior transcript. Never put secrets in messages."
+                    "load" -> "Replace this unsaved in-memory conversation and draft with the saved transcript. Nothing is transmitted. Including restored messages in a future request still needs review."
+                    else -> "Remove this local encrypted transcript and its storage key. This does not delete anything from OpenRouter or guarantee forensic erasure."
+                }) },
+                confirmButton = { TextButton(enabled = foreground && !archiveBusy, onClick = { manageArchive(action) }) {
+                    Text(when (action) { "save" -> "Save locally"; "load" -> "Open locally"; else -> "Remove locally" })
+                } },
+                dismissButton = { TextButton(onClick = { archiveAction = null }) { Text("Cancel") } })
         }
         if (rememberKeyReview) AlertDialog(onDismissRequest = { rememberKeyReview = false },
             title = { Text("Keep key for this session?") },

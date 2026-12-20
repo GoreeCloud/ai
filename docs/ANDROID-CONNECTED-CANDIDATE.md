@@ -59,7 +59,7 @@ protected source revert, not device-data deletion.
 
 The connected Personal test session retains up to eight completed exchanges,
 with a 64 KiB UTF-8 aggregate text limit including a new prompt when context is
-selected. History is RAM-only; no saved workspace, other project, instructions,
+selected. Active history is RAM-only unless explicitly saved locally; no other workspace, project, instructions,
 tools, attachments, or partial failed/stopped reply enters the request. Each
 send defaults to a new message only. A user may explicitly select earlier
 completed exchanges; the review displays all exact outgoing messages in order
@@ -67,7 +67,7 @@ with model, provider and destination before charge acknowledgment. Context
 selection is cleared on submission and backgrounding. If a completed exchange
 exceeds retention bounds, the last reply remains visible and a new chat is
 required rather than silently truncating context. New chat confirms clearing
-local session content, not remote deletion. This is not persistent history or
+local session content, not remote deletion. This is not a general persistent conversation library or
 authenticated multi-account support. Request leases remain one-use and memory-only.
 
 ## Optional foreground session key reuse
@@ -85,3 +85,27 @@ lifecycle; clearing memory cannot revoke a remote token or retract a request.
 The key format is not proof of valid credentials. This is not persistent custody,
 account authentication, a guarantee of memory erasure, or authority to enter
 real credentials before connected-client qualification.
+
+## Explicit encrypted saved conversation
+
+The Personal connected test session has a single local saved transcript slot.
+Save/replace, open, and remove are separate reviewed actions. The archive
+contains only validated completed exchanges, with the existing eight-exchange
+and 64 KiB text bounds; no draft, credential field, routing settings or project
+metadata is stored. Never include actual secrets in prompts. The versioned
+binary archive is encrypted using an app-specific Android Keystore AES-GCM
+key, authenticated domain binding, fresh IV and atomic no-backup file. Reads
+and mutations check the ciphertext revision; replacement refuses an unreadable
+existing record. A stale revision cannot overwrite or delete a newer slot.
+No automatic save, restore, transfer or backup. Opening a saved transcript
+replaces the current unsaved session only after confirmation; its prior
+messages are not selected for transmission automatically. Conversation order
+is independent of live turn IDs after process loss. Removing the slot revokes
+its local encryption key and removes the ciphertext; this is not remote
+deletion or guaranteed forensic erasure. A key loss is unrecoverable in this
+development design; no cross-device backup/recovery or account isolation is
+claimed. Managed strings and platform memory are not guaranteed erased.
+A synthetic instrumentation fixture tests actual Keystore/AtomicFile
+round-trip, replacement, stale refusal, ciphertext tampering and removal.
+Real data admission, multiple saved chats, account/project isolation,
+recovery, device acceptance and synchronized history remain outstanding.

@@ -49,6 +49,14 @@ final class OpenRouterHistory {
         return new OpenRouterHistory(next, combined);
     }
 
+    // Live session IDs restart after process loss; archive order is independent of them.
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn) {
+        if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
+            throw new IllegalArgumentException("Only completed exchanges may be included");
+        long next = exchanges.isEmpty() ? 1 : exchanges.get(exchanges.size() - 1).id + 1;
+        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, turn.reply, null));
+    }
+
     static int size(String text) { return text.getBytes(StandardCharsets.UTF_8).length; }
 
     void checkNextPrompt(String prompt) {

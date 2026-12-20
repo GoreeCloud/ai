@@ -60,6 +60,7 @@ public final class WorkspaceRuntimeTest {
             assertTrue(reopened.drafts(alpha).isEmpty());
             assertEquals("Synthetic Beta draft", reopened.drafts(beta).get(0).text);
         }
+        assertEncryptedTranscript(context);
         OpenRouterKeyVault vault = new OpenRouterKeyVault(context);
         assertFalse(vault.configured(0));
         assertFalse(vault.configured(alpha));
@@ -134,6 +135,45 @@ public final class WorkspaceRuntimeTest {
             reopened.remove(personal, 1L);
             assertTrue(reopened.drafts().isEmpty());
             assertEquals("Synthetic Beta draft", projects.drafts(beta).get(0).text);
+        }
+    }
+
+    private static void assertEncryptedTranscript(Context context) {
+        OpenRouterArchiveStore store = new OpenRouterArchiveStore(context);
+        try {
+            assertNull("Fresh disposable archive required", store.revision());
+            OpenRouterHistory first = OpenRouterHistory.empty().append(
+                    new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE,
+                            "Synthetic Archive Prompt", "Synthetic Archive Reply", null));
+            store.save(first, null);
+            String revision = store.revision();
+            assertNotNull(revision);
+            OpenRouterArchiveStore reopened = new OpenRouterArchiveStore(context);
+            assertEquals("Synthetic Archive Reply", reopened.load(revision).exchanges().get(0).reply);
+            assertThrows(java.io.IOException.class, () -> reopened.save(first, null));
+            assertThrows(java.io.IOException.class, () -> reopened.remove("stale"));
+            java.io.File encrypted = new java.io.File(context.getNoBackupFilesDir(),
+                    "gcai.connected.personal.transcript.v1.bin");
+            byte[] bytes = java.nio.file.Files.readAllBytes(encrypted.toPath());
+            assertFalse(new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1).contains("Synthetic Archive"));
+            OpenRouterHistory second = first.appendNext(new LocalTurnController.Snapshot(1,
+                    LocalTurnController.Phase.COMPLETE, "Follow-up", "New reply", null));
+            reopened.save(second, revision);
+            String updated = reopened.revision();
+            assertNotEquals(revision, updated);
+            assertThrows(java.io.IOException.class, () -> reopened.load(revision));
+            assertEquals(2, reopened.load(updated).exchanges().size());
+            bytes = java.nio.file.Files.readAllBytes(encrypted.toPath());
+            bytes[bytes.length - 1] ^= 1;
+            java.nio.file.Files.write(encrypted.toPath(), bytes);
+            String corrupt = reopened.revision();
+            assertThrows(java.io.IOException.class, () -> reopened.load(corrupt));
+            assertThrows(java.io.IOException.class, () -> reopened.save(first, corrupt));
+            assertArrayEquals(bytes, java.nio.file.Files.readAllBytes(encrypted.toPath()));
+            reopened.remove(corrupt);
+            assertNull(reopened.revision());
+        } catch (java.io.IOException error) {
+            throw new AssertionError("Encrypted transcript fixture failed");
         }
     }
 
