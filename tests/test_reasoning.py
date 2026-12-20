@@ -280,3 +280,58 @@ def test_cli_budget_success_and_response_shape(tmp_path):
             "answer": "12", "verification": "model-assisted-only",
         }
         assert len(requests) == 3
+
+
+def test_reasoning_cancel_after_local_response():
+    from threading import Event
+    event = Event()
+    checks = []
+    def scope():
+        checks.append(True)
+        if len(checks) == 2:
+            event.set()
+    with fixture_model(["draft", "unused"]) as (endpoint, requests):
+        with pytest.raises(GatewayError, match="cancelled"):
+            reason(ModelGateway(endpoint, "fixture-token"), "fixture-model",
+                   "Question", effort="medium", check_scope=scope, cancel_event=event)
+        assert len(requests) == 1
+
+
+def test_reasoning_deadline_rejects_late_local_response(monkeypatch):
+    from goreecloud_ai import execution
+    now = [100.0]
+    monkeypatch.setattr(execution.time, "monotonic", lambda: now[0])
+    checks = []
+    def scope():
+        checks.append(True)
+        if len(checks) == 2:
+            now[0] += 2
+    with fixture_model(["draft", "unused"]) as (endpoint, requests):
+        with pytest.raises(GatewayError, match="deadline exceeded"):
+            reason(ModelGateway(endpoint, "fixture-token"), "fixture-model",
+                   "Question", effort="medium", check_scope=scope,
+                   acceptance_seconds=1)
+        assert len(requests) == 1
+
+
+def test_reasoning_cli_receipt_opt_in(tmp_path):
+    with fixture_model(["12"]) as (endpoint, requests):
+        store = AccountStore(tmp_path / "profiles")
+        store.add(Account("personal", "Personal", endpoint, "selected"))
+        env = dict(os.environ, GCAI_ACCOUNT_TOKEN_PERSONAL="fixture-token")
+        result = subprocess.run(
+            [sys.executable, "-m", "goreecloud_ai", "accounts", "--state-dir",
+             str(store.root), "reason", "--id", "personal", "--effort", "low",
+             "--acceptance-deadline-seconds", "10", "--execution-receipt"],
+            input=b"What is 7 + 5?", env=env, capture_output=True, timeout=15,
+        )
+        assert result.returncode == 0, result.stderr
+        report = json.loads(result.stdout)
+        receipt = report["execution_receipt"]
+        assert report["answer"] == "12" and len(requests) == 1
+        assert receipt["status"] == "completed"
+        assert receipt["steps_attempted"] == receipt["steps_accepted"] == 1
+        assert receipt["acceptance_seconds"] == 10
+        assert receipt["deadline_semantics"] == "cooperative-checkpoints"
+        assert "fixture-token" not in result.stdout.decode()
+        assert endpoint not in result.stdout.decode()
