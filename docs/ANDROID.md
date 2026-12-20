@@ -44,8 +44,10 @@ then actual inference and streaming. No Stable/Anchor designation.
 
 The original interlocking-path and central-spark mark replaces the initial
 single star. The adaptive icon uses a navy background and mint/periwinkle
-foreground; Android 13 and newer receive a monochrome layer for launcher
-color theming. All foreground geometry stays inside the adaptive safe area.
+foreground. One adaptive resource declares the same mark as a monochrome
+layer for Android 13+ launcher theming; older adaptive-icon implementations
+ignore that layer. The installed-icon runtime fixture checks both color layers
+and, on API 33+, the monochrome layer. All foreground geometry stays inside the adaptive safe area.
 The app ID, permissions, storage, and runtime behavior are unchanged. Verify
 circle, squircle and rounded-square masks, themed icons, and launcher
 recognition at small sizes on API 26 and API 33+ devices before promotion.
