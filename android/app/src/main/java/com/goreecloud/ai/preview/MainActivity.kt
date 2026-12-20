@@ -149,13 +149,16 @@ class MainActivity : ComponentActivity() {
     private var review by mutableStateOf<Review?>(null)
     private var boundHomeAssistant by mutableStateOf<((String) -> LocalTurnSession.ProviderCall)?>(null)
     private var assistantDraftCopy by mutableStateOf<String?>(null)
+    private data class ConversationAssistant(val title: String, val binding: AssistantSaveBinding)
+    private var conversationAssistant by mutableStateOf<ConversationAssistant?>(null)
 
     /** In-process capability only. No installed provider is selected by the ordinary preview. */
     internal fun bindHomeAssistant(provider: ((String) -> LocalTurnSession.ProviderCall)?) {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (boundHomeAssistant !== provider) {
-            if (assistantDraftCopy != null) review = null
+            if (assistantDraftCopy != null || conversationAssistant != null) review = null
             assistantDraftCopy = null
+            conversationAssistant = null
             boundHomeAssistant = provider
         }
     }
@@ -322,15 +325,35 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Text(if (assistantDraftCopy == null) "Synthetic data only · Nothing is sent"
+                    Text(if (assistantDraftCopy == null && conversationAssistant == null) "Synthetic data only · Nothing is sent"
                         else "Local assistant preview · Explicit Send only",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp))
                     val assistantProvider = boundHomeAssistant
                     val seed = assistantDraftCopy
+                    val selectedAssistant = conversationAssistant
                     if (p == null) {
-                        if (assistantProvider != null && seed != null) {
+                        if (assistantProvider != null && selectedAssistant != null) {
+                            val returnToConversation = {
+                                confirm("Return to saved conversation?",
+                                    "This requests any active reply to stop. Only saves you already confirmed can finish.") {
+                                    if (conversationAssistant === selectedAssistant) {
+                                        conversationAssistant = null
+                                        openConversationDetail(selectedAssistant.binding.conversationId)
+                                    }
+                                }
+                            }
+                            BackHandler { returnToConversation() }
+                            TextButton(onClick = returnToConversation,
+                                modifier = Modifier.testTag("assistant-return-conversation")) {
+                                Text("Back to saved conversation")
+                            }
+                            Text("Save destination: " + selectedAssistant.title,
+                                modifier = Modifier.testTag("assistant-save-destination"))
+                            Text("Saved history is not sent with prompts.", style = MaterialTheme.typography.bodySmall)
+                            LocalAssistantTurnPane(selectedAssistant, selectedAssistant.binding, selectCall = assistantProvider)
+                        } else if (assistantProvider != null && seed != null) {
                             val returnHome = {
                                 confirm("Return to Home?",
                                     "This closes the assistant and requests any active reply to stop. Your original Home draft stays open.") {
@@ -1008,8 +1031,32 @@ class MainActivity : ComponentActivity() {
                 Text(if (target == null) "Personal conversations" else target.title,
                     style = MaterialTheme.typography.titleLarge)
                 Text("Local only · Synthetic data only", style = MaterialTheme.typography.bodySmall)
-                Text("AI replies are not connected. Saved history is read-only in this preview.",
+                Text(if (boundHomeAssistant == null) "AI replies are not connected. Saved history is read-only in this preview."
+                    else "Open the local assistant without sending saved history.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                val assistantProvider = boundHomeAssistant
+                if (assistantProvider != null && target != null) {
+                    OutlinedButton(enabled = !dirty,
+                        modifier = Modifier.testTag("conversation-open-local-assistant"),
+                        onClick = {
+                            if (boundHomeAssistant === assistantProvider && conversationSelection === target &&
+                                title == target.title && conversationAssistant == null) {
+                                val id = target.id
+                                val context = applicationContext
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                conversationAssistant = ConversationAssistant(target.title, AssistantSaveBinding(id,
+                                    readSelected = { PersonalConversationStore(context).use { it.read(id) } },
+                                    append = { destination, revision, prompt, reply ->
+                                        check(destination == id)
+                                        PersonalConversationStore(context).use {
+                                            it.appendRecoverable(id, revision, prompt, reply)
+                                        }
+                                    }))
+                            }
+                        }
+                    ) { Text("Open local assistant") }
+                }
             }
             item {
                 Field(if (target == null) "New conversation title" else "Conversation title", title, 128,

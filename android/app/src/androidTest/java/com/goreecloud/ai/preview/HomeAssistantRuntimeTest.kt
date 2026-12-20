@@ -22,6 +22,15 @@ class HomeAssistantRuntimeTest {
         val listener = AtomicReference<LocalTurnSession.Listener>()
         val starts = AtomicInteger()
         val stopped = CountDownLatch(1)
+        val context = inst.targetContext
+        val title = "Synthetic selected save destination"
+        val store = PersonalConversationStore(context)
+        val other = store.create("Synthetic unselected destination")
+        val selected = store.create(title)
+        var current = store.read(selected)
+        store.appendCompleted(selected, current.revision, "Prior prompt must stay local", "Prior synthetic reply")
+        current = store.read(selected)
+        val openedRevision = current.revision
         val activity = inst.startActivitySync(Intent(inst.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
 
@@ -60,6 +69,54 @@ class HomeAssistantRuntimeTest {
         try {
             byTag("home-draft-editor") { it.isEditable }
             assertFalse(nodes().any { tagged(it, "home-open-local-assistant") })
+            val newPrompt = "New synthetic prompt only"
+            val newReply = "New synthetic reply to save"
+            for (attempt in 0 until 3) {
+                if (nodes().any { tagged(it, "open-personal-conversations") }) break
+                val list = byTag("conversation-home")
+                if (!list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break
+                SystemClock.sleep(300)
+            }
+            click(byTag("open-personal-conversations"))
+            click(await("selected conversation") { it.text?.toString() == title })
+            byTag("conversation-title") { it.text?.toString() == title }
+            assertFalse(nodes().any { tagged(it, "conversation-open-local-assistant") })
+            inst.runOnMainSync {
+                activity.bindHomeAssistant {
+                    object : LocalTurnSession.ProviderCall {
+                        override fun start(prompt: String, target: LocalTurnSession.Listener) {
+                            check(prompt == newPrompt)
+                            target.onText(newReply)
+                            target.onComplete()
+                        }
+                        override fun requestStop() = Unit
+                    }
+                }
+            }
+            click(byTag("conversation-open-local-assistant") { it.isEnabled })
+            byTag("assistant-save-destination") { it.text?.toString() == "Save destination: $title" }
+            val saveInput = byTag("local-assistant-prompt") { it.isEditable }
+            assertTrue(saveInput.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newPrompt)
+            }))
+            click(byTag("local-assistant-send") { it.isEnabled })
+            await("completed reply") { it.text?.toString() == "Reply complete" }
+            assertEquals(openedRevision, store.read(selected).revision)
+            click(byTag("review-assistant-save") { it.isEnabled })
+            await("save review") { it.text?.toString() == "Review local save" }
+            click(byTag("cancel-completed-turn-save") { it.isEnabled })
+            assertEquals(openedRevision, store.read(selected).revision)
+            click(byTag("review-assistant-save") { it.isEnabled })
+            click(byTag("confirm-completed-turn-save") { it.isEnabled })
+            await("save confirmation") { it.text?.toString() == "Exchange saved to selected conversation." }
+            assertEquals(1, store.turns(selected, store.read(selected).revision).count { it.prompt == newPrompt && it.reply == newReply })
+            assertTrue(store.turns(other, store.read(other).revision).isEmpty())
+            click(byTag("assistant-return-conversation"))
+            await("return to saved conversation") { it.text?.toString() == "Return to saved conversation?" }
+            click(await("confirm return") { it.text?.toString() == "Confirm" })
+            click(await("All conversations") { it.text?.toString() == "All conversations" })
+            click(await("Home") { it.text?.toString() == "Home" })
+            byTag("home-draft-editor") { it.isEditable }
             inst.runOnMainSync {
                 activity.bindHomeAssistant {
                     object : LocalTurnSession.ProviderCall {
@@ -118,6 +175,12 @@ class HomeAssistantRuntimeTest {
             assertEquals("Returning an edit must not send it", 1, starts.get())
         } finally {
             inst.runOnMainSync { activity.finish() }
+            try {
+                store.remove(selected, store.read(selected).revision)
+                store.remove(other, store.read(other).revision)
+            } finally {
+                store.close()
+            }
         }
     }
 }
