@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +50,12 @@ class ConnectedChatActivity : ComponentActivity() {
     private var reviewedPrompt by mutableStateOf("")
     private var shown by mutableStateOf(session.snapshot())
     private var failure by mutableStateOf<String?>(null)
+    private var catalogCall: OpenRouterCatalogCall? = null
+    private var catalogLoading by mutableStateOf(false)
+    private var catalog by mutableStateOf<List<OpenRouterCatalog.Model>>(emptyList())
+    private var catalogStatus by mutableStateOf<String?>(null)
+    private var catalogReview by mutableStateOf(false)
+    private var catalogOpen by mutableStateOf(false)
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,6 +81,11 @@ class ConnectedChatActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); foreground = true }
     override fun onStop() {
         foreground = false
+        stopCatalog()
+        catalogReview = false
+        catalogOpen = false
+        catalog = emptyList()
+        catalogStatus = null
         clearReview()
         apiKey = TextFieldState()
         stopTurn()
@@ -86,6 +99,47 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun clearReview() { pending = null; reviewedPrompt = "" }
+
+    private fun stopCatalog() {
+        val old = catalogCall
+        catalogCall = null
+        catalogLoading = false
+        if (old != null) { old.cancel(); stopper.execute { old.close() } }
+    }
+
+    private fun fetchCatalog() {
+        if (!foreground || catalogLoading || shown.phase == LocalTurnController.Phase.RUNNING) return
+        catalogReview = false
+        try {
+            val entered = apiKey.text
+            val oneUse = EphemeralOpenRouterCredential(CharArray(entered.length) { entered[it] })
+            apiKey = TextFieldState()
+            val call = OpenRouterCatalogCall(oneUse)
+            catalogCall = call
+            catalogLoading = true
+            catalog = emptyList()
+            catalogStatus = null
+            worker.execute {
+                val result = try { call.fetch() } catch (_: Exception) { null }
+                runOnUiThread {
+                    if (foreground && catalogCall === call) {
+                        catalogCall = null
+                        catalogLoading = false
+                        if (result == null) catalogStatus = "Catalog unavailable. Re-enter the key to retry."
+                        else {
+                            catalog = result
+                            catalogOpen = true
+                            catalogStatus = if (result.isEmpty()) "No compatible catalog entries." else "Catalog loaded. Re-enter key to send."
+                        }
+                    }
+                }
+            }
+        } catch (_: RuntimeException) {
+            apiKey = TextFieldState()
+            stopCatalog()
+            catalogStatus = "Check the OpenRouter key format."
+        }
+    }
     private fun stopTurn() {
         session.cancel(session.snapshot().id)
         lease?.close()
@@ -94,7 +148,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun approve(review: OpenRouterRequest) {
-        if (!foreground || pending !== review || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        if (!foreground || catalogLoading || pending !== review || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         val submitted = reviewedPrompt
         clearReview()
         try {
@@ -168,11 +222,20 @@ class ConnectedChatActivity : ComponentActivity() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth().testTag("connected-token-limit"))
                     OutlinedSecureTextField(state = apiKey, label = { Text("OpenRouter API key") },
-                        enabled = !running, textObfuscationMode = TextObfuscationMode.Hidden,
+                        enabled = !running && !catalogLoading, textObfuscationMode = TextObfuscationMode.Hidden,
                         inputTransformation = InputTransformation.maxLengthReject(512),
                         modifier = Modifier.fillMaxWidth().testTag("connected-key"))
                     Text("One request only. The key is not saved and is cleared when leaving or submitting. Your keyboard may still access entered text.",
                         style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(enabled = !running && !catalogLoading && apiKey.text.isNotBlank(),
+                            onClick = { focus.clearFocus(); keyboard?.hide(); catalogReview = true },
+                            modifier = Modifier.testTag("connected-catalog-load")) { Text("Load model catalog") }
+                        if (catalogLoading) TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
+                        else if (catalog.isNotEmpty()) TextButton(onClick = { catalogOpen = true }) { Text("Browse models") }
+                    }
+                    if (catalogLoading) Text("Loading model catalog…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    catalogStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     HorizontalDivider()
                 }
                 if (shown.phase == LocalTurnController.Phase.IDLE) {
@@ -216,7 +279,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("OpenRouter · No fallback", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                         if (running) Button(onClick = { stopTurn() }) { Text("Stop") }
-                        else Button(enabled = foreground && apiKey.text.isNotBlank() && prompt.isNotBlank(), onClick = {
+                        else Button(enabled = foreground && !catalogLoading && apiKey.text.isNotBlank() && prompt.isNotBlank(), onClick = {
                             focus.clearFocus(); keyboard?.hide()
                             failure = null
                             try {
@@ -232,6 +295,42 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
             }
             Spacer(Modifier.height(4.dp))
+        }
+        if (catalogReview) AlertDialog(onDismissRequest = { catalogReview = false },
+            title = { Text("Load OpenRouter model catalog?") },
+            text = { Text("Send only your one-use API key to openrouter.ai to request model metadata. No message, project context or inference request is sent. The key field is cleared after use.") },
+            confirmButton = { TextButton(onClick = { fetchCatalog() }) { Text("Load catalog") } },
+            dismissButton = { TextButton(onClick = { catalogReview = false }) { Text("Cancel") } })
+        if (catalogOpen) {
+            var query by remember { mutableStateOf("") }
+            val filtered = remember(catalog, query) { catalog.filter { it.id.contains(query.trim(), ignoreCase = true) } }
+            AlertDialog(onDismissRequest = { catalogOpen = false },
+                title = { Text("Choose a model") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(query, { if (it.length <= 128) query = it },
+                            label = { Text("Search model IDs") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text("Catalog metadata only · Provider and pricing must be verified before sending.",
+                            style = MaterialTheme.typography.bodySmall)
+                        Text("${filtered.size} matching models", style = MaterialTheme.typography.labelMedium)
+                        LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                            items(filtered, key = { it.id }) { entry ->
+                                TextButton(onClick = {
+                                    model = entry.id
+                                    provider = ""
+                                    catalogOpen = false
+                                }, modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(entry.id, style = MaterialTheme.typography.bodyMedium)
+                                        Text("${entry.context} context · $/M input: ${entry.promptPerMillion ?: "unknown"} · output: ${entry.completionPerMillion ?: "unknown"}",
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }, confirmButton = { TextButton(onClick = { catalogOpen = false }) { Text("Close") } })
         }
         pending?.let { review ->
             var chargeAccepted by remember(review) { mutableStateOf(false) }

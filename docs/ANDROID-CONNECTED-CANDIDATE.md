@@ -21,7 +21,13 @@ submitting clears the field; leaving requests a stop and closes an unused lease.
 The transport sends only the approved text to the fixed OpenRouter endpoint and
 requests no provider fallback and zero-retention routing. The upstream policy,
 price, model compatibility and cancellation behavior still require qualification.
-Model selection is manual, not a live catalog. The secure screen is not a
+The user can also explicitly load a bounded model catalog using a separate
+one-use key and choose a returned model ID. The catalog is memory-only and
+search is local. The provider remains manual; choosing a model clears the old
+provider. Catalog token prices are indicative USD per million tokens, not a
+quote or budget. The catalog requests text modalities and ZDR metadata, not
+verified account entitlement or endpoint compatibility. No prompt or project
+context is sent in the catalog GET. No automatic refresh or fallback. The secure screen is not a
 guarantee against a compromised OS or keyboard, or of memory erasure.
 
 ## Verification and limitations
