@@ -662,7 +662,8 @@ def rotate_and_return():
 tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
               "Home editor with no projects",up))
 call("shell","input","text","Synthetic%spersonal%sdraft")
-call("shell","input","keyevent","KEYCODE_BACK")
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Synthetic personal draft",
+          "Home draft ready for the Personal destination")
 tap(wait_node(lambda n:tagged(n,"home-save-personal-draft") and n.get("enabled")=="true",
               "explicit Personal destination from Home",down))
 wait_node(lambda n:n.get("text")=="Save personal draft?","explicit personal save confirmation")
