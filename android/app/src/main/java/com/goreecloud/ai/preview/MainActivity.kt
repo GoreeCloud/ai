@@ -154,6 +154,7 @@ class MainActivity : ComponentActivity() {
     internal fun bindHomeAssistant(provider: ((String) -> LocalTurnSession.ProviderCall)?) {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (boundHomeAssistant !== provider) {
+            if (assistantDraftCopy != null) review = null
             assistantDraftCopy = null
             boundHomeAssistant = provider
         }
@@ -340,7 +341,17 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = returnHome, modifier = Modifier.testTag("assistant-return-home")) {
                                 Text("Back to Home draft")
                             }
-                            LocalAssistantTurnPane(assistantProvider, null, seed, assistantProvider)
+                            LocalAssistantTurnPane(assistantProvider, null, seed, onReturnDraft = { edited ->
+                                confirm("Replace Home draft?",
+                                    "This returns to Home with the edited prompt. It won’t send or save it.") {
+                                    if (boundHomeAssistant === assistantProvider && assistantDraftCopy == seed &&
+                                        landingDraft.selectedId.value == null && landingDraft.prompt.value == seed &&
+                                        edited.isNotBlank() && edited.length <= LocalTurnController.MAX_PROMPT_CHARS) {
+                                        landingDraft.prompt.value = edited
+                                        assistantDraftCopy = null
+                                    }
+                                }
+                            }, selectCall = assistantProvider)
                         } else if (showConversations) ConversationsScreen()
                         else if (showPersonal) PersonalScreen()
                         else if (showProjects) HomeScreen() else LandingScreen()

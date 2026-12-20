@@ -63,10 +63,11 @@ internal fun LocalAssistantTurnPane(
     scopeKey: Any,
     saveBinding: AssistantSaveBinding?,
     initialPrompt: String = "",
+    onReturnDraft: ((String) -> Unit)? = null,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
     key(scopeKey, saveBinding) {
-        BoundAssistantTurnPane(saveBinding, initialPrompt, selectCall)
+        BoundAssistantTurnPane(saveBinding, initialPrompt, onReturnDraft, selectCall)
     }
 }
 
@@ -74,6 +75,7 @@ internal fun LocalAssistantTurnPane(
 private fun BoundAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     initialPrompt: String,
+    onReturnDraft: ((String) -> Unit)?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
     val context = LocalContext.current
@@ -148,6 +150,16 @@ private fun BoundAssistantTurnPane(
             maxLines = 5,
             enabled = !readingDestination && saveReview == null && draftClearReview == null
         )
+        if (onReturnDraft != null && !running && prompt.isNotBlank() && prompt != initialPrompt &&
+            !rejectedOversizedEdit && !readingDestination && saveReview == null && draftClearReview == null) {
+            OutlinedButton(
+                modifier = Modifier.testTag("local-assistant-return-draft"),
+                onClick = {
+                    if (session.snapshot().phase != LocalTurnController.Phase.RUNNING &&
+                        prompt.isNotBlank() && prompt != initialPrompt && !rejectedOversizedEdit) onReturnDraft(prompt)
+                }
+            ) { Text("Use edit on Home") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 OutlinedButton(onClick = {

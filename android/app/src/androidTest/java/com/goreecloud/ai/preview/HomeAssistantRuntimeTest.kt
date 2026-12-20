@@ -90,7 +90,22 @@ class HomeAssistantRuntimeTest {
             checkNotNull(listener.get()).onText("Rejected late text")
             byTag("home-draft-editor") { it.text?.toString() == draft }
             assertFalse(nodes().any { it.text?.toString() == "Rejected late text" })
-            assertEquals(1, starts.get())
+            click(byTag("home-open-local-assistant") { it.isEnabled })
+            val copy = byTag("local-assistant-prompt") { it.text?.toString() == draft }
+            assertFalse(nodes().any { tagged(it, "local-assistant-return-draft") })
+            val edited = "Edited unsent Home prompt"
+            assertTrue(copy.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, edited)
+            }))
+            click(byTag("local-assistant-return-draft") { it.isEnabled })
+            await("replacement review") { it.text?.toString() == "Replace Home draft?" }
+            click(await("cancel replacement") { it.text?.toString() == "Cancel" })
+            byTag("local-assistant-prompt") { it.text?.toString() == edited }
+            click(byTag("local-assistant-return-draft") { it.isEnabled })
+            await("replacement review") { it.text?.toString() == "Replace Home draft?" }
+            click(await("confirm replacement") { it.text?.toString() == "Confirm" })
+            byTag("home-draft-editor") { it.text?.toString() == edited }
+            assertEquals("Returning an edit must not send it", 1, starts.get())
         } finally {
             inst.runOnMainSync { activity.finish() }
         }
