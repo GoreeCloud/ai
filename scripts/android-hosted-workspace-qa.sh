@@ -158,6 +158,11 @@ grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
   echo 'Instrumentation reported a failure'; exit 1
 fi
+timeout 75s "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.HomeAssistantRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/home-assistant-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/home-assistant-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/home-assistant-instrumentation.txt"; then
+  echo 'Home assistant integration instrumentation reported a failure'; exit 1
+fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.LocalAssistantTurnRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/local-assistant-turn-instrumentation.txt"
 grep -F 'OK (1 test)' "$out/local-assistant-turn-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/local-assistant-turn-instrumentation.txt"; then

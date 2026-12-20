@@ -51,7 +51,7 @@ internal fun LocalAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
-    LocalAssistantTurnPane(Unit, saveBinding, selectCall)
+    LocalAssistantTurnPane(Unit, saveBinding, selectCall = selectCall)
 }
 
 /** Pass a stable, opaque scope key that changes with the selected context or provider configuration.
@@ -62,16 +62,18 @@ internal fun LocalAssistantTurnPane(
 internal fun LocalAssistantTurnPane(
     scopeKey: Any,
     saveBinding: AssistantSaveBinding?,
+    initialPrompt: String = "",
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
     key(scopeKey, saveBinding) {
-        BoundAssistantTurnPane(saveBinding, selectCall)
+        BoundAssistantTurnPane(saveBinding, initialPrompt, selectCall)
     }
 }
 
 @Composable
 private fun BoundAssistantTurnPane(
     saveBinding: AssistantSaveBinding?,
+    initialPrompt: String,
     selectCall: (String) -> LocalTurnSession.ProviderCall
 ) {
     val context = LocalContext.current
@@ -82,7 +84,10 @@ private fun BoundAssistantTurnPane(
     var saveStatus by remember { mutableStateOf<String?>(null) }
     var readingDestination by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var prompt by remember { mutableStateOf("") }
+    // Caller supplies a one-time copy for this scope, never a request.
+    var prompt by remember { mutableStateOf(initialPrompt.takeIf {
+        it.length <= LocalTurnController.MAX_PROMPT_CHARS
+    }.orEmpty()) }
     var draftClearReview by remember { mutableStateOf<String?>(null) }
     // Reply dismissal does not discard the last submitted prompt in this live scope.
     var lastSubmittedPrompt by remember { mutableStateOf("") }
