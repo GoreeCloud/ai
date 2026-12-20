@@ -307,12 +307,12 @@ class MainActivity : ComponentActivity() {
                             tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
                         Text("GoreeCloud AI", modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium)
-                        if (!enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
+                        if (!enlarged) Text(if (BuildConfig.CONNECTED_CANDIDATE) "Local workspace" else "Offline preview", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
+                    if (enlarged) Text(if (BuildConfig.CONNECTED_CANDIDATE) "Local workspace" else "Offline preview", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Synthetic data only · Nothing is sent",
+                    Text(if (BuildConfig.CONNECTED_CANDIDATE) "Local workspace · Nothing is sent here" else "Synthetic data only · Nothing is sent",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 4.dp))
@@ -692,6 +692,16 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { closeNavigation(); showConnections = true },
                                 modifier = Modifier.fillMaxWidth().testTag("open-connections")) {
                                 Glyph("settings"); Spacer(Modifier.width(8.dp)); Text("Models and connections", modifier = Modifier.weight(1f))
+                            }
+                            if (BuildConfig.CONNECTED_CANDIDATE) TextButton(onClick = {
+                                closeNavigation()
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                startActivity(android.content.Intent().setClassName(packageName,
+                                    "com.goreecloud.ai.preview.ConnectedChatActivity"))
+                            }, modifier = Modifier.fillMaxWidth().testTag("open-connected-chat")) {
+                                Glyph("globe"); Spacer(Modifier.width(8.dp))
+                                Text("OpenRouter test conversation", modifier = Modifier.weight(1f))
                             }
                             HorizontalDivider()
                             Text("Recent projects", style = MaterialTheme.typography.titleMedium)

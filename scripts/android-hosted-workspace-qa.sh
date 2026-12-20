@@ -11,6 +11,7 @@ mode="${1:-fresh}"
 case "$mode" in
   fresh) serial=emulator-5556; avd=GoreeCloud_AI_QA_API36 ;;
   upgrade) serial=emulator-5558; avd=GoreeCloud_AI_Upgrade_API36 ;;
+  connected) serial=emulator-5560; avd=GoreeCloud_AI_Connected_API36 ;;
   *) echo "Unknown fixture mode"; exit 2 ;;
 esac
 pkg=com.goreecloud.ai.preview
@@ -18,8 +19,13 @@ apk=android/app/build/outputs/apk/debug/app-debug.apk
 test_apk=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 out="$RUNNER_TEMP/gcai-android-runtime-evidence"
 if [[ "$mode" == upgrade ]]; then out="$RUNNER_TEMP/gcai-android-upgrade-evidence"; fi
+if [[ "$mode" == connected ]]; then
+  pkg=com.goreecloud.ai.preview.connected
+  apk=android/app/build/outputs/apk/connectedCandidate/app-connectedCandidate.apk
+  out="$RUNNER_TEMP/gcai-android-connected-evidence"
+fi
 mkdir -m 700 "$out"
-test -s "$apk"; test -s "$test_apk"
+test -s "$apk"; if [[ "$mode" != connected ]]; then test -s "$test_apk"; fi
 "$adb" start-server
 [[ -z "$("$adb" devices | tail -n +2 | tr -d '[:space:]')" ]]
 export ANDROID_AVD_HOME="$RUNNER_TEMP/gcai-android-$mode-avds"
@@ -38,6 +44,61 @@ done
 [[ "$("$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 [[ "$("$adb" -s "$serial" emu avd name | head -1 | tr -d '\r')" == "$avd" ]]
 [[ -z "$("$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')" ]]
+if [[ "$mode" == connected ]]; then
+  # Never grant credentials or send a provider request in CI. Only this disposable
+  # emulator may be changed, and its candidate package cannot replace the ordinary APK.
+  "$adb" -s "$serial" shell cmd connectivity airplane-mode enable
+  [[ "$("$adb" -s "$serial" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+  "$adb" -s "$serial" install "$apk"
+  installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
+  [[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
+  [[ "$("$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
+  "$adb" -s "$serial" shell am start -W -n "$pkg/com.goreecloud.ai.preview.MainActivity" | tee "$out/launch.txt"
+  grep -F 'Status: ok' "$out/launch.txt"
+  export QA_ADB="$adb" QA_SERIAL="$serial" QA_PACKAGE="$pkg" QA_OUT="$out"
+  python3 - <<'PY_CONNECTED'
+import os, re, subprocess, time
+from pathlib import Path
+from xml.etree import ElementTree as ET
+adb = [os.environ["QA_ADB"], "-s", os.environ["QA_SERIAL"]]
+package = os.environ["QA_PACKAGE"]
+remote = "/sdcard/gcai-connected-qa.xml"
+def call(*args):
+    return subprocess.check_output(adb + list(args), timeout=30)
+def nodes():
+    call("shell", "uiautomator", "dump", remote)
+    raw = call("exec-out", "cat", remote)
+    return [n for n in ET.fromstring(raw).iter("node") if n.get("package") == package]
+def wait(predicate, label):
+    for _ in range(10):
+        try:
+            n = next((n for n in nodes() if predicate(n)), None)
+            if n is not None:
+                return n
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise SystemExit("Connected candidate control not verified: " + label)
+def tagged(n, name):
+    return n.get("resource-id", "").split("/")[-1] == name
+def tap(n):
+    x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.get("bounds","")))
+    assert x2>x1 and y2>y1
+    call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer"))
+tap(wait(lambda n: tagged(n,"open-connected-chat") and n.get("clickable")=="true", "connected entry"))
+wait(lambda n: n.get("text")=="Personal test session", "connected personal scope")
+wait(lambda n: tagged(n,"connected-model"), "explicit model field")
+wait(lambda n: tagged(n,"connected-provider"), "explicit provider field")
+wait(lambda n: tagged(n,"connected-review") and n.get("enabled")=="false", "empty credentials and prompt cannot submit")
+# Do not fill a credential or press Send. Verify the user can leave the separate view.
+call("shell","input","keyevent","KEYCODE_BACK")
+wait(lambda n: tagged(n,"open-navigation"), "return to local workspace")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: isolated candidate launches, exposes model/provider input, denies empty submission and returns to local workspace; no network request attempted.\n")
+print("PASS: connected candidate offline smoke")
+PY_CONNECTED
+  exit 0
+fi
 if [[ "$mode" == upgrade ]]; then
   : "${GC_UPGRADE_BASELINE_APK:?}"
   baseline="$GC_UPGRADE_BASELINE_APK"
