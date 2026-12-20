@@ -17,7 +17,7 @@ final class EphemeralOpenRouterCredential implements OpenRouterTurnCall.Credenti
         }
     }
 
-    private static void validate(char[] value) {
+    static void validate(char[] value) {
         if (value.length < 24 || value.length > 512)
             throw new IllegalArgumentException("Enter a valid-format OpenRouter API key");
         String prefix = "sk-or-v1-";

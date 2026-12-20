@@ -48,8 +48,8 @@ presses Send. The connected APK is not uploaded by the workflow.
 This development source requires the existing UI and transport changes from
 PRs #119 and #120. Do not merge the dependent work until the combined checks and
 admission review are complete. No live inference, persistent actual-key custody,
-authenticated accounts, model discovery, MCP discovery/execution, multi-turn
-context, project transmission, physical-device qualification, production
+authenticated accounts, live catalog/provider interoperability, MCP discovery/execution,
+persistent conversation history, project transmission, physical-device qualification, production
 deployment or release authorization is established by this work. Do not distribute
 this candidate or enter actual keys until the remaining security and device gates
 are qualified. The existing offline installation is not modified. Roll back via
@@ -68,4 +68,20 @@ selection is cleared on submission and backgrounding. If a completed exchange
 exceeds retention bounds, the last reply remains visible and a new chat is
 required rather than silently truncating context. New chat confirms clearing
 local session content, not remote deletion. This is not persistent history or
-authenticated multi-account support. Keys remain one-use and memory-only.
+authenticated multi-account support. Request leases remain one-use and memory-only.
+
+## Optional foreground session key reuse
+
+Default behavior is still one-use key entry. The connected Personal test screen
+now offers a separate, explicit keep-in-memory confirmation. It retains a
+validated-format key in an owned character array, never in a database, backup,
+saved instance state, project settings or synchronized data. A new disposable
+single-use copy is issued only when a separately reviewed catalog or inference
+request is approved. No request is sent merely by keeping the key. Clearing,
+backgrounding or leaving the activity clears the retained array and input;
+provider authorization rejection or catalog failure also clears it. The
+already-issued lease is independently cancelled/closed through the request
+lifecycle; clearing memory cannot revoke a remote token or retract a request.
+The key format is not proof of valid credentials. This is not persistent custody,
+account authentication, a guarantee of memory erasure, or authority to enter
+real credentials before connected-client qualification.

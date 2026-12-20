@@ -43,6 +43,9 @@ class ConnectedChatActivity : ComponentActivity() {
     private val stopper = Executors.newSingleThreadScheduledExecutor()
     private val session = LocalTurnSession()
     private var lease: EphemeralOpenRouterCredential? = null
+    private val sessionKey = ForegroundOpenRouterCredential()
+    private var sessionKeyReady by mutableStateOf(false)
+    private var rememberKeyReview by mutableStateOf(false)
     private var apiKey by mutableStateOf(TextFieldState())
     private var foreground by mutableStateOf(false)
     private var pending by mutableStateOf<OpenRouterRequest?>(null)
@@ -53,6 +56,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var history by mutableStateOf(OpenRouterHistory.empty())
     private var historyFull by mutableStateOf(false)
     private var recordedId = 0L
+    private var rejectedKeyTurnId = 0L
     private var includeHistory by mutableStateOf(false)
     private var resetReview by mutableStateOf(false)
     private var catalogCall: OpenRouterCatalogCall? = null
@@ -94,11 +98,12 @@ class ConnectedChatActivity : ComponentActivity() {
         catalog = emptyList()
         catalogStatus = null
         clearReview()
-        apiKey = TextFieldState()
+        clearKey()
         stopTurn()
         super.onStop()
     }
     override fun onDestroy() {
+        clearKey()
         stopTurn()
         worker.shutdownNow()
         stopper.shutdown()
@@ -106,6 +111,37 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun clearReview() { pending = null; reviewedPrompt = "" }
+
+    private fun clearKey() {
+        sessionKey.close()
+        sessionKeyReady = false
+        apiKey = TextFieldState()
+        rememberKeyReview = false
+    }
+
+    private fun rememberKey() {
+        rememberKeyReview = false
+        if (!foreground || catalogLoading || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        try {
+            val entered = apiKey.text
+            sessionKey.remember(CharArray(entered.length) { entered[it] })
+            sessionKeyReady = sessionKey.configured()
+            failure = null
+        } catch (_: RuntimeException) {
+            failure = "Check the OpenRouter key format."
+        } finally {
+            apiKey = TextFieldState()
+        }
+    }
+
+    private fun requestKey(): EphemeralOpenRouterCredential {
+        check(foreground)
+        if (sessionKeyReady) return sessionKey.lease()
+        val entered = apiKey.text
+        return try {
+            EphemeralOpenRouterCredential(CharArray(entered.length) { entered[it] })
+        } finally { apiKey = TextFieldState() }
+    }
 
     private fun stopCatalog() {
         val old = catalogCall
@@ -118,9 +154,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!foreground || catalogLoading || shown.phase == LocalTurnController.Phase.RUNNING) return
         catalogReview = false
         try {
-            val entered = apiKey.text
-            val oneUse = EphemeralOpenRouterCredential(CharArray(entered.length) { entered[it] })
-            apiKey = TextFieldState()
+            val oneUse = requestKey()
             val call = OpenRouterCatalogCall(oneUse)
             catalogCall = call
             catalogLoading = true
@@ -132,11 +166,14 @@ class ConnectedChatActivity : ComponentActivity() {
                     if (foreground && catalogCall === call) {
                         catalogCall = null
                         catalogLoading = false
-                        if (result == null) catalogStatus = "Catalog unavailable. Re-enter the key to retry."
+                        if (result == null) {
+                            clearKey()
+                            catalogStatus = "Catalog unavailable. Enter the key to retry."
+                        }
                         else {
                             catalog = result
                             catalogOpen = true
-                            catalogStatus = if (result.isEmpty()) "No compatible catalog entries." else "Catalog loaded. Re-enter key to send."
+                            catalogStatus = if (result.isEmpty()) "No compatible catalog entries." else "Catalog loaded."
                         }
                     }
                 }
@@ -144,11 +181,18 @@ class ConnectedChatActivity : ComponentActivity() {
         } catch (_: RuntimeException) {
             apiKey = TextFieldState()
             stopCatalog()
+            clearKey()
             catalogStatus = "Check the OpenRouter key format."
         }
     }
     private fun refreshTurn() {
         shown = session.snapshot()
+        if (shown.phase == LocalTurnController.Phase.FAILED &&
+            shown.failure == LocalTurnController.Failure.AUTHORIZATION_REJECTED &&
+            shown.id > rejectedKeyTurnId) {
+            rejectedKeyTurnId = shown.id
+            clearKey()
+        }
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
@@ -187,9 +231,7 @@ class ConnectedChatActivity : ComponentActivity() {
         clearReview()
         try {
             review.requirePrompt(prompt)
-            val entered = apiKey.text
-            val oneUse = EphemeralOpenRouterCredential(CharArray(entered.length) { entered[it] })
-            apiKey = TextFieldState()
+            val oneUse = requestKey()
             lease?.close()
             lease = oneUse
             session.start(submitted, OpenRouterTurnCall(review, oneUse, worker, stopper))
@@ -204,7 +246,7 @@ class ConnectedChatActivity : ComponentActivity() {
             failure = null
         } catch (_: RuntimeException) {
             lease?.close(); lease = null
-            apiKey = TextFieldState()
+            clearKey()
             failure = "Could not start. Check the reviewed request and key format."
         }
     }
@@ -228,12 +270,12 @@ class ConnectedChatActivity : ComponentActivity() {
             }
         }
         BackHandler {
-            clearReview(); apiKey = TextFieldState(); stopTurn(); finish()
+            clearReview(); clearKey(); stopTurn(); finish()
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { clearReview(); apiKey = TextFieldState(); stopTurn(); finish() }) { Text("Back") }
+                TextButton(onClick = { clearReview(); clearKey(); stopTurn(); finish() }) { Text("Back") }
                 Column(Modifier.weight(1f)) {
                     Text("OpenRouter", style = MaterialTheme.typography.titleMedium)
                     Text("Personal test session", style = MaterialTheme.typography.labelSmall,
@@ -259,14 +301,24 @@ class ConnectedChatActivity : ComponentActivity() {
                         label = { Text("Maximum output tokens (1–4096)") }, singleLine = true, enabled = !running,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth().testTag("connected-token-limit"))
-                    OutlinedSecureTextField(state = apiKey, label = { Text("OpenRouter API key") },
-                        enabled = !running && !catalogLoading, textObfuscationMode = TextObfuscationMode.Hidden,
-                        inputTransformation = InputTransformation.maxLengthReject(512),
-                        modifier = Modifier.fillMaxWidth().testTag("connected-key"))
-                    Text("One request only. The key is not saved and is cleared when leaving or submitting. Your keyboard may still access entered text.",
+                    if (sessionKeyReady) {
+                        Text("Session key ready", style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.testTag("connected-session-key-ready"))
+                        TextButton(enabled = !running && !catalogLoading, onClick = { clearKey() },
+                            modifier = Modifier.testTag("connected-clear-session-key")) { Text("Clear session key") }
+                    } else {
+                        OutlinedSecureTextField(state = apiKey, label = { Text("OpenRouter API key") },
+                            enabled = !running && !catalogLoading, textObfuscationMode = TextObfuscationMode.Hidden,
+                            inputTransformation = InputTransformation.maxLengthReject(512),
+                            modifier = Modifier.fillMaxWidth().testTag("connected-key"))
+                        TextButton(enabled = foreground && !running && !catalogLoading && apiKey.text.isNotBlank(),
+                            onClick = { focus.clearFocus(); keyboard?.hide(); rememberKeyReview = true },
+                            modifier = Modifier.testTag("connected-remember-session-key")) { Text("Keep key for this session") }
+                    }
+                    Text("Keys are never saved to disk. A session key is optional and cleared when leaving or backgrounding this screen. Otherwise the key is used once. Your keyboard may access entered text.",
                         style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = !running && !catalogLoading && apiKey.text.isNotBlank(),
+                        TextButton(enabled = foreground && !running && !catalogLoading && (sessionKeyReady || apiKey.text.isNotBlank()),
                             onClick = { focus.clearFocus(); keyboard?.hide(); catalogReview = true },
                             modifier = Modifier.testTag("connected-catalog-load")) { Text("Load model catalog") }
                         if (catalogLoading) TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
@@ -340,12 +392,12 @@ class ConnectedChatActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    if (!running && apiKey.text.isBlank() && !settingsOpen)
+                    if (!running && !sessionKeyReady && apiKey.text.isBlank() && !settingsOpen)
                         TextButton(onClick = { settingsOpen = true }) { Text("Enter API key for next request") }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("OpenRouter · No fallback", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                         if (running) Button(onClick = { stopTurn() }) { Text("Stop") }
-                        else Button(enabled = foreground && !catalogLoading && !historyFull && apiKey.text.isNotBlank() && prompt.isNotBlank(), onClick = {
+                        else Button(enabled = foreground && !catalogLoading && !historyFull && (sessionKeyReady || apiKey.text.isNotBlank()) && prompt.isNotBlank(), onClick = {
                             focus.clearFocus(); keyboard?.hide()
                             failure = null
                             try {
@@ -366,6 +418,11 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(4.dp))
         }
+        if (rememberKeyReview) AlertDialog(onDismissRequest = { rememberKeyReview = false },
+            title = { Text("Keep key for this session?") },
+            text = { Text("Keep a key in this screen's memory until you clear it, leave, or background the app. Each catalog or message request still needs approval. Nothing is saved or sent by keeping the key.") },
+            confirmButton = { TextButton(enabled = foreground, onClick = { rememberKey() }) { Text("Keep in memory") } },
+            dismissButton = { TextButton(onClick = { rememberKeyReview = false }) { Text("Cancel") } })
         if (resetReview) AlertDialog(onDismissRequest = { resetReview = false },
             title = { Text("Start a new chat?") },
             text = { Text("Clear this unsaved test conversation and its draft from the session. This does not delete anything from OpenRouter.") },
@@ -373,7 +430,7 @@ class ConnectedChatActivity : ComponentActivity() {
             dismissButton = { TextButton(onClick = { resetReview = false }) { Text("Cancel") } })
         if (catalogReview) AlertDialog(onDismissRequest = { catalogReview = false },
             title = { Text("Load OpenRouter model catalog?") },
-            text = { Text("Send only your one-use API key to openrouter.ai to request model metadata. No message, project context or inference request is sent. The key field is cleared after use.") },
+            text = { Text("Use a disposable copy of your API key to request model metadata from openrouter.ai. No message, project context or inference request is sent. A key entered for one use is cleared; an explicitly retained session key stays in memory.") },
             confirmButton = { TextButton(onClick = { fetchCatalog() }) { Text("Load catalog") } },
             dismissButton = { TextButton(onClick = { catalogReview = false }) { Text("Cancel") } })
         if (catalogOpen) {
@@ -415,6 +472,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Destination: openrouter.ai")
+                        Text(if (sessionKeyReady) "Credential: retained session key (one-use copy)" else "Credential: one-use key")
                         Text("Model: " + review.model)
                         Text("Provider: " + review.provider)
                         Text("Output limit: " + review.maxTokens)
