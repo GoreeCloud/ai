@@ -1,5 +1,6 @@
 package com.goreecloud.ai.preview;
 
+import android.os.Build;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.system.ErrnoException;
@@ -33,6 +34,10 @@ final class QualificationModelDescriptor {
         }
         if (bytes < 24 || bytes > MAX_BYTES || sha256 == null || sha256.length != 32) {
             throw new IOException("Invalid model pin");
+        }
+        // Keep the app's API 26 minimum; this unshipped qualifier needs atomic CLOEXEC.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            throw new IOException("Private model qualification requires Android API 30 or later");
         }
         byte[] expected = sha256.clone();
         checkInterrupted();
@@ -70,7 +75,8 @@ final class QualificationModelDescriptor {
                 }
                 checkInterrupted();
                 // Positional reads leave the shared offset at zero. Never reopen by path.
-                return ParcelFileDescriptor.dup(fd);
+                return ParcelFileDescriptor.adoptFd(
+                        Os.fcntlInt(fd, OsConstants.F_DUPFD_CLOEXEC, 0));
             } finally {
                 try {
                     Os.close(fd);

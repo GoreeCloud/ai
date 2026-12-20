@@ -4,6 +4,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
+import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import android.system.OsConstants;
@@ -30,6 +31,13 @@ public final class QualificationModelDescriptorRuntimeTest {
         original[65536] = 7;
         byte[] pin = MessageDigest.getInstance("SHA-256").digest(original);
         try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                IOException unsupported = assertThrows(IOException.class, () ->
+                        QualificationModelDescriptor.openPinned(dir, original.length, pin));
+                assertEquals("Private model qualification requires Android API 30 or later",
+                        unsupported.getMessage());
+                return;
+            }
             assertThrows(IOException.class, () ->
                     QualificationModelDescriptor.openPinned(dir, original.length, pin));
             Files.write(model.toPath(), original);
@@ -61,6 +69,9 @@ public final class QualificationModelDescriptorRuntimeTest {
                 assertEquals(OsConstants.O_RDONLY,
                         Os.fcntlInt(held.getFileDescriptor(), OsConstants.F_GETFL, 0)
                                 & OsConstants.O_ACCMODE);
+                assertEquals(OsConstants.FD_CLOEXEC,
+                        Os.fcntlInt(held.getFileDescriptor(), OsConstants.F_GETFD, 0)
+                                & OsConstants.FD_CLOEXEC);
                 assertEquals(4, Os.read(held.getFileDescriptor(), first, 0, first.length));
                 assertArrayEquals(new byte[]{'G', 'G', 'U', 'F'}, first);
                 byte[] last = new byte[1];
