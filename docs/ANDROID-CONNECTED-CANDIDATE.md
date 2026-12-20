@@ -165,3 +165,23 @@ and project identity, tool schemas/grants/execution and device qualification
 remain outstanding. No live server or real token is used by the JVM fixtures.
 
 Reference: https://www.rfc-editor.org/rfc/rfc6750.html
+
+## Conversation-first connected layout
+
+The Personal test chat now opens on its conversation canvas, not an expanded
+configuration form. Model and key opens a dedicated scrollable in-activity
+configuration view; Done or Back returns to the same unsaved conversation and
+draft. Setup is also reachable from the composer when required fields are
+missing. The composer identifies the selected model and missing credential or
+provider; Review is disabled until a model, provider, key and message are
+present, and the existing request validation and explicit charge/context review
+remain mandatory. Catalog cancellation remains available in either view.
+User messages have right-aligned theme-colored surfaces; assistant replies
+remain plain text without executable markup. The UI attempts to follow
+streaming content when the reader has not moved away from the bottom;
+interaction/scroll behavior still requires device qualification. No new
+dependencies, permissions, storage format or credential lifetime changes.
+The connected disposable smoke verifies initial welcome, configuration entry,
+model/provider controls, return to chat and empty-request denial without
+entering a real credential or dispatching a request. Visual acceptance, rich
+response rendering and device qualification remain outstanding.

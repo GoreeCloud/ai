@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -316,11 +318,25 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
+    @Composable private fun UserMessage(message: String) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth(0.88f)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("You", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text(message, style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+        }
+    }
+
     @Composable private fun Chat() {
         var model by remember { mutableStateOf("") }
         var provider by remember { mutableStateOf("") }
         var tokens by remember { mutableStateOf("512") }
-        var settingsOpen by remember { mutableStateOf(true) }
+        var settingsOpen by remember { mutableStateOf(false) }
         var archiveOpen by remember { mutableStateOf(false) }
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
@@ -335,25 +351,52 @@ class ConnectedChatActivity : ComponentActivity() {
                 lease?.close(); lease = null
             }
         }
+        fun closeSettings() {
+            focus.clearFocus()
+            keyboard?.hide()
+            settingsOpen = false
+        }
         BackHandler {
-            clearReview(); clearKey(); stopTurn(); finish()
+            if (settingsOpen) closeSettings()
+            else { clearReview(); clearKey(); stopTurn(); finish() }
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { clearReview(); clearKey(); stopTurn(); finish() }) { Text("Back") }
+                TextButton(onClick = {
+                    if (settingsOpen) closeSettings()
+                    else { clearReview(); clearKey(); stopTurn(); finish() }
+                }) { Text("Back") }
                 Column(Modifier.weight(1f)) {
-                    Text("OpenRouter", style = MaterialTheme.typography.titleMedium)
+                    Text(if (settingsOpen) "Configuration" else "OpenRouter",
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("Personal test session", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = { settingsOpen = !settingsOpen }, enabled = !running) {
-                    Text(if (settingsOpen) "Hide" else "Model & key")
+                TextButton(onClick = { if (settingsOpen) closeSettings() else settingsOpen = true },
+                    enabled = !running, modifier = Modifier.testTag("connected-settings-toggle")) {
+                    Text(if (settingsOpen) "Done" else "Model & key")
                 }
             }
-            Text("Connected development candidate · Synthetic prompts only", style = MaterialTheme.typography.labelMedium,
+            Text("Development candidate · Synthetic prompts only", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            val configScroll = rememberScrollState()
+            val conversationScroll = rememberScrollState()
+            val transcriptFollow = remember { mutableStateOf(true) }
+            // Follow a new response only while the reader is already near the bottom.
+            LaunchedEffect(shown.id) { transcriptFollow.value = true }
+            LaunchedEffect(conversationScroll.isScrollInProgress) {
+                if (!settingsOpen && conversationScroll.isScrollInProgress)
+                    transcriptFollow.value = conversationScroll.maxValue - conversationScroll.value <= 64
+            }
+            LaunchedEffect(shown.id, shown.reply, shown.phase, settingsOpen) {
+                if (!settingsOpen && shown.phase != LocalTurnController.Phase.IDLE && transcriptFollow.value) {
+                    kotlinx.coroutines.yield()
+                    conversationScroll.scrollTo(conversationScroll.maxValue)
+                }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth()
+                .verticalScroll(if (settingsOpen) configScroll else conversationScroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (settingsOpen) {
                     Text("Choose a model and provider", style = MaterialTheme.typography.titleMedium)
@@ -392,8 +435,9 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                     if (catalogLoading) Text("Loading model catalog…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     catalogStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    HorizontalDivider()
-                }
+                    Text("Configuration is local to this session. Nothing is sent until you approve a request.",
+                        style = MaterialTheme.typography.bodySmall)
+                } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (archiveRevision != null) "Saved chat on device" else "Local chat storage",
                         style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
@@ -436,19 +480,24 @@ class ConnectedChatActivity : ComponentActivity() {
                         shown.id == recordedId && !historyFull) history.exchanges().dropLast(1)
                         else history.exchanges()
                     earlier.forEach { exchange ->
-                        Text("You", style = MaterialTheme.typography.labelMedium)
-                        Text(exchange.prompt, style = MaterialTheme.typography.bodyLarge)
-                        Text("OpenRouter", style = MaterialTheme.typography.labelMedium)
+                        UserMessage(exchange.prompt)
+                        Text("OpenRouter", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(exchange.reply, style = MaterialTheme.typography.bodyLarge)
-                        HorizontalDivider()
                     }
                 }
-                if (shown.phase == LocalTurnController.Phase.IDLE) {
-                    Text("Start a test conversation", style = MaterialTheme.typography.headlineSmall)
-                    Text("Only reviewed messages are sent. Earlier completed or explicitly restored turns are optional. No project context, tools or attachments are sent.",
-                        style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    Text(shown.prompt, style = MaterialTheme.typography.bodyLarge)
+                if (shown.phase == LocalTurnController.Phase.IDLE && history.exchanges().isEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Start a test conversation", style = MaterialTheme.typography.headlineMedium,
+                            textAlign = TextAlign.Center, modifier = Modifier.testTag("connected-welcome"))
+                        Text("Choose a model and enter your API key. Your message stays on this device until you review and approve it.",
+                            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else if (shown.phase != LocalTurnController.Phase.IDLE) {
+                    UserMessage(shown.prompt)
                     Text("OpenRouter", style = MaterialTheme.typography.titleMedium)
                     Text(when (shown.phase) {
                         LocalTurnController.Phase.RUNNING -> "Generating…"
@@ -470,17 +519,24 @@ class ConnectedChatActivity : ComponentActivity() {
                     if (shown.reply.isNotEmpty()) Text(shown.reply, style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.testTag("connected-reply"))
                 }
+                }
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             }
-            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!settingsOpen) Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextField(prompt, { if (it.length <= OpenRouterRequest.MAX_PROMPT_BYTES) prompt = it },
                         placeholder = { Text("Write a synthetic test message…") }, enabled = !running && !archiveBusy,
                         minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("connected-prompt"),
                         colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent))
+                    if (catalogLoading) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Loading catalog…", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                            TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
+                        }
+                    }
                     if (history.exchanges().isNotEmpty() && !historyFull) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = includeHistory, enabled = !running,
@@ -490,12 +546,19 @@ class ConnectedChatActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    if (!running && !sessionKeyReady && apiKey.text.isBlank() && !settingsOpen)
-                        TextButton(onClick = { settingsOpen = true }) { Text("Enter API key for next request") }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("OpenRouter · No fallback", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                        val keyReady = sessionKeyReady || apiKey.text.isNotBlank()
+                        val configured = model.isNotBlank() && provider.isNotBlank() && keyReady
+                        Column(Modifier.weight(1f)) {
+                            Text(if (model.isBlank()) "No model selected" else model,
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (!keyReady) "API key required" else if (provider.isBlank()) "Provider required" else "Review required",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!configured && !running) TextButton(onClick = { settingsOpen = true },
+                            modifier = Modifier.testTag("connected-configure")) { Text("Setup") }
                         if (running) Button(onClick = { stopTurn() }) { Text("Stop") }
-                        else Button(enabled = foreground && !archiveBusy && !catalogLoading && !historyFull && (sessionKeyReady || apiKey.text.isNotBlank()) && prompt.isNotBlank(), onClick = {
+                        else Button(enabled = foreground && !archiveBusy && !catalogLoading && !historyFull && configured && prompt.isNotBlank(), onClick = {
                             focus.clearFocus(); keyboard?.hide()
                             failure = null
                             try {
