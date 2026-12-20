@@ -58,11 +58,8 @@ class HomeAssistantRuntimeTest {
             assertTrue(current!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         }
         try {
-            val input = byTag("home-draft-editor") { it.isEditable }
+            byTag("home-draft-editor") { it.isEditable }
             assertFalse(nodes().any { tagged(it, "home-open-local-assistant") })
-            assertTrue(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, draft)
-            }))
             inst.runOnMainSync {
                 activity.bindHomeAssistant {
                     object : LocalTurnSession.ProviderCall {
@@ -75,6 +72,19 @@ class HomeAssistantRuntimeTest {
                     }
                 }
             }
+            // A blank Home draft can open a new local session, but cannot send.
+            click(byTag("home-open-local-assistant") { it.isEnabled })
+            val blank = byTag("local-assistant-prompt") { it.isEditable }
+            byTag("local-assistant-send") { !it.isEnabled }
+            assertEquals("Opening an empty session must not send", 0, starts.get())
+            assertTrue(blank.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, draft)
+            }))
+            click(byTag("local-assistant-return-draft") { it.isEnabled })
+            await("use prompt review") { it.text?.toString() == "Use prompt on Home?" }
+            click(await("confirm use prompt") { it.text?.toString() == "Confirm" })
+            byTag("home-draft-editor") { it.text?.toString() == draft }
+            assertEquals("Returning the first draft must not send", 0, starts.get())
             click(byTag("home-open-local-assistant") { it.isEnabled })
             byTag("local-assistant-prompt") { it.text?.toString() == draft }
             assertEquals("Opening must not send the draft", 0, starts.get())

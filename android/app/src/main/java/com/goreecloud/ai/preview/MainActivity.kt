@@ -342,7 +342,7 @@ class MainActivity : ComponentActivity() {
                                 Text("Back to Home draft")
                             }
                             LocalAssistantTurnPane(assistantProvider, null, seed, onReturnDraft = { edited ->
-                                confirm("Replace Home draft?",
+                                confirm(if (seed.isBlank()) "Use prompt on Home?" else "Replace Home draft?",
                                     "This returns to Home with the edited prompt. It won’t send or save it.") {
                                     if (boundHomeAssistant === assistantProvider && assistantDraftCopy == seed &&
                                         landingDraft.selectedId.value == null && landingDraft.prompt.value == seed &&
@@ -516,10 +516,10 @@ class MainActivity : ComponentActivity() {
                                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                             val assistantProvider = boundHomeAssistant
                             if (assistantProvider != null && selectedId == null) OutlinedButton(
-                                enabled = prompt.isNotBlank() && prompt.length <= LocalTurnController.MAX_PROMPT_CHARS,
+                                enabled = prompt.length <= LocalTurnController.MAX_PROMPT_CHARS,
                                 onClick = {
                                     if (boundHomeAssistant === assistantProvider && selectedId == null &&
-                                        prompt.isNotBlank() && prompt.length <= LocalTurnController.MAX_PROMPT_CHARS) {
+                                        prompt.length <= LocalTurnController.MAX_PROMPT_CHARS) {
                                         focus.clearFocus()
                                         keyboard?.hide()
                                         assistantDraftCopy = prompt
