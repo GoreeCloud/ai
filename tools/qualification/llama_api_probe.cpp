@@ -1,4 +1,5 @@
 #include "llama.h"
+#include "approved_model_file.h"
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -7,7 +8,12 @@
 #include <string>
 #include <vector>
 int main(int argc, char **argv) {
-    const bool stdin_prompt = argc == 2 && std::strcmp(argv[1], "--prompt-stdin") == 0;
+    const bool inherited_model = argc == 2 && std::strcmp(argv[1], "--model-fd-stdin") == 0;
+    const bool stdin_prompt = inherited_model ||
+        (argc == 2 && std::strcmp(argv[1], "--prompt-stdin") == 0);
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> model_file(
+        inherited_model ? duplicate_qualification_model_file(3) : nullptr, std::fclose);
+    if (inherited_model && !model_file) return 14;
     const bool stdin_history = argc == 2 && std::strcmp(argv[1], "--history-stdin") == 0;
     if (argc != 1 && !stdin_prompt && !stdin_history) return 12;
     std::vector<std::string> history;
@@ -45,7 +51,9 @@ int main(int argc, char **argv) {
     auto mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
-        llama_model_load_from_file("/model.gguf", mp), llama_model_free);
+        inherited_model ? llama_model_load_from_file_ptr(model_file.get(), mp)
+                        : llama_model_load_from_file("/model.gguf", mp),
+        llama_model_free);
     if (!model || llama_model_has_encoder(model.get())) return 1;
     const auto *vocab = llama_model_get_vocab(model.get());
     if (!vocab) return 2;
