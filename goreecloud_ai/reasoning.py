@@ -1,5 +1,6 @@
 """Explicit, bounded local reasoning workflows; no tools or independent verification."""
 import json
+from dataclasses import dataclass
 
 from .gateway import GatewayError, MAX_PROMPT_BYTES
 
@@ -7,6 +8,23 @@ EFFORTS = ("low", "medium", "high")
 MAX_QUESTION_BYTES = 12 * 1024
 MAX_INTERMEDIATE_BYTES = 8 * 1024
 MAX_FINAL_BYTES = 32 * 1024
+
+
+@dataclass(frozen=True)
+class ReasoningLimits:
+    """Caller-declared UTF-8 text ceilings, never provider capability claims."""
+    prompt_bytes: int = MAX_PROMPT_BYTES
+    intermediate_bytes: int = MAX_INTERMEDIATE_BYTES
+    final_bytes: int = MAX_FINAL_BYTES
+
+    def __post_init__(self):
+        for value, ceiling, label in (
+            (self.prompt_bytes, MAX_PROMPT_BYTES, "Prompt"),
+            (self.intermediate_bytes, MAX_INTERMEDIATE_BYTES, "Intermediate"),
+            (self.final_bytes, MAX_FINAL_BYTES, "Final"),
+        ):
+            if type(value) is not int or not 1 <= value <= ceiling:
+                raise GatewayError(f"Invalid {label.lower()} byte budget")
 
 
 def _checked_text(value, maximum, label):
@@ -38,7 +56,7 @@ def _stage_prompt(stage, question, **references):
     return _checked_text(prompt, MAX_PROMPT_BYTES, "Reasoning stage prompt")
 
 
-def reason(gateway, model, question, *, effort, check_scope):
+def reason(gateway, model, question, *, effort, check_scope, limits=ReasoningLimits()):
     """Return only a completed answer. One, two or three explicit local requests.
 
     The same gateway/model is used throughout. Intermediate responses are
@@ -47,12 +65,28 @@ def reason(gateway, model, question, *, effort, check_scope):
     """
     if not isinstance(effort, str) or effort not in EFFORTS:
         raise GatewayError("Invalid reasoning effort")
+    if type(limits) is not ReasoningLimits:
+        raise GatewayError("Invalid reasoning limits")
     question = _checked_text(question, MAX_QUESTION_BYTES, "Question")
+
+    # Check the shortest possible nonempty references before spending any
+    # model requests. Actual responses and JSON escaping may still exceed
+    # the declared ceiling; recheck each complete stage before transmission.
+    stages = {
+        "low": (("answer", {}),),
+        "medium": (("draft", {}), ("revise", {"candidate": "x"})),
+        "high": (("draft", {}), ("critique", {"candidate": "x"}),
+                 ("revise", {"candidate": "x", "critique": "x"})),
+    }
+    for stage, references in stages[effort]:
+        _checked_text(_stage_prompt(stage, question, **references),
+                      limits.prompt_bytes, "Reasoning stage prompt")
     completed = 0
 
     def run(stage, maximum, **references):
         nonlocal completed
-        prompt = _stage_prompt(stage, question, **references)
+        prompt = _checked_text(_stage_prompt(stage, question, **references),
+                               limits.prompt_bytes, "Reasoning stage prompt")
         check_scope()
         answer = gateway.chat(model, prompt)
         check_scope()
@@ -61,15 +95,15 @@ def reason(gateway, model, question, *, effort, check_scope):
         return answer
 
     if effort == "low":
-        answer = run("answer", MAX_FINAL_BYTES)
+        answer = run("answer", limits.final_bytes)
     else:
-        candidate = run("draft", MAX_INTERMEDIATE_BYTES)
+        candidate = run("draft", limits.intermediate_bytes)
         references = {"candidate": candidate}
         if effort == "high":
             references["critique"] = run(
-                "critique", MAX_INTERMEDIATE_BYTES, candidate=candidate
+                "critique", limits.intermediate_bytes, candidate=candidate
             )
-        answer = run("revise", MAX_FINAL_BYTES, **references)
+        answer = run("revise", limits.final_bytes, **references)
     return {
         "effort": effort,
         "passes_completed": completed,
