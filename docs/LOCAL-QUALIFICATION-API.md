@@ -45,3 +45,30 @@ Future integration must explicitly propagate one shared remaining workflow
 budget across reasoning stages and qualify cancellation against a real
 approved runtime. Synthetic slow-header/body tests demonstrate client
 transport behavior, not model performance.
+
+## Opt-in absolute streaming transport deadline
+
+The development Python gateway provides
+`gateway.stream_chat_with_deadline(model_id, prompt, seconds=2.5)`
+for authenticated numeric-loopback direct SSE completion. The finite
+positive budget (maximum 300 seconds) starts at iterator creation and
+covers payload validation, connection, request transmission, response
+headers, stream reads, parsing and completion acceptance. Each raw socket
+operation uses the smaller of the remaining budget and the existing
+30-second inactivity ceiling. Paused consumer time counts toward the
+budget; expiry is checked on iteration/resumption, including buffered data.
+An abandoned iterator must be explicitly closed by its owner.
+
+Normal exhaustion still requires an accepted finish reason and explicit
+DONE marker within the deadline. Previously yielded text is provisional
+and must not be persisted as a successful answer if the iterator raises
+or is closed early. Existing text-only parsing and request/response/line/event
+ceilings, authentication and no-fallback rules are unchanged. Response and
+connection resources are explicitly closed on exhaustion, error or consumer
+close, also for the existing streaming API.
+
+This API is opt-in and does not change existing CLI callers, history,
+native limits, provider admission or application persistence. A paused
+iterator is not interrupted by a background watchdog. Client-side timeout
+or closure does not demonstrate provider computation termination. Active
+in-flight cancellation and actual runtime qualification remain separate.
