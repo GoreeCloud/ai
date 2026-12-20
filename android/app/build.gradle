@@ -14,7 +14,8 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     // This package exists only for an explicit, disposable local inference qualification build.
-    if (providers.gradleProperty('gcLocalQualification').orNull == 'true') {
+    def isolatedLoopback = providers.gradleProperty('gcLocalQualification').orNull == 'true'
+    if (isolatedLoopback) {
         buildTypes {
             localQualification {
                 initWith debug
@@ -24,6 +25,11 @@ android {
         }
         sourceSets.localQualification.java.srcDir 'src/debug/java'
         testBuildType 'localQualification'
+    }
+    // A third boundary: synthetic descriptor JNI is only for the ordinary app's test APK.
+    def descriptorFixture = providers.environmentVariable('GC_ANDROID_DESCRIPTOR_JNI').orNull
+    if (!isolatedLoopback && descriptorFixture) {
+        sourceSets.androidTest.jniLibs.srcDir(descriptorFixture)
     }
     buildFeatures { compose true }
     compileOptions {

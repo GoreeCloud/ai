@@ -42,6 +42,14 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
+      - name: Build synthetic descriptor JNI for instrumentation only
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/27.3.13750724"
+          grep -Eq '^Pkg\.Revision[[:space:]]*=[[:space:]]*27\.3\.13750724[[:space:]]*$' "$ndk/source.properties"
+          fixture="$RUNNER_TEMP/gc-descriptor-jni"
+          bash scripts/android-build-descriptor-test-jni.sh "$ndk" "$fixture" x86_64
+          echo "GC_ANDROID_DESCRIPTOR_JNI=$fixture" >> "$GITHUB_ENV"
       - name: Build and validate Android
         id: android_build
         working-directory: android
@@ -73,8 +81,16 @@ jobs:
           print(f"All {len(tests)} Android unit tests executed without skips")
           PY
           apk=android/app/build/outputs/apk/debug/app-debug.apk
+          python3 - <<'PY_JNI'
+          from zipfile import ZipFile
+          with ZipFile("android/app/build/outputs/apk/debug/app-debug.apk") as app:
+              assert not any(n.endswith("/libgc_descriptor_fixture.so") for n in app.namelist())
+          with ZipFile("android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk") as test:
+              assert "lib/x86_64/libgc_descriptor_fixture.so" in test.namelist()
+          PY_JNI
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
+          "$tools/zipalign" -c -P 16 4 android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='com.goreecloud.ai.preview' versionCode='6' versionName='0.1.5-dev'" "$RUNNER_TEMP/badging.txt"
           "$tools/aapt" dump permissions "$apk" > "$RUNNER_TEMP/permissions.txt"
@@ -110,6 +126,7 @@ jobs:
           (cd "$stage"; sha256sum GoreeCloud-AI-0.1.5-dev.apk > SHA256SUMS)
           printf '%s\n' 'DEBUG-SIGNED OFFLINE PREVIEW. Synthetic data only. No inference, authenticated identity or physical-device qualification. CI debug key may differ from local builds; not a release.' > "$stage/STATUS.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.number != 105 }}
         with:
           name: goreecloud-ai-android-development-preview
           path: ${{ runner.temp }}/gcai-android-preview/
@@ -119,6 +136,17 @@ jobs:
       - name: Compile isolated Android loopback qualifier
         working-directory: android
         run: bash ../scripts/android-gradle-ci.sh --no-daemon --max-workers=2 -PgcLocalQualification=true :app:assembleLocalQualification :app:assembleLocalQualificationAndroidTest
+
+      - name: Check descriptor fixture is absent from loopback package and tests
+        run: |
+          python3 - <<'PY_JNI_BOUNDARY'
+          from zipfile import ZipFile
+          root = "android/app/build/outputs/apk"
+          for path in ("localQualification/app-localQualification.apk",
+                       "androidTest/localQualification/app-localQualification-androidTest.apk"):
+              with ZipFile(f"{root}/{path}") as apk:
+                  assert not any(n.endswith("/libgc_descriptor_fixture.so") for n in apk.namelist()), path
+          PY_JNI_BOUNDARY
 
       - name: Prepare disposable hosted Android emulator
         run: |
