@@ -3,6 +3,9 @@ from dataclasses import dataclass
 import http.client
 import ipaddress
 import json
+import math
+import socket
+import time
 from urllib.parse import urlsplit
 
 MAX_PROMPT_BYTES = 32768
@@ -10,9 +13,61 @@ MAX_RESPONSE_BYTES = 1048576
 MAX_CONTEXT_TURNS = 8
 MAX_STREAM_LINE_BYTES = 65536
 MAX_STREAM_EVENTS = 8192
+MAX_TRANSPORT_SECONDS = 300
+SOCKET_IDLE_SECONDS = 30
 
 class GatewayError(RuntimeError):
     """Sanitized gateway failure."""
+
+class TransportDeadlineExceeded(GatewayError):
+    """The local completion transport exhausted its absolute time budget."""
+
+
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TransportDeadlineExceeded("Local model transport deadline exceeded")
+    return min(SOCKET_IDLE_SECONDS, remaining)
+
+
+class _DeadlineSocket(socket.socket):
+    """Recompute remaining time on every raw I/O, including buffered reads."""
+
+    def __init__(self, family, deadline):
+        super().__init__(family, socket.SOCK_STREAM)
+        self.deadline = deadline
+
+    def connect(self, address):
+        self.settimeout(_remaining(self.deadline))
+        return super().connect(address)
+
+    def sendall(self, data, flags=0):
+        self.settimeout(_remaining(self.deadline))
+        return super().sendall(data, flags)
+
+    def recv_into(self, buffer, nbytes=0, flags=0):
+        self.settimeout(_remaining(self.deadline))
+        return super().recv_into(buffer, nbytes, flags)
+
+
+class _DeadlineConnection(http.client.HTTPConnection):
+    """Use the standard HTTP parser over an explicitly numeric local socket."""
+
+    def __init__(self, host, port, deadline):
+        super().__init__(host, port, timeout=SOCKET_IDLE_SECONDS)
+        self.deadline = deadline
+
+    def connect(self):
+        # LocalEndpoint has already validated the address and port.
+        family = socket.AF_INET6 if ipaddress.ip_address(self.host).version == 6 else socket.AF_INET
+        sock = _DeadlineSocket(family, self.deadline)
+        try:
+            sock.connect((self.host, self.port))
+        except BaseException:
+            sock.close()
+            raise
+        self.sock = sock
+
 
 @dataclass(frozen=True)
 class LocalEndpoint:
@@ -42,6 +97,19 @@ class ModelGateway:
 
     def chat(self, model: str, prompt: str) -> str:
         return self.chat_with_history(model, prompt, ())
+
+    def chat_with_deadline(self, model: str, prompt: str, *, seconds) -> str:
+        """Opt-in direct completion with one absolute monotonic I/O budget.
+
+        Reject late results and close client resources; no claim of provider
+        cancellation, real-time scheduling, streaming or workflow-wide limits.
+        """
+        if (type(seconds) not in (int, float) or not 0 < seconds <= MAX_TRANSPORT_SECONDS
+                or not math.isfinite(seconds)):
+            raise GatewayError("Invalid local transport deadline")
+        deadline = time.monotonic() + seconds
+        payload = self._payload(model, prompt, (), stream=False)
+        return self._complete(payload, deadline=deadline)
 
     def chat_with_history(self, model: str, prompt: str, turns) -> str:
         """Replay a bounded contiguous suffix of complete user/assistant turns."""
@@ -82,28 +150,43 @@ class ModelGateway:
             return json.dumps({"model": model, "messages": messages, "stream": stream}).encode("utf-8")
         except UnicodeError:
             raise GatewayError("Prompt encoding is invalid") from None
-    def _complete(self, payload):
-        c = http.client.HTTPConnection(self._endpoint.host, self._endpoint.port, timeout=30)
+    def _complete(self, payload, *, deadline=None):
+        c = (http.client.HTTPConnection(self._endpoint.host, self._endpoint.port, timeout=30)
+             if deadline is None else
+             _DeadlineConnection(self._endpoint.host, self._endpoint.port, deadline))
+        r = None
         try:
+            if deadline is not None:
+                _remaining(deadline)
             c.request("POST", "/v1/chat/completions", body=payload,
                       headers={"Content-Type": "application/json", "Authorization": "Bearer " + self._token})
             r = c.getresponse()
             if r.status != 200:
                 raise GatewayError(f"Local model returned HTTP {r.status}")
             data = r.read(MAX_RESPONSE_BYTES + 1)
+            if deadline is not None and r.length not in (None, 0):
+                raise GatewayError("Incomplete local model response")
             if len(data) > MAX_RESPONSE_BYTES:
                 raise GatewayError("Local model response exceeds size limit")
             result = json.loads(data)
             content = result["choices"][0]["message"]["content"]
             if not isinstance(content, str):
                 raise GatewayError("Invalid model response")
+            if deadline is not None:
+                _remaining(deadline)
             return content
         except GatewayError:
             raise
         except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError, UnicodeError):
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TransportDeadlineExceeded("Local model transport deadline exceeded") from None
             raise GatewayError("Local model request or response failed") from None
         finally:
-            c.close()
+            try:
+                if r is not None:
+                    r.close()
+            finally:
+                c.close()
 
     def stream_chat(self, model, prompt):
         return self.stream_chat_with_history(model,prompt,())
