@@ -42,7 +42,7 @@ import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 
-/** Separate-package operator candidate. No real user data or credential persistence. */
+/** Separate-package development chat. The key is the only required setup; routing is automatic by default. */
 class ConnectedChatActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val stopper = Executors.newSingleThreadScheduledExecutor()
@@ -50,7 +50,14 @@ class ConnectedChatActivity : ComponentActivity() {
     private var lease: EphemeralOpenRouterCredential? = null
     private val sessionKey = ForegroundOpenRouterCredential()
     private var sessionKeyReady by mutableStateOf(false)
-    private var rememberKeyReview by mutableStateOf(false)
+    private val vault by lazy { OpenRouterKeyVault.live(applicationContext) }
+    // True or false once read; null when the stored key cannot be read on this device.
+    private var savedKey by mutableStateOf<Boolean?>(false)
+    private var removeKeyReview by mutableStateOf(false)
+    private var automatic by mutableStateOf(true)
+    private var turnCall: OpenRouterTurnCall? = null
+    private var answeredBy by mutableStateOf<String?>(null)
+    private var trimmed by mutableStateOf(false)
     private var apiKey by mutableStateOf(TextFieldState())
     private var foreground by mutableStateOf(false)
     private var pending by mutableStateOf<OpenRouterRequest?>(null)
@@ -101,6 +108,7 @@ class ConnectedChatActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
+        refreshSavedKey()
         if (!archiveBusy) refreshArchive()
     }
     override fun onStop() {
@@ -108,6 +116,7 @@ class ConnectedChatActivity : ComponentActivity() {
         stopCatalog()
         catalogReview = false
         resetReview = false
+        removeKeyReview = false
         archiveAction = null
         includeHistory = false
         catalogOpen = false
@@ -132,27 +141,57 @@ class ConnectedChatActivity : ComponentActivity() {
         sessionKey.close()
         sessionKeyReady = false
         apiKey = TextFieldState()
-        rememberKeyReview = false
     }
 
-    private fun rememberKey() {
-        rememberKeyReview = false
+    private fun refreshSavedKey() {
+        savedKey = try { vault.configured(0) } catch (_: RuntimeException) { null }
+    }
+
+    private fun saveKey() {
         if (!foreground || catalogLoading || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        val entered = apiKey.text.trim()
+        val owned = CharArray(entered.length) { entered[it] }
+        apiKey = TextFieldState()
+        failure = null
         try {
-            val entered = apiKey.text
-            sessionKey.remember(CharArray(entered.length) { entered[it] })
+            EphemeralOpenRouterCredential.validate(owned)
+        } catch (_: RuntimeException) {
+            owned.fill('\u0000')
+            failure = "That is not an OpenRouter key. Keys start with sk-or-v1-."
+            return
+        }
+        val bytes = ByteArray(owned.size) { owned[it].code.toByte() }
+        try {
+            vault.save(0, bytes)
+            owned.fill('\u0000')
+            sessionKey.close()
+            savedKey = true
+        } catch (_: RuntimeException) {
+            // Never fall back to weaker storage. The key stays in memory until this screen closes.
+            sessionKey.remember(owned)
+            failure = "Secure storage is unavailable, so this key works only until you leave this screen."
+        } finally {
+            bytes.fill(0)
             sessionKeyReady = sessionKey.configured()
+        }
+    }
+
+    private fun removeKey() {
+        removeKeyReview = false
+        clearKey()
+        try {
+            vault.remove(0)
             failure = null
         } catch (_: RuntimeException) {
-            failure = "Check the OpenRouter key format."
-        } finally {
-            apiKey = TextFieldState()
+            failure = "The saved key could not be removed. Clear this app's storage in Android settings."
         }
+        refreshSavedKey()
     }
 
     private fun requestKey(): EphemeralOpenRouterCredential {
         check(foreground)
         if (sessionKeyReady) return sessionKey.lease()
+        if (savedKey == true) return EphemeralOpenRouterCredential(vault.open(0))
         val entered = apiKey.text
         return try {
             EphemeralOpenRouterCredential(CharArray(entered.length) { entered[it] })
@@ -184,7 +223,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         catalogLoading = false
                         if (result == null) {
                             clearKey()
-                            catalogStatus = "Catalog unavailable. Enter the key to retry."
+                            catalogStatus = "Catalog unavailable. Try again."
                         }
                         else {
                             catalog = result
@@ -257,6 +296,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     private fun refreshTurn() {
         shown = session.snapshot()
+        answeredBy = turnCall?.answeredModel()
         if (shown.phase == LocalTurnController.Phase.FAILED &&
             shown.failure == LocalTurnController.Failure.AUTHORIZATION_REJECTED &&
             shown.id > rejectedKeyTurnId) {
@@ -266,7 +306,9 @@ class ConnectedChatActivity : ComponentActivity() {
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
-                history = history.appendNext(shown)
+                val next = if (automatic) history.appendRolling(shown) else history.appendNext(shown)
+                if (next.exchanges().size <= history.exchanges().size) trimmed = true
+                history = next
             } catch (_: IllegalArgumentException) {
                 // Never silently drop a completed exchange or send a truncated history.
                 historyFull = true
@@ -282,6 +324,9 @@ class ConnectedChatActivity : ComponentActivity() {
         history = OpenRouterHistory.empty()
         historyFull = false
         includeHistory = false
+        trimmed = false
+        turnCall = null
+        answeredBy = null
         recordedId = shown.id
         prompt = ""
         failure = null
@@ -304,7 +349,9 @@ class ConnectedChatActivity : ComponentActivity() {
             val oneUse = requestKey()
             lease?.close()
             lease = oneUse
-            session.start(submitted, OpenRouterTurnCall(review, oneUse, worker, stopper))
+            val turn = OpenRouterTurnCall(review, oneUse, worker, stopper)
+            turnCall = turn
+            session.start(submitted, turn)
             refreshTurn()
             if (shown.phase != LocalTurnController.Phase.FAILED) {
                 prompt = ""
@@ -317,7 +364,24 @@ class ConnectedChatActivity : ComponentActivity() {
         } catch (_: RuntimeException) {
             lease?.close(); lease = null
             clearKey()
-            failure = "Could not start. Check the reviewed request and key format."
+            failure = "Could not send. Check your key in Settings."
+        }
+    }
+
+    /** One tap. The key setup screen already stated where messages go, who pays and the price limit. */
+    private fun sendAutomatic() {
+        if (!foreground || archiveBusy || catalogLoading ||
+            session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        refreshTurn()
+        failure = null
+        try {
+            val request = OpenRouterRequest.automatic(prompt, history.recentFor(prompt), true)
+            reviewedPrompt = prompt
+            pending = request
+            approve(request)
+        } catch (_: RuntimeException) {
+            clearReview()
+            failure = "That message is empty, too long, or has unsupported characters."
         }
     }
 
@@ -375,6 +439,34 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
+    @Composable private fun KeySetup() {
+        val focus = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        Column(Modifier.fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Enter your OpenRouter key", style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.testTag("connected-key-setup"))
+            Text("This is the only setup. The model and settings are chosen for you.",
+                style = MaterialTheme.typography.bodyLarge)
+            if (savedKey == null) {
+                Text("The saved key cannot be read on this phone. Remove it, then enter it again.",
+                    color = MaterialTheme.colorScheme.error)
+                Button(onClick = { removeKey() }, modifier = Modifier.testTag("connected-reset-key")) { Text("Remove unreadable key") }
+            } else {
+                OutlinedSecureTextField(state = apiKey, label = { Text("OpenRouter API key") },
+                    textObfuscationMode = TextObfuscationMode.Hidden,
+                    inputTransformation = InputTransformation.maxLengthReject(512),
+                    modifier = Modifier.fillMaxWidth().testTag("connected-key"))
+                Button(enabled = foreground && apiKey.text.isNotBlank(),
+                    onClick = { focus.clearFocus(); keyboard?.hide(); saveKey() },
+                    modifier = Modifier.fillMaxWidth().testTag("connected-save-key")) { Text("Save key and start") }
+            }
+            Text("Your key is encrypted on this phone. When you tap Send, your message and recent messages in this chat go to OpenRouter and the model it picks. " +
+                "Your OpenRouter account pays, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million input tokens and $" +
+                OpenRouterRequest.MAX_OUTPUT_PRICE + " per million output tokens. Only providers listed as zero data retention are requested.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
     @Composable private fun Chat() {
         var model by remember { mutableStateOf("") }
         var provider by remember { mutableStateOf("") }
@@ -384,6 +476,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         val running = shown.phase == LocalTurnController.Phase.RUNNING
+        val keyReady = sessionKeyReady || savedKey == true
 
         LaunchedEffect(shown.id, shown.phase) {
             while (shown.phase == LocalTurnController.Phase.RUNNING) {
@@ -411,17 +504,17 @@ class ConnectedChatActivity : ComponentActivity() {
                     else { clearReview(); clearKey(); stopTurn(); finish() }
                 }) { Text("Back") }
                 Column(Modifier.weight(1f)) {
-                    Text(if (settingsOpen) "Configuration" else "OpenRouter",
+                    Text(if (settingsOpen) "Settings" else "GoreeCloud AI",
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Personal test session", style = MaterialTheme.typography.labelSmall,
+                    Text(if (automatic) "Automatic model" else "Manual model", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { if (settingsOpen) closeSettings() else settingsOpen = true },
                     enabled = !running, modifier = Modifier.testTag("connected-settings-toggle")) {
-                    Text(if (settingsOpen) "Done" else "Model & key")
+                    Text(if (settingsOpen) "Done" else "Settings")
                 }
             }
-            Text("Development candidate · Synthetic prompts only", style = MaterialTheme.typography.labelMedium,
+            Text("Development build · Avoid private or family information", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             val configScroll = rememberScrollState()
             val conversationScroll = rememberScrollState()
@@ -442,8 +535,24 @@ class ConnectedChatActivity : ComponentActivity() {
                 .verticalScroll(if (settingsOpen) configScroll else conversationScroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (settingsOpen) {
-                    Text("Choose a model and provider", style = MaterialTheme.typography.titleMedium)
-                    Text("Use exact OpenRouter identifiers. No automatic model or provider fallback.",
+                    Text("OpenRouter key", style = MaterialTheme.typography.titleMedium)
+                    if (keyReady) {
+                        Text(if (savedKey == true) "Saved and encrypted on this phone" else "In memory until you leave this screen",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("connected-key-ready"))
+                        TextButton(enabled = !running && !catalogLoading, onClick = { removeKeyReview = true },
+                            modifier = Modifier.testTag("connected-remove-key")) { Text("Remove key") }
+                    } else Text("No key saved. Tap Done to add one.", style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Automatic model", style = MaterialTheme.typography.titleMedium)
+                            Text("OpenRouter picks a low-cost model for each message.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = automatic, enabled = !running, onCheckedChange = { automatic = it },
+                            modifier = Modifier.testTag("connected-automatic"))
+                    }
+                    if (!automatic) {
+                    Text("Use exact OpenRouter identifiers. Every manual message is reviewed before sending.",
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(model, { if (it.length <= 128) model = it }, label = { Text("Model ID") },
                         singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth().testTag("connected-model"))
@@ -453,24 +562,8 @@ class ConnectedChatActivity : ComponentActivity() {
                         label = { Text("Maximum output tokens (1–4096)") }, singleLine = true, enabled = !running,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth().testTag("connected-token-limit"))
-                    if (sessionKeyReady) {
-                        Text("Session key ready", style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.testTag("connected-session-key-ready"))
-                        TextButton(enabled = !running && !catalogLoading, onClick = { clearKey() },
-                            modifier = Modifier.testTag("connected-clear-session-key")) { Text("Clear session key") }
-                    } else {
-                        OutlinedSecureTextField(state = apiKey, label = { Text("OpenRouter API key") },
-                            enabled = !running && !catalogLoading, textObfuscationMode = TextObfuscationMode.Hidden,
-                            inputTransformation = InputTransformation.maxLengthReject(512),
-                            modifier = Modifier.fillMaxWidth().testTag("connected-key"))
-                        TextButton(enabled = foreground && !running && !catalogLoading && apiKey.text.isNotBlank(),
-                            onClick = { focus.clearFocus(); keyboard?.hide(); rememberKeyReview = true },
-                            modifier = Modifier.testTag("connected-remember-session-key")) { Text("Keep key for this session") }
-                    }
-                    Text("Keys are never saved to disk. A session key is optional and cleared when leaving or backgrounding this screen. Otherwise the key is used once. Your keyboard may access entered text.",
-                        style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = foreground && !archiveBusy && !running && !catalogLoading && (sessionKeyReady || apiKey.text.isNotBlank()),
+                        TextButton(enabled = foreground && !archiveBusy && !running && !catalogLoading && keyReady,
                             onClick = { focus.clearFocus(); keyboard?.hide(); catalogReview = true },
                             modifier = Modifier.testTag("connected-catalog-load")) { Text("Load model catalog") }
                         if (catalogLoading) TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
@@ -478,8 +571,9 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                     if (catalogLoading) Text("Loading model catalog…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     catalogStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    Text("Configuration is local to this session. Nothing is sent until you approve a request.",
-                        style = MaterialTheme.typography.bodySmall)
+                    }
+                } else if (!keyReady) {
+                    KeySetup()
                 } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (archiveRevision != null) "Saved chat on device" else "Local chat storage",
@@ -519,6 +613,8 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                     if (historyFull) Text("History limit reached. Start a new chat to continue.",
                         color = MaterialTheme.colorScheme.error)
+                    if (trimmed) Text("This chat reached its limit, so the oldest messages were removed.",
+                        style = MaterialTheme.typography.bodySmall)
                     val earlier = if (shown.phase == LocalTurnController.Phase.COMPLETE &&
                         shown.id == recordedId && !historyFull) history.exchanges().dropLast(1)
                         else history.exchanges()
@@ -533,22 +629,25 @@ class ConnectedChatActivity : ComponentActivity() {
                     Column(Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Start a test conversation", style = MaterialTheme.typography.headlineMedium,
+                        Text("What can I help with?", style = MaterialTheme.typography.headlineMedium,
                             textAlign = TextAlign.Center, modifier = Modifier.testTag("connected-welcome"))
-                        Text("Choose a model and enter your API key. Your message stays on this device until you review and approve it.",
+                        Text(if (automatic) "Type a message. A suitable model is chosen for each reply." else "Your message stays on this device until you review and approve it.",
                             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else if (shown.phase != LocalTurnController.Phase.IDLE) {
                     UserMessage(shown.prompt)
-                    Text("OpenRouter", style = MaterialTheme.typography.titleMedium)
+                    Text(answeredBy ?: "OpenRouter", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("connected-answered-by"))
                     Text(when (shown.phase) {
                         LocalTurnController.Phase.RUNNING -> "Generating…"
                         LocalTurnController.Phase.COMPLETE -> "Reply complete"
                         LocalTurnController.Phase.CANCELLED -> "Stopped locally · Reply may be incomplete"
                         LocalTurnController.Phase.FAILED -> when (shown.failure) {
-                            LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "Provider rejected credentials or access."
-                            LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Provider rate limit."
+                            LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings."
+                            LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Too many requests. Wait a moment and try again."
+                            LocalTurnController.Failure.CREDITS_REQUIRED -> "Your OpenRouter account needs credits."
+                            LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "No model matched the privacy and price limits. Nothing was generated."
                             LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Provider unavailable."
                             LocalTurnController.Failure.TIMEOUT -> "Request timed out."
                             LocalTurnController.Failure.INVALID_REPLY -> "Unsupported or invalid provider response."
@@ -567,10 +666,10 @@ class ConnectedChatActivity : ComponentActivity() {
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             }
-            if (!settingsOpen) Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            if (!settingsOpen && keyReady) Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextField(prompt, { if (it.length <= OpenRouterRequest.MAX_PROMPT_BYTES) prompt = it },
-                        placeholder = { Text("Write a synthetic test message…") }, enabled = !running && !archiveBusy,
+                        placeholder = { Text("Message") }, enabled = !running && !archiveBusy,
                         minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("connected-prompt"),
                         colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
@@ -581,7 +680,7 @@ class ConnectedChatActivity : ComponentActivity() {
                             TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
                         }
                     }
-                    if (history.exchanges().isNotEmpty() && !historyFull) {
+                    if (!automatic && history.exchanges().isNotEmpty() && !historyFull) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = includeHistory, enabled = !running,
                                 onCheckedChange = { includeHistory = it },
@@ -591,17 +690,20 @@ class ConnectedChatActivity : ComponentActivity() {
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        val keyReady = sessionKeyReady || apiKey.text.isNotBlank()
                         val configured = model.isNotBlank() && provider.isNotBlank() && keyReady
                         Column(Modifier.weight(1f)) {
-                            Text(if (model.isBlank()) "No model selected" else model,
+                            Text(if (automatic) "Automatic" else if (model.isBlank()) "No model selected" else model,
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (!keyReady) "API key required" else if (provider.isBlank()) "Provider required" else "Review required",
+                            Text(if (automatic) "Low cost · Zero data retention requested" else if (provider.isBlank()) "Provider required" else "Review required",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (!configured && !running) TextButton(onClick = { settingsOpen = true },
+                        if (!automatic && !configured && !running) TextButton(onClick = { settingsOpen = true },
                             modifier = Modifier.testTag("connected-configure")) { Text("Setup") }
                         if (running) Button(onClick = { stopTurn() }) { Text("Stop") }
+                        else if (automatic) Button(
+                            enabled = foreground && !archiveBusy && !catalogLoading && !historyFull && prompt.isNotBlank(),
+                            onClick = { focus.clearFocus(); keyboard?.hide(); sendAutomatic() },
+                            modifier = Modifier.testTag("connected-send")) { Text("Send") }
                         else Button(enabled = foreground && !archiveBusy && !catalogLoading && !historyFull && configured && prompt.isNotBlank(), onClick = {
                             focus.clearFocus(); keyboard?.hide()
                             failure = null
@@ -631,7 +733,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     else -> "Remove saved conversation?"
                 }) },
                 text = { Text(when (action) {
-                    "save" -> "Encrypt only completed synthetic test exchanges on this device. No API key or draft is saved by this action. One slot only; replacing it overwrites the prior transcript. Never put secrets in messages."
+                    "save" -> "Encrypt only completed exchanges on this device. No API key or draft is saved by this action. One slot only; replacing it overwrites the prior transcript. Never put secrets in messages."
                     "load" -> "Replace this unsaved in-memory conversation and draft with the saved transcript. Nothing is transmitted. Including restored messages in a future request still needs review."
                     else -> "Remove this local encrypted transcript and its storage key. This does not delete anything from OpenRouter or guarantee forensic erasure."
                 }) },
@@ -640,19 +742,19 @@ class ConnectedChatActivity : ComponentActivity() {
                 } },
                 dismissButton = { TextButton(onClick = { archiveAction = null }) { Text("Cancel") } })
         }
-        if (rememberKeyReview) AlertDialog(onDismissRequest = { rememberKeyReview = false },
-            title = { Text("Keep key for this session?") },
-            text = { Text("Keep a key in this screen's memory until you clear it, leave, or background the app. Each catalog or message request still needs approval. Nothing is saved or sent by keeping the key.") },
-            confirmButton = { TextButton(enabled = foreground, onClick = { rememberKey() }) { Text("Keep in memory") } },
-            dismissButton = { TextButton(onClick = { rememberKeyReview = false }) { Text("Cancel") } })
+        if (removeKeyReview) AlertDialog(onDismissRequest = { removeKeyReview = false },
+            title = { Text("Remove key?") },
+            text = { Text("This deletes the key from this phone. It does not revoke the key at OpenRouter.") },
+            confirmButton = { TextButton(enabled = foreground, onClick = { removeKey(); closeSettings() }) { Text("Remove key") } },
+            dismissButton = { TextButton(onClick = { removeKeyReview = false }) { Text("Cancel") } })
         if (resetReview) AlertDialog(onDismissRequest = { resetReview = false },
             title = { Text("Start a new chat?") },
-            text = { Text("Clear this unsaved test conversation and its draft from the session. This does not delete anything from OpenRouter.") },
+            text = { Text("Clear this unsaved conversation and its draft. This does not delete anything from OpenRouter.") },
             confirmButton = { TextButton(onClick = { resetConversation() }) { Text("New chat") } },
             dismissButton = { TextButton(onClick = { resetReview = false }) { Text("Cancel") } })
         if (catalogReview) AlertDialog(onDismissRequest = { catalogReview = false },
             title = { Text("Load OpenRouter model catalog?") },
-            text = { Text("Use a disposable copy of your API key to request model metadata from openrouter.ai. No message, project context or inference request is sent. A key entered for one use is cleared; an explicitly retained session key stays in memory.") },
+            text = { Text("Use your API key to request model metadata from openrouter.ai. No message, project context or inference request is sent.") },
             confirmButton = { TextButton(onClick = { fetchCatalog() }) { Text("Load catalog") } },
             dismissButton = { TextButton(onClick = { catalogReview = false }) { Text("Cancel") } })
         if (catalogOpen) {
@@ -694,7 +796,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Destination: openrouter.ai")
-                        Text(if (sessionKeyReady) "Credential: retained session key (one-use copy)" else "Credential: one-use key")
+                        Text("Credential: your OpenRouter key")
                         Text("Model: " + review.model)
                         Text("Provider: " + review.provider)
                         Text("Output limit: " + review.maxTokens)
@@ -711,7 +813,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text(reviewedPrompt)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = chargeAccepted, onCheckedChange = { chargeAccepted = it })
-                            Text("I authorize all displayed synthetic messages and accept that my OpenRouter account may be charged.")
+                            Text("I authorize all displayed messages and accept that my OpenRouter account may be charged.")
                         }
                     }
                 },

@@ -68,6 +68,20 @@ public final class OpenRouterReplyRuntimeTest {
         rejected(TEXT+STOP+accounting("", "\"stop\"")+TEXT);
     }
 
+    @Test public void automaticRoutingReportsTheAnsweringModel() {
+        List<String> output = new ArrayList<>(), models = new ArrayList<>();
+        String stream = (START+TEXT+STOP+accounting("", "\"stop\"")).replace(MODEL, "vendor/chosen-model:exact") + DONE;
+        assertEquals(LocalGatewayReply.Result.COMPLETE, OpenRouterReply.read(
+                new StringReader(stream), null, () -> false, output::add, models::add));
+        assertEquals(List.of("Synthetic reply"), output);
+        assertEquals("vendor/chosen-model:exact", models.get(models.size() - 1));
+        rejected(stream.replace(DONE, ""));
+        List<String> none = new ArrayList<>();
+        assertEquals(LocalGatewayReply.Result.INVALID_REPLY, OpenRouterReply.read(
+                new StringReader(TEXT.replace(MODEL, "not a model") + DONE), null, () -> false, output::add, none::add));
+        assertTrue(none.isEmpty());
+    }
+
     @Test public void outputLimitIsReportedAndNeverComplete() {
         List<String> output = new ArrayList<>();
         assertEquals(LocalGatewayReply.Result.LIMIT,

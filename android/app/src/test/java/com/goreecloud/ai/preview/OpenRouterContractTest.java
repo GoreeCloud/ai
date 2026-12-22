@@ -36,6 +36,25 @@ public final class OpenRouterContractTest {
         assertThrows(IllegalArgumentException.class, () -> r.requirePrompt("Changed prompt"));
     }
 
+    @Test public void automaticRequestIsExactWithFixedPriceAndPrivacyLimits() {
+        OpenRouterRequest r = OpenRouterRequest.automatic("Hello", OpenRouterHistory.empty(), true);
+        assertTrue(r.isAutomatic());
+        assertFalse(request("Hello").isAutomatic());
+        assertEquals("{\"model\":\"openrouter/auto\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true,\"max_tokens\":4096,"
+                + "\"plugins\":[{\"id\":\"auto-router\",\"cost_tier\":\"low\"}],"
+                + "\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":3,\"completion\":15}}}",
+                new String(r.body(), StandardCharsets.UTF_8));
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterRequest.automatic("Hello", OpenRouterHistory.empty(), false));
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterRequest.automatic(" ", OpenRouterHistory.empty(), true));
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterRequest.automatic("Hello", null, true));
+        assertEquals(LocalTurnController.Failure.CREDITS_REQUIRED, OpenRouterTurnCall.statusFailure(402));
+        assertEquals(LocalTurnController.Failure.NO_ELIGIBLE_MODEL, OpenRouterTurnCall.statusFailure(404));
+        for (String id : new String[]{"openai/gpt-test", "example/model-1:free", "~example/family-latest"})
+            assertTrue(id, OpenRouterReply.validModel(id));
+        for (String id : new String[]{"", "noslash", "Example/model", "example/model\n", "example/<b>", "example/" + "m".repeat(160)})
+            assertFalse(id, OpenRouterReply.validModel(id));
+    }
+
     @Test public void rejectsUnapprovedOrUnboundedRequestsAndRouterAliases() {
         assertThrows(IllegalArgumentException.class, () -> OpenRouterRequest.approved(MODEL, PROVIDER, 128, "Text", false));
         for (String model : new String[]{"openrouter/auto", "openrouter/free", "example/model:free", "https://example/model", "example/model\n"}) {
@@ -60,7 +79,7 @@ public final class OpenRouterContractTest {
     }
 
     @Test public void nonSuccessNeverReadsErrorBodyOrRetries() throws Exception {
-        for (int status : new int[]{302, 401, 403, 429, 503, 500}) {
+        for (int status : new int[]{302, 401, 402, 403, 404, 429, 503, 500}) {
             ExecutorService worker = Executors.newSingleThreadExecutor();
             ScheduledExecutorService stopper = Executors.newSingleThreadScheduledExecutor();
             try {

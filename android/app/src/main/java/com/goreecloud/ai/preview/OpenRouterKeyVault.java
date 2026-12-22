@@ -16,17 +16,56 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** Synthetic-only credential custody qualification. No provider transport or real key admission. */
+/**
+ * App-private key custody: AES-256-GCM under a non-exportable Android Keystore key, no backup.
+ * The offline build accepts synthetic fixtures only. The connected build stores one provider key.
+ */
 final class OpenRouterKeyVault {
     private static final int IV_BYTES = 12, MAX_BYTES = 512, TAG_BYTES = 16;
     private static final int VERSION = 1, MAX_BLOB = 1 + IV_BYTES + MAX_BYTES + TAG_BYTES;
     private static final Object LOCK = new Object();
     private final Context context;
+    private final boolean live;
 
-    OpenRouterKeyVault(Context context) { this.context = context.getApplicationContext(); }
-    private static String alias(long scope) {
+    OpenRouterKeyVault(Context context) { this(context, false); }
+    // Direct live construction is for synthetic instrumentation; the app must use live().
+    OpenRouterKeyVault(Context context, boolean live) {
+        this.context = context.getApplicationContext();
+        this.live = live;
+    }
+    static OpenRouterKeyVault live(Context context) {
+        if (!BuildConfig.CONNECTED_CANDIDATE) throw new IllegalStateException("Offline build cannot store provider keys");
+        return new OpenRouterKeyVault(context, true);
+    }
+    private String alias(long scope) {
         if (scope < 0) throw new IllegalArgumentException("Invalid credential scope");
-        return "gcai.preview.openrouter.fixture.v1." + scope;
+        return (live ? "gcai.connected.openrouter.key.v1." : "gcai.preview.openrouter.fixture.v1.") + scope;
+    }
+    private void validate(byte[] value) {
+        if (!live) { validateFixture(value); return; }
+        if (value == null || value.length > MAX_BYTES) throw new IllegalArgumentException("Invalid provider key");
+        char[] copy = chars(value);
+        try { EphemeralOpenRouterCredential.validate(copy); }
+        finally { Arrays.fill(copy, '\0'); }
+    }
+    private static char[] chars(byte[] ascii) {
+        char[] copy = new char[ascii.length];
+        for (int i = 0; i < ascii.length; i++) copy[i] = (char) (ascii[i] & 0xff);
+        return copy;
+    }
+    /** A caller-owned copy for one request. */
+    char[] open(long scope) {
+        if (!live) throw new IllegalStateException("Fixtures are never opened for requests");
+        synchronized (LOCK) {
+            byte[] value = null;
+            try { value = decrypt(scope, file(scope)); return chars(value); }
+            catch (Exception ignored) { throw unavailable(); }
+            finally { if (value != null) Arrays.fill(value, (byte) 0); }
+        }
+    }
+    void saveFixture(long scope, byte[] value) {
+        if (live) throw new IllegalStateException("Fixture storage only");
+        save(scope, value);
     }
     private AtomicFile file(long scope) {
         return new AtomicFile(new File(context.getNoBackupFilesDir(), alias(scope) + ".bin"));
@@ -34,7 +73,7 @@ final class OpenRouterKeyVault {
     private static KeyStore store() throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); return ks;
     }
-    private static byte[] aad(long scope) { return alias(scope).getBytes(StandardCharsets.US_ASCII); }
+    private byte[] aad(long scope) { return alias(scope).getBytes(StandardCharsets.US_ASCII); }
     static void validateFixture(byte[] value) {
         if (value == null || value.length < 20 || value.length > MAX_BYTES)
             throw new IllegalArgumentException("Use a synthetic key beginning gcai-test-");
@@ -80,7 +119,7 @@ final class OpenRouterKeyVault {
             } catch (Exception ignored) { throw unavailable(); }
         }
     }
-    private static byte[] decrypt(long scope, AtomicFile f) throws Exception {
+    private byte[] decrypt(long scope, AtomicFile f) throws Exception {
         byte[] encoded = blob(f);
         SecretKey key = (SecretKey) store().getKey(alias(scope), null);
         if (key == null) throw new IOException();
@@ -88,11 +127,11 @@ final class OpenRouterKeyVault {
         c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, encoded, 1, IV_BYTES));
         c.updateAAD(aad(scope));
         byte[] value = c.doFinal(encoded, 1 + IV_BYTES, encoded.length - 1 - IV_BYTES);
-        try { validateFixture(value); return value; }
+        try { validate(value); return value; }
         catch (IllegalArgumentException invalid) { Arrays.fill(value, (byte) 0); throw invalid; }
     }
-    void saveFixture(long scope, byte[] value) {
-        validateFixture(value);
+    void save(long scope, byte[] value) {
+        validate(value);
         synchronized (LOCK) {
             AtomicFile f = file(scope);
             FileOutputStream out = null;

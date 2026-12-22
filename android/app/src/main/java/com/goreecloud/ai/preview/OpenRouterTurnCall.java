@@ -37,6 +37,10 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final AtomicBoolean expired = new AtomicBoolean();
     private final AtomicReference<HttpsURLConnection> active = new AtomicReference<>();
+    private volatile String answeredModel;
+
+    /** Provider-reported metadata for display only; null until a valid reply frame arrives. */
+    String answeredModel() { return answeredModel; }
 
     OpenRouterTurnCall(OpenRouterRequest request, CredentialLease credential,
             Executor worker, ScheduledExecutorService stopWorker) {
@@ -132,12 +136,13 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             } else {
                 try (Reader response = new InputStreamReader(connection.getInputStream(),
                         StandardCharsets.UTF_8.newDecoder())) {
-                    LocalGatewayReply.Result result = OpenRouterReply.read(response, request.model,
+                    LocalGatewayReply.Result result = OpenRouterReply.read(response,
+                            request.isAutomatic() ? null : request.model,
                             this::cancelled, text -> {
                                 if (cancelled()) return false;
                                 listener.onText(text);
                                 return !cancelled();
-                            });
+                            }, model -> answeredModel = model);
                     if (result != LocalGatewayReply.Result.COMPLETE)
                         failure = LocalGatewayTurnCall.failureFor(result);
                 }
@@ -170,6 +175,8 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     static LocalTurnController.Failure statusFailure(int status) {
         switch (status) {
             case 401: case 403: return LocalTurnController.Failure.AUTHORIZATION_REJECTED;
+            case 402: return LocalTurnController.Failure.CREDITS_REQUIRED;
+            case 404: return LocalTurnController.Failure.NO_ELIGIBLE_MODEL;
             case 429: return LocalTurnController.Failure.GATEWAY_RATE_LIMITED;
             case 502: case 503: case 504: return LocalTurnController.Failure.GATEWAY_UNAVAILABLE;
             default: return LocalTurnController.Failure.TRANSPORT;

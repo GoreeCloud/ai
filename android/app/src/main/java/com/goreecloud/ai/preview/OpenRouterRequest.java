@@ -8,6 +8,9 @@ final class OpenRouterRequest {
     static final URI ENDPOINT = URI.create("https://openrouter.ai/api/v1/chat/completions");
     static final int MAX_PROMPT_BYTES = 16_384;
     static final int MAX_OUTPUT_TOKENS = 4_096;
+    static final String AUTOMATIC_MODEL = "openrouter/auto";
+    // Hard ceilings in US dollars per million tokens. OpenRouter refuses rather than exceed them.
+    static final int MAX_INPUT_PRICE = 3, MAX_OUTPUT_PRICE = 15;
     final String model;
     final String provider;
     final int maxTokens;
@@ -43,22 +46,47 @@ final class OpenRouterRequest {
             throw new IllegalArgumentException("Select an explicit provider");
         if (maxTokens < 1 || maxTokens > MAX_OUTPUT_TOKENS)
             throw new IllegalArgumentException("Select a bounded output token limit");
+        checkPrompt(prompt, history);
+        String body = messages(model, prompt, history, maxTokens)
+                + ",\"provider\":{\"only\":[" + quote(provider)
+                + "],\"allow_fallbacks\":false,\"data_collection\":\"deny\",\"zdr\":true,\"require_parameters\":true}}";
+        return new OpenRouterRequest(model, provider, maxTokens, prompt,
+                body.getBytes(StandardCharsets.UTF_8), history);
+    }
+
+    /** The user approved automatic routing once, when saving the key. Limits and privacy stay fixed. */
+    static OpenRouterRequest automatic(String prompt, OpenRouterHistory history, boolean approvedAutomaticRouting) {
+        if (history == null) throw new IllegalArgumentException("Missing conversation history");
+        if (!approvedAutomaticRouting)
+            throw new IllegalArgumentException("Approve automatic routing before sending");
+        checkPrompt(prompt, history);
+        String body = messages(AUTOMATIC_MODEL, prompt, history, MAX_OUTPUT_TOKENS)
+                + ",\"plugins\":[{\"id\":\"auto-router\",\"cost_tier\":\"low\"}]"
+                + ",\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":" + MAX_INPUT_PRICE
+                + ",\"completion\":" + MAX_OUTPUT_PRICE + "}}}";
+        return new OpenRouterRequest(AUTOMATIC_MODEL, "automatic", MAX_OUTPUT_TOKENS, prompt,
+                body.getBytes(StandardCharsets.UTF_8), history);
+    }
+
+    boolean isAutomatic() { return AUTOMATIC_MODEL.equals(model); }
+
+    private static void checkPrompt(String prompt, OpenRouterHistory history) {
         WorkspaceRules.text(prompt, MAX_PROMPT_BYTES, true);
         if (prompt.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c)))
             throw new IllegalArgumentException("Enter a nonblank prompt");
         history.checkNextPrompt(prompt);
+    }
+
+    // Leaves the object open so each caller adds its own reviewed routing fields.
+    private static String messages(String model, String prompt, OpenRouterHistory history, int maxTokens) {
         StringBuilder body = new StringBuilder();
         body.append("{\"model\":").append(quote(model)).append(",\"messages\":[");
         for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
             body.append("{\"role\":\"user\",\"content\":").append(quote(exchange.prompt))
                     .append("},{\"role\":\"assistant\",\"content\":").append(quote(exchange.reply)).append("},");
         }
-        body.append("{\"role\":\"user\",\"content\":").append(quote(prompt))
-                .append("}],\"stream\":true,\"max_tokens\":").append(maxTokens)
-                .append(",\"provider\":{\"only\":[").append(quote(provider))
-                .append("],\"allow_fallbacks\":false,\"data_collection\":\"deny\",\"zdr\":true,\"require_parameters\":true}}");
-        return new OpenRouterRequest(model, provider, maxTokens, prompt,
-                body.toString().getBytes(StandardCharsets.UTF_8), history);
+        return body.append("{\"role\":\"user\",\"content\":").append(quote(prompt))
+                .append("}],\"stream\":true,\"max_tokens\":").append(maxTokens).toString();
     }
 
     void requirePrompt(String value) {
