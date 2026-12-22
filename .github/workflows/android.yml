@@ -115,6 +115,11 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Build separately packaged connected candidate
+        working-directory: android
+        run: gradle --no-daemon --stacktrace --max-workers=2 :app:assembleConnectedCandidate :app:lintConnectedCandidate
+      - name: Verify connected candidate manifest isolation
+        run: bash scripts/android-connected-package-gate.sh
       - name: Prepare disposable hosted Android emulator
         run: |
           set -euo pipefail
@@ -172,5 +177,26 @@ jobs:
         with:
           name: goreecloud-ai-android-upgrade-evidence
           path: ${{ runner.temp }}/gcai-android-upgrade-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Verify separate connected candidate launch without provider traffic
+        env:
+          GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test -c /dev/kvm
+          if ! [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          bash scripts/android-hosted-workspace-qa.sh connected
+      - name: Retain synthetic connected smoke evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: goreecloud-ai-connected-smoke-evidence
+          path: ${{ runner.temp }}/gcai-android-connected-evidence/
           if-no-files-found: warn
           retention-days: 7
