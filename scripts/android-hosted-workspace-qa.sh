@@ -11,6 +11,7 @@ mode="${1:-fresh}"
 case "$mode" in
   fresh) serial=emulator-5556; avd=GoreeCloud_AI_QA_API36 ;;
   upgrade) serial=emulator-5558; avd=GoreeCloud_AI_Upgrade_API36 ;;
+  connected) serial=emulator-5560; avd=GoreeCloud_AI_Connected_API36 ;;
   *) echo "Unknown fixture mode"; exit 2 ;;
 esac
 pkg=com.goreecloud.ai.preview
@@ -18,8 +19,13 @@ apk=android/app/build/outputs/apk/debug/app-debug.apk
 test_apk=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 out="$RUNNER_TEMP/gcai-android-runtime-evidence"
 if [[ "$mode" == upgrade ]]; then out="$RUNNER_TEMP/gcai-android-upgrade-evidence"; fi
+if [[ "$mode" == connected ]]; then
+  pkg=com.goreecloud.ai.preview.connected
+  apk=android/app/build/outputs/apk/connectedCandidate/app-connectedCandidate.apk
+  out="$RUNNER_TEMP/gcai-android-connected-evidence"
+fi
 mkdir -m 700 "$out"
-test -s "$apk"; test -s "$test_apk"
+test -s "$apk"; if [[ "$mode" != connected ]]; then test -s "$test_apk"; fi
 "$adb" start-server
 [[ -z "$("$adb" devices | tail -n +2 | tr -d '[:space:]')" ]]
 export ANDROID_AVD_HOME="$RUNNER_TEMP/gcai-android-$mode-avds"
@@ -38,6 +44,155 @@ done
 [[ "$("$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 [[ "$("$adb" -s "$serial" emu avd name | head -1 | tr -d '\r')" == "$avd" ]]
 [[ -z "$("$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')" ]]
+if [[ "$mode" == connected ]]; then
+  # Never grant credentials or send a provider request in CI. Only this disposable
+  # emulator may be changed, and its candidate package cannot replace the ordinary APK.
+  "$adb" -s "$serial" shell cmd connectivity airplane-mode enable
+  [[ "$("$adb" -s "$serial" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+  "$adb" -s "$serial" install "$apk"
+  installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
+  [[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
+  [[ "$("$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
+  "$adb" -s "$serial" shell am start -W -n "$pkg/com.goreecloud.ai.preview.MainActivity" | tee "$out/launch.txt"
+  grep -F 'Status: ok' "$out/launch.txt"
+  export QA_ADB="$adb" QA_SERIAL="$serial" QA_PACKAGE="$pkg" QA_OUT="$out"
+  python3 - <<'PY_CONNECTED'
+import os, re, subprocess, time
+from pathlib import Path
+from xml.etree import ElementTree as ET
+adb = [os.environ["QA_ADB"], "-s", os.environ["QA_SERIAL"]]
+package = os.environ["QA_PACKAGE"]
+remote = "/sdcard/gcai-connected-qa.xml"
+def call(*args):
+    return subprocess.check_output(adb + list(args), timeout=30)
+def nodes():
+    call("shell", "uiautomator", "dump", remote)
+    raw = call("exec-out", "cat", remote)
+    return [n for n in ET.fromstring(raw).iter("node") if n.get("package") == package]
+def failure(label):
+    # Only a fresh synthetic disposable emulator; retain precise failure evidence.
+    out = Path(os.environ["QA_OUT"])
+    for name,args in [("failure.png",("exec-out","screencap","-p")),
+                      ("failure-activity.txt",("shell","dumpsys","activity","activities")),
+                      ("failure-ime.txt",("shell","dumpsys","input_method"))]:
+        try: (out/name).write_bytes(call(*args))
+        except (OSError,subprocess.SubprocessError): pass
+    try:
+        call("shell","uiautomator","dump",remote)
+        (out/"failure.xml").write_bytes(call("exec-out","cat",remote))
+    except (OSError,subprocess.SubprocessError): pass
+    raise SystemExit("Connected candidate control not verified: " + label)
+def wait(predicate, label):
+    for _ in range(10):
+        try:
+            n = next((n for n in nodes() if predicate(n)), None)
+            if n is not None:
+                return n
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    failure(label)
+def tagged(n, name):
+    return n.get("resource-id", "").split("/")[-1] == name
+def dialog_action(n, label):
+    # M3 Expressive exposes a clickable parent and a non-clickable TextView.
+    # Require the actual enabled click target, not merely matching text.
+    return (n.get("clickable")=="true" and n.get("enabled")=="true"
+            and any(c.get("text")==label and c.get("enabled")=="true" for c in n.iter("node")))
+def tap(n):
+    x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.get("bounds","")))
+    assert x2>x1 and y2>y1
+    call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer"))
+tap(wait(lambda n: tagged(n,"open-connected-chat") and n.get("clickable")=="true", "connected entry"))
+wait(lambda n: n.get("text")=="Personal test session", "connected personal scope")
+wait(lambda n: tagged(n,"connected-welcome"), "conversation-first welcome")
+wait(lambda n: tagged(n,"connected-review") and n.get("enabled")=="false", "empty credentials and prompt cannot submit")
+assert not any(tagged(n,"connected-model") or tagged(n,"connected-key") for n in nodes())
+tap(wait(lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true", "configuration entry"))
+wait(lambda n: tagged(n,"connected-model"), "explicit model field")
+wait(lambda n: tagged(n,"connected-provider"), "explicit provider field")
+tap(wait(lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true", "configuration done"))
+wait(lambda n: tagged(n,"connected-welcome"), "return to conversation")
+wait(lambda n: tagged(n,"connected-review") and n.get("enabled")=="false", "configuration close does not authorize send")
+# Do not fill a credential or press Send. Verify the user can leave the separate view.
+call("shell","input","keyevent","KEYCODE_BACK")
+wait(lambda n: tagged(n,"open-navigation"), "return to local workspace")
+# Exercise the real MCP definition -> review path using a reserved invalid domain.
+# Cancel the confirmation; do not dispatch any MCP or provider network request.
+size = call("shell","wm","size").decode().strip().splitlines()[-1]
+width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
+def scroll(down):
+    # Use the current application viewport, not the keyboard-covered display.
+    viewport = next((n for n in nodes() if tagged(n,"connections-screen")), None)
+    if viewport is not None:
+        left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
+    else:
+        left,top,right,bottom=0,0,width,height
+    if bottom-top < 100 or right-left < 80:
+        failure("scrollable viewport too small")
+    x=str((left+right)//2)
+    upper,lower=str(top+(bottom-top)*2//10),str(top+(bottom-top)*8//10)
+    call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300")
+def find_visible(predicate, label, down=True):
+    for _ in range(12):
+        match = next((n for n in nodes() if predicate(n)), None)
+        if match is not None:
+            return match
+        scroll(down)
+        time.sleep(0.5)
+    failure("Missing visible connected control: " + label)
+tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer again"))
+tap(wait(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "connection settings"))
+wait(lambda n: n.get("text")=="Models and connections", "connections heading")
+def enter_field(tag, encoded, expected):
+    edit = lambda n: tagged(n,tag) and n.get("class")=="android.widget.EditText"
+    tap(find_visible(edit, tag))
+    wait(lambda n: edit(n) and n.get("focused")=="true", tag + " focused")
+    call("shell","input","text",encoded)
+    wait(lambda n: edit(n) and n.get("text")==expected, tag + " exact entered value")
+    # Back may leave the screen when no IME is showing. Only dismiss a visible IME.
+    ime = call("shell","dumpsys","input_method").decode(errors="replace")
+    if re.search(r"\bmInputShown=true\b|\bmIsInputViewShown=true\b",ime):
+        call("shell","input","keyevent","KEYCODE_BACK")
+    wait(lambda n: tagged(n,"connections-screen"), tag + " still on connection settings")
+enter_field("mcp-name","QA%sInventory","QA Inventory")
+enter_field("mcp-endpoint","https://example.invalid/mcp","https://example.invalid/mcp")
+tap(find_visible(lambda n: tagged(n,"mcp-save") and n.get("enabled")=="true", "save definition"))
+wait(lambda n: n.get("text")=="Save MCP definition?", "definition review")
+tap(wait(lambda n: dialog_action(n,"Confirm"), "confirm local definition"))
+# Scroll back to the saved definition if the lazy list retained its earlier position.
+for _ in range(8):
+    if any(tagged(n,"mcp-open-discovery") for n in nodes()):
+        break
+    scroll(False)
+    time.sleep(0.5)
+tap(wait(lambda n: tagged(n,"mcp-open-discovery") and n.get("enabled")=="true", "discovery entry"))
+wait(lambda n: n.get("text")=="MCP tool discovery", "inventory screen")
+wait(lambda n: n.get("text")=="QA Inventory", "exact saved definition")
+wait(lambda n: n.get("text")=="https://example.invalid/mcp", "exact reviewed endpoint")
+tap(find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true", "review discovery"))
+wait(lambda n: n.get("text")=="Request MCP tool inventory?", "explicit review")
+tap(wait(lambda n: dialog_action(n,"Cancel"), "cancel discovery"))
+wait(lambda n: tagged(n,"mcp-review-discovery"), "review dismissed")
+assert not any("Inventory received" in n.get("text","") or "Requesting tool names" in n.get("text","") for n in nodes())
+# No actual or synthetic token is entered through the UI. Verify an empty
+# credential cannot be reviewed and disabling bearer mode returns to anonymous.
+bearer=lambda n: tagged(n,"mcp-use-bearer") and n.get("clickable")=="true"
+tap(find_visible(bearer,"optional bearer mode",down=False))
+find_visible(lambda n: tagged(n,"mcp-access-token"), "secure token field")
+find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="false",
+             "empty bearer token denies review")
+tap(find_visible(bearer,"return to anonymous",down=False))
+find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true",
+             "anonymous review restored")
+call("shell","input","keyevent","KEYCODE_BACK")
+wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: connected chat launch, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+print("PASS: connected candidate offline smoke")
+PY_CONNECTED
+  exit 0
+fi
 if [[ "$mode" == upgrade ]]; then
   : "${GC_UPGRADE_BASELINE_APK:?}"
   baseline="$GC_UPGRADE_BASELINE_APK"
@@ -91,13 +246,16 @@ for _ in range(10):
         nodes=ET.fromstring(subprocess.check_output(adb+["exec-out","cat",remote],timeout=30))
         app_nodes=[n for n in nodes.iter("node") if n.get("package")=="com.goreecloud.ai.preview"]
         labels=[n.get("text","") for n in app_nodes]
+        menu=next((n for n in app_nodes if n.get("resource-id","").split("/")[-1]=="open-navigation"),None)
         nav=next((n for n in app_nodes if n.get("text")=="Projects"),None)
-        if nav is not None:
+        if nav is not None or menu is not None:
             import re
-            x1,y1,x2,y2=map(int,re.findall(r"\d+",nav.get("bounds","")))
+            target=nav if nav is not None else menu
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",target.get("bounds","")))
             subprocess.check_output(adb+["shell","input","tap",str((x1+x2)//2),str((y1+y2)//2)],timeout=30)
             time.sleep(1)
             continue
+        assert "Your local projects" in labels
         assert any("Upgrade Alpha" in x for x in labels) and any("Upgrade Beta" in x for x in labels)
         break
     except (AssertionError,subprocess.SubprocessError,ET.ParseError):
@@ -158,6 +316,24 @@ grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
   echo 'Instrumentation reported a failure'; exit 1
 fi
+# OpenRouter wire-format fixture only; no Internet permission, real key or provider request.
+# Read-only catalog fixtures; no credentials, HTTP requests or actual catalog data.
+# MCP inventory parser fixture; no endpoint contact or credentials.
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.McpInventoryRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/mcp-inventory-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/mcp-inventory-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/mcp-inventory-instrumentation.txt"; then
+  echo 'MCP inventory fixture reported a failure'; exit 1
+fi
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.OpenRouterCatalogRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/openrouter-catalog-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/openrouter-catalog-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/openrouter-catalog-instrumentation.txt"; then
+  echo 'OpenRouter catalog fixture reported a failure'; exit 1
+fi
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.OpenRouterReplyRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/openrouter-reply-instrumentation.txt"
+grep -F 'OK (5 tests)' "$out/openrouter-reply-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/openrouter-reply-instrumentation.txt"; then
+  echo 'OpenRouter response fixture reported a failure'; exit 1
+fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.LocalAssistantTurnRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/local-assistant-turn-instrumentation.txt"
 grep -F 'OK (1 test)' "$out/local-assistant-turn-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/local-assistant-turn-instrumentation.txt"; then
@@ -198,16 +374,20 @@ for _ in range(10):
         tree=ET.fromstring(call("exec-out","cat",remote))
         app_nodes=[n for n in tree.iter("node") if n.get("package")==pkg]
         labels=[n.get("text","") for n in app_nodes]
+        menu=next((n for n in app_nodes if n.get("resource-id","").split("/")[-1]=="open-navigation"),None)
         nav=next((n for n in app_nodes if n.get("text")=="Projects"),None)
-        if nav is not None:
-            assert any("What would you like to work on?" in x for x in labels)
-            assert any("Offline preview" in x for x in labels)
-            Path(os.environ["QA_OUT"],"home-screen.png").write_bytes(call("exec-out","screencap","-p"))
-            x1,y1,x2,y2=map(int,re.findall(r"\d+",nav.get("bounds","")))
+        if nav is not None or menu is not None:
+            if nav is None:
+                assert any("What would you like to work on?" in x for x in labels)
+                assert any("Offline preview" in x for x in labels)
+                Path(os.environ["QA_OUT"],"home-screen.png").write_bytes(call("exec-out","screencap","-p"))
+            target=nav if nav is not None else menu
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",target.get("bounds","")))
             call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
             time.sleep(1)
             continue
         assert any("GoreeCloud AI" in x for x in labels)
+        assert "Your local projects" in labels
         assert any("QA Alpha" in x for x in labels) and any("QA Beta" in x for x in labels)
         break
     except (AssertionError,subprocess.SubprocessError,ET.ParseError):
@@ -331,10 +511,25 @@ def conversation_checkpoint(name):
 def open_seeded_conversation(prefix, verify_detail_rotation=False):
     conversation_click(lambda n:conversation_action(n,"Home"),prefix+": return to Home",up)
     conversation_wait(lambda n:n.get("text")=="What would you like to work on?",prefix+": Home page",up)
+    conversation_click(lambda n:conversation_tag(n,"open-navigation"),prefix+": open navigation drawer",up)
     conversation_click(lambda n:conversation_tag(n,"open-personal-conversations") and n.get("clickable")=="true",
                        prefix+": open personal conversation library",down)
     conversation_wait(lambda n:n.get("text")=="Local only · Synthetic data only",prefix+": library page",up)
     conversation_checkpoint(prefix+"-library")
+    search = lambda n: conversation_tag(n,"conversation-title-filter") and n.get("class")=="android.widget.EditText"
+    clear_search = lambda n: conversation_tag(n,"clear-conversation-title-filter") and n.get("clickable")=="true"
+    conversation_click(search,prefix+": focus title search",up)
+    if verify_detail_rotation:
+        call("shell","input","text","sYnThEtIc%sB")
+        conversation_wait(lambda n:search(n) and n.get("text")=="sYnThEtIc B",
+                          prefix+": case-insensitive title filter entered")
+    else:
+        call("shell","input","text","Reply%sB")
+        conversation_wait(lambda n:n.get("text")=="No conversations match that title.",
+                          prefix+": reply content does not match a title search")
+        conversation_click(clear_search,prefix+": clear title filter",up)
+        conversation_wait(lambda n:conversation_action(n,"Synthetic B"),
+                          prefix+": saved conversation restored after clearing",down)
     conversation_click(lambda n:conversation_action(n,"Synthetic B"),prefix+": open independent saved conversation",down)
     conversation_wait(lambda n:n.get("text")=="Reply B",prefix+": read previously saved synthetic reply",down)
     conversation_checkpoint(prefix+"-saved-exchange")
@@ -376,12 +571,42 @@ def open_seeded_conversation(prefix, verify_detail_rotation=False):
     conversation_wait(lambda n:n.get("text")=="Personal conversations",prefix+": list restored",up)
     if verify_detail_rotation:
         conversation_wait(lambda n:n.get("text")=="Synthetic B",prefix+": saved title remains unchanged",down)
+        conversation_wait(lambda n:search(n) and n.get("text")=="sYnThEtIc B",
+                          prefix+": in-memory filter survives detail rotation",up)
+        conversation_click(clear_search,prefix+": restore unfiltered list",up)
+        print("PASS: title search survives detail rotation and can be cleared")
 
 # Isolate the simple read/navigation case before the existing long rotation flow.
 # Restore the project list and still repeat library navigation after rotation below.
 open_seeded_conversation("fresh")
-conversation_click(lambda n:conversation_action(n,"Home"),"fresh: return to Home",up)
-conversation_click(lambda n:conversation_action(n,"Projects"),"fresh: restore project list",up)
+conversation_click(lambda n:conversation_action(n,"Synthetic B"),"reopen saved conversation to reuse its prompt",down)
+conversation_wait(lambda n:n.get("text")=="Reply B","locate first saved turn",down)
+conversation_click(lambda n:conversation_tag(n,"reuse-conversation-prompt-0")
+                   and n.get("enabled")=="true","copy only the saved prompt",down)
+conversation_wait(lambda n:n.get("text")=="Reuse this prompt?","explicit prompt-only review")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"confirm prompt reuse")
+conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("text")=="First B",
+                  "Home draft contains only the saved prompt",up)
+conversation_wait(lambda n:conversation_tag(n,"home-save-draft") and n.get("enabled")=="false",
+                  "reused prompt has no project destination",down)
+conversation_click(lambda n:conversation_tag(n,"open-navigation"),"open navigation with an unsaved draft",up)
+conversation_click(lambda n:conversation_tag(n,"open-personal-conversations") and n.get("clickable")=="true",
+                   "browse saved conversations without discarding a Home draft",down)
+conversation_wait(lambda n:conversation_tag(n,"home-draft-open-in-library"),
+                  "library shows the uncommitted Home draft is still open",up)
+conversation_click(lambda n:conversation_action(n,"Synthetic B"),"open history while the Home draft is held",down)
+conversation_wait(lambda n:conversation_tag(n,"reuse-conversation-prompt-0") and n.get("enabled")=="false",
+                  "saved prompt cannot overwrite the held Home draft",down)
+conversation_click(lambda n:conversation_action(n,"All conversations"),"return to library",up)
+conversation_click(lambda n:conversation_action(n,"Home"),"return to existing Home draft",up)
+conversation_wait(lambda n:conversation_tag(n,"home-draft-editor") and n.get("text")=="First B",
+                  "Home draft is unchanged after browsing history",up)
+print("PASS: browsing saved conversations preserves the Home draft and prevents prompt overwrite")
+conversation_click(lambda n:conversation_tag(n,"open-navigation"),"fresh: open drawer to restore project list",up)
+conversation_click(lambda n:conversation_tag(n,"open-projects") and n.get("clickable")=="true",
+                   "fresh: restore project list",up)
+conversation_wait(lambda n:n.get("text")=="Discard unsaved edits?","reused prompt was not saved")
+conversation_click(lambda n:conversation_action(n,"Confirm"),"discard only the unsaved prompt copy")
 conversation_wait(lambda n:n.get("text")=="Your local projects","fresh: project list restored",up)
 print("PASS: independent saved conversation opens from fresh Home and returns to project list")
 
@@ -543,7 +768,7 @@ picker_nodes=workspace_nodes()
 assert any(tagged(n,"home-destination-filter") for n in picker_nodes)
 assert any(n.get("text")=="Your draft text is kept while you choose." for n in picker_nodes)
 assert not any(tagged(n,"home-draft-editor") or tagged(n,"home-save-draft") for n in picker_nodes)
-assert not any(n.get("text") in {"Home","Projects","Recent projects"} or tagged(n,"open-projects")
+assert not any(n.get("text") in {"Home","Projects","Recent projects"} or tagged(n,"open-projects") or tagged(n,"open-navigation")
                for n in picker_nodes), "Home navigation took space inside the focused destination picker"
 assert sum(n.get("text")=="QA Alpha" for n in picker_nodes)==1, "Expected one visible QA Alpha option"
 assert any(destination(n,"QA Alpha") and any(c.get("text")=="Current destination" for c in n.iter("node"))
@@ -582,7 +807,7 @@ wait_node(lambda n:tagged(n,"home-draft-editor") and "Landing synthetic draft" i
           "clear project preserves the home draft",up)
 wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
           "saving disabled until explicit destination chosen",down)
-wait_node(lambda n:tagged(n,"home-draft-destination-hint") and n.get("text")=="Choose a project to save this draft.",
+wait_node(lambda n:tagged(n,"home-draft-destination-hint") and n.get("text")=="Save to Personal drafts, or choose a project.",
           "explain why draft save is disabled",down)
 tap(wait_node(lambda n:tagged(n,"home-draft-project"),"reselect project after clear",up))
 tap(wait_node(lambda n:destination(n,"QA Alpha"),"select destination for preserved text",down))
@@ -659,22 +884,37 @@ def rotate_and_return():
     finally:
         call("shell","wm","user-rotation","lock","0")
     wait_rotation("0")
-tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"open independent personal drafts with no projects",down))
-wait_node(lambda n:n.get("text")=="No saved personal drafts.","empty independent workspace",down)
-tap(wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("class")=="android.widget.EditText",
-              "personal draft editor",up))
+tap(wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("class")=="android.widget.EditText",
+              "Home editor with no projects",up))
 call("shell","input","text","Synthetic%spersonal%sdraft")
-tap(wait_node(lambda n:tagged(n,"personal-save-draft") and n.get("enabled")=="true",
-              "personal save without a project",down))
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Synthetic personal draft",
+          "Home draft ready for the Personal destination")
+tap(wait_node(lambda n:tagged(n,"home-save-personal-draft") and n.get("enabled")=="true",
+              "explicit Personal destination from Home",down))
 wait_node(lambda n:n.get("text")=="Save personal draft?","explicit personal save confirmation")
+tap(wait_node(lambda n:n.get("text")=="Cancel","cancel personal save"))
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Synthetic personal draft",
+          "cancel keeps the Home draft",up)
+tap(wait_node(lambda n:tagged(n,"home-save-personal-draft") and n.get("enabled")=="true",
+              "choose Personal again",down))
+wait_node(lambda n:n.get("text")=="Save personal draft?","review Personal destination")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal save"))
+wait_node(lambda n:tagged(n,"personal-drafts"),"open Personal drafts after explicit save",up)
 wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
           "independent saved draft",down)
 Path(os.environ["QA_OUT"],"personal-drafts.png").write_bytes(call("exec-out","screencap","-p"))
 tap(wait_node(lambda n:n.get("text")=="Home","leave personal drafts",up))
+tap(wait_node(lambda n:tagged(n,"open-navigation"),"open navigation drawer",up))
 tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"reopen independent workspace",down))
 wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
           "personal draft persists across navigation",down)
+tap(wait_node(lambda n:tagged(n,"personal-draft-filter") and n.get("class")=="android.widget.EditText",
+              "focus independent draft filter",up))
+call("shell","input","text","NoSuchPersonalDraft")
+wait_node(lambda n:n.get("text")=="No matching personal drafts.","filter hides nonmatching Personal drafts",down)
+tap(wait_node(lambda n:tagged(n,"clear-personal-draft-filter"),"clear the Personal draft filter",up))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft" and n.get("class")!="android.widget.EditText",
+          "clearing the filter restores the saved Personal draft",down)
 tap(wait_node(lambda n:n.get("text")=="Edit personal draft","edit saved personal draft",down))
 tap(wait_node(lambda n:tagged(n,"personal-draft-editor") and n.get("class")=="android.widget.EditText",
               "focus personal editor",up))
@@ -695,6 +935,20 @@ tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal update"))
 wait_node(lambda n:n.get("text")=="Synthetic personal draft revised" and n.get("class")!="android.widget.EditText",
           "retained edit updates original personal record",down)
 print("PASS: personal draft text and edit identity survive rotation without implicit persistence")
+tap(wait_node(lambda n:n.get("text")=="Copy to Home editor","explicit copy of saved Personal draft",down))
+wait_node(lambda n:n.get("text")=="Copy to Home editor?","review Personal copy")
+tap(wait_node(lambda n:n.get("text")=="Confirm","confirm Personal copy"))
+wait_node(lambda n:tagged(n,"home-draft-editor") and n.get("text")=="Synthetic personal draft revised",
+          "Personal text is editable at Home",up)
+wait_node(lambda n:tagged(n,"home-save-draft") and n.get("enabled")=="false",
+          "copied draft has no project destination",down)
+tap(wait_node(lambda n:tagged(n,"open-navigation"),"open navigation drawer",up))
+tap(wait_node(lambda n:tagged(n,"open-personal-drafts"),"return to Personal after making an unsaved copy",down))
+wait_node(lambda n:n.get("text")=="Discard unsaved edits?","only the Home copy needs discarding")
+tap(wait_node(lambda n:n.get("text")=="Confirm","discard only the Home copy"))
+wait_node(lambda n:n.get("text")=="Synthetic personal draft revised" and n.get("class")!="android.widget.EditText",
+          "Personal original remains intact after discarding the copy",down)
+print("PASS: explicitly copy a Personal draft to Home without changing its original or choosing a project")
 tap(wait_node(lambda n:n.get("text")=="Remove personal draft","remove personal draft",down))
 wait_node(lambda n:n.get("text")=="Remove personal draft?","explicit personal removal")
 tap(wait_node(lambda n:n.get("text")=="Confirm","confirm personal removal"))

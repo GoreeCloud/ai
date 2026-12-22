@@ -1,0 +1,195 @@
+package com.goreecloud.ai.preview;
+
+import android.util.JsonReader;
+import android.util.JsonToken;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringReader;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+
+/**
+ * Bounded text-only OpenRouter SSE decoder. Tool calls, refusals and incomplete turns fail closed.
+ * Follows the published chat completion chunk schema, including OpenRouter's accounting chunk,
+ * which carries one content-free choice repeating the terminal finish_reason.
+ */
+final class OpenRouterReply {
+    // Per-token chunks repeat metadata, so wire size far exceeds the visible reply.
+    // LocalTurnController separately bounds the text that is actually retained.
+    static final int MAX_LINE_CHARS = LocalSseReader.MAX_EVENT_CHARS;
+    static final int MAX_STREAM_CHARS = 4 * 1024 * 1024;
+
+    private OpenRouterReply() {}
+    private static final class Frame {
+        String content = "", reason;
+        boolean usage, emptyChoices;
+    }
+
+    static LocalGatewayReply.Result read(Reader source, String selectedModel,
+            BooleanSupplier cancelled, LocalSseReader.EventSink sink) {
+        String[] terminal = {null};
+        boolean[] accounted = {false}, invalid = {false};
+        LocalSseReader.Result result = LocalSseReader.read(source, cancelled, payload -> {
+            Frame frame;
+            try {
+                frame = frame(payload, selectedModel);
+                require(!accounted[0]);
+                if (terminal[0] != null) {
+                    // Only one accounting chunk may follow the terminal reason, never more text.
+                    require(frame.usage && frame.content.isEmpty()
+                            && (frame.emptyChoices || terminal[0].equals(frame.reason)));
+                    accounted[0] = true;
+                    return true;
+                }
+                require(!frame.emptyChoices);
+                terminal[0] = frame.reason;
+            } catch (IOException | RuntimeException rejected) {
+                invalid[0] = true;
+                return false;
+            }
+            return frame.content.isEmpty() || sink.onData(frame.content);
+        }, MAX_LINE_CHARS, MAX_STREAM_CHARS);
+        if (invalid[0]) return LocalGatewayReply.Result.INVALID_REPLY;
+        switch (result) {
+            case COMPLETE:
+                if ("stop".equals(terminal[0])) return LocalGatewayReply.Result.COMPLETE;
+                // A reply cut at the approved output limit is never recorded as complete.
+                return "length".equals(terminal[0]) ? LocalGatewayReply.Result.LIMIT
+                        : LocalGatewayReply.Result.INCOMPLETE;
+            case LIMIT: return LocalGatewayReply.Result.LIMIT;
+            case STOPPED: return LocalGatewayReply.Result.STOPPED;
+            case TIMED_OUT: return LocalGatewayReply.Result.TIMED_OUT;
+            case READ_FAILED: return LocalGatewayReply.Result.READ_FAILED;
+            default: return LocalGatewayReply.Result.INCOMPLETE;
+        }
+    }
+
+    private static Frame frame(String payload, String selectedModel) throws IOException {
+        Frame frame = new Frame();
+        boolean choicesSeen = false, modelSeen = false;
+        Set<String> seen = new HashSet<>();
+        try (JsonReader json = new JsonReader(new StringReader(payload))) {
+            json.setLenient(false);
+            json.beginObject();
+            while (json.hasNext()) {
+                String name = json.nextName();
+                require(seen.add(name));
+                switch (name) {
+                    case "model":
+                        require(json.peek() == JsonToken.STRING && selectedModel.equals(json.nextString()));
+                        modelSeen = true;
+                        break;
+                    case "choices":
+                        choicesSeen = true;
+                        json.beginArray();
+                        if (!json.hasNext()) frame.emptyChoices = true;
+                        else choice(json, frame);
+                        require(!json.hasNext());
+                        json.endArray();
+                        break;
+                    case "usage":
+                        frame.usage = json.peek() == JsonToken.BEGIN_OBJECT;
+                        json.skipValue();
+                        break;
+                    case "error":
+                        throw new IOException("Provider error");
+                    case "id": case "object": case "created": case "provider":
+                    case "system_fingerprint": case "service_tier":
+                        // Metadata is untrusted; do not display, execute, or persist it.
+                        require(json.peek() != JsonToken.BEGIN_ARRAY && json.peek() != JsonToken.BEGIN_OBJECT);
+                        json.skipValue();
+                        break;
+                    case "openrouter_metadata": case "safeguard_results": case "alignment":
+                        // Documented structured metadata, discarded unread within the event bound.
+                        json.skipValue();
+                        break;
+                    default:
+                        throw new IOException("Unsupported response field");
+                }
+            }
+            json.endObject();
+            require(json.peek() == JsonToken.END_DOCUMENT && choicesSeen && modelSeen);
+            if (frame.emptyChoices) require(frame.usage);
+        }
+        return frame;
+    }
+
+    private static void choice(JsonReader json, Frame frame) throws IOException {
+        Set<String> seen = new HashSet<>();
+        json.beginObject();
+        while (json.hasNext()) {
+            String name = json.nextName();
+            require(seen.add(name));
+            switch (name) {
+                case "index":
+                    require(json.peek() == JsonToken.NUMBER && "0".equals(json.nextString()));
+                    break;
+                case "delta":
+                    delta(json, frame);
+                    break;
+                case "finish_reason":
+                    if (json.peek() == JsonToken.NULL) json.nextNull();
+                    else {
+                        require(json.peek() == JsonToken.STRING);
+                        String reason = json.nextString();
+                        // tool_calls, content_filter, error and unknown reasons are not replies.
+                        require("stop".equals(reason) || "length".equals(reason));
+                        frame.reason = reason;
+                    }
+                    break;
+                case "native_finish_reason": case "logprobs":
+                    // Only unused scalar metadata is admitted in this narrow text slice.
+                    require(json.peek() != JsonToken.BEGIN_OBJECT && json.peek() != JsonToken.BEGIN_ARRAY);
+                    json.skipValue();
+                    break;
+                default: throw new IOException("Unsupported choice");
+            }
+        }
+        json.endObject();
+        require(seen.contains("index") && seen.contains("delta") && seen.contains("finish_reason"));
+    }
+
+    private static void delta(JsonReader json, Frame frame) throws IOException {
+        Set<String> seen = new HashSet<>();
+        json.beginObject();
+        while (json.hasNext()) {
+            String name = json.nextName();
+            require(seen.add(name));
+            switch (name) {
+                case "role":
+                    require(json.peek() == JsonToken.STRING && "assistant".equals(json.nextString()));
+                    break;
+                case "content":
+                    if (json.peek() == JsonToken.NULL) json.nextNull();
+                    else {
+                        require(json.peek() == JsonToken.STRING);
+                        frame.content = json.nextString();
+                        require(LocalGatewayReply.isWellFormedText(frame.content));
+                    }
+                    break;
+                case "reasoning":
+                    // Reasoning is never shown, stored, or resent; only the visible reply is used.
+                    require(json.peek() == JsonToken.NULL || json.peek() == JsonToken.STRING);
+                    json.skipValue();
+                    break;
+                case "reasoning_details":
+                    require(json.peek() == JsonToken.NULL || json.peek() == JsonToken.BEGIN_ARRAY);
+                    json.skipValue();
+                    break;
+                case "refusal": case "tool_calls": case "audio":
+                    // Explicit nulls are ordinary schema fields. Any actual value fails closed.
+                    require(json.peek() == JsonToken.NULL);
+                    json.nextNull();
+                    break;
+                default:
+                    throw new IOException("Unsupported delta");
+            }
+        }
+        json.endObject();
+    }
+
+    private static void require(boolean valid) throws IOException {
+        if (!valid) throw new IOException("Invalid OpenRouter text stream");
+    }
+}

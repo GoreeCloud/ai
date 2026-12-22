@@ -1,0 +1,203 @@
+# Android connected development candidate
+
+This is a separate development package, not a release or upgrade of the ordinary
+offline preview. The ordinary application remains `com.goreecloud.ai.preview`
+with its existing offline manifest, app-private storage and version. The new
+`connectedCandidate` build type uses `com.goreecloud.ai.preview.connected`, a
+distinct launcher label, a development signer and a non-debuggable application.
+Only that package requests Internet access, and only its internal chat activity
+has the new connected UI route. Neither package permits cleartext or app backup.
+
+## Implemented test workflow
+
+From the candidate's navigation drawer, open OpenRouter test conversation.
+Manually enter the exact model identifier, provider slug, output-token limit and
+a synthetic test message. API key input uses a fully obscured secure text field;
+a disposable single-use RAM lease provides the credential to the existing
+transport only after a user reviews the destination, prompt and account-charge
+acknowledgment. No key is saved to disk, copied into project settings, synced,
+included in a request body, or shown in the review. Leaving the activity or
+submitting clears the field; leaving requests a stop and closes an unused lease.
+The transport sends only the approved text to the fixed OpenRouter endpoint and
+requests no provider fallback and zero-retention routing. The upstream policy,
+price, model compatibility and cancellation behavior still require qualification.
+The user can also explicitly load a bounded model catalog using a separate
+one-use key and choose a returned model ID. The catalog is memory-only and
+search is local. The provider remains manual; choosing a model clears the old
+provider. Catalog token prices are indicative USD per million tokens, not a
+quote or budget. The catalog requests text modalities and ZDR metadata, not
+verified account entitlement or endpoint compatibility. No prompt or project
+context is sent in the catalog GET. No automatic refresh or fallback. The secure screen is not a
+guarantee against a compromised OS or keyboard, or of memory erasure.
+
+## Verification and limitations
+
+Build with the existing pinned GC UI composite checkout and toolchain:
+```sh
+gradle -p android --offline --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleConnectedCandidate :app:lintConnectedCandidate
+bash scripts/android-connected-package-gate.sh
+```
+The gate inspects the signed APK manifests for exact package-specific permissions,
+disabled backup and cleartext, and the non-exported connected activity. The
+ordinary debug and upgrade tests remain mandatory. The separate hosted smoke mode
+boots only a new disposable emulator, enables airplane mode, verifies the installed
+candidate bytes, launches the internal screen, checks that empty submission is
+disabled, and returns to the local workspace. It never supplies a real key or
+presses Send. The connected APK is not uploaded by the workflow.
+
+This development source requires the existing UI and transport changes from
+PRs #119 and #120. Do not merge the dependent work until the combined checks and
+admission review are complete. No live inference, persistent actual-key custody,
+authenticated accounts, live catalog/provider interoperability, MCP discovery/execution,
+persistent conversation history, project transmission, physical-device qualification, production
+deployment or release authorization is established by this work. Do not distribute
+this candidate or enter actual keys until the remaining security and device gates
+are qualified. The existing offline installation is not modified. Roll back via
+protected source revert, not device-data deletion.
+
+## Reviewed follow-up context (development only)
+
+The connected Personal test session retains up to eight completed exchanges,
+with a 64 KiB UTF-8 aggregate text limit including a new prompt when context is
+selected. Active history is RAM-only unless explicitly saved locally; no other workspace, project, instructions,
+tools, attachments, or partial failed/stopped reply enters the request. Each
+send defaults to a new message only. A user may explicitly select earlier
+completed exchanges; the review displays all exact outgoing messages in order
+with model, provider and destination before charge acknowledgment. Context
+selection is cleared on submission and backgrounding. If a completed exchange
+exceeds retention bounds, the last reply remains visible and a new chat is
+required rather than silently truncating context. New chat confirms clearing
+local session content, not remote deletion. This is not a general persistent conversation library or
+authenticated multi-account support. Request leases remain one-use and memory-only.
+
+## Optional foreground session key reuse
+
+Default behavior is still one-use key entry. The connected Personal test screen
+now offers a separate, explicit keep-in-memory confirmation. It retains a
+validated-format key in an owned character array, never in a database, backup,
+saved instance state, project settings or synchronized data. A new disposable
+single-use copy is issued only when a separately reviewed catalog or inference
+request is approved. No request is sent merely by keeping the key. Clearing,
+backgrounding or leaving the activity clears the retained array and input;
+provider authorization rejection or catalog failure also clears it. The
+already-issued lease is independently cancelled/closed through the request
+lifecycle; clearing memory cannot revoke a remote token or retract a request.
+The key format is not proof of valid credentials. This is not persistent custody,
+account authentication, a guarantee of memory erasure, or authority to enter
+real credentials before connected-client qualification.
+
+## Explicit encrypted saved conversation
+
+The Personal connected test session has a single local saved transcript slot.
+Save/replace, open, and remove are separate reviewed actions. The archive
+contains only validated completed exchanges, with the existing eight-exchange
+and 64 KiB text bounds; no draft, credential field, routing settings or project
+metadata is stored. Never include actual secrets in prompts. The versioned
+binary archive is encrypted using an app-specific Android Keystore AES-GCM
+key, authenticated domain binding, fresh IV and atomic no-backup file. Reads
+and mutations check the ciphertext revision; replacement refuses an unreadable
+existing record. A stale revision cannot overwrite or delete a newer slot.
+No automatic save, restore, transfer or backup. Opening a saved transcript
+replaces the current unsaved session only after confirmation; its prior
+messages are not selected for transmission automatically. Conversation order
+is independent of live turn IDs after process loss. Removing the slot revokes
+its local encryption key and removes the ciphertext; this is not remote
+deletion or guaranteed forensic erasure. A key loss is unrecoverable in this
+development design; no cross-device backup/recovery or account isolation is
+claimed. Managed strings and platform memory are not guaranteed erased.
+A synthetic instrumentation fixture tests actual Keystore/AtomicFile
+round-trip, replacement, stale refusal, ciphertext tampering and removal.
+Real data admission, multiple saved chats, account/project isolation,
+recovery, device acceptance and synchronized history remain outstanding.
+
+## Scoped MCP inventory discovery (development subset)
+
+The connected package exposes Discover tools on saved Personal or project
+MCP definitions. The internal non-exported screen resolves the definition
+ID, workspace and revision from local storage, rechecks it before sending,
+and displays the exact endpoint for explicit approval. It sends a single
+HTTPS tools/list JSON-RPC POST with the 2026-07-28 protocol version, matching
+method header and generic client identity, no capabilities, prompt, project name, or tool arguments. Anonymous discovery
+remains the default; see optional bearer admission below. No automatic redirect,
+fallback, retry, pagination, background subscription or tool execution.
+Network metadata and the configured path are necessarily visible to the
+endpoint. A remote server may perform side effects despite the read-only
+protocol intent; only select endpoints you control or trust.
+
+The bounded candidate accepts JSON response bodies only, matching request ID,
+complete result, unique bounded tool names and object-shaped input schema.
+Nested data and field counts are bounded. It displays names as untrusted
+metadata, discards descriptions and schemas, and indicates additional pages
+without fetching them. It is not a full MCP client: SSE responses, older
+handshake-based versions, OAuth, authenticated discovery, schema validation,
+pagination, endpoint security qualification, Mesh/Identity admission and all
+tool grants/execution remain outstanding. No automatic model exposure or tool
+call is implemented. The ordinary offline package has neither this activity
+nor Internet permission. The Android fixture parses synthetic messages
+without accessing any server.
+
+Specification references:
+- https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
+- https://modelcontextprotocol.io/specification/2026-07-28/server/tools
+
+
+## Optional one-use MCP bearer admission
+
+This dependent development slice accepts a manually supplied short-lived bearer
+access token specifically issued for the selected MCP resource. Anonymous
+inventory stays the default. The secure input is cleared after approval,
+cancellation, backgrounding or leaving. A single-use authorization object
+binds the owned character array to the exact saved scope, revision, definition
+ID, endpoint, POST method and redirects-disabled connection. Invalid or
+mismatched admission clears the owned array without adding a header. The
+known OpenRouter key prefix is refused; no model credentials are reused.
+Token format follows RFC 6750, not proof of issuer, audience or expiry.
+Only the reviewed destination receives the optional Authorization header.
+No token in the definition database, request body, URL, archive, tool output
+or synchronization. No automatic token refresh, challenge retry or tool grant.
+
+This is manual token admission, not a complete OAuth client or authenticated
+Identity integration. A user must independently obtain a least-privilege
+token for the exact resource. Managed HTTP header strings and platform memory
+are not guaranteed erased. Actual protected-server interoperability, OAuth
+metadata/discovery and secure authorization flow, endpoint admission, account
+and project identity, tool schemas/grants/execution and device qualification
+remain outstanding. No live server or real token is used by the JVM fixtures.
+
+Reference: https://www.rfc-editor.org/rfc/rfc6750.html
+
+## Conversation-first connected layout
+
+The Personal test chat now opens on its conversation canvas, not an expanded
+configuration form. Model and key opens a dedicated scrollable in-activity
+configuration view; Done or Back returns to the same unsaved conversation and
+draft. Setup is also reachable from the composer when required fields are
+missing. The composer identifies the selected model and missing credential or
+provider; Review is disabled until a model, provider, key and message are
+present, and the existing request validation and explicit charge/context review
+remain mandatory. Catalog cancellation remains available in either view.
+User messages have right-aligned theme-colored surfaces; assistant replies
+remain plain text without executable markup. The UI attempts to follow
+streaming content when the reader has not moved away from the bottom;
+interaction/scroll behavior still requires device qualification. No new
+dependencies, permissions, storage format or credential lifetime changes.
+The connected disposable smoke verifies initial welcome, configuration entry,
+model/provider controls, return to chat and empty-request denial without
+entering a real credential or dispatching a request. Visual acceptance, rich
+response rendering and device qualification remain outstanding.
+
+## Native response presentation subset
+
+Completed assistant responses may display top-level ATX headings, list lines,
+and simple closed backtick/tilde code fences in native themed Compose
+components. Original-text toggle and text selection retain access to the
+unmodified response. Formatting does not alter saved history or reviewed
+outbound context. Streaming, failed, and stopped replies remain plain text.
+Unsupported inline Markdown, links, HTML, tables, images, and malformed
+fences are not executed or loaded; they remain literal. The bounded parser
+falls back to complete plain text above 64 Ki characters, 4096 lines, or
+256 presentation blocks. No WebView, new dependency, external image loader,
+automatic link opening, tool execution, or clipboard action is introduced.
+This is a limited presentation subset, not full CommonMark/GFM conformance.
+Parser JVM fixtures cover source preservation, malformed fences, literal
+untrusted content and bounds; rendered-device acceptance remains required.
