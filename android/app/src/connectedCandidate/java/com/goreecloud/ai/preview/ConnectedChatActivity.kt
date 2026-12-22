@@ -554,7 +554,7 @@ class ConnectedChatActivity : ComponentActivity() {
                             LocalTurnController.Failure.INVALID_REPLY -> "Unsupported or invalid provider response."
                             LocalTurnController.Failure.INCOMPLETE_REPLY -> "Response ended early."
                             LocalTurnController.Failure.EMPTY_REPLY -> "No visible reply."
-                            LocalTurnController.Failure.REPLY_LIMIT -> "Reply size limit."
+                            LocalTurnController.Failure.REPLY_LIMIT -> "Output limit reached. Reply is incomplete."
                             else -> "Request failed. Any partial reply is incomplete."
                         }
                         else -> ""

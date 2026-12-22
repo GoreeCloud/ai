@@ -9,37 +9,54 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-/** Bounded text-only OpenRouter SSE decoder. Tool calls and incomplete turns fail closed. */
+/**
+ * Bounded text-only OpenRouter SSE decoder. Tool calls, refusals and incomplete turns fail closed.
+ * Follows the published chat completion chunk schema, including OpenRouter's accounting chunk,
+ * which carries one content-free choice repeating the terminal finish_reason.
+ */
 final class OpenRouterReply {
+    // Per-token chunks repeat metadata, so wire size far exceeds the visible reply.
+    // LocalTurnController separately bounds the text that is actually retained.
+    static final int MAX_LINE_CHARS = LocalSseReader.MAX_EVENT_CHARS;
+    static final int MAX_STREAM_CHARS = 4 * 1024 * 1024;
+
     private OpenRouterReply() {}
     private static final class Frame {
-        String content = "";
-        boolean stop, usageOnly;
+        String content = "", reason;
+        boolean usage, emptyChoices;
     }
 
     static LocalGatewayReply.Result read(Reader source, String selectedModel,
             BooleanSupplier cancelled, LocalSseReader.EventSink sink) {
-        boolean[] stopped = {false}, usage = {false}, invalid = {false};
+        String[] terminal = {null};
+        boolean[] accounted = {false}, invalid = {false};
         LocalSseReader.Result result = LocalSseReader.read(source, cancelled, payload -> {
             Frame frame;
             try {
                 frame = frame(payload, selectedModel);
-                if (frame.usageOnly) {
-                    require(stopped[0] && !usage[0]);
-                    usage[0] = true;
+                require(!accounted[0]);
+                if (terminal[0] != null) {
+                    // Only one accounting chunk may follow the terminal reason, never more text.
+                    require(frame.usage && frame.content.isEmpty()
+                            && (frame.emptyChoices || terminal[0].equals(frame.reason)));
+                    accounted[0] = true;
                     return true;
                 }
-                require(!stopped[0]);
-                stopped[0] = frame.stop;
+                require(!frame.emptyChoices);
+                terminal[0] = frame.reason;
             } catch (IOException | RuntimeException rejected) {
                 invalid[0] = true;
                 return false;
             }
             return frame.content.isEmpty() || sink.onData(frame.content);
-        });
+        }, MAX_LINE_CHARS, MAX_STREAM_CHARS);
         if (invalid[0]) return LocalGatewayReply.Result.INVALID_REPLY;
         switch (result) {
-            case COMPLETE: return stopped[0] ? LocalGatewayReply.Result.COMPLETE : LocalGatewayReply.Result.INCOMPLETE;
+            case COMPLETE:
+                if ("stop".equals(terminal[0])) return LocalGatewayReply.Result.COMPLETE;
+                // A reply cut at the approved output limit is never recorded as complete.
+                return "length".equals(terminal[0]) ? LocalGatewayReply.Result.LIMIT
+                        : LocalGatewayReply.Result.INCOMPLETE;
             case LIMIT: return LocalGatewayReply.Result.LIMIT;
             case STOPPED: return LocalGatewayReply.Result.STOPPED;
             case TIMED_OUT: return LocalGatewayReply.Result.TIMED_OUT;
@@ -50,7 +67,7 @@ final class OpenRouterReply {
 
     private static Frame frame(String payload, String selectedModel) throws IOException {
         Frame frame = new Frame();
-        boolean choicesSeen = false, modelSeen = false, usageSeen = false;
+        boolean choicesSeen = false, modelSeen = false;
         Set<String> seen = new HashSet<>();
         try (JsonReader json = new JsonReader(new StringReader(payload))) {
             json.setLenient(false);
@@ -66,13 +83,13 @@ final class OpenRouterReply {
                     case "choices":
                         choicesSeen = true;
                         json.beginArray();
-                        if (!json.hasNext()) frame.usageOnly = true;
+                        if (!json.hasNext()) frame.emptyChoices = true;
                         else choice(json, frame);
                         require(!json.hasNext());
                         json.endArray();
                         break;
                     case "usage":
-                        usageSeen = json.peek() == JsonToken.BEGIN_OBJECT;
+                        frame.usage = json.peek() == JsonToken.BEGIN_OBJECT;
                         json.skipValue();
                         break;
                     case "error":
@@ -83,13 +100,17 @@ final class OpenRouterReply {
                         require(json.peek() != JsonToken.BEGIN_ARRAY && json.peek() != JsonToken.BEGIN_OBJECT);
                         json.skipValue();
                         break;
+                    case "openrouter_metadata": case "safeguard_results": case "alignment":
+                        // Documented structured metadata, discarded unread within the event bound.
+                        json.skipValue();
+                        break;
                     default:
                         throw new IOException("Unsupported response field");
                 }
             }
             json.endObject();
             require(json.peek() == JsonToken.END_DOCUMENT && choicesSeen && modelSeen);
-            if (frame.usageOnly) require(usageSeen);
+            if (frame.emptyChoices) require(frame.usage);
         }
         return frame;
     }
@@ -110,8 +131,11 @@ final class OpenRouterReply {
                 case "finish_reason":
                     if (json.peek() == JsonToken.NULL) json.nextNull();
                     else {
-                        require(json.peek() == JsonToken.STRING && "stop".equals(json.nextString()));
-                        frame.stop = true;
+                        require(json.peek() == JsonToken.STRING);
+                        String reason = json.nextString();
+                        // tool_calls, content_filter, error and unknown reasons are not replies.
+                        require("stop".equals(reason) || "length".equals(reason));
+                        frame.reason = reason;
                     }
                     break;
                 case "native_finish_reason": case "logprobs":
@@ -144,8 +168,21 @@ final class OpenRouterReply {
                         require(LocalGatewayReply.isWellFormedText(frame.content));
                     }
                     break;
+                case "reasoning":
+                    // Reasoning is never shown, stored, or resent; only the visible reply is used.
+                    require(json.peek() == JsonToken.NULL || json.peek() == JsonToken.STRING);
+                    json.skipValue();
+                    break;
+                case "reasoning_details":
+                    require(json.peek() == JsonToken.NULL || json.peek() == JsonToken.BEGIN_ARRAY);
+                    json.skipValue();
+                    break;
+                case "refusal": case "tool_calls": case "audio":
+                    // Explicit nulls are ordinary schema fields. Any actual value fails closed.
+                    require(json.peek() == JsonToken.NULL);
+                    json.nextNull();
+                    break;
                 default:
-                    // No tool calls, reasoning payloads, arbitrary components, or refusal envelopes.
                     throw new IOException("Unsupported delta");
             }
         }

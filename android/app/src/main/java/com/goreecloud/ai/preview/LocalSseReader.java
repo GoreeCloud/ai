@@ -24,6 +24,13 @@ final class LocalSseReader {
 
     /** The caller owns the reader and must close the transport to interrupt a blocked read. */
     static Result read(Reader source, BooleanSupplier cancelled, EventSink sink) {
+        return read(source, cancelled, sink, MAX_LINE_CHARS, MAX_STREAM_CHARS);
+    }
+
+    /** Provider adapters may set other finite wire limits; the event limit is shared. */
+    static Result read(Reader source, BooleanSupplier cancelled, EventSink sink,
+            int maxLineChars, int maxStreamChars) {
+        if (maxLineChars < 1 || maxStreamChars < 1) throw new IllegalArgumentException("Invalid stream limit");
         Objects.requireNonNull(source);
         Objects.requireNonNull(cancelled);
         Objects.requireNonNull(sink);
@@ -38,7 +45,7 @@ final class LocalSseReader {
                 int next = input.read();
                 if (cancelled.getAsBoolean()) return Result.STOPPED;
                 if (next < 0) return Result.INCOMPLETE;
-                if (++chars > MAX_STREAM_CHARS) return Result.LIMIT;
+                if (++chars > maxStreamChars) return Result.LIMIT;
                 if (chars == 1 && next == '\uFEFF') continue;
                 if (skipLf && next == '\n') {
                     skipLf = false;
@@ -46,7 +53,7 @@ final class LocalSseReader {
                 }
                 skipLf = next == '\r';
                 if (next != '\r' && next != '\n') {
-                    if (line.length() == MAX_LINE_CHARS) return Result.LIMIT;
+                    if (line.length() == maxLineChars) return Result.LIMIT;
                     line.append((char) next);
                     continue;
                 }

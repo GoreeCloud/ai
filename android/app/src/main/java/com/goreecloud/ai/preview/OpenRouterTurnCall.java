@@ -26,7 +26,8 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     interface ConnectionFactory {
         HttpsURLConnection open() throws IOException;
     }
-    private static final long WINDOW_SECONDS = 60;
+    // Long enough for the largest approved output; inactivity is bounded separately below.
+    static final long WINDOW_SECONDS = 180;
     private final OpenRouterRequest request;
     private final CredentialLease credential;
     private final Executor worker;

@@ -26,7 +26,7 @@ A token cap is not a monetary budget.
 The single-use transport uses the fixed
 `https://openrouter.ai/api/v1/chat/completions` endpoint, platform TLS,
 no application-level redirect/retry or custom host, fixed request length,
-bounded connect/read inactivity timeouts and a scheduled 60-second disconnect
+bounded connect/read inactivity timeouts and a scheduled 180-second disconnect
 request. Platform DNS/TLS/OS blocking and server-side work may outlive the
 requested stop. No error body is exposed. The authorization header necessarily
 uses a managed String; the supplied disposable char array is cleared, but
@@ -35,13 +35,25 @@ headers and must qualify custody and credential invalidation separately.
 
 ## Response and tests
 
-Reuse the existing LocalSseReader framing, byte/character limits and
-LocalTurnSession lifecycle; keep the local qualification decoder unchanged.
+Reuse the existing LocalSseReader framing, event limit and LocalTurnSession
+lifecycle; keep the local qualification decoder and its limits unchanged.
 The separate OpenRouter decoder accepts a single text-only choice for the
-exact selected model, bounded metadata, optional final usage frame and an
-explicit stop plus delimited DONE. Unexpected fields, errors, truncation,
-tool calls, unsupported reasoning envelopes, duplicate fields and model
-mismatch fail closed. It is deliberately narrower than the full provider
+exact selected model, bounded metadata, one optional accounting frame and an
+explicit stop plus delimited DONE.
+
+OpenRouter's accounting frame deliberately differs from OpenAI's: it carries
+one content-free choice that repeats the terminal finish reason, not an empty
+choices array. Both forms are accepted once, only after a terminal reason, and
+only with a usage object, no text and the same reason. Finish reason `length`
+means the approved output limit was reached: the partial text stays visible,
+is reported as incomplete, and is never added to history. Reasoning fields are
+discarded without being shown, stored or resent. Null refusal, tool-call and
+audio fields are ordinary schema values; actual values fail closed, as do
+unknown fields, errors, duplicate fields and model mismatch.
+
+Each streamed token repeats metadata, so this adapter permits 64 Ki characters
+per line and 4 Mi characters per stream. Retained reply text keeps the existing
+262,144-character limit in LocalTurnController. It is deliberately narrower than the full provider
 protocol; a real provider compatibility matrix remains required. Partial text
 is not automatically saved or represented as a completed turn.
 
@@ -57,6 +69,8 @@ No device installation or production release is implied.
 
 - https://openrouter.ai/docs/quickstart
 - https://openrouter.ai/docs/guides/routing/provider-selection
+- https://openrouter.ai/docs/api/reference/streaming
+- https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion.md
 - https://learn.openrouter.ai/courses/first-request/stream-it
 
 Before connecting the UI, qualify authenticated Identity scope, real-key
