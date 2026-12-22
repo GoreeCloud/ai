@@ -22,6 +22,7 @@ if [[ "$mode" == upgrade ]]; then out="$RUNNER_TEMP/gcai-android-upgrade-evidenc
 if [[ "$mode" == connected ]]; then
   pkg=com.goreecloud.ai.preview.connected
   apk=android/app/build/outputs/apk/connectedCandidate/app-connectedCandidate.apk
+  seed_apk=android/app/build/outputs/apk/androidTest/connectedCandidate/app-connectedCandidate-androidTest.apk
   out="$RUNNER_TEMP/gcai-android-connected-evidence"
 fi
 mkdir -m 700 "$out"
@@ -53,6 +54,13 @@ if [[ "$mode" == connected ]]; then
   installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
   [[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
   [[ "$("$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
+  # Synthetic chats only, through the real encrypted store, before the first launch.
+  test -s "$seed_apk"
+  "$adb" -s "$serial" install "$seed_apk"
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.ConnectedChatSeedTest \
+    -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/seed.txt"
+  grep -F 'OK (1 test)' "$out/seed.txt"
+  "$adb" -s "$serial" uninstall "$pkg.test"
   "$adb" -s "$serial" shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/com.goreecloud.ai.preview.MainActivity" | tee "$out/launch.txt"
   grep -F 'Status: ok' "$out/launch.txt"
   export QA_ADB="$adb" QA_SERIAL="$serial" QA_PACKAGE="$pkg" QA_OUT="$out"
@@ -153,6 +161,47 @@ wait(lambda n: tagged(n,"open-navigation"), "return to local workspace")
 tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer"))
 tap(wait(lambda n: tagged(n,"open-connected-chat") and n.get("clickable")=="true", "chat entry"))
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "saved key reopened")
+# Saved chats: open, rename, delete, and survive leaving. Text is synthetic and nothing is sent.
+def described(label):
+    return lambda n: n.get("content-desc")==label and n.get("enabled")=="true"
+def open_chats():
+    tap(wait(lambda n: tagged(n,"connected-chats-toggle") and n.get("enabled")=="true", "chats button"))
+    wait(lambda n: tagged(n,"connected-new-chat"), "chats screen")
+open_chats()
+find_visible(lambda n: n.get("text")=="Legacy synthetic question", "older saved chat moved in")
+tap(find_visible(lambda n: dialog_action(n,"Alpha plan"), "saved chat row"))
+wait(lambda n: n.get("text")=="Alpha synthetic answer", "saved chat opened")
+wait(lambda n: n.get("text")=="Saved on this phone", "saved status")
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "opening a chat sends nothing")
+open_chats()
+tap(find_visible(described("Rename Beta notes"), "rename action"))
+wait(lambda n: n.get("text")=="Rename chat", "rename dialog")
+tap(wait(lambda n: n.get("class")=="android.widget.EditText", "rename field"))
+wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("focused")=="true", "rename field focused")
+call("shell","input","keyevent","KEYCODE_MOVE_END")
+call("shell","input","text","%stwo")
+wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text")=="Beta notes two", "new name entered")
+hide_ime()
+tap(wait(lambda n: dialog_action(n,"Save name"), "save name"))
+wait(lambda n: tagged(n,"connected-new-chat"), "rename closed")
+find_visible(lambda n: n.get("text")=="Beta notes two", "renamed chat", down=False)
+tap(find_visible(described("Delete Legacy synthetic question"), "delete action", down=False))
+wait(lambda n: n.get("text")=="Delete this chat?", "delete review")
+tap(wait(lambda n: dialog_action(n,"Delete chat"), "confirm delete"))
+wait(lambda n: tagged(n,"connected-new-chat"), "delete closed")
+time.sleep(1)
+tap(wait(lambda n: tagged(n,"connected-new-chat") and n.get("enabled")=="true", "new chat"))
+wait(lambda n: tagged(n,"connected-welcome"), "new empty chat")
+call("shell","input","keyevent","KEYCODE_BACK")
+wait(lambda n: tagged(n,"open-navigation"), "leave after chats")
+tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer after chats"))
+tap(wait(lambda n: tagged(n,"open-connected-chat") and n.get("clickable")=="true", "chat entry after chats"))
+open_chats()
+find_visible(lambda n: n.get("text")=="Beta notes two", "rename survived leaving")
+find_visible(lambda n: n.get("text")=="Alpha plan", "chat survived leaving")
+assert not any(n.get("text")=="Legacy synthetic question" for n in nodes())
+call("shell","input","keyevent","KEYCODE_BACK")
+wait(lambda n: tagged(n,"connected-welcome"), "back from chats")
 toggle = lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true"
 tap(wait(toggle, "settings"))
 wait(lambda n: tagged(n,"connected-key-ready"), "saved key status")
@@ -214,7 +263,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -227,7 +276,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='7' versionName='0.1.6-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='8' versionName='0.1.7-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -244,7 +293,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build7 \
+      -e gcUpgradeFixture disposable-build5-to-build8 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -257,7 +306,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild7
+  verify_upgrade_test verifyBuild8
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -349,6 +398,12 @@ fi
 grep -F 'OK (1 test)' "$out/mcp-inventory-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/mcp-inventory-instrumentation.txt"; then
   echo 'MCP inventory fixture reported a failure'; exit 1
+fi
+# Encrypted saved chats: real Keystore, damage handling, largest chat and older-format import.
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ChatLibraryRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/chat-library-instrumentation.txt"
+grep -F 'OK (1 test)' "$out/chat-library-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/chat-library-instrumentation.txt"; then
+  echo 'Saved chat fixture reported a failure'; exit 1
 fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.OpenRouterCatalogRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/openrouter-catalog-instrumentation.txt"
 grep -F 'OK (1 test)' "$out/openrouter-catalog-instrumentation.txt"

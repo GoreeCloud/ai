@@ -1,0 +1,310 @@
+package com.goreecloud.ai.preview;
+
+import android.content.Context;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.AtomicFile;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/**
+ * Saved chats, one encrypted file each, in app-private no-backup storage. The title and the
+ * messages are sealed separately so listing never decrypts messages. Completed text only.
+ */
+final class ChatLibrary {
+    static final int MAX_CHATS = 200;
+    static final int MAX_TITLE_BYTES = 256;
+    private static final int TITLE_CODE_POINTS = 60;
+    private static final String ALIAS = "gcai.connected.chats.v1";
+    // Fixed so an interrupted import of the older single saved chat cannot create duplicates.
+    static final String IMPORTED = "00000000000000000000000000000000";
+    private static final Pattern FILE = Pattern.compile("([0-9a-f]{32})\\.bin(\\.bak)?");
+    private static final int VERSION = 1, IV = 12, TAG = 16;
+    private static final int MAX_HEADER = 8 + 2 + MAX_TITLE_BYTES + TAG;
+    private static final int MAX_FILE = 1 + 4 + IV + MAX_HEADER + IV + OpenRouterArchiveCodec.MAX_BYTES + TAG;
+    private static final Object LOCK = new Object();
+
+    static final class Summary {
+        final String id, title;
+        final long updatedAt;
+        Summary(String id, String title, long updatedAt) {
+            this.id = id; this.title = title; this.updatedAt = updatedAt;
+        }
+    }
+    static final class Listing {
+        final List<Summary> chats;
+        final int unreadable;
+        private Listing(List<Summary> chats, int unreadable) { this.chats = chats; this.unreadable = unreadable; }
+    }
+    static final class FullException extends IOException {
+        private static final long serialVersionUID = 1L;
+        FullException() { super("Chat library is full"); }
+    }
+    private static final class Sealed {
+        final byte[] headerIv, header, bodyIv, body;
+        Sealed(byte[] headerIv, byte[] header, byte[] bodyIv, byte[] body) {
+            this.headerIv = headerIv; this.header = header; this.bodyIv = bodyIv; this.body = body;
+        }
+    }
+
+    private final File directory;
+
+    ChatLibrary(Context context) { directory = new File(context.getNoBackupFilesDir(), ALIAS); }
+
+    static String newId() {
+        byte[] random = new byte[16];
+        new SecureRandom().nextBytes(random);
+        StringBuilder id = new StringBuilder(32);
+        for (byte b : random) id.append(Character.forDigit((b >> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
+        return id.toString();
+    }
+
+    /** A one-line title from the first message. It stays on the device, inside the encrypted header. */
+    static String title(String text) {
+        StringBuilder line = new StringBuilder();
+        boolean gap = false;
+        int count = 0;
+        for (int i = 0; i < text.length(); ) {
+            int c = text.codePointAt(i);
+            i += Character.charCount(c);
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c)) { gap = line.length() > 0; continue; }
+            if (count + (gap ? 1 : 0) >= TITLE_CODE_POINTS) return line.append('\u2026').toString();
+            if (gap) { line.append(' '); count++; gap = false; }
+            line.appendCodePoint(c);
+            count++;
+        }
+        return line.length() == 0 ? "Chat" : line.toString();
+    }
+
+    private static String checkedTitle(String value) {
+        String title = WorkspaceRules.text(value, MAX_TITLE_BYTES, true).trim();
+        if (title.indexOf('\n') >= 0 || title.indexOf('\t') >= 0)
+            throw new IllegalArgumentException("Use a single-line title");
+        return title;
+    }
+
+    private static IOException unavailable() { return new IOException("Saved chat unavailable"); }
+
+    private AtomicFile file(String id) {
+        if (id == null || !id.matches("[0-9a-f]{32}")) throw new IllegalArgumentException("Invalid chat");
+        return new AtomicFile(new File(directory, id + ".bin"));
+    }
+
+    private TreeSet<String> ids() throws IOException {
+        TreeSet<String> ids = new TreeSet<>();
+        if (!directory.exists()) return ids;
+        String[] names = directory.list();
+        if (names == null) throw unavailable();
+        for (String name : names) {
+            Matcher m = FILE.matcher(name);
+            if (m.matches()) ids.add(m.group(1));
+        }
+        return ids;
+    }
+
+    private static KeyStore keys() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); return ks;
+    }
+
+    private static SecretKey key(boolean create) throws Exception {
+        SecretKey key = (SecretKey) keys().getKey(ALIAS, null);
+        if (key != null) return key;
+        if (!create) throw unavailable();
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).setRandomizedEncryptionRequired(true).build());
+        return generator.generateKey();
+    }
+
+    // Binds each part to its own chat and role, so parts cannot be swapped between files.
+    private static byte[] aad(String id, char part) {
+        return (ALIAS + "|" + id + "|" + part).getBytes(StandardCharsets.US_ASCII);
+    }
+
+    private static byte[] open(SecretKey key, String id, char part, byte[] iv, byte[] sealed) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+        cipher.updateAAD(aad(id, part));
+        return cipher.doFinal(sealed);
+    }
+
+    private Sealed read(String id, boolean body) throws IOException {
+        try (DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(openRead(id)))) {
+            if (in.readUnsignedByte() != VERSION) throw unavailable();
+            int size = in.readInt();
+            if (size <= TAG || size > MAX_HEADER) throw unavailable();
+            byte[] headerIv = new byte[IV], header = new byte[size];
+            in.readFully(headerIv); in.readFully(header);
+            if (!body) return new Sealed(headerIv, header, null, null);
+            byte[] bodyIv = new byte[IV];
+            in.readFully(bodyIv);
+            ByteArrayOutputStream rest = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) >= 0; ) {
+                if (rest.size() + n > MAX_FILE) throw unavailable();
+                rest.write(buffer, 0, n);
+            }
+            if (rest.size() <= TAG) throw unavailable();
+            return new Sealed(headerIv, header, bodyIv, rest.toByteArray());
+        }
+    }
+
+    private FileInputStream openRead(String id) throws IOException { return file(id).openRead(); }
+
+    private static Summary summary(SecretKey key, String id, Sealed sealed) throws Exception {
+        byte[] plain = open(key, id, 'h', sealed.headerIv, sealed.header);
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(plain))) {
+            long updatedAt = in.readLong();
+            byte[] title = new byte[in.readUnsignedShort()];
+            in.readFully(title);
+            if (in.read() != -1) throw unavailable();
+            return new Summary(id, checkedTitle(new String(title, StandardCharsets.UTF_8)), updatedAt);
+        } finally { Arrays.fill(plain, (byte) 0); }
+    }
+
+    private static OpenRouterHistory history(SecretKey key, String id, Sealed sealed) throws Exception {
+        byte[] plain = open(key, id, 'b', sealed.bodyIv, sealed.body);
+        try { return OpenRouterArchiveCodec.decode(plain); }
+        finally { Arrays.fill(plain, (byte) 0); }
+    }
+
+    /** Newest first. A damaged chat is counted, left in place, and never hides the others. */
+    Listing list() throws IOException {
+        synchronized (LOCK) {
+            TreeSet<String> ids = ids();
+            List<Summary> chats = new ArrayList<>();
+            int unreadable = 0;
+            if (ids.isEmpty()) return new Listing(chats, 0);
+            SecretKey key;
+            try { key = key(false); } catch (Exception missing) { return new Listing(chats, ids.size()); }
+            for (String id : ids) {
+                try { chats.add(summary(key, id, read(id, false))); }
+                catch (Exception damaged) { unreadable++; }
+            }
+            chats.sort((a, b) -> a.updatedAt != b.updatedAt
+                    ? Long.compare(b.updatedAt, a.updatedAt) : a.id.compareTo(b.id));
+            return new Listing(chats, unreadable);
+        }
+    }
+
+    OpenRouterHistory load(String id) throws IOException {
+        synchronized (LOCK) {
+            try {
+                Sealed sealed = read(id, true);
+                SecretKey key = key(false);
+                summary(key, id, sealed);
+                return history(key, id, sealed);
+            } catch (Exception rejected) { throw unavailable(); }
+        }
+    }
+
+    /** Creates or replaces one chat atomically, then reads it back. Never evicts another chat. */
+    Summary save(String id, String title, long updatedAt, OpenRouterHistory history) throws IOException {
+        String checked = checkedTitle(title);
+        synchronized (LOCK) {
+            TreeSet<String> ids = ids();
+            if (!ids.contains(id) && ids.size() >= MAX_CHATS) throw new FullException();
+            byte[] plain = OpenRouterArchiveCodec.encode(history);
+            AtomicFile file = file(id);
+            FileOutputStream out = null;
+            try {
+                if (!directory.isDirectory() && !directory.mkdirs()) throw unavailable();
+                SecretKey key = key(true);
+                ByteArrayOutputStream header = new ByteArrayOutputStream();
+                byte[] name = checked.getBytes(StandardCharsets.UTF_8);
+                try (DataOutputStream data = new DataOutputStream(header)) {
+                    data.writeLong(updatedAt); data.writeShort(name.length); data.write(name);
+                }
+                out = file.startWrite();
+                DataOutputStream data = new DataOutputStream(out);
+                data.writeByte(VERSION);
+                Cipher sealer = sealer(key, id, 'h');
+                byte[] sealed = sealer.doFinal(header.toByteArray());
+                data.writeInt(sealed.length); data.write(sealer.getIV()); data.write(sealed);
+                sealer = sealer(key, id, 'b');
+                sealed = sealer.doFinal(plain);
+                data.write(sealer.getIV()); data.write(sealed);
+                data.flush();
+                file.finishWrite(out); out = null;
+                Sealed written = read(id, true);
+                byte[] readback = OpenRouterArchiveCodec.encode(history(key, id, written));
+                try { if (!Arrays.equals(readback, plain)) throw unavailable(); }
+                finally { Arrays.fill(readback, (byte) 0); }
+                return summary(key, id, written);
+            } catch (Exception rejected) {
+                if (out != null) file.failWrite(out);
+                throw unavailable();
+            } finally { Arrays.fill(plain, (byte) 0); }
+        }
+    }
+
+    private static Cipher sealer(SecretKey key, String id, char part) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key);
+        if (cipher.getIV().length != IV) throw unavailable();
+        cipher.updateAAD(aad(id, part));
+        return cipher;
+    }
+
+    Summary rename(String id, String title) throws IOException {
+        checkedTitle(title);
+        synchronized (LOCK) {
+            long updatedAt;
+            OpenRouterHistory history;
+            try {
+                Sealed sealed = read(id, true);
+                SecretKey key = key(false);
+                updatedAt = summary(key, id, sealed).updatedAt;
+                history = history(key, id, sealed);
+            } catch (Exception rejected) { throw unavailable(); }
+            return save(id, title, updatedAt, history);
+        }
+    }
+
+    /** Removing the last chat also removes the storage key. Not a forensic erasure guarantee. */
+    void remove(String id) throws IOException {
+        synchronized (LOCK) {
+            file(id).delete();
+            TreeSet<String> left = ids();
+            if (left.contains(id)) throw unavailable();
+            if (left.isEmpty()) {
+                try { keys().deleteEntry(ALIAS); } catch (Exception ignored) { throw unavailable(); }
+            }
+        }
+    }
+
+    /** Moves the earlier single saved chat in, removing the original only after a verified copy. */
+    void importSingle(OpenRouterArchiveStore old, long now) throws IOException {
+        synchronized (LOCK) {
+            String revision = old.revision();
+            if (revision == null) return;
+            if (!ids().contains(IMPORTED)) {
+                OpenRouterHistory history = old.load(revision);
+                save(IMPORTED, title(history.exchanges().get(0).prompt), now, history);
+            }
+            old.remove(revision);
+        }
+    }
+}
