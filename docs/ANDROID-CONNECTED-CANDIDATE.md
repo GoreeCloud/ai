@@ -8,6 +8,30 @@ distinct launcher label, a development signer and a non-debuggable application.
 Only that package requests Internet access, and only its internal chat activity
 has the new connected UI route. Neither package permits cleartext or app backup.
 
+## Key-only setup and automatic routing (current default)
+
+Founder direction, 2026-12-22: the OpenRouter key is the only thing a user should have
+to enter. Where older sections below conflict with this one, this section applies.
+
+- A normal launch opens the chat. With no saved key it shows one key field.
+- The key is stored as AES-256-GCM ciphertext under a non-exportable Android Keystore
+  key in app-private, no-backup storage. It is never synced, logged or shown. If secure
+  storage fails, the key stays in memory only. Remove key deletes both ciphertext and
+  storage key; it does not revoke the key at OpenRouter.
+- Each send uses `openrouter/auto` with the low cost tier, 4,096 output tokens, denied
+  data collection, required zero data retention, and maximum prices of $3 input and $15
+  output per million tokens. OpenRouter refuses a request that cannot meet the limits.
+- The key screen states the destination, who pays, the price ceiling and that recent
+  messages are resent. Send then needs no per-message approval. Up to 32 KiB of recent
+  complete exchanges are resent. Failed and stopped replies are never resent.
+- The answering model reported by OpenRouter is shown above the reply.
+- Manual model, provider and token selection remains in Settings and keeps its review
+  and charge acknowledgment for every message.
+
+The offline package still accepts synthetic fixtures only and has no Internet permission.
+Retention, pricing and routing are provider commitments, not independently verified here.
+Live replies, physical devices and key recovery after a device change remain unqualified.
+
 ## Implemented test workflow
 
 From the candidate's navigation drawer, open OpenRouter test conversation.

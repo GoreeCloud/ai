@@ -7,8 +7,10 @@ import java.util.List;
 
 /** Volatile, bounded, completed text exchanges only. Never implicitly transmitted. */
 final class OpenRouterHistory {
-    static final int MAX_EXCHANGES = 8;
+    static final int MAX_EXCHANGES = 64;
     static final int MAX_CONTEXT_BYTES = 65_536;
+    // Automatic sends resend only recent exchanges, which bounds the cost of long chats.
+    static final int AUTOMATIC_CONTEXT_BYTES = 32_768;
 
     static final class Exchange {
         final long id;
@@ -55,6 +57,32 @@ final class OpenRouterHistory {
             throw new IllegalArgumentException("Only completed exchanges may be included");
         long next = exchanges.isEmpty() ? 1 : exchanges.get(exchanges.size() - 1).id + 1;
         return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, turn.reply, null));
+    }
+
+    /** Keeps the newest exchanges when a chat reaches its limits. The caller must say so on screen. */
+    OpenRouterHistory appendRolling(LocalTurnController.Snapshot turn) {
+        OpenRouterHistory kept = this;
+        while (true) {
+            try { return kept.appendNext(turn); }
+            catch (IllegalArgumentException full) {
+                if (kept.exchanges.isEmpty()) throw full;
+                kept = kept.withoutOldest();
+            }
+        }
+    }
+
+    /** The newest complete exchanges that fit the automatic context limit with this prompt. */
+    OpenRouterHistory recentFor(String prompt) {
+        OpenRouterHistory kept = this;
+        while (!kept.exchanges.isEmpty() && kept.bytes + size(prompt) > AUTOMATIC_CONTEXT_BYTES)
+            kept = kept.withoutOldest();
+        return kept;
+    }
+
+    private OpenRouterHistory withoutOldest() {
+        Exchange oldest = exchanges.get(0);
+        return new OpenRouterHistory(new ArrayList<>(exchanges.subList(1, exchanges.size())),
+                bytes - size(oldest.prompt) - size(oldest.reply));
     }
 
     static int size(String text) { return text.getBytes(StandardCharsets.UTF_8).length; }

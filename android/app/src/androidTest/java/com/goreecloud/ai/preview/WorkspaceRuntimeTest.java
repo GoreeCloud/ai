@@ -89,6 +89,26 @@ public final class WorkspaceRuntimeTest {
             java.util.Arrays.fill(fixture, (byte) 0);
             java.util.Arrays.fill(replacement, (byte) 0);
         }
+        // Live custody round trip with a synthetic value. The offline build's own entry point refuses it.
+        assertThrows(IllegalStateException.class, () -> OpenRouterKeyVault.live(context));
+        OpenRouterKeyVault live = new OpenRouterKeyVault(context, true);
+        byte[] synthetic = "sk-or-v1-SyntheticOnlyNotARealKey0123".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        assertFalse(live.configured(0));
+        assertThrows(IllegalStateException.class, () -> live.open(0));
+        assertThrows(IllegalArgumentException.class, () -> live.save(0, "gcai-test-SyntheticFixtureOne".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        assertThrows(IllegalArgumentException.class, () -> vault.saveFixture(0, synthetic));
+        live.save(0, synthetic);
+        assertTrue(new OpenRouterKeyVault(context, true).configured(0));
+        assertFalse(vault.configured(0));
+        assertEquals("sk-or-v1-SyntheticOnlyNotARealKey0123", new String(live.open(0)));
+        try {
+            byte[] raw = java.nio.file.Files.readAllBytes(new java.io.File(context.getNoBackupFilesDir(),
+                    "gcai.connected.openrouter.key.v1.0.bin").toPath());
+            assertFalse(new String(raw, java.nio.charset.StandardCharsets.ISO_8859_1).contains("SyntheticOnly"));
+        } catch (java.io.IOException e) { throw new AssertionError("Encrypted key readback failed"); }
+        live.remove(0);
+        assertFalse(live.configured(0));
+        assertThrows(IllegalStateException.class, () -> live.open(0));
         assertFalse(context.getDatabasePath(McpDefinitionStore.DATABASE).exists());
         long mcpId;
         try (WorkspaceStore projects = new WorkspaceStore(context);

@@ -53,7 +53,7 @@ if [[ "$mode" == connected ]]; then
   installed="$("$adb" -s "$serial" shell pm path "$pkg" | tr -d '\r')"
   [[ "$installed" =~ ^package:/data/app/[a-zA-Z0-9_~./=+-]+/base\.apk$ ]]
   [[ "$("$adb" -s "$serial" shell sha256sum "${installed#package:}" | cut -d' ' -f1)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  "$adb" -s "$serial" shell am start -W -n "$pkg/com.goreecloud.ai.preview.MainActivity" | tee "$out/launch.txt"
+  "$adb" -s "$serial" shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/com.goreecloud.ai.preview.MainActivity" | tee "$out/launch.txt"
   grep -F 'Status: ok' "$out/launch.txt"
   export QA_ADB="$adb" QA_SERIAL="$serial" QA_PACKAGE="$pkg" QA_OUT="$out"
   python3 - <<'PY_CONNECTED'
@@ -103,23 +103,6 @@ def tap(n):
     x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.get("bounds","")))
     assert x2>x1 and y2>y1
     call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
-tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer"))
-tap(wait(lambda n: tagged(n,"open-connected-chat") and n.get("clickable")=="true", "connected entry"))
-wait(lambda n: n.get("text")=="Personal test session", "connected personal scope")
-wait(lambda n: tagged(n,"connected-welcome"), "conversation-first welcome")
-wait(lambda n: tagged(n,"connected-review") and n.get("enabled")=="false", "empty credentials and prompt cannot submit")
-assert not any(tagged(n,"connected-model") or tagged(n,"connected-key") for n in nodes())
-tap(wait(lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true", "configuration entry"))
-wait(lambda n: tagged(n,"connected-model"), "explicit model field")
-wait(lambda n: tagged(n,"connected-provider"), "explicit provider field")
-tap(wait(lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true", "configuration done"))
-wait(lambda n: tagged(n,"connected-welcome"), "return to conversation")
-wait(lambda n: tagged(n,"connected-review") and n.get("enabled")=="false", "configuration close does not authorize send")
-# Do not fill a credential or press Send. Verify the user can leave the separate view.
-call("shell","input","keyevent","KEYCODE_BACK")
-wait(lambda n: tagged(n,"open-navigation"), "return to local workspace")
-# Exercise the real MCP definition -> review path using a reserved invalid domain.
-# Cancel the confirmation; do not dispatch any MCP or provider network request.
 size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
@@ -142,6 +125,49 @@ def find_visible(predicate, label, down=True):
         scroll(down)
         time.sleep(0.5)
     failure("Missing visible connected control: " + label)
+# A normal launch opens key setup. The value below is synthetic, never a credential, and
+# airplane mode is on. Send is never pressed with text present.
+wait(lambda n: tagged(n,"connected-key-setup"), "launch opens key setup")
+wait(lambda n: tagged(n,"connected-save-key") and n.get("enabled")=="false", "empty key cannot be saved")
+assert not any(tagged(n,"connected-send") or tagged(n,"connected-model") for n in nodes())
+def hide_ime():
+    ime = call("shell","dumpsys","input_method").decode(errors="replace")
+    if re.search(r"\bmInputShown=true\b|\bmIsInputViewShown=true\b",ime):
+        call("shell","input","keyevent","KEYCODE_BACK")
+        time.sleep(1)
+def enter_key(value):
+    tap(find_visible(lambda n: tagged(n,"connected-key"), "key field"))
+    time.sleep(1)
+    call("shell","input","text",value)
+    hide_ime()
+    tap(find_visible(lambda n: tagged(n,"connected-save-key") and n.get("enabled")=="true", "save key"))
+enter_key("not-a-key-SyntheticOnly0123456789")
+find_visible(lambda n: n.get("text","").startswith("That is not an OpenRouter key"), "wrong key format refused")
+wait(lambda n: tagged(n,"connected-key-setup"), "still on key setup")
+enter_key("sk-or-v1-SyntheticOnlyNotARealKey0123")
+wait(lambda n: tagged(n,"connected-welcome"), "chat ready after key only")
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "empty message cannot send")
+# The key must survive leaving the screen; nothing else needs setup.
+call("shell","input","keyevent","KEYCODE_BACK")
+wait(lambda n: tagged(n,"open-navigation"), "return to local workspace")
+tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer"))
+tap(wait(lambda n: tagged(n,"open-connected-chat") and n.get("clickable")=="true", "chat entry"))
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "saved key reopened")
+toggle = lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true"
+tap(wait(toggle, "settings"))
+wait(lambda n: tagged(n,"connected-key-ready"), "saved key status")
+tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="true", "automatic is on"))
+find_visible(lambda n: tagged(n,"connected-model"), "optional model field")
+find_visible(lambda n: tagged(n,"connected-provider"), "optional provider field")
+tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="false", "automatic is off", down=False))
+tap(find_visible(lambda n: tagged(n,"connected-remove-key") and n.get("enabled")=="true", "remove key", down=False))
+wait(lambda n: n.get("text")=="Remove key?", "removal review")
+tap(wait(lambda n: dialog_action(n,"Remove key"), "confirm removal"))
+wait(lambda n: tagged(n,"connected-key-setup"), "key removed")
+call("shell","input","keyevent","KEYCODE_BACK")
+wait(lambda n: tagged(n,"open-navigation"), "return to local workspace again")
+# Exercise the real MCP definition -> review path using a reserved invalid domain.
+# Cancel the confirmation; do not dispatch any MCP or provider network request.
 tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer again"))
 tap(wait(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "connection settings"))
 wait(lambda n: n.get("text")=="Models and connections", "connections heading")
@@ -188,7 +214,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: connected chat launch, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -201,7 +227,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='6' versionName='0.1.5-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='7' versionName='0.1.6-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -218,7 +244,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build6 \
+      -e gcUpgradeFixture disposable-build5-to-build7 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -231,7 +257,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild6
+  verify_upgrade_test verifyBuild7
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -330,7 +356,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/o
   echo 'OpenRouter catalog fixture reported a failure'; exit 1
 fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.OpenRouterReplyRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/openrouter-reply-instrumentation.txt"
-grep -F 'OK (5 tests)' "$out/openrouter-reply-instrumentation.txt"
+grep -F 'OK (6 tests)' "$out/openrouter-reply-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/openrouter-reply-instrumentation.txt"; then
   echo 'OpenRouter response fixture reported a failure'; exit 1
 fi

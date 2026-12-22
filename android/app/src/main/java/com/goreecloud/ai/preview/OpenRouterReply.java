@@ -8,6 +8,7 @@ import java.io.StringReader;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Bounded text-only OpenRouter SSE decoder. Tool calls, refusals and incomplete turns fail closed.
@@ -22,18 +23,25 @@ final class OpenRouterReply {
 
     private OpenRouterReply() {}
     private static final class Frame {
-        String content = "", reason;
+        String content = "", reason, model;
         boolean usage, emptyChoices;
     }
 
     static LocalGatewayReply.Result read(Reader source, String selectedModel,
             BooleanSupplier cancelled, LocalSseReader.EventSink sink) {
+        return read(source, java.util.Objects.requireNonNull(selectedModel), cancelled, sink, model -> {});
+    }
+
+    /** A null selectedModel admits any well-formed model ID, because automatic routing chooses it. */
+    static LocalGatewayReply.Result read(Reader source, String selectedModel,
+            BooleanSupplier cancelled, LocalSseReader.EventSink sink, Consumer<String> onModel) {
         String[] terminal = {null};
         boolean[] accounted = {false}, invalid = {false};
         LocalSseReader.Result result = LocalSseReader.read(source, cancelled, payload -> {
             Frame frame;
             try {
                 frame = frame(payload, selectedModel);
+                onModel.accept(frame.model);
                 require(!accounted[0]);
                 if (terminal[0] != null) {
                     // Only one accounting chunk may follow the terminal reason, never more text.
@@ -77,7 +85,9 @@ final class OpenRouterReply {
                 require(seen.add(name));
                 switch (name) {
                     case "model":
-                        require(json.peek() == JsonToken.STRING && selectedModel.equals(json.nextString()));
+                        require(json.peek() == JsonToken.STRING);
+                        frame.model = json.nextString();
+                        require(selectedModel == null ? validModel(frame.model) : selectedModel.equals(frame.model));
                         modelSeen = true;
                         break;
                     case "choices":
@@ -187,6 +197,10 @@ final class OpenRouterReply {
             }
         }
         json.endObject();
+    }
+
+    static boolean validModel(String id) {
+        return id.length() <= 160 && id.matches("~?[a-z0-9][a-z0-9._-]*/[a-zA-Z0-9][a-zA-Z0-9._:-]*");
     }
 
     private static void require(boolean valid) throws IOException {

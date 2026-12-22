@@ -156,6 +156,11 @@ class MainActivity : ComponentActivity() {
     private data class Review(val title: String, val message: String, val action: () -> Unit)
     private var review by mutableStateOf<Review?>(null)
 
+    private fun openConnectedChat() {
+        startActivity(android.content.Intent().setClassName(packageName,
+            "com.goreecloud.ai.preview.ConnectedChatActivity"))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = WorkspaceStore(this)
@@ -174,6 +179,9 @@ class MainActivity : ComponentActivity() {
         }
         showConnections = savedInstanceState?.getBoolean("connectionsPage") == true
         setContent { Workspace() }
+        // A normal launch of the connected build opens the chat. Back returns to this workspace.
+        if (savedInstanceState == null && BuildConfig.CONNECTED_CANDIDATE &&
+            intent?.hasCategory(android.content.Intent.CATEGORY_LAUNCHER) == true) openConnectedChat()
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("project", project?.id ?: -1L)
@@ -697,11 +705,10 @@ class MainActivity : ComponentActivity() {
                                 closeNavigation()
                                 focus.clearFocus()
                                 keyboard?.hide()
-                                startActivity(android.content.Intent().setClassName(packageName,
-                                    "com.goreecloud.ai.preview.ConnectedChatActivity"))
+                                openConnectedChat()
                             }, modifier = Modifier.fillMaxWidth().testTag("open-connected-chat")) {
                                 Glyph("globe"); Spacer(Modifier.width(8.dp))
-                                Text("OpenRouter test conversation", modifier = Modifier.weight(1f))
+                                Text("Chat", modifier = Modifier.weight(1f))
                             }
                             HorizontalDivider()
                             Text("Recent projects", style = MaterialTheme.typography.titleMedium)
@@ -815,7 +822,7 @@ class MainActivity : ComponentActivity() {
             item {
                 Text("OpenRouter", style = MaterialTheme.typography.titleMedium)
                 Text(if (BuildConfig.CONNECTED_CANDIDATE)
-                    "Keys are not stored here. To send a reviewed test message, open OpenRouter test conversation from the menu."
+                    "Keys are not stored here. To chat, open Chat from the menu."
                     else "Not connected. Real keys and cloud requests are disabled in this offline build.",
                     style = MaterialTheme.typography.bodyMedium)
                 Text(when (keyConfigured) {
