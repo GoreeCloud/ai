@@ -814,7 +814,9 @@ class MainActivity : ComponentActivity() {
             }
             item {
                 Text("OpenRouter", style = MaterialTheme.typography.titleMedium)
-                Text("Not connected. Real keys and cloud requests are disabled in this offline build.",
+                Text(if (BuildConfig.CONNECTED_CANDIDATE)
+                    "Keys are not stored here. To send a reviewed test message, open OpenRouter test conversation from the menu."
+                    else "Not connected. Real keys and cloud requests are disabled in this offline build.",
                     style = MaterialTheme.typography.bodyMedium)
                 Text(when (keyConfigured) {
                     true -> "Encrypted test key stored"
