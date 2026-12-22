@@ -176,7 +176,7 @@ def main(argv):
     chat.add_argument("--resume", action="store_true", help="Include recent turns from the explicitly selected personal or project conversation")
     chat.add_argument("--stream", action="store_true", help="Incrementally display text; save only after successful completion with --conversation")
     chat.add_argument("--stream-deadline-seconds", type=int,
-                      help="Opt-in personal streaming transport budget (1–300 seconds)")
+                      help="Opt-in streaming transport budget (1–300 seconds)")
     chat.add_argument("--private", action="store_true", help="Do not use saved conversation or memory context in this request")
     chat.add_argument("--use-memory", action="append", nargs=2, metavar=("ID","REVISION"), help="Explicitly select an enabled memory at its reviewed revision; unsaved requests only")
     chat.add_argument("--project-context",nargs=2,metavar=("ID","REVISION"),help="Explicit reviewed project context; optional dedicated project conversation")
@@ -354,8 +354,6 @@ def main(argv):
             if a.stream_deadline_seconds is not None:
                 if not a.stream or not 1 <= a.stream_deadline_seconds <= 300:
                     raise HistoryError("Streaming deadline requires --stream and 1–300 seconds")
-                if a.project_context or a.project_conversation or a.project_item or a.project_source or a.project_instructions:
-                    raise HistoryError("Streaming deadline does not yet support project context")
             if a.web_search is not None:
                 if not a.confirm_search or a.private or a.stream or a.resume or a.conversation or a.project_conversation or a.use_memory or a.project_item or a.project_source or a.project_instructions or a.model_alias not in (None,"default"):
                     raise HistoryError("Web search requires explicit consent, default model selection and an unsaved non-private request without attached context")
@@ -813,6 +811,13 @@ def main(argv):
                     if a.model_alias not in (None, "default"):
                         if ModelCatalog(store).resolve(a.id, a.model_alias, streaming=True) != model:
                             raise HistoryError("Model selection changed; review current profile")
+                    if a.project_context:
+                        if ProjectModels(store).settings(a.id, project, project_revision) != preference:
+                            raise HistoryError("Project model selection changed; review current revision")
+                        if project_chats is not None:
+                            current, _ = project_chats.read_chat(a.id, project, a.project_conversation, limit=0)
+                            if current != chat_revision:
+                                raise HistoryError("Project conversation changed; no turn saved")
 
                 if bounded:
                     check_stream_scope()
