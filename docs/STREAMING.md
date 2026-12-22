@@ -30,7 +30,23 @@ reach the existing save path. Timeout or incomplete stream rejects the
 turn; previously printed text is provisional. KeyboardInterrupt during
 bounded iteration closes the iterator and returns 130 without saving.
 Private requests remain unsaved. The deadline does not bound a subsequent
-database commit. The new option rejects nonstreaming and project-context
-requests before transmission; project support requires separate
-qualification. Existing unbounded callers are unchanged. No automatic
+database commit. The new option rejects nonstreaming requests before transmission.
+Existing unbounded callers are unchanged. No automatic
 provider cancellation or live-model qualification is implied.
+
+
+### Explicit project context and conversation streaming
+
+The deadline option also supports the existing explicitly reviewed
+project-context and project-conversation selection. Project instructions,
+items and sources remain opt-in; the existing bounded history replay,
+model preferences, and provenance rules remain in force. No automatic
+source retrieval or personal-history mixing is introduced. Before the
+stream, each fragment display, and completion acceptance, recheck the
+reviewed project revision and model preference, plus the conversation
+revision for a selected project conversation. An observed change rejects
+the result. The existing transactional append independently checks
+project/chat revisions, selected source digests and project model.
+Snapshot checks do not establish atomic revocation, a deadline on database
+operations, or provider-side cancellation. No new persistence schema is
+introduced. Unsaved project-context streams do not append a turn.
