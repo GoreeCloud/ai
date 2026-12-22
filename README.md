@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.16. Last edited: 2026-12-18T10:35:56+00:00.
+Internal document revision: rev.17. Last edited: 2026-12-22T23:46:00+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -112,6 +112,8 @@ Use explicit native web search in unsaved chats or manage independently scoped c
 Browse the offline [MCP libraries](docs/MCP-LIBRARIES.md) with `python3 -m goreecloud_ai mcp-library`.
 
 Manage scoped MCP definitions with show, update, disable, restore and filtered inventory; see [connection management](docs/MCP-CONNECTION-MANAGEMENT.md).
+
+A development library for tool servers on the same machine is described in [local MCP client](docs/MCP-STDIO-CLIENT.md). The application does not use it yet.
 
 Inspect scoped MCP review summaries and individual review status without a manifest, review supplied tool descriptions and compare manifest fingerprints offline; see [tool review](docs/MCP-TOOL-REVIEW.md).
 
