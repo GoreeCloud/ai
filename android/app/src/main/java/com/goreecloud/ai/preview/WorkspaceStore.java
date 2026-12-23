@@ -57,6 +57,11 @@ final class WorkspaceStore extends SQLiteOpenHelper {
             long id=db.insertOrThrow("projects",null,v); db.setTransactionSuccessful(); return id;
         } finally { db.endTransaction(); }
     }
+    /** Its drafts go with it. Saved chats and files are kept elsewhere and are handled by the caller. */
+    void remove(long id) {
+        if(getWritableDatabase().delete("projects","id=?",new String[]{Long.toString(id)})!=1)
+            throw new IllegalArgumentException("Project unavailable");
+    }
     void update(long id,long revision,String name,String description,String instructions,String model,String glyph,String color,String theme) {
         ContentValues v=new ContentValues();
         v.put("name",WorkspaceRules.name(name)); v.put("description",WorkspaceRules.text(description,2048,false));

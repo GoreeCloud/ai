@@ -27,6 +27,16 @@ public final class ChatLibraryRuntimeTest {
         assertEquals(0, library.save(plain, "Plain", 1000, history("q", "a")).project);
         assertEquals(7, new ChatLibrary(context).list().chats.get(0).project);
         assertEquals(7, library.rename(linked, "Renamed").project);
+        // Pins and moves change only themselves, and a pin works with or without a project.
+        assertTrue(library.pin(plain, true).pinned);
+        assertEquals(0, new ChatLibrary(context).list().chats.get(1).project);
+        assertTrue(new ChatLibrary(context).list().chats.get(1).pinned);
+        ChatLibrary.Summary moved = library.move(plain, 9);
+        assertTrue(moved.pinned && moved.project == 9 && moved.updatedAt == 1000 && moved.title.equals("Plain"));
+        assertTrue(library.rename(plain, "Plain two").pinned);
+        assertFalse(library.pin(plain, false).pinned);
+        assertEquals(0, library.move(plain, 0).project);
+        assertThrows(IllegalArgumentException.class, () -> library.move(plain, -1));
         assertThrows(IllegalArgumentException.class, () -> library.save(plain, "Plain", 1000, -1, history("q", "a")));
         // A backup carries no project ID. Restoring keeps the link this phone already has, and never invents one.
         char[] pass = "synthetic passphrase".toCharArray();

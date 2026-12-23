@@ -182,8 +182,10 @@ class MainActivity : ComponentActivity() {
             val id = savedInstanceState?.getLong("project", -1L) ?: -1L
             val restoredConversationId = savedInstanceState?.getLong("selectedConversation", -1L) ?: -1L
             val asked = if (savedInstanceState == null) intent.getLongExtra("project", 0L) else 0L
+            val wantsDrafts = savedInstanceState == null && intent.getBooleanExtra("drafts", false)
             if (id >= 0) open(id)
             else if (asked > 0) open(asked)
+            else if (wantsDrafts) openPersonal()
             else if (savedInstanceState?.getBoolean("conversationsPage") == true)
                 openConversations(restoredConversationId, restoreDraft = true)
             else if (savedInstanceState?.getBoolean("personalPage") == true) openPersonal()
@@ -195,7 +197,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         val asked = intent.getLongExtra("project", 0L)
-        if (asked > 0 && project?.id != asked) safely { open(asked) }
+        if (asked > 0) { if (project?.id != asked) safely { open(asked) } }
+        else if (intent.getBooleanExtra("drafts", false) && !showPersonal) safely { openPersonal() }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("project", project?.id ?: -1L)
@@ -366,12 +369,20 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun ShellTheme(accent: Color, dark: Boolean, reduceMotion: Boolean, content: @Composable () -> Unit) {
-        if (connected) ChatTheme(dark, content)
+        if (connected) ChatTheme(dark, content = content)
         else GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion, content = content)
     }
 
     /** The same top row as the chat: Back, one title, and at most one action. */
     @Composable private fun PageHeader(title: String, backName: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
+        if (connected) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                GlyphButton(R.drawable.gcai_glyph_back, backName, "page-back", Modifier.offset(x = (-12).dp), tint = palette.text, size = 24, onClick = onBack)
+                Text(title, style = titleLine(34), color = palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 10.dp).semantics { heading() })
+            }
+            return
+        }
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp).testTag("page-back").semantics { contentDescription = backName }) {
                 Glyph("back")
@@ -398,11 +409,8 @@ class MainActivity : ComponentActivity() {
     @Composable private fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() })
 
-    /** Projects and tools in the connected app. It only offers what works here and says what does not yet. */
-    @OptIn(ExperimentalComposeUiApi::class)
+    /** Drafts and tool servers in the connected app. It only offers what works here and says what does not yet. */
     @Composable private fun HubScreen() {
-        var creating by remember { mutableStateOf(false) }
-        var name by remember { mutableStateOf("") }
         var draftCount by remember { mutableIntStateOf(0) }
         var serverCount by remember { mutableIntStateOf(0) }
         var olderCount by remember { mutableIntStateOf(0) }
@@ -412,77 +420,18 @@ class MainActivity : ComponentActivity() {
             olderCount = conversationStore.conversations().size
         } }
         BackHandler { finish() }
-        PageHeader("Projects and tools", "Back to chat", { finish() })
-        LazyColumn(Modifier.fillMaxSize().testTag("hub-screen"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        PageHeader("Drafts and tool servers", "Back to chat", { finish() })
+        LazyColumn(Modifier.fillMaxSize().testTag("hub-screen"), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
             item {
-                SectionTitle("Projects")
-                Text("Give a topic its own instructions, chats and drafts. A chat follows a project only when you start it there.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(projects, key = { it.id }) { ProjectTile(it) { safely { open(it.id) } } }
-            if (projects.size < WorkspaceRules.MAX_PROJECTS) item {
-                TextButton(onClick = { name = ""; creating = true }, contentPadding = PaddingValues(horizontal = 0.dp),
-                    modifier = Modifier.heightIn(min = 52.dp).testTag("hub-new-project")) {
-                    Glyph("plus", tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(16.dp))
-                    Text("New project", style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-            item {
-                SectionTitle("Tools")
+                HubRow("book", "Drafts", when (draftCount) { 0 -> "Write something now and use it in a chat later."
+                    1 -> "1 draft"; else -> "$draftCount drafts" }, "open-personal-drafts") { safely { openPersonal() } }
                 HubRow("globe", "Tool servers", if (serverCount == 0) "Add an MCP server and see which tools it offers. Chat cannot use them yet."
                     else (if (serverCount == 1) "1 server saved." else "$serverCount servers saved.") + " Chat cannot use them yet.",
                     "open-connections") { showConnections = true }
-                SectionTitle("Writing")
-                HubRow("book", "Drafts", when (draftCount) { 0 -> "Write something now and use it in a chat later."
-                    1 -> "1 draft"; else -> "$draftCount drafts" }, "open-personal-drafts") { safely { openPersonal() } }
-                // Only for people who already have them. New chats are saved in the chat menu.
+                // Only for people who already have them. New chats are saved in the chat list.
                 if (olderCount > 0) HubRow("save", "Older local conversations", "Saved before chat was connected. Read only.",
                     "open-personal-conversations") { safely { openConversations() } }
             }
-        }
-        if (creating) AlertDialog(onDismissRequest = { creating = false }, modifier = Modifier.semantics { testTagsAsResourceId = true },
-            title = { Text("New project") },
-            text = { Field("Project name", name, 128, modifier = Modifier.testTag("hub-project-name")) { name = it } },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { safely { val id = store.create(name); creating = false; open(id) } },
-                modifier = Modifier.testTag("hub-create-project")) { Text("Create project") } },
-            dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } })
-    }
-
-    /** Start or reopen a chat in this project, with the instructions it will send in plain view. */
-    @Composable private fun ProjectChats(p: WorkspaceStore.Project, go: (() -> Unit) -> Unit) {
-        val soft = MaterialTheme.colorScheme.onSurfaceVariant
-        var chats by remember { mutableStateOf<List<ChatLibrary.Summary>?>(null) }
-        var unavailable by remember { mutableStateOf(false) }
-        LaunchedEffect(p.id) {
-            chats = withContext(Dispatchers.IO) {
-                try { ChatLibrary(applicationContext).list().chats.filter { it.project == p.id } } catch (_: java.io.IOException) { null }
-            }
-            unavailable = chats == null
-        }
-        Column(Modifier.fillMaxWidth()) {
-            Button(onClick = { go { openConnectedChat(project = p.id) } }, colors = quietButton(),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("project-new-chat")) { Text("New chat in this project") }
-            SectionTitle("Instructions")
-            Text(p.instructions.ifBlank { "None yet. Add some and every chat in this project will follow them." }, maxLines = 5,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
-                color = if (p.instructions.isBlank()) soft else MaterialTheme.colorScheme.onSurface)
-            Box(Modifier.clickable(role = Role.Button) { settings = true }.heightIn(min = 48.dp).widthIn(min = 48.dp)
-                .testTag("project-edit-instructions"), contentAlignment = Alignment.CenterStart) {
-                Text(if (p.instructions.isBlank()) "Add instructions" else "Edit instructions",
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-            SectionTitle("Chats")
-            val known = chats
-            if (known.isNullOrEmpty()) Text(if (unavailable) "Saved chats are unavailable right now." else if (known == null) "Opening saved chats…" else "Chats you start here will appear in this list.",
-                style = MaterialTheme.typography.bodyLarge, color = soft)
-            known?.forEach { chat ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { go { openConnectedChat(chat = chat.id) } }
-                    .heightIn(min = 52.dp).testTag("project-chat"), verticalAlignment = Alignment.CenterVertically) {
-                    Text(chat.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Glyph("chevron", Modifier, soft)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
         }
     }
 
@@ -491,8 +440,8 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth()) {
             Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 6, overflow = TextOverflow.Ellipsis)
             Row(Modifier.offset(x = (-12).dp)) {
-                // Closing this page makes Back in the chat leave the app, and Projects and tools start fresh.
-                TextButton(onClick = { leave(unsaved) { openConnectedChat(text); finish() } }, modifier = Modifier.testTag("draft-use-in-chat")) { Text("Use in chat") }
+                // Closing this page leaves the chat app in front, with the words waiting in its message box.
+                TextButton(onClick = { leave(unsaved) { openConnectedChat(text, project?.id ?: 0L); finish() } }, modifier = Modifier.testTag("draft-use-in-chat")) { Text("Use in chat") }
                 TextButton(onClick = onEdit) { Text("Edit") }
                 TextButton(enabled = !editing, onClick = onRemove) { Text("Remove") }
             }
@@ -1098,22 +1047,20 @@ class MainActivity : ComponentActivity() {
                     "The current editor text will be replaced. Saved drafts stay unchanged.", load)
             } else load()
         }
-        BackHandler { leave(draftDirty) { home() } }
+        val away = { leave(draftDirty) { if (connected) finish() else home() } }
+        BackHandler { away() }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = pagePadding(16)) {
             item {
-                if (connected) PageHeader(p.name, "Back to projects", { leave(draftDirty) { home() } }) {
-                    IconButton(onClick = { leave(draftDirty) { resetEditor(); settings = true } },
-                        modifier = Modifier.semantics { contentDescription = "Project settings" }) { Glyph("settings") }
-                }
+                if (connected) PageHeader(p.name, "Back to the project", { away() })
                 else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { leave(draftDirty) { home() } }) { Glyph("back"); Text("All projects") }
                     TextButton(onClick = { leave(draftDirty) { resetEditor(); settings = true } }) {
                         Glyph("settings"); Text("Project settings")
                     }
                 }
-                if (connected) { if (p.description.isNotBlank()) Text(p.description, style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (connected) HubRow("globe", "Tool servers for this project", "Chat cannot use them yet.", "open-project-connections") {
+                    leave(draftDirty) { showConnections = true } }
                 else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphTile(p.glyph, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 52)
                     Column(Modifier.weight(1f)) {
@@ -1123,7 +1070,6 @@ class MainActivity : ComponentActivity() {
                 }
                 if (p.model.isNotBlank()) Text("Preferred model: " + p.model, style = MaterialTheme.typography.bodySmall)
             }
-            if (connected) item { ProjectChats(p) { action -> leave(draftDirty) { action(); finish() } } }
             item {
                 if (connected) SectionTitle("Drafts") else Text("Local conversation drafts", style = MaterialTheme.typography.titleMedium)
                 val selected = editingDraft
@@ -1582,21 +1528,15 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field("Name", name, 128) { name = it }
-                if (connected) {
-                    Field("Instructions for chats in this project", instructions, 16384, true,
-                        modifier = Modifier.testTag("project-instructions")) { instructions = it }
-                    Text("Sent to OpenRouter and the model with every message in this project's chats. Keep private details out.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 AppearancePicker(glyph, color, theme, { glyph = it }, { color = it }, { theme = it })
                 HorizontalDivider()
-                if (!connected) Text("Project context", style = MaterialTheme.typography.titleMedium)
+                Text("Project context", style = MaterialTheme.typography.titleMedium)
                 Field("Description", description, 2048, true) { description = it }
-                if (!connected) Field("Saved instructions (not sent)", instructions, 16384, true) { instructions = it }
-                if (!connected) Field("Model preference (not connected)", model, 128) { model = it }
+                Field("Saved instructions (not sent)", instructions, 16384, true) { instructions = it }
+                Field("Model preference (not connected)", model, 128) { model = it }
                 TextButton(enabled = !dirty, onClick = { showConnections = true },
                     modifier = Modifier.fillMaxWidth().testTag("open-project-connections")) {
-                    Glyph("settings"); Spacer(Modifier.width(8.dp)); Text(if (connected) "Tool servers for this project" else "Project MCP connections")
+                    Glyph("settings"); Spacer(Modifier.width(8.dp)); Text("Project MCP connections")
                 }
             }
             HorizontalDivider()
@@ -1609,13 +1549,12 @@ class MainActivity : ComponentActivity() {
                     val gl = WorkspaceRules.glyph(glyph)
                     val co = WorkspaceRules.color(color)
                     val th = WorkspaceRules.theme(theme)
-                    confirm("Save this project's settings?", if (connected) "Chats in this project will use these instructions from their next message."
-                        else "Name: $n · Glyph: $gl · Color: $co · Theme: $th. Instructions and model preference remain local.") {
+                    confirm("Save this project's settings?", "Name: $n · Glyph: $gl · Color: $co · Theme: $th. Instructions and model preference remain local.") {
                         store.update(p.id, p.revision, n, de, ins, m, gl, co, th)
                         open(p.id)
                     }
                 }
-            }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("project-settings-save")) { Glyph("save"); Spacer(Modifier.width(8.dp)); Text(if (connected) "Save settings" else "Review and save settings") }
+            }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("project-settings-save")) { Glyph("save"); Spacer(Modifier.width(8.dp)); Text("Review and save settings") }
         }
     }
 }
