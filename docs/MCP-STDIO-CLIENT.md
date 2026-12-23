@@ -1,10 +1,11 @@
 # Local MCP client
 
-Internal document revision: rev.2. Last edited: 2026-12-23T00:12:00+00:00.
+Internal document revision: rev.3. Last edited: 2026-12-23T07:26:25+00:00.
 
 `goreecloud_ai.mcp_stdio` lets GoreeCloud AI use a tool server that runs on the
-same machine. It is a library for development. Nothing in the application
-starts it, and saved MCP definitions still do not connect to anything.
+same machine. It is a library for development. Only
+[Context chats](CONTEXT.md) use it. Saved MCP definitions still do not connect to
+anything.
 
 It speaks one version of the Model Context Protocol, `2026-07-28`, over the
 server's standard input and output. There is no handshake, session, HTTP,

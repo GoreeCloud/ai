@@ -2,7 +2,7 @@
 
 Original interfaces (web, Linux desktop, Android, CLI, API) -> GoreeCloud-owned API and policy boundary -> Intelligence Core (routing, context, retrieval, agent orchestration) -> replaceable model, knowledge and tool adapters. Storage ownership stays with GoreeCloud; external engines cannot bypass authorization or privacy policies.
 
-Current: Python CLI -> ModelGateway -> LoopbackChat transport -> independently configured local OpenAI-compatible inference service. No direct cloud, background worker, remote tool execution, database or public HTTP listener. Embedding codec is a separate knowledge adapter.
+Current: Python CLI -> ModelGateway -> LoopbackChat transport -> independently configured local OpenAI-compatible inference service. No direct cloud, background worker, remote tool execution, database or public HTTP listener. For a Context chat, the CLI starts the local GoreeCloud Context program first and passes its text on after the person allows it; the model gets no tools. Embedding codec is a separate knowledge adapter.
 
 Target: model gateway (LiteLLM OSS and llama.cpp), Pydantic AI orchestration, Docling ingestion, pgvector storage and MCP SDK. Evaluate before admission; never import unnecessary UI, branding, telemetry or enterprise code. Optional vLLM, whisper.cpp, ComfyUI and selective LibreChat backend logic are not dependencies yet.
 
