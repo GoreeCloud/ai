@@ -1165,10 +1165,12 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalComposeUiApi::class)
     @Composable private fun BackupDialogs() {
+        val tagged = Modifier.semantics { testTagsAsResourceId = true }
         if (backupOpen) {
             val matches = phrase.text.contentEquals(phraseAgain.text)
-            AlertDialog(onDismissRequest = { closeBackupDialogs() }, title = { Text("Back up chats") },
+            AlertDialog(onDismissRequest = { closeBackupDialogs() }, modifier = tagged, title = { Text("Back up chats") },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Choose a passphrase of at least " + ChatBackup.MIN_PASSPHRASE + " characters. Keep it somewhere safe. Without it, nobody can open the backup.")
                     PhraseFields(repeat = true)
@@ -1179,7 +1181,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     onClick = { startBackup() }, modifier = Modifier.testTag("connected-backup-start")) { Text("Create backup") } },
                 dismissButton = { TextButton(onClick = { closeBackupDialogs() }) { Text("Cancel") } })
         }
-        if (restoreReady) AlertDialog(onDismissRequest = { closeBackupDialogs() }, title = { Text("Restore chats") },
+        if (restoreReady) AlertDialog(onDismissRequest = { closeBackupDialogs() }, modifier = tagged, title = { Text("Restore chats") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Enter the passphrase you chose when you made this backup.")
                 PhraseFields(repeat = false)
