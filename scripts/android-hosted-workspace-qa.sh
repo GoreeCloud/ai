@@ -183,7 +183,16 @@ def open_menu(item):
         if button_seen is not None: break
         back(); time.sleep(1)
     else: failure("menu button")
-    tap(button_seen); time.sleep(1); tap(wait(lambda n: tagged(n,"menu-"+item), "menu item " + item)); time.sleep(0.8)
+    tap(button_seen); time.sleep(1)
+    # A short screen needs a scroll to reach the last items. Wait until the item is in full view.
+    for _ in range(8):
+        tall = lambda n: (lambda b: b[3]-b[1])(list(map(int,re.findall(r"\d+",n.get("bounds","")))))
+        items = [n for n in nodes() if any(tagged(n,"menu-"+name) for name in ("home","new-chat","projects","recent","plugins",item))]
+        found = next((n for n in items if tagged(n,"menu-"+item) and tall(n) >= max(map(tall,items))*9//10), None)
+        if found is not None: break
+        call("shell","input","swipe",str(width//3),str(height*7//10),str(width//3),str(height*4//10),"300"); time.sleep(0.8)
+    else: failure("menu item " + item)
+    tap(found); time.sleep(0.8)
 def recent(): open_menu("recent"); wait(lambda n: tagged(n,"recent-page"), "recent chats")
 def open_row(title): recent(); tap(find_visible(row(title), title))
 def hold(n):
