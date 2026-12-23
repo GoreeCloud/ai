@@ -1193,7 +1193,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     @Composable private fun Promise(icon: Int, text: String) = Row {
         Glyph(icon, palette.model, Modifier.padding(top = 1.dp), size = 20)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(start = 14.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(start = 17.dp))
     }
 
     @Composable private fun Setting(title: String, detail: String, icon: Int, modifier: Modifier = Modifier,
@@ -1243,7 +1243,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Switch(checked = automatic, enabled = !running, onCheckedChange = { automatic = it },
                     modifier = Modifier.testTag("connected-automatic").semantics { contentDescription = "Automatic model" })
             }
-            if (automatic) Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (automatic) Column(Modifier.padding(horizontal = 21.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Promise(R.drawable.gcai_glyph_cost, "Price limit: $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
                     OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written.")
                 Promise(R.drawable.gcai_glyph_info, "Turn this off to choose one exact model and review every message before it is sent.")
