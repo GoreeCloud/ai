@@ -3,7 +3,7 @@
 Status: development; product intent is active, feature implementation is incremental. No production deployment.
 
 ## Initial implemented scope
-- Personal chats can use files approved in GoreeCloud Context, after permission for each question, with an off switch and a record of use. Development only; no graphical client. See [using GoreeCloud Context](CONTEXT.md).
+- Personal chats can use files approved in GoreeCloud Context, after permission for each question, with an off switch and a record of use. A desktop window shows all the text before it is sent; the command line does the same steps. Development only. See [using GoreeCloud Context](CONTEXT.md).
 - Explicit account-scoped CLI reasoning with Low, Medium and High effort (one to three local model requests), bounded prompts and responses, profile rechecks and complete-result JSON only. No history, tools, automatic persistence or cloud fallback; synthetic provider qualification only. See [reasoning](REASONING.md).
 - Local-only single-turn CLI, typed internal chat gateway, explicit model ID and authenticated numeric loopback transport; bounded input/output, errors and no cloud fallback.
 - Dense-vector text/binary codec imported from pgvector-python, used behind validated embedding serialization. This is not a vector database.

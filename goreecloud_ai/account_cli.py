@@ -15,7 +15,7 @@ from .document_sources import extract_document, MAX_DOCUMENT_BYTES, DocumentSour
 from .retrieval import ProjectRetrieval, MAX_QUERY_BYTES
 from .chat_blocks import message_blocks
 from .web_search import search_web, search_prompt, MAX_SEARCH_QUERY_BYTES
-from .context_link import ContextLink, compose, describe, MAX_RECORDS as MAX_CONTEXT_RECORDS
+from .context_link import ContextLink, Question, readable, MAX_RECORDS as MAX_CONTEXT_RECORDS
 from .terminal import ask_yes
 from .mcp_profiles import MCPProfiles, PURPOSES
 from .mcp_library import library_entry
@@ -148,6 +148,7 @@ def main(argv):
                           ("context-on", "Let chats ask Context, with permission each time"),
                           ("context-off", "Stop every Context request that has not been sent yet"),
                           ("context-status", "Show the Context connection"),
+                          ("context-window", "Open a window to ask with Context, see the files first, and use the switch"),
                           ("context-log", "Show when Context was used, and which files were sent"),
                           ("context-log-clear", "Delete the record of Context use"),
                           ("context-disconnect", "Forget the Context connection; the record stays")):
@@ -157,6 +158,8 @@ def main(argv):
             q.add_argument("--program", required=True, help="full path of the gc-context program")
             q.add_argument("--home", required=True, help="full path of the agent's Context folder")
             q.add_argument("--agent-key-file", required=True, help="full path of agent.key; only its path is saved")
+        if action == "context-window":
+            q.add_argument("--theme", choices=("light", "dark"), default="light")
         if action == "context-log":
             q.add_argument("--limit", type=int, default=50, help=f"newest records to show, up to {MAX_CONTEXT_RECORDS}")
         if action == "context-log-clear":
@@ -468,6 +471,9 @@ def main(argv):
                 print(json.dumps(link.status(a.id), ensure_ascii=True))
             elif a.action == "context-status":
                 print(json.dumps(link.status(a.id), ensure_ascii=True))
+            elif a.action == "context-window":
+                from .context_window import launch
+                launch(store, a.id, os.environ, theme=a.theme)
             elif a.action == "context-log":
                 print(json.dumps(link.records(a.id, a.limit), ensure_ascii=True))
             elif a.action == "context-log-clear":
@@ -844,29 +850,18 @@ def main(argv):
                 print(json.dumps({"answer":answer,"search":evidence,"requested_model":model},ensure_ascii=True))
                 return 0
             if a.context:
-                compose(prompt, "")  # A bad question must not start anything.
-                request = ContextLink(store).begin(a.id, model)
-                request.fetch()
-                state = "failed"
+                question = Question(store, a.id, os.environ)
+                question.prepare(prompt)
                 try:
-                    composed = compose(prompt, request.text)
-                    if not a.allow_context and not ask_yes(describe(request.items, model, account.endpoint), "Send it for this one question?"):
-                        state = "declined"
-                        raise HistoryError("Not sent; the model was not asked")
-                    if store.get(a.id) != account:
-                        raise HistoryError("Account changed; review current profile")
-                except (AccountError, HistoryError):
-                    request.close(state)
+                    allowed = a.allow_context or ask_yes(question.describe(), "Send it for this one question?")
+                except HistoryError:
+                    question.fail()
                     raise
-                request.allow_sending()
-                try:
-                    answer = gateway.chat_patiently(model, composed)
-                except GatewayError:
-                    request.close("unanswered")
-                    raise
-                request.close("answered")
-                print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in answer))
-                print(f"Context record {request.number}: {len(request.items)} item(s) were sent to the model.", file=sys.stderr)
+                if not allowed:
+                    question.decline()
+                    raise HistoryError("Not sent; the model was not asked")
+                print(readable(question.send()))
+                print(f"Context record {question.number}: {len(question.items)} item(s) were sent to the model.", file=sys.stderr)
                 return 0
             def save_project(answer):
                 project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,sources=source_refs,requested_model=model,model_alias=model_alias,project_model=project_model)
