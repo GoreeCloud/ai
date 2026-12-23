@@ -117,6 +117,29 @@ class ConnectedChatActivity : ComponentActivity() {
     private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { finishBackup(it) }
     private val pickBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { receiveBackup(it) }
     private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishText(it) }
+    // A reply may finish after the person leaves. Each notification stays free of chat content.
+    private var finishAway by mutableStateOf(true)
+    private var canNotify by mutableStateOf(true)
+    private var away = false
+    private var wantedChat: String? = null
+    private val clock = android.os.Handler(android.os.Looper.getMainLooper())
+    private val watchAway = object : Runnable {
+        override fun run() {
+            if (!away) return
+            refreshTurn()
+            if (shown.phase == LocalTurnController.Phase.RUNNING) { clock.postDelayed(this, 500); return }
+            away = false
+            val finished = shown.phase == LocalTurnController.Phase.COMPLETE
+            val stopped = stoppedAway
+            // Runs after any queued save, so the chat is on disk before Android may pause the app.
+            onDisk { runOnUiThread {
+                ReplyService.end()
+                if (!foreground && !stopped) ReplyService.ready(applicationContext, finished, chatId)
+            } }
+        }
+    }
+    private var stoppedAway = false
+    private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
     private enum class Page { CHAT, SETTINGS, MODEL }
     private var page by mutableStateOf(Page.CHAT)
     private var modelFromSettings = false
@@ -146,6 +169,8 @@ class ConnectedChatActivity : ComponentActivity() {
         // Screenshots are allowed. The key field hides what is typed, and the recent-apps preview stays blank.
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         saveChats = preferences().getBoolean("save_chats", true)
+        finishAway = preferences().getBoolean("finish_away", true)
+        if (savedInstanceState == null) { wantedChat = intent.getStringExtra(ReplyService.CHAT); takeDraft(intent) }
         // None of the sensitive controls use rememberSaveable or a Bundle.
         setContent {
             val dark = isSystemInDarkTheme()
@@ -166,6 +191,11 @@ class ConnectedChatActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
+        away = false
+        clock.removeCallbacks(watchAway)
+        ReplyService.end()
+        ReplyService.clearReady(this)
+        readNotify()
         refreshSavedKey()
         refreshChats()
     }
@@ -184,12 +214,67 @@ class ConnectedChatActivity : ComponentActivity() {
         catalogStatus = null
         clearReview()
         clearKey()
-        stopTurn()
+        // The answer keeps coming only if this is on and Android agrees. Otherwise it stops, as before.
+        stoppedAway = false
+        val running = session.snapshot().phase == LocalTurnController.Phase.RUNNING
+        if (running && finishAway && !isFinishing && ReplyService.begin(this,
+                android.os.SystemClock.elapsedRealtime() - turnStartedAt) { byPerson -> stoppedAway = byPerson; stopTurn() }) {
+            away = true
+            clock.post(watchAway)
+        } else stopTurn()
         super.onStop()
     }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        wantedChat = intent.getStringExtra(ReplyService.CHAT)
+        takeDraft(intent)
+        openWanted()
+    }
+
+    /** Text the person chose in Projects and tools. It only fills the composer; nothing is sent. */
+    private fun takeDraft(from: android.content.Intent) {
+        val text = from.getStringExtra(ReplyService.DRAFT) ?: return
+        from.removeExtra(ReplyService.DRAFT)
+        val joined = if (prompt.isBlank()) text else prompt.trimEnd() + "\n\n" + text
+        if (joined.length > OpenRouterRequest.MAX_PROMPT_BYTES) failure = "That draft does not fit in one message."
+        else prompt = joined
+        page = Page.CHAT
+    }
+
+    /** From a finished-reply notification. The chat is usually still open; otherwise it is loaded. */
+    private fun openWanted() {
+        val wanted = wantedChat ?: return
+        if (wanted == chatId) { wantedChat = null; page = Page.CHAT; return }
+        val chat = chats.firstOrNull { it.id == wanted } ?: return
+        if (!idle()) return
+        wantedChat = null
+        page = Page.CHAT
+        openChat(chat)
+    }
+
+    private fun readNotify() { canNotify = ReplyService.manager(this).areNotificationsEnabled() }
+
+    /** Asked once, right after a message is sent, when its purpose is plain. */
+    private fun askOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33 || canNotify || !finishAway || preferences().getBoolean("asked_notify", false)) return
+        preferences().edit().putBoolean("asked_notify", true).apply()
+        askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun allowNotify() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !preferences().getBoolean("asked_notify", false)) askOnce()
+        else try {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        } catch (_: android.content.ActivityNotFoundException) { }
+    }
+
     override fun onDestroy() {
         clearKey()
+        away = false
+        clock.removeCallbacks(watchAway)
         stopTurn()
+        if (!foreground) ReplyService.end()
         worker.shutdownNow()
         disk.shutdown()
         stopper.shutdown()
@@ -324,6 +409,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 chats = listing.chats
                 unreadableChats = listing.unreadable
                 libraryStatus = status
+                openWanted()
             }
         }
     }
@@ -551,7 +637,7 @@ class ConnectedChatActivity : ComponentActivity() {
             if (shown.phase == LocalTurnController.Phase.FAILED) {
                 lease?.close(); lease = null
             }
-            if (shown.phase == LocalTurnController.Phase.RUNNING) failure = null
+            if (shown.phase == LocalTurnController.Phase.RUNNING) { failure = null; askOnce() }
         } catch (_: RuntimeException) {
             lease?.close(); lease = null
             replaced?.let { history = it; historyFull = it.full(); replaced = null }
@@ -811,6 +897,7 @@ class ConnectedChatActivity : ComponentActivity() {
             when {
                 drawer.isOpen -> closeDrawer()
                 page != Page.CHAT -> { rest(); leavePage() }
+                running && finishAway -> moveTaskToBack(true)
                 else -> { clearReview(); clearKey(); stopTurn(); finish() }
             }
         }
@@ -1224,6 +1311,17 @@ class ConnectedChatActivity : ComponentActivity() {
                 Switch(checked = saveChats, enabled = !running, onCheckedChange = { changeSaving(it) },
                     modifier = Modifier.testTag("connected-save-chats").semantics { contentDescription = "Save chats" })
             }
+            Setting("Finish replies after you leave", when {
+                !finishAway -> "Off. A reply stops when you leave the app."
+                canNotify -> "Shows a notification while a reply is written. It never shows your messages."
+                else -> "Notifications are off, so you will not be told when a reply is ready."
+            }, R.drawable.gcai_glyph_bell) {
+                Switch(checked = finishAway, enabled = !running, onCheckedChange = {
+                    finishAway = it; preferences().edit().putBoolean("finish_away", it).apply() },
+                    modifier = Modifier.testTag("connected-finish-away").semantics { contentDescription = "Finish replies after you leave" })
+            }
+            if (finishAway && !canNotify) TextButton(onClick = { allowNotify() },
+                modifier = Modifier.padding(start = 46.dp).testTag("connected-allow-notify")) { Text("Turn on notifications") }
             Setting("Back up chats", if (chats.isEmpty()) "No saved chats yet" else "Save an encrypted file with your " + chatsLabel(chats.size) + ". Your key is not included.",
                 R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && chats.isNotEmpty(), role = Role.Button) {
                     clearPhrase(); notice = null; backupOpen = true }.testTag("connected-backup"))

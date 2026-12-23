@@ -1,9 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Only while one reply is written after leaving the app, with its notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application android:label="@string/connected_app_name" tools:replace="android:label">
         <activity android:name="com.goreecloud.ai.preview.ConnectedChatActivity"
             android:exported="false" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
+        <service android:name="com.goreecloud.ai.preview.ReplyService" android:exported="false"
+            android:foregroundServiceType="shortService"/>
         <activity android:name="com.goreecloud.ai.preview.McpInventoryActivity" android:exported="false"/>
     </application>
 </manifest>

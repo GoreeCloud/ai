@@ -115,7 +115,7 @@ size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
-    viewport = next((n for n in nodes() if tagged(n,"connections-screen") or tagged(n,"connected-transcript")), None)
+    viewport = next((n for n in nodes() if tagged(n,"connections-screen") or tagged(n,"connected-transcript") or tagged(n,"hub-screen")), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:
@@ -321,6 +321,37 @@ exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
 assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
 sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-chats-*.gcai")
 assert sealed[:8]==b"GCAICHT1" and b"synthetic" not in sealed
+# Projects and tools: matching page, a real project, and a draft that only fills the composer.
+def hub():
+    open_menu()
+    tap(wait(lambda n: tagged(n,"connected-open-workspace"), "projects entry"))
+    wait(lambda n: tagged(n,"hub-screen"), "projects page")
+back = lambda: call("shell","input","keyevent","KEYCODE_BACK")
+hub()
+assert not any("not connected" in n.get("text","") for n in nodes())
+tap(wait(lambda n: tagged(n,"hub-new-project"), "new project"))
+tap(wait(lambda n: tagged(n,"hub-project-name"), "project name")); time.sleep(1)
+call("shell","input","text","Garden%splans"); time.sleep(1)
+tap(wait(lambda n: tagged(n,"hub-create-project") and n.get("enabled")=="true", "create project"))
+wait(lambda n: n.get("text")=="Garden plans", "project opened"); shot("dark-project")
+back(); wait(lambda n: tagged(n,"hub-screen"), "back to projects"); shot("dark-hub")
+tap(find_visible(lambda n: tagged(n,"open-personal-drafts"), "drafts"))
+tap(wait(lambda n: tagged(n,"personal-draft-editor"), "draft editor")); time.sleep(1)
+call("shell","input","text","Synthetic%sdraft%stext"); time.sleep(1); hide_ime()
+tap(find_visible(lambda n: tagged(n,"personal-save-draft") and n.get("enabled")=="true", "save draft"))
+tap(wait(lambda n: dialog_action(n,"Confirm"), "confirm draft"))
+find_visible(lambda n: tagged(n,"draft-use-in-chat"), "saved draft"); shot("dark-drafts")
+call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-drafts")
+back(); wait(lambda n: tagged(n,"hub-screen"), "projects again"); shot("light-hub")
+tap(find_visible(lambda n: tagged(n,"open-connections"), "tool servers capture")); wait(lambda n: tagged(n,"connections-screen"), "servers capture"); shot("light-tools")
+back(); wait(lambda n: tagged(n,"hub-screen"), "projects after tools")
+tap(find_visible(lambda n: tagged(n,"open-personal-drafts"), "drafts again"))
+tap(find_visible(lambda n: tagged(n,"draft-use-in-chat"), "use draft in chat"))
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "draft ready to send")
+wait(lambda n: n.get("text")=="Synthetic draft text", "draft in composer")
+tap(wait(lambda n: tagged(n,"connected-prompt"), "composer")); time.sleep(1)
+call("shell","input","keycombination","113","29"); call("shell","input","keyevent","KEYCODE_DEL"); hide_ime()
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "composer cleared, nothing sent")
 call("shell","cmd","uimode","night","no")
 call("shell","wm","size","reset"); call("shell","wm","density","reset")
 size = call("shell","wm","size").decode().strip().splitlines()[-1]
@@ -342,12 +373,12 @@ wait(lambda n: tagged(n,"connected-key-setup"), "key removed")
 # The workspace is reachable from the chat menu, with or without a key.
 open_menu()
 tap(wait(lambda n: tagged(n,"connected-open-workspace"), "workspace entry"))
-wait(lambda n: tagged(n,"open-navigation"), "local workspace")
+wait(lambda n: tagged(n,"hub-screen"), "projects and tools")
 # Exercise the real MCP definition -> review path using a reserved invalid domain.
 # Cancel the confirmation; do not dispatch any MCP or provider network request.
-tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer again"))
-tap(wait(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "connection settings"))
-wait(lambda n: n.get("text")=="Models and connections", "connections heading")
+tap(find_visible(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "tool servers"))
+wait(lambda n: n.get("text")=="Tool servers" and tagged(n,"open-connections")==False, "tool servers heading")
+wait(lambda n: tagged(n,"connections-screen"), "tool servers page")
 def enter_field(tag, encoded, expected):
     edit = lambda n: tagged(n,tag) and n.get("class")=="android.widget.EditText"
     tap(find_visible(edit, tag))
@@ -362,7 +393,7 @@ def enter_field(tag, encoded, expected):
 enter_field("mcp-name","QA%sInventory","QA Inventory")
 enter_field("mcp-endpoint","https://example.invalid/mcp","https://example.invalid/mcp")
 tap(find_visible(lambda n: tagged(n,"mcp-save") and n.get("enabled")=="true", "save definition"))
-wait(lambda n: n.get("text")=="Save MCP definition?", "definition review")
+wait(lambda n: n.get("text")=="Save this server?", "definition review")
 tap(wait(lambda n: dialog_action(n,"Confirm"), "confirm local definition"))
 # Scroll back to the saved definition if the lazy list retained its earlier position.
 for _ in range(8):
@@ -391,7 +422,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, starters, screenshots in both themes, run details, original text, encrypted backup, wrong passphrase refusal, restore, text export, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, starters, screenshots in both themes, run details, original text, encrypted backup, wrong passphrase refusal, restore, text export, projects page, draft into composer, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -404,7 +435,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='10' versionName='0.1.9-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='11' versionName='0.1.10-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -421,7 +452,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build10 \
+      -e gcUpgradeFixture disposable-build5-to-build11 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -434,7 +465,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild10
+  verify_upgrade_test verifyBuild11
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
