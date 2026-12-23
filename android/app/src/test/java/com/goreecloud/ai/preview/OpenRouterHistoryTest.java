@@ -39,11 +39,28 @@ public final class OpenRouterHistoryTest {
         assertEquals(0,OpenRouterHistory.empty().recentFor("Next").exchanges().size());
         OpenRouterHistory large = OpenRouterHistory.empty().append(complete(1,"q","x".repeat(60_000)));
         assertEquals(0,large.recentFor("Next").exchanges().size());
-        OpenRouterHistory rolled = large.appendRolling(complete(1,"new","y".repeat(9_000)));
-        assertEquals(1,rolled.exchanges().size());
-        assertEquals("new",rolled.exchanges().get(0).prompt);
-        rolled.checkNextPrompt("z".repeat(16_384));
-        assertThrows(IllegalArgumentException.class, () -> large.appendRolling(complete(1,"new","y".repeat(65_536))));
+        // Storage holds far more than one request may resend.
+        OpenRouterHistory stored = OpenRouterHistory.empty();
+        while (!stored.full()) stored = stored.appendNext(complete(1,"q","x".repeat(60_000)));
+        assertTrue(stored.exchanges().size() >= 7);
+        final OpenRouterHistory many = stored;
+        assertThrows(IllegalArgumentException.class, () -> many.checkNextPrompt("Next"));
+        assertEquals("Next", new String(OpenRouterRequest.automatic("Next", many.recentFor("Next"), true).body(),
+                StandardCharsets.UTF_8).replaceAll(".*\"content\":\"(Next)\".*", "$1"));
+    }
+    @Test public void repliesWithControlCharactersStayStorable() {
+        assertEquals("a\nb\nc\td", OpenRouterHistory.storable("a\r\nb\rc\td\u0007"));
+        OpenRouterHistory h = OpenRouterHistory.empty().appendNext(complete(1,"q","one\r\ntwo"));
+        assertEquals("one\ntwo", h.exchanges().get(0).reply);
+        assertFalse(h.full());
+    }
+    @Test public void chatTitlesAreShortSingleLines() {
+        assertEquals("what's four plus four", ChatLibrary.title("  what's four\n plus\tfour "));
+        assertEquals("Chat", ChatLibrary.title(" \n "));
+        String title = ChatLibrary.title("\ud83d\ude00".repeat(100));
+        assertEquals(61, title.codePointCount(0, title.length()));
+        assertTrue(title.getBytes(StandardCharsets.UTF_8).length <= ChatLibrary.MAX_TITLE_BYTES);
+        assertEquals(ChatLibrary.IMPORTED.length(), ChatLibrary.newId().length());
     }
     @Test public void rejectsIncompleteAndDuplicateExchanges() {
         OpenRouterHistory h = OpenRouterHistory.empty().append(complete(2,"Prompt","Reply"));
@@ -63,14 +80,12 @@ public final class OpenRouterHistoryTest {
         final OpenRouterHistory full = h;
         assertThrows(IllegalArgumentException.class, () -> full.append(complete(OpenRouterHistory.MAX_EXCHANGES + 1,"Question","Answer")));
         assertEquals(OpenRouterHistory.MAX_EXCHANGES,full.exchanges().size());
-        OpenRouterHistory rolled = full.appendRolling(complete(1,"Newest","Answer"));
-        assertEquals(OpenRouterHistory.MAX_EXCHANGES,rolled.exchanges().size());
-        assertEquals("Newest",rolled.exchanges().get(rolled.exchanges().size()-1).prompt);
-        assertEquals(OpenRouterHistory.MAX_EXCHANGES,full.exchanges().size());
+        assertTrue(full.full());
+        assertFalse(OpenRouterHistory.empty().full());
         OpenRouterHistory large = OpenRouterHistory.empty().append(complete(1,"q","x".repeat(65_534)));
         assertThrows(IllegalArgumentException.class, () -> large.checkNextPrompt("😀"));
-        assertThrows(IllegalArgumentException.class, () -> large.append(complete(2,"q","x")));
+        assertEquals(2,large.append(complete(2,"q","x")).exchanges().size());
         assertEquals(1,large.exchanges().size());
-        assertThrows(IllegalArgumentException.class, () -> OpenRouterHistory.empty().append(complete(1,"q","x".repeat(65_536))));
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterHistory.empty().append(complete(1,"q","x".repeat(65_537))));
     }
 }

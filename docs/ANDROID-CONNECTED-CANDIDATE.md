@@ -32,6 +32,24 @@ The offline package still accepts synthetic fixtures only and has no Internet pe
 Retention, pricing and routing are provider commitments, not independently verified here.
 Live replies, physical devices and key recovery after a device change remain unqualified.
 
+## Saved chats (current default)
+
+Finished replies are saved automatically to a chat library in the connected package.
+Failed, stopped and partial replies are not saved. Save chats can be turned off in Settings;
+that keeps chats already saved. This replaces the single manual slot described below.
+
+- One AES-256-GCM file per chat under a non-exportable Android Keystore key, in app-private
+  no-backup storage. The title and messages are sealed separately and bound to their chat, so
+  listing does not decrypt messages and parts cannot be swapped between files.
+- Each save is atomic and read back. A damaged chat is reported, left unchanged, and does not
+  hide the others. Limits: 200 chats, 512 exchanges and 512 KiB of text per chat. At a limit
+  the app says so and never removes older chats or messages.
+- Only recent messages (32 KiB) are resent, whatever the size of the saved chat.
+- A chat saved by an earlier build is moved in once, and the original is removed only after a
+  verified copy.
+- There is no backup, sync, export or cross-device recovery yet. Uninstalling, clearing app
+  data or losing the Keystore key loses the chats. Open Sync integration is outstanding.
+
 ## Implemented test workflow
 
 From the candidate's navigation drawer, open OpenRouter test conversation.

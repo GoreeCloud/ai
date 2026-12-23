@@ -5,10 +5,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Volatile, bounded, completed text exchanges only. Never implicitly transmitted. */
+/** Bounded, completed text exchanges only. Storage may hold more than any request may send. */
 final class OpenRouterHistory {
-    static final int MAX_EXCHANGES = 64;
+    static final int MAX_EXCHANGES = 512;
+    // Largest request, including the next prompt, and largest single reply.
     static final int MAX_CONTEXT_BYTES = 65_536;
+    // Largest saved chat. Older messages are kept on the device but not resent.
+    static final int MAX_STORED_BYTES = 524_288;
     // Automatic sends resend only recent exchanges, which bounds the cost of long chats.
     static final int AUTOMATIC_CONTEXT_BYTES = 32_768;
 
@@ -44,8 +47,8 @@ final class OpenRouterHistory {
         WorkspaceRules.text(turn.prompt, OpenRouterRequest.MAX_PROMPT_BYTES, true);
         WorkspaceRules.text(turn.reply, MAX_CONTEXT_BYTES, true);
         int combined = bytes + size(turn.prompt) + size(turn.reply);
-        if (combined > MAX_CONTEXT_BYTES)
-            throw new IllegalArgumentException("Conversation context limit reached");
+        if (combined > MAX_STORED_BYTES)
+            throw new IllegalArgumentException("Conversation storage limit reached");
         List<Exchange> next = new ArrayList<>(exchanges);
         next.add(new Exchange(turn.id, turn.prompt, turn.reply));
         return new OpenRouterHistory(next, combined);
@@ -56,19 +59,24 @@ final class OpenRouterHistory {
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
             throw new IllegalArgumentException("Only completed exchanges may be included");
         long next = exchanges.isEmpty() ? 1 : exchanges.get(exchanges.size() - 1).id + 1;
-        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, turn.reply, null));
+        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null));
     }
 
-    /** Keeps the newest exchanges when a chat reaches its limits. The caller must say so on screen. */
-    OpenRouterHistory appendRolling(LocalTurnController.Snapshot turn) {
-        OpenRouterHistory kept = this;
-        while (true) {
-            try { return kept.appendNext(turn); }
-            catch (IllegalArgumentException full) {
-                if (kept.exchanges.isEmpty()) throw full;
-                kept = kept.withoutOldest();
-            }
+    /** Line endings become newlines and other control characters are dropped; visible text is unchanged. */
+    static String storable(String reply) {
+        String lines = reply.replace("\r\n", "\n").replace('\r', '\n');
+        StringBuilder kept = new StringBuilder(lines.length());
+        for (int i = 0; i < lines.length(); i++) {
+            char c = lines.charAt(i);
+            if (c == '\n' || c == '\t' || !Character.isISOControl(c)) kept.append(c);
         }
+        return kept.toString();
+    }
+
+    /** True when another full-size exchange might not fit, so nothing paid for is ever dropped. */
+    boolean full() {
+        return exchanges.size() >= MAX_EXCHANGES
+                || bytes > MAX_STORED_BYTES - OpenRouterRequest.MAX_PROMPT_BYTES - MAX_CONTEXT_BYTES;
     }
 
     /** The newest complete exchanges that fit the automatic context limit with this prompt. */

@@ -9,8 +9,8 @@ android {
         applicationId 'com.goreecloud.ai.preview'
         minSdk 26
         targetSdk 36
-        versionCode 7
-        versionName '0.1.6-dev'
+        versionCode 8
+        versionName '0.1.7-dev'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { compose true; buildConfig true }
@@ -31,6 +31,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     lint { abortOnError true }
+    // The hosted connected screen test seeds synthetic chats through instrumentation of that package.
+    testBuildType providers.gradleProperty('gcTestBuildType').getOrElse('debug')
 }
 dependencies {
     implementation 'com.goreecloud.ui:android-expressive:0.0.0'
