@@ -382,7 +382,7 @@ wait(lambda n: tagged(n,"prompts-page"), "library after deletion"); time.sleep(1
 open_menu("router"); tap(find_visible(lambda n: tagged(n,"router-level-Balanced"), "ceiling")); tap(find_visible(lambda n: tagged(n,"router-limit-$1"), "day limit")); back(); time.sleep(1)
 open_menu("private"); wait(lambda n: tagged(n,"private-blank"), "private chat"); tap(wait(lambda n: tagged(n,"private-end"), "end private chat")); wait(home, "home after a private chat")
 go_home(); leave_app(); launch(); go_home(); open_menu("router")
-for choice in ("router-level-Balanced","router-limit-$1"): find_visible(lambda n: tagged(n,choice) and n.get("selected")=="true", choice + " kept")
+for choice in ("router-level-Balanced","router-limit-$1"): find_visible(lambda n: tagged(n,choice) and n.get("checked")=="true", choice + " kept")
 for _ in range(6): scroll(True)
 tap(find_visible(lambda n: tagged(n,"router-forget"), "forget", down=False)); time.sleep(1); assert not any(tagged(n,"router-forget") for n in nodes())
 for page_name in ("agents","plugins"): open_menu(page_name); wait(lambda n: tagged(n,page_name+"-page"), page_name + " page"); shot("light-"+page_name)
