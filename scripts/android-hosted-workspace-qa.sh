@@ -269,7 +269,7 @@ for theme in ("light","dark"):
     settings(); shot(theme+"-settings")
     tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings")); wait(lambda n: tagged(n,"connected-automatic"), "model page"); shot(theme+"-model")
 project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
-# Back up, lose a chat, refuse a wrong passphrase, restore. Real system file picker, synthetic text and passphrase.
+# Back up, lose a chat and a project, refuse a wrong passphrase, restore both. Real system file picker, synthetic text and passphrase.
 def anywhere(predicate, label):
     for _ in range(12):
         try:
@@ -295,21 +295,27 @@ tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enable
 find_visible(holds("The saved file was read back and matches."), "verified backup"); shot("backup-done")
 chat_option("Beta notes two","Delete"); tap(wait(button("Delete chat"), "delete before restore")); time.sleep(1)
 go_home(); assert not any(row("Beta notes two")(n) for n in nodes())
+project("Kitchen remodel"); tap(wait(lambda n: tagged(n,"project-options"), "kitchen menu")); tap(wait(button("Delete project"), "delete kitchen"))
+wait(holds("Its 2 chats will be kept on Home."), "kitchen deletion explained"); tap(wait(button("Delete project"), "confirm kitchen deletion")); wait(home, "home without kitchen")
+go_home(); assert not any(project_row("Kitchen remodel")(n) for n in nodes())
 settings()
-for value, result in (("not-the-passphrase","That passphrase did not open the backup."),("synthetic-words-1","1 chat restored.")):
+for value, result in (("not-the-passphrase","That passphrase did not open the backup."),("synthetic-words-1","3 chats, 1 project and 2 files restored.")):
     tap(find_visible(lambda n: tagged(n,"connected-restore"), "restore"))
-    tap(anywhere(picker(starts("GoreeCloud-AI-chats")), "backup in system picker"))
+    tap(anywhere(picker(starts("GoreeCloud-AI-backup")), "backup in system picker"))
     phrase("connected-phrase",value)
     tap(wait(lambda n: tagged(n,"connected-restore-start") and n.get("enabled")=="true", "start restore"))
     find_visible(starts(result), result)
+shot("restored"); project("Kitchen remodel"); wait(row("Counter height"), "chat back in its project"); shot("restored-project")
+tab("files"); wait(lambda n: n.get("text")=="Measurements.csv", "file back"); wait(starts("About 1 of 24 pages"), "file still switched on")
+tab("instructions"); wait(lambda n: n.get("text")=="Answer in short steps. Use metric units.", "instructions back")
 open_row("Beta notes two"); wait(lambda n: n.get("text")=="Beta synthetic answer", "restored text")
 tap(wait(lambda n: tagged(n,"connected-chat-options"), "chat menu")); tap(wait(button("Save as text file"), "save as text"))
 tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true"), "save text button"))
 wait(starts("Saved as a text file."), "text file saved")
 exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
 assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
-sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-chats-*.gcai")
-assert sealed[:8]==b"GCAICHT1" and b"synthetic" not in sealed
+sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-backup-*.gcai")
+assert sealed[:8]==b"GCAICHT2" and b"synthetic" not in sealed
 # A project from nothing: name, color, a searched icon, instructions, a file, a moved chat, then deletion.
 go_home(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
 wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
@@ -437,7 +443,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='13' versionName='0.1.12-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='14' versionName='0.1.13-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -454,7 +460,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build13 \
+      -e gcUpgradeFixture disposable-build5-to-build14 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -467,7 +473,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild13
+  verify_upgrade_test verifyBuild14
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -562,7 +568,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/m
 fi
 # Encrypted saved chats: real Keystore, damage handling, largest chat and older-format import.
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ProjectFilesRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/project-files-instrumentation.txt"
-grep -F 'OK (2 tests)' "$out/project-files-instrumentation.txt"
+grep -F 'OK (3 tests)' "$out/project-files-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/project-files-instrumentation.txt"; then exit 1; fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ChatLibraryRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/chat-library-instrumentation.txt"
 grep -F 'OK (3 tests)' "$out/chat-library-instrumentation.txt"

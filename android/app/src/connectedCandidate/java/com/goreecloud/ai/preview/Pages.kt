@@ -234,7 +234,7 @@ private fun ConnectedChatActivity.FirstSteps() {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { openPage(ConnectedChatActivity.Page.SETTINGS) }.heightIn(min = 54.dp)
             .padding(horizontal = 24.dp).testTag("connected-restore-hint"), verticalAlignment = Alignment.CenterVertically) {
             Glyph(R.drawable.gcai_glyph_upload, palette.soft, size = 24)
-            Text("Bring back chats from a backup", style = rowTitle, color = palette.soft, modifier = Modifier.padding(start = 18.dp))
+            Text("Restore from a backup", style = rowTitle, color = palette.soft, modifier = Modifier.padding(start = 18.dp))
         }
     }
 }

@@ -18,6 +18,12 @@ public final class ChatLibraryRuntimeTest {
         return h;
     }
 
+    private static java.util.List<ChatBackup.Entry> entries(ChatLibrary library) throws IOException {
+        java.util.List<ChatBackup.Entry> entries = new java.util.ArrayList<>();
+        for (ChatLibrary.Summary chat : library.list().chats) entries.add(ChatBackup.chat(chat, "", library::load));
+        return entries;
+    }
+
     @Test public void projectLinksStayLocalAndSurviveEdits() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         ChatLibrary library = new ChatLibrary(context);
@@ -38,12 +44,12 @@ public final class ChatLibraryRuntimeTest {
         assertEquals(0, library.move(plain, 0).project);
         assertThrows(IllegalArgumentException.class, () -> library.move(plain, -1));
         assertThrows(IllegalArgumentException.class, () -> library.save(plain, "Plain", 1000, -1, history("q", "a")));
-        // A backup carries no project ID. Restoring keeps the link this phone already has, and never invents one.
+        // A backup never carries this phone's project number. Restoring keeps the link this phone already has.
         char[] pass = "synthetic passphrase".toCharArray();
         library.save(linked, "Renamed", 2000, 7, history("q", "a", "q2", "a2"));
         java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream();
-        ChatBackup.write(file, pass, library.list().chats, library::load);
-        ChatBackup.Sink restore = (chat, history) -> { assertEquals(0, chat.project); library.restore(chat, history); };
+        ChatBackup.write(file, pass, entries(library));
+        ChatBackup.Sink restore = (chat, room, history) -> { assertEquals(0, chat.project); library.restore(chat, history); };
         library.save(linked, "Renamed", 2000, 7, history("q", "a"));
         ChatBackup.read(new java.io.ByteArrayInputStream(file.toByteArray()), pass, restore);
         assertEquals(7, library.list().chats.get(0).project);
@@ -65,14 +71,14 @@ public final class ChatLibraryRuntimeTest {
         library.save(c, "Gamma", 3000, history("Gamma question", "Gamma answer"));
         char[] pass = "synthetic passphrase".toCharArray();
         java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream();
-        ChatBackup.write(file, pass, library.list().chats, library::load);
+        ChatBackup.write(file, pass, entries(library));
 
         // A lost, B an earlier part of the backup, C changed differently on this phone.
         library.remove(a);
         library.save(b, "Beta renamed", 2500, history("Beta question", "Beta answer"));
         library.save(c, "Gamma", 3500, history("Gamma question", "Another answer"));
         java.util.List<ChatLibrary.Restored> results = new java.util.ArrayList<>();
-        ChatBackup.Sink restore = (chat, history) -> results.add(library.restore(chat, history));
+        ChatBackup.Sink restore = (chat, room, history) -> results.add(library.restore(chat, history));
         assertEquals(3, ChatBackup.read(new java.io.ByteArrayInputStream(file.toByteArray()), pass, restore));
         assertEquals(java.util.Arrays.asList(ChatLibrary.Restored.KEPT, ChatLibrary.Restored.UPDATED, ChatLibrary.Restored.ADDED), results);
         assertEquals("Another answer", library.load(c).exchanges().get(0).reply);

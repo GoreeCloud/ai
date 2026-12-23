@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.35. Last edited: 2026-12-23T12:36:00+00:00.
+Internal document revision: rev.36. Last edited: 2026-12-23T17:33:00+00:00.
 
 ## Unreleased
+- Back up and restore whole projects in the connected Android app: color, icon, instructions, drafts, files, pins and which chats belong to them. Give each project a lasting ID.
 - Redesign the connected Android app around a home page and projects with their own color, icon, files and instructions; add project files, pinned chats, moving chats and project deletion.
 - Add `context-window`: a desktop window to connect to GoreeCloud Context, use the switch, see everything before it is sent, and read the record.
 - Let a connected Android chat follow a project's instructions, shown word for word before use, and list each project's chats.

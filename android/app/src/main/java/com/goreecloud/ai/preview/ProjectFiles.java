@@ -118,7 +118,7 @@ final class ProjectFiles {
         } finally { Arrays.fill(plain, (byte) 0); }
     }
 
-    private static String kind(String kind) {
+    static String kind(String kind) {
         if (!kind.matches("md|csv|doc|pdf|code|txt")) throw new IllegalArgumentException("Invalid kind");
         return kind;
     }
@@ -173,6 +173,17 @@ final class ProjectFiles {
             if (ids(project).size() >= MAX_FILES) throw new FileText.Refused("A project holds up to " + MAX_FILES + " files.");
             return write(new Item(project, ChatLibrary.newId(), name(name), kind(kind), on,
                     text.getBytes(StandardCharsets.UTF_8).length), text);
+        }
+    }
+
+    /** Brings a file back under its own ID. False when it is already here; the one on this phone is left alone. */
+    boolean restore(long project, ChatBackup.Paper paper, boolean on) throws IOException {
+        synchronized (LOCK) {
+            List<String> here = ids(project);
+            if (here.contains(paper.id)) return false;
+            if (here.size() >= MAX_FILES) throw new FileText.Refused("A project holds up to " + MAX_FILES + " files.");
+            write(new Item(project, paper.id, paper.name, paper.kind, on, paper.text.getBytes(StandardCharsets.UTF_8).length), paper.text);
+            return true;
         }
     }
 
