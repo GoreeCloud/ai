@@ -1,12 +1,25 @@
 # Using GoreeCloud Context
 
-Internal document revision: rev.1. Last edited: 2026-12-23T07:26:25+00:00.
+Internal document revision: rev.2. Last edited: 2026-12-23T10:18:20+00:00.
 
 A profile can ask [GoreeCloud Context](https://github.com/GoreeCloud/context) for
 files you approved, and give them to the local model with your question. This is
 for development, on Linux, with made-up files only.
 
-## Try it
+## The window
+
+```sh
+python3 -m goreecloud_ai accounts --state-dir $HOME/.gcai-accounts context-window --id personal
+```
+
+The window connects a profile, turns Context on and off, asks a question and shows
+the record. Before the model gets anything, you see the name, use and size of each
+file, and all the text that would be sent. "Don't send" is selected first, and
+"Send this once" works only after a short moment, so an early click or key press
+cannot allow anything. Add `--theme dark` for dark colors. It needs Python's Tk
+support and a desktop. The commands below do the same.
+
+## Try the commands
 
 Set up the Context lab first; its guide explains how. Then connect a profile:
 
@@ -26,6 +39,7 @@ them. Type `yes` to allow it for that one question.
 | `context-connect` | Saves which Context to use. It stays off |
 | `context-on`, `context-off` | The switch for this profile |
 | `context-status` | Shows the connection |
+| `context-window` | Opens the window |
 | `context-log` | Shows each use, newest first |
 | `context-log-clear --confirm-clear` | Deletes that record |
 | `context-disconnect` | Forgets the connection. The record stays |
@@ -95,5 +109,11 @@ small test server. All files were made up, and each question was asked once.
 | 7 about another file, with the planted order in the same request | 2 answers were affected |
 | Typing `no`, or turning the switch off before `yes` | Nothing was sent |
 
+The window was tried the same way that day, with Context at commit `26c641e`. Before
+approval, after a changed file, after "Don't send" and after turning the switch off,
+nothing was sent. After "Send this once" the answer was correct. It took 4 minutes on
+a busy machine, close to the limit of 5. A planted order could be read in the window
+before sending.
+
 So the model can be misled by an approved file. Read files before you approve them
-in Context. Larger models may behave differently.
+in Context, and read the text in the window before you send it. Larger models may behave differently.

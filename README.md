@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.18. Last edited: 2026-12-23T07:26:25+00:00.
+Internal document revision: rev.19. Last edited: 2026-12-23T10:18:20+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -115,7 +115,7 @@ Manage scoped MCP definitions with show, update, disable, restore and filtered i
 
 A development library for tool servers on the same machine is described in [local MCP client](docs/MCP-STDIO-CLIENT.md). Only [Context chats](docs/CONTEXT.md) use it.
 
-In development, a chat can ask GoreeCloud Context for files you approved, show you what it would send, and give them to the local model after you say yes. It is off until you turn it on, and each use is recorded. See [using GoreeCloud Context](docs/CONTEXT.md).
+In development, a chat can ask GoreeCloud Context for files you approved, show you what it would send, and give them to the local model after you say yes. It is off until you turn it on, and each use is recorded. There is a window for it, `context-window`, and commands. See [using GoreeCloud Context](docs/CONTEXT.md).
 
 Inspect scoped MCP review summaries and individual review status without a manifest, review supplied tool descriptions and compare manifest fingerprints offline; see [tool review](docs/MCP-TOOL-REVIEW.md).
 

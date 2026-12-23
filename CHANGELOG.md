@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.33. Last edited: 2026-12-23T09:57:00+00:00.
+Internal document revision: rev.34. Last edited: 2026-12-23T11:20:57+00:00.
 
 ## Unreleased
+- Add `context-window`: a desktop window to connect to GoreeCloud Context, use the switch, see everything before it is sent, and read the record.
 - Let a connected Android chat follow a project's instructions, shown word for word before use, and list each project's chats.
 - Add `chat --context`: approved files from GoreeCloud Context for the local model, with an off switch, permission for each question and a record without content. Unsaved personal chats only.
 - Let a Context chat wait up to 300 seconds for a silent local model. Other chats keep the 30-second limit.

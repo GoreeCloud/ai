@@ -11,7 +11,8 @@ import re
 import stat
 import time
 
-from .gateway import MAX_PROMPT_BYTES
+from .accounts import AccountError
+from .gateway import GatewayError, MAX_PROMPT_BYTES
 from .history import HistoryError, HistoryStore
 from .mcp_stdio import McpError, McpSession
 
@@ -34,6 +35,11 @@ _HEADER = re.compile(r"^\[(file|rule): (.+)\]$", re.M)
 def visible(text):
     """Spell out everything that a terminal would hide or obey."""
     return "".join(c if c.isprintable() else "\\u%04x" % ord(c) for c in text)
+
+
+def readable(text):
+    """The same for longer text, where line ends and tabs are ordinary."""
+    return "".join(c if c in "\n\t" else visible(c) for c in text)
 
 
 def _path(value, what):
@@ -223,6 +229,66 @@ class Request:
         if self._state(SENT, only_if_on=True) != SENT:
             raise HistoryError("Context was turned off or changed; nothing was sent to the model")
         self._sent = True
+
+
+class Question:
+    """One question, from Context's files to the answer. Every way to ask uses this.
+
+    prepare() gets the files. Then a person sees them, and the caller calls
+    send(), decline() or fail(). Only send() lets the model have anything.
+    """
+
+    def __init__(self, accounts, account, env):
+        self._accounts, self.profile = accounts, accounts.get(account)
+        self.model = self.profile.model
+        self._gateway = self.profile.gateway(env)
+        self._request, self.prompt = None, ""
+
+    @property
+    def items(self):
+        return self._request.items
+
+    @property
+    def number(self):
+        return self._request.number
+
+    def prepare(self, question):
+        if self._request is not None:
+            raise HistoryError("Start again for another question")
+        compose(question, "")  # A bad question must not start anything.
+        self._request = ContextLink(self._accounts).begin(self.profile.id, self.model)
+        self._request.fetch()
+        try:
+            self.prompt = compose(question, self._request.text)
+        except HistoryError:
+            self.fail()
+            raise
+
+    def describe(self):
+        return describe(self.items, self.model, self.profile.endpoint)
+
+    def decline(self):
+        self._request.close("declined")
+
+    def fail(self):
+        self._request.close("failed")
+
+    def send(self):
+        """Call this only after a person allowed it."""
+        try:
+            if self._accounts.get(self.profile.id) != self.profile:
+                raise HistoryError("Account changed; review current profile")
+        except (AccountError, HistoryError):
+            self.fail()
+            raise
+        self._request.allow_sending()
+        try:
+            answer = self._gateway.chat_patiently(self.model, self.prompt)
+        except GatewayError:
+            self._request.close("unanswered")
+            raise
+        self._request.close("answered")
+        return answer
 
 
 def _items(result):
