@@ -1233,10 +1233,6 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    // Disabled buttons stay in the product palette instead of turning gray.
-    @Composable private fun quietButton() = ButtonDefaults.buttonColors(containerColor = palette.action, contentColor = palette.onAction,
-        disabledContainerColor = palette.line, disabledContentColor = palette.soft)
-
     @Composable private fun PhraseFields(repeat: Boolean) {
         var visible by remember { mutableStateOf(false) }
         val mode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden

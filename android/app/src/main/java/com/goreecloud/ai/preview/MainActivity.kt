@@ -385,6 +385,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun pagePadding(usual: Int) = PaddingValues(top = if (connected) 0.dp else usual.dp, bottom = usual.dp)
+
     @Composable private fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() })
 
@@ -486,12 +488,12 @@ class MainActivity : ComponentActivity() {
     @Composable private fun ProjectTile(p: WorkspaceStore.Project, onClick: () -> Unit) {
         Surface(onClick = onClick, color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(vertical = 8.dp, horizontal = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.padding(vertical = 8.dp, horizontal = if (connected) 0.dp else 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlyphTile(p.glyph, accentColor(p.color).copy(alpha = .15f), MaterialTheme.colorScheme.onSurface)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(p.description.ifBlank { "Local project" }, style = MaterialTheme.typography.bodySmall,
+                    if (!connected || p.description.isNotBlank()) Text(p.description.ifBlank { "Local project" }, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Glyph("chevron", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -912,7 +914,7 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler(onBack = back)
         LazyColumn(Modifier.fillMaxSize().testTag("connections-screen"),
-            contentPadding = PaddingValues(vertical = 8.dp),
+            contentPadding = pagePadding(8),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 if (connected) PageHeader("Tool servers", "Back", { back() })
@@ -993,7 +995,7 @@ class MainActivity : ComponentActivity() {
                                 label = ""; endpoint = ""; purpose = "general"; reload()
                             }
                         }
-                    }, modifier = Modifier.testTag("mcp-save")) { Text(if (connected) "Save server" else "Save definition") } }
+                    }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.testTag("mcp-save")) { Text(if (connected) "Save server" else "Save definition") } }
                 }
             }
         }
@@ -1051,7 +1053,7 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler { leave(draftDirty) { home() } }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(vertical = 16.dp)) {
+            contentPadding = pagePadding(16)) {
             item {
                 if (connected) PageHeader(p.name, "Back to projects", { leave(draftDirty) { home() } }) {
                     IconButton(onClick = { leave(draftDirty) { resetEditor(); settings = true } },
@@ -1095,7 +1097,7 @@ class MainActivity : ComponentActivity() {
                             drafts = store.drafts(p.id)
                         }
                     }
-                }, modifier = Modifier.padding(top = 8.dp).testTag("draft-save-action")) {
+                }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.padding(top = 8.dp).testTag("draft-save-action")) {
                     Text(if (connected) "Save draft" else if (selected == null) "Save draft locally" else "Update draft locally") }
                 if (prompt.isNotEmpty() || selected != null) {
                     TextButton(onClick = {
@@ -1158,7 +1160,7 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler { leave(dirty) { home(false) } }
         LazyColumn(Modifier.fillMaxSize().testTag("personal-drafts"),
-            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = pagePadding(16)) {
             item {
                 if (connected) PageHeader("Drafts", "Back", { leave(dirty) { home(false) } })
                 else {
@@ -1183,7 +1185,7 @@ class MainActivity : ComponentActivity() {
                             reset()
                         }
                     }
-                }, modifier = Modifier.testTag("personal-save-draft")) {
+                }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.testTag("personal-save-draft")) {
                     Text(if (connected) "Save draft" else if (editing == null) "Save personal draft" else "Update personal draft")
                 }
                 if (prompt.isNotEmpty() || editing != null) TextButton(onClick = {
@@ -1330,7 +1332,7 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler { goBack() }
         LazyColumn(Modifier.fillMaxSize().testTag("personal-conversations"),
-            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = pagePadding(16)) {
             item {
                 if (connected) PageHeader(target?.title ?: "Older local conversations", "Back", { goBack() })
                 else {
@@ -1558,7 +1560,7 @@ class MainActivity : ComponentActivity() {
                         open(p.id)
                     }
                 }
-            }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("project-settings-save")) { Glyph("save"); Spacer(Modifier.width(8.dp)); Text(if (connected) "Save settings" else "Review and save settings") }
+            }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("project-settings-save")) { Glyph("save"); Spacer(Modifier.width(8.dp)); Text(if (connected) "Save settings" else "Review and save settings") }
         }
     }
 }
