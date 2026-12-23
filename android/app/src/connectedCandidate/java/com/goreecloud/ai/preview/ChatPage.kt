@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -21,11 +23,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** One conversation. Its top line says where it belongs, and tapping that opens the project. */
@@ -37,25 +41,53 @@ internal fun ConnectedChatActivity.ChatPage(back: () -> Unit, rest: () -> Unit) 
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().then(pageSides).heightIn(min = 60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphButton(R.drawable.gcai_glyph_back, "Back", "connected-back", tint = p.text, size = 24, onClick = back)
+            MenuButton()
             Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).then(if (project == null) Modifier else Modifier.clickable(role = Role.Button,
                 onClickLabel = "Open project") { rest(); openProject(project.id) }).heightIn(min = 48.dp).testTag("connected-project"), verticalAlignment = Alignment.CenterVertically) {
-                if (project != null) Emblem(project.glyph, project.color, 38.dp) else Mark(24, Modifier.padding(horizontal = 4.dp))
+                if (project != null) Emblem(project.glyph, project.color, 38.dp)
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(chatTitle.ifEmpty { ChatLibrary.title(shown.prompt.ifBlank { "New chat" }) }, style = rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                    Text(if (privateChat) "Private chat" else chatTitle.ifEmpty { ChatLibrary.title(shown.prompt.ifBlank { "New chat" }) }, style = rowTitle.copy(fontWeight = FontWeight.SemiBold),
                         color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("connected-chat-title"))
                     if (chatProject != 0L) Text(project?.name ?: if (projects == null) "Project" else "Project missing", style = rowDetail, color = p.soft,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (saved != null) Box {
+            if (privateChat) GlyphButton(R.drawable.gcai_glyph_close, "End private chat", "private-end", tint = p.text, size = 24, onClick = back)
+            else if (saved != null) Box {
                 GlyphButton(R.drawable.gcai_glyph_more, "Chat options", "connected-chat-options", enabled = !diskBusy, tint = p.text, size = 24) { rest(); menu = true }
                 ChatMenu(saved, menu) { menu = false }
             }
         }
-        Transcript(Modifier.fillMaxWidth().widthIn(max = 720.dp).weight(1f).then(pageSides))
+        if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) Blank(Modifier.fillMaxWidth().widthIn(max = 720.dp).weight(1f).then(pageSides), rest)
+        else Transcript(Modifier.fillMaxWidth().widthIn(max = 720.dp).weight(1f).then(pageSides))
         StatusLines(Modifier.fillMaxWidth().widthIn(max = 720.dp).then(pageSides).padding(horizontal = 24.dp))
-        Composer("Reply", null, rest)
+        Composer(if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else "Reply", null, rest)
+    }
+}
+
+/** Before the first message. A private chat says exactly what private means here. */
+@Composable
+private fun ConnectedChatActivity.Blank(modifier: Modifier, rest: () -> Unit) {
+    val p = palette
+    LaunchedEffect(focusComposer) { if (focusComposer) { withFrameNanos { }; composerFocus.requestFocus(); focusComposer = false } }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(top = 26.dp, bottom = 12.dp)) {
+        if (privateChat) Column(Modifier.padding(horizontal = 24.dp).testTag("private-blank")) {
+            Glyph(R.drawable.gcai_glyph_private, p.model, size = 60)
+            Text("Private chat", style = titleLine(34), color = p.text, modifier = Modifier.padding(top = 16.dp).semantics { heading() })
+            Text("Nothing here is saved, learned from or shown on Home. Close it and it is gone.", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 28.sp),
+                color = p.soft, modifier = Modifier.padding(top = 12.dp))
+            HorizontalDivider(color = p.line, modifier = Modifier.padding(vertical = 20.dp))
+            Row {
+                Glyph(R.drawable.gcai_glyph_cloud, p.model, size = 24)
+                Text("OpenRouter and the model it picks still read what you send. Only providers listed as keeping no data are asked. What it costs still counts toward your daily limit.",
+                    style = MaterialTheme.typography.bodyLarge, color = p.soft, modifier = Modifier.padding(start = 14.dp))
+            }
+        } else {
+            Text("What are you working on?", style = titleLine(28), color = p.text, modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() }.testTag("chat-blank"))
+            Spacer(Modifier.height(10.dp))
+            prompts.take(6).forEach { PromptRow(it, edit = false) }
+            TextButton(onClick = { rest(); go(ConnectedChatActivity.Page.PROMPTS) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("All prompts") }
+        }
     }
 }
 
@@ -88,7 +120,8 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier) {
                     filesSent[exchange.id]?.let { Given(it) }
                     ReplyBody(exchange.reply, streaming = false, raw = original == exchange.id)
                     Spacer(Modifier.height(4.dp))
-                    ReplyFooter(exchange, index == exchanges.lastIndex && !live, canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
+                    ReplyFooter(exchange, index == exchanges.lastIndex && !live, onWhy = if (routed.containsKey(exchange.id)) ({ why = exchange.id }) else null,
+                        canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
                         onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() })
                 }
             }
@@ -97,7 +130,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier) {
                     UserMessage(shown.prompt)
                     Spacer(Modifier.height(22.dp))
                     val waiting = shown.reply.isEmpty()
-                    if (running) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting) "Choosing a model" else "GoreeCloud AI",
+                    if (running) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting) "Smart Router" else "GoreeCloud AI",
                         status = (if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
                     if (running && waiting) Waiting()
                     if (!waiting) ReplyBody(shown.reply, streaming = shown.phase != LocalTurnController.Phase.COMPLETE, raw = false, modifier = Modifier.testTag("connected-reply"))

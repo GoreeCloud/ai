@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,15 +79,15 @@ internal fun FieldBar(behind: Modifier = Modifier, content: @Composable RowScope
 internal val pageSides: Modifier @Composable get() = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
 
 @Composable
-internal fun PageTitle(text: String, modifier: Modifier = Modifier) = Text(text, style = titleLine(26), color = palette.text,
+internal fun PageTitle(text: String, modifier: Modifier = Modifier, size: Int = 26) = Text(text, style = titleLine(size), color = palette.text,
     modifier = modifier.padding(horizontal = 24.dp).semantics { heading() })
 
 /** Settings and the model page: a plain sheet with one large name. */
 @Composable
-internal fun PlainPage(title: String, back: () -> Unit, content: @Composable (Modifier) -> Unit) {
+internal fun ConnectedChatActivity.PlainPage(title: String, back: () -> Unit, menu: Boolean = false, content: @Composable (Modifier) -> Unit) {
     Column(Modifier.fillMaxSize().then(pageSides).statusBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphButton(R.drawable.gcai_glyph_back, "Back", "connected-back", tint = palette.text, size = 24, onClick = back)
+            if (menu) MenuButton() else GlyphButton(R.drawable.gcai_glyph_back, "Back", "connected-back", tint = palette.text, size = 24, onClick = back)
         }
         Text(title, style = titleLine(34), color = palette.text, modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)
             .semantics { heading() })
@@ -144,72 +143,16 @@ internal fun MenuLine(label: String, icon: Int, color: Color = palette.text, onC
     text = { Text(label, style = MaterialTheme.typography.bodyLarge, color = color) }, leadingIcon = { Glyph(icon, if (color == palette.text) palette.soft else color) },
     onClick = onClick, contentPadding = PaddingValues(horizontal = 18.dp))
 
-/** Everything at once: projects by color, recent chats, and a message box that is always ready. */
-@Composable
-internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
-    val p = palette
-    val ordered = remember(chats) { chats.sortedByDescending { it.pinned } }
-    val rooms = remember(projects) { projects.orEmpty().sortedByDescending { lastOpened(it.id) } }
-    val open = unsavedChat()
-    Column(Modifier.fillMaxSize().imePadding()) {
-        FieldBar {
-            Mark(30, Modifier.padding(start = 12.dp), onField = true)
-            Text("GoreeCloud AI", style = titleLine(20).copy(fontWeight = FontWeight.SemiBold), color = p.onField, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
-            GlyphButton(R.drawable.gcai_glyph_search, "Search chats and projects", "connected-search", tint = p.onField, size = 24) { openPage(ConnectedChatActivity.Page.SEARCH) }
-            GlyphButton(R.drawable.gcai_glyph_settings, "Settings", "connected-settings-toggle", tint = p.onField, size = 24) { rest(); openPage(ConnectedChatActivity.Page.SETTINGS) }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("connected-home"), contentPadding = PaddingValues(bottom = 12.dp)) {
-            item(key = "projects") {
-                Column(Modifier.fillMaxWidth().background(p.field).then(pageSides).padding(bottom = 24.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Projects", style = titleLine(26), color = p.onField, modifier = Modifier.weight(1f).semantics { heading() })
-                        TextButton(onClick = { rest(); startEditor(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("home-new-project")) {
-                            Glyph(R.drawable.gcai_glyph_plus, p.fieldAccent, size = 18)
-                            Text("New", style = MaterialTheme.typography.titleMedium, color = p.fieldAccent, modifier = Modifier.padding(start = 6.dp))
-                        }
-                    }
-                    if (projects?.isEmpty() == true) Text("Give a topic its own color, chats, files and instructions.",
-                        style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
-                    else LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(rooms, key = { it.id }) { ProjectBadge(it) { rest(); openProject(it.id) } }
-                    }
-                }
-            }
-            item(key = "recent") { PageTitle("Recent", Modifier.then(pageSides).padding(top = 22.dp, bottom = 6.dp)) }
-            if (open != null) item(key = "open") { OpenChatRow(open) }
-            items(ordered.filter { open == null || it.id != chatId }, key = { it.id }) {
-                Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.HOME, showProject = true, rest) }
-            }
-            if (chats.isEmpty() && open == null) item(key = "empty") { FirstSteps() }
-            if (unreadableChats > 0) item(key = "unreadable") {
-                Notice("$unreadableChats saved chat file(s) cannot be read on this phone. They were left unchanged.", pageSides.padding(horizontal = 24.dp))
-            }
-        }
-        StatusLines(pageSides.padding(horizontal = 24.dp))
-        Composer("Ask anything", 0L, rest)
-    }
-}
-
-@Composable
-private fun ProjectBadge(project: WorkspaceStore.Project, onClick: () -> Unit) {
-    Column(Modifier.width(86.dp).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = onClick).testTag("home-project")
-        .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Emblem(project.glyph, project.color, 80.dp, on = palette.field)
-        Text(project.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = palette.onField, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
-    }
-}
-
 /** A chat that is still being answered, or that is not saved, stays one tap away. */
-private fun ConnectedChatActivity.unsavedChat(): String? {
+internal fun ConnectedChatActivity.unsavedChat(): String? {
+    if (privateChat) return null
     val running = shown.phase == LocalTurnController.Phase.RUNNING
     val first = history.exchanges().firstOrNull()?.prompt ?: if (shown.phase != LocalTurnController.Phase.IDLE) shown.prompt else return null
     return if (running || savedCount < history.exchanges().size || history.exchanges().isEmpty()) chatTitle.ifEmpty { ChatLibrary.title(first) } else null
 }
 
 @Composable
-private fun ConnectedChatActivity.OpenChatRow(title: String) {
+internal fun ConnectedChatActivity.OpenChatRow(title: String) {
     val running = shown.phase == LocalTurnController.Phase.RUNNING
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { page = ConnectedChatActivity.Page.CHAT }.testTag("connected-open-chat").then(pageSides)
         .padding(horizontal = 24.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +166,7 @@ private fun ConnectedChatActivity.OpenChatRow(title: String) {
 
 /** What to do on a first visit. Each line only starts a sentence; nothing is sent. */
 @Composable
-private fun ConnectedChatActivity.FirstSteps() {
+internal fun ConnectedChatActivity.FirstSteps() {
     Column(Modifier.fillMaxWidth().then(pageSides)) {
         Text(if (saveChats) "Your chats will be listed here, encrypted on this phone. Start with one of these." else "Saving chats is off. You can turn it on in Settings.",
             style = MaterialTheme.typography.bodyLarge, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp).testTag("connected-no-chats"))
@@ -289,7 +232,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, rest: (
             if (!running) Row(Modifier.widthIn(max = 130.dp).heightIn(min = 48.dp).clip(CircleShape)
                 .clickable(role = Role.Button, onClickLabel = "Change model") { rest(); openPage(ConnectedChatActivity.Page.MODEL) }
                 .padding(horizontal = 10.dp).testTag("connected-model-choice"), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (automatic) "Auto" else model.substringAfter('/').ifBlank { "Choose" }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                Text(if (automatic) "Smart" else model.substringAfter('/').ifBlank { "Choose" }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
                     color = p.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp))
                 Glyph(R.drawable.gcai_glyph_expand, p.soft, size = 14)
             }
@@ -302,7 +245,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, rest: (
                 Icon(painterResource(R.drawable.gcai_glyph_send), contentDescription = if (automatic) "Send" else "Review before sending", modifier = Modifier.size(22.dp))
             }
         }
-        if (inChat) Text("Replies can be wrong. Keep private details out.", style = MaterialTheme.typography.labelMedium, color = p.soft,
+        if (inChat) Text(if (privateChat) "Not saved on this phone. OpenRouter and the model still read it." else "Replies can be wrong. Keep private details out.", style = MaterialTheme.typography.labelMedium, color = p.soft,
             textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
     }
 }

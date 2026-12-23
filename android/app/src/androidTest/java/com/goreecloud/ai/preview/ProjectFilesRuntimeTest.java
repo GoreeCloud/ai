@@ -121,6 +121,29 @@ public final class ProjectFilesRuntimeTest {
         }
     }
 
+    @Test public void promptsStartWithExamplesAndRestoreWithoutDoubling() throws Exception {
+        try (PromptStore store = new PromptStore(context)) {
+            java.util.List<PromptStore.Prompt> first = store.list();
+            assertTrue(first.size() >= 10 && first.get(0).pinned);
+            PromptStore.Prompt mine = new PromptStore.Prompt(ChatLibrary.newId(), "Synthetic prompt", "Say [this]", "Work", false);
+            store.save(mine);
+            store.save(new PromptStore.Prompt(mine.uid, "Synthetic prompt two", "Say [that]", "Work", true));
+            assertEquals(first.size() + 1, store.list().size());
+            assertFalse("A prompt on this phone is left alone", store.restore(mine));
+            store.remove(mine.uid);
+            assertTrue(store.restore(mine));
+            assertEquals("Say [this]", store.list().stream().filter(p -> p.uid.equals(mine.uid)).findFirst().get().words);
+            store.remove(mine.uid);
+            assertFalse(store.restore(first.get(0)));
+            assertEquals(first.size(), store.list().size());
+        }
+        RouterLog log = new RouterLog(context);
+        log.write(java.util.Collections.singletonList(new SmartRouter.Entry(5, SmartRouter.Kind.BUILD, SmartRouter.Level.STRONG, "a/b", 0.5, SmartRouter.Outcome.LIKED)));
+        assertEquals(SmartRouter.Outcome.LIKED, new RouterLog(context).read().get(0).outcome);
+        log.clear();
+        assertTrue(new RouterLog(context).read().isEmpty());
+    }
+
     @Test public void wordsComeOutOfWordAndPdfFiles() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {

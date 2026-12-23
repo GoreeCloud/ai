@@ -10,7 +10,7 @@ jobs:
   android:
     name: Android development verification
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       GC_UI_SOURCE: ${{ github.workspace }}/.gc-ui
     steps:

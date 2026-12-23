@@ -28,6 +28,8 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     }
     // Long enough for the largest approved output; inactivity is bounded separately below.
     static final long WINDOW_SECONDS = 180;
+    /** For a reply allowed to be long, such as a web page. */
+    static final long LONG_WINDOW_SECONDS = 420;
     private final OpenRouterRequest request;
     private final CredentialLease credential;
     private final Executor worker;
@@ -109,7 +111,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             deadline = stopWorker.schedule(() -> {
                 expired.set(true);
                 disconnect();
-            }, WINDOW_SECONDS, TimeUnit.SECONDS);
+            }, request.maxTokens > OpenRouterRequest.MAX_OUTPUT_TOKENS ? LONG_WINDOW_SECONDS : WINDOW_SECONDS, TimeUnit.SECONDS);
             ensureActive();
             secret = credential.acquire();
             String auth = authorization(secret);

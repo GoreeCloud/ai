@@ -39,11 +39,11 @@ final class ChatBackup {
     private static final byte[] CHATS_ONLY = "GCAICHT1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MAGIC = "GCAICHT2".getBytes(StandardCharsets.US_ASCII);
     private static final int SALT = 16, IV = 12, TAG = 16, HEADER = 8 + 4 + SALT + 4;
-    private static final byte ROOM = 1, PAPER = 2, CHAT = 3;
+    private static final byte ROOM = 1, PAPER = 2, CHAT = 3, PROMPT = 4;
     private static final int MAX_DRAFT = 32_768;
     private static final int MAX_CHAT = 32 + 8 + 2 + ChatLibrary.MAX_TITLE_BYTES + OpenRouterArchiveCodec.MAX_BYTES + TAG;
     private static final int MAX_RECORD = 65_536 + TAG + Math.max(MAX_CHAT, Math.max(FileText.MAX_TEXT, WorkspaceRules.MAX_DRAFTS * (4 + MAX_DRAFT)));
-    static final int MAX_RECORDS = ChatLibrary.MAX_CHATS + WorkspaceRules.MAX_PROJECTS * (1 + ProjectFiles.MAX_FILES);
+    static final int MAX_RECORDS = PromptStore.MAX + ChatLibrary.MAX_CHATS + WorkspaceRules.MAX_PROJECTS * (1 + ProjectFiles.MAX_FILES);
     /** Room for every chat at its largest and half a gigabyte of projects and files. */
     static final long MAX_FILE = HEADER + (long) ChatLibrary.MAX_CHATS * (4 + IV + MAX_CHAT + 64) + 512L * 1024 * 1024;
 
@@ -82,6 +82,7 @@ final class ChatBackup {
     interface Sink {
         default void room(Room room) throws IOException {}
         default void paper(Paper paper) throws IOException {}
+        default void prompt(PromptStore.Prompt prompt) throws IOException {}
         /** The room is empty when the chat belongs to no project. It was always handed over earlier. */
         void chat(ChatLibrary.Summary chat, String room, OpenRouterHistory history) throws IOException;
     }
@@ -118,6 +119,13 @@ final class ChatBackup {
                 out.writeBoolean(paper.on); put(out, paper.text);
             });
         };
+    }
+
+    static Entry prompt(PromptStore.Prompt prompt) {
+        return () -> bytes(out -> {
+            out.writeByte(PROMPT);
+            put(out, prompt.uid); put(out, prompt.title); put(out, prompt.words); put(out, prompt.shelf); out.writeBoolean(prompt.pinned);
+        });
     }
 
     static Entry chat(ChatLibrary.Summary chat, String room, Loader loader) {
@@ -255,7 +263,7 @@ final class ChatBackup {
     }
 
     private static void deliver(byte[] plain, Set<String> rooms, Sink sink) throws IOException {
-        Room room = null; Paper paper = null; ChatLibrary.Summary chat = null; String inside = ""; OpenRouterHistory history = null;
+        Room room = null; Paper paper = null; PromptStore.Prompt prompt = null; ChatLibrary.Summary chat = null; String inside = ""; OpenRouterHistory history = null;
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(plain))) {
             byte what = in.readByte();
             if (what == ROOM) {
@@ -272,6 +280,9 @@ final class ChatBackup {
                 boolean on = in.readBoolean();
                 paper = new Paper(id, owner, name, kind, on, take(in));
                 if (!rooms.contains(owner)) throw new IOException("Damaged backup");
+            } else if (what == PROMPT) {
+                String uid = take(in), title = take(in), words = take(in), shelf = take(in);
+                prompt = new PromptStore.Prompt(uid, title, words, shelf, in.readBoolean());
             } else if (what == CHAT) {
                 String id = id(take(in));
                 inside = take(in);
@@ -289,6 +300,7 @@ final class ChatBackup {
         } catch (IllegalArgumentException invalid) { throw new IOException("Damaged backup"); }
         if (room != null) sink.room(room);
         else if (paper != null) sink.paper(paper);
+        else if (prompt != null) sink.prompt(prompt);
         else sink.chat(chat, inside, history);
     }
 

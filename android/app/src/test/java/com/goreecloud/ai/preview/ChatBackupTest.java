@@ -81,6 +81,9 @@ public final class ChatBackupTest {
             @Override public void room(ChatBackup.Room r) {
                 seen.append(String.join("|", r.uid, r.name, r.description, r.instructions, r.model, r.glyph, r.color, r.theme, r.drafts.toString())).append('\n');
             }
+            @Override public void prompt(PromptStore.Prompt p) {
+                seen.append(String.join("|", p.uid, p.title, p.words, p.shelf, p.pinned + "")).append('\n');
+            }
             @Override public void paper(ChatBackup.Paper p) {
                 seen.append(String.join("|", p.id, p.room, p.name, p.kind, p.on + "", p.text)).append('\n');
             }
@@ -97,6 +100,7 @@ public final class ChatBackupTest {
                 all(ChatBackup.room(room(R, "hammer")), paper(R), chat(R)));
         // This phone's own project number never leaves it, and an icon from a newer version falls back.
         assertTrue(all(ChatBackup.room(room(R, "not-an-icon-here"))).contains("|folder|"));
+        assertEquals(F + "|Kind reply|Answer [this]\nwarmly|Family|true\n", all(ChatBackup.prompt(new PromptStore.Prompt(F, "Kind reply", "Answer [this]\nwarmly", "Family", true))));
         assertTrue(all(chat("")).startsWith(A + "||Alpha|0|true|"));
     }
 

@@ -115,7 +115,7 @@ size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
-    viewport = next((n for n in nodes() if any(tagged(n,name) for name in ("connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor"))), None)
+    viewport = next((n for n in nodes() if any(tagged(n,name) for name in ("connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page"))), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:
@@ -173,17 +173,25 @@ def go_home():
         back(); time.sleep(1)
     else: failure("home")
     for _ in range(8):
-        if any(tagged(n,"home-new-project") for n in nodes()): return
+        if any(tagged(n,"home-day") for n in nodes()): return
         scroll(False); time.sleep(0.4)
     failure("top of home")
 def row(title): return lambda n: tagged(n,"connected-chat-row") and any(c.get("text")==title for c in n.iter("node"))
-def open_row(title): go_home(); tap(find_visible(row(title), title))
+def open_menu(item):
+    for _ in range(6):
+        button_seen = next((n for n in nodes() if tagged(n,"connected-menu")), None)
+        if button_seen is not None: break
+        back(); time.sleep(1)
+    else: failure("menu button")
+    tap(button_seen); time.sleep(1); tap(wait(lambda n: tagged(n,"menu-"+item), "menu item " + item)); time.sleep(0.8)
+def recent(): open_menu("recent"); wait(lambda n: tagged(n,"recent-page"), "recent chats")
+def open_row(title): recent(); tap(find_visible(row(title), title))
 def hold(n):
     x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.get("bounds","")))
     x,y = str((x1+x2)//2),str((y1+y2)//2)
     call("shell","input","swipe",x,y,x,y,"900"); time.sleep(0.6)
 def chat_option(title, action):
-    go_home(); hold(find_visible(row(title), "options for " + title))
+    recent(); hold(find_visible(row(title), "options for " + title))
     tap(wait(button(action), action + " option"))
 def leave_app():
     back()
@@ -194,7 +202,7 @@ def leave_app():
         time.sleep(1)
     failure("back leaves the app")
 def settings():
-    go_home(); tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings button"))
+    open_menu("settings")
     wait(lambda n: tagged(n,"connected-key-ready"), "settings page")
 def clear_field(n):
     tap(n); time.sleep(1)
@@ -210,7 +218,7 @@ wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "typing 
 clear_field(wait(prompt, "message box again")); hide_ime()
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "cleared, nothing sent")
 # Saved chats: open, rename, pin, delete, and survive leaving. Text is synthetic and nothing is sent.
-go_home(); find_visible(row("Legacy synthetic question"), "older saved chat moved in")
+recent(); find_visible(row("Legacy synthetic question"), "older saved chat moved in")
 open_row("Alpha plan")
 wait(lambda n: n.get("text")=="Alpha synthetic answer", "saved chat opened")
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "opening a chat sends nothing")
@@ -223,13 +231,13 @@ wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("focused")=="
 call("shell","input","keyevent","KEYCODE_MOVE_END"); call("shell","input","text","%stwo")
 wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text")=="Beta notes two", "new name entered")
 hide_ime(); tap(wait(button("Save name"), "save name"))
-go_home(); find_visible(row("Beta notes two"), "renamed chat")
-chat_option("Alpha plan","Pin"); time.sleep(1); go_home()
+recent(); find_visible(row("Beta notes two"), "renamed chat")
+chat_option("Alpha plan","Pin"); time.sleep(1); recent()
 find_visible(lambda n: row("Alpha plan")(n) and any(c.get("content-desc")=="Pinned" for c in n.iter("node")), "pinned chat")
 chat_option("Legacy synthetic question","Delete")
 wait(lambda n: n.get("text")=="Delete this chat?", "delete review")
 tap(wait(button("Delete chat"), "confirm delete")); time.sleep(1)
-go_home(); leave_app(); launch(); go_home()
+go_home(); leave_app(); launch(); go_home(); recent()
 find_visible(lambda n: row("Alpha plan")(n) and any(c.get("content-desc")=="Pinned" for c in n.iter("node")), "pin survived leaving")
 find_visible(row("Beta notes two"), "rename survived leaving")
 assert not any(row("Legacy synthetic question")(n) for n in nodes())
@@ -250,11 +258,13 @@ def shot(name):
 call("shell","wm","size","1080x2280"); call("shell","wm","density","420")
 width,height = 1080,2280
 project_row = lambda name: lambda n: tagged(n,"home-project") and any(c.get("text")==name for c in n.iter("node"))
-def project(name): go_home(); tap(wait(project_row(name), name)); wait(lambda n: tagged(n,"project-name"), name + " page")
+def projects(): open_menu("projects"); wait(lambda n: tagged(n,"projects-page"), "projects page")
+def project(name): projects(); tap(find_visible(project_row(name), name)); wait(lambda n: tagged(n,"project-name"), name + " page")
 def tab(name): tap(wait(lambda n: tagged(n,"project-tab-"+name), name + " tab")); time.sleep(0.6)
 for theme in ("light","dark"):
     call("shell","cmd","uimode","night","yes" if theme=="dark" else "no"); time.sleep(2)
     go_home(); shot(theme+"-home")
+    tap(wait(lambda n: tagged(n,"connected-menu"), "menu")); time.sleep(1); shot(theme+"-menu"); back(); time.sleep(1); projects(); shot(theme+"-projects")
     open_row("Compare battery types"); wait(lambda n: tagged(n,"connected-run"), "reply for capture")
     for _ in range(4): scroll(True)
     shot(theme+"-reply-end")
@@ -265,9 +275,14 @@ for theme in ("light","dark"):
     back(); wait(lambda n: tagged(n,"project-name"), "back to its project")
     tab("files"); wait(lambda n: tagged(n,"project-file"), "files listed"); shot(theme+"-project-files")
     tab("instructions"); wait(lambda n: tagged(n,"project-instructions"), "instructions"); shot(theme+"-project-instructions")
-    go_home(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project")); wait(lambda n: tagged(n,"project-editor"), "editor"); shot(theme+"-new-project")
+    projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project")); wait(lambda n: tagged(n,"project-editor"), "editor"); shot(theme+"-new-project")
     settings(); shot(theme+"-settings")
-    tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings")); wait(lambda n: tagged(n,"connected-automatic"), "model page"); shot(theme+"-model")
+    tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings")); wait(lambda n: tagged(n,"connected-automatic"), "router page"); shot(theme+"-router")
+    for _ in range(3): scroll(True)
+    shot(theme+"-router-learned")
+    open_menu("private"); wait(lambda n: tagged(n,"private-blank"), "private chat"); shot(theme+"-private")
+    open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "new chat"); shot(theme+"-new-chat")
+    open_menu("prompts"); wait(lambda n: tagged(n,"prompts-page"), "prompts"); shot(theme+"-prompts")
 project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
 # Back up, lose a chat and a project, refuse a wrong passphrase, restore both. Real system file picker, synthetic text and passphrase.
 def anywhere(predicate, label):
@@ -294,10 +309,10 @@ tap(wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="tru
 tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true"), "system save button"))
 find_visible(holds("The saved file was read back and matches."), "verified backup"); shot("backup-done")
 chat_option("Beta notes two","Delete"); tap(wait(button("Delete chat"), "delete before restore")); time.sleep(1)
-go_home(); assert not any(row("Beta notes two")(n) for n in nodes())
+recent(); assert not any(row("Beta notes two")(n) for n in nodes())
 project("Kitchen remodel"); tap(wait(lambda n: tagged(n,"project-options"), "kitchen menu")); tap(wait(button("Delete project"), "delete kitchen"))
-wait(holds("Its 2 chats will be kept on Home."), "kitchen deletion explained"); tap(wait(button("Delete project"), "confirm kitchen deletion")); wait(home, "home without kitchen")
-go_home(); assert not any(project_row("Kitchen remodel")(n) for n in nodes())
+wait(holds("Its 2 chats will be kept on Home."), "kitchen deletion explained"); tap(wait(button("Delete project"), "confirm kitchen deletion")); wait(lambda n: tagged(n,"projects-page"), "projects without kitchen")
+assert not any(project_row("Kitchen remodel")(n) for n in nodes())
 settings()
 for value, result in (("not-the-passphrase","That passphrase did not open the backup."),("synthetic-words-1","3 chats, 1 project and 2 files restored.")):
     tap(find_visible(lambda n: tagged(n,"connected-restore"), "restore"))
@@ -317,7 +332,7 @@ assert "Beta synthetic question" in exported and "Beta synthetic answer" in expo
 sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-backup-*.gcai")
 assert sealed[:8]==b"GCAICHT2" and b"synthetic" not in sealed
 # A project from nothing: name, color, a searched icon, instructions, a file, a moved chat, then deletion.
-go_home(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
+projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
 wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
 tap(wait(lambda n: tagged(n,"project-name-field"), "name field")); time.sleep(1)
 call("shell","input","text","Book%sclub"); time.sleep(1); hide_ime()
@@ -331,7 +346,7 @@ tab("instructions"); wait(lambda n: tagged(n,"project-save-instructions") and n.
 tap(wait(lambda n: tagged(n,"project-instructions"), "write instructions")); time.sleep(1)
 call("shell","input","text","Use%splain%swords."); time.sleep(1); hide_ime()
 back(); wait(lambda n: n.get("text")=="Save your changes?", "unsaved instructions are not lost"); tap(wait(button("Save"), "save on leaving"))
-wait(home, "home after saving"); project("Book club"); tab("instructions")
+wait(lambda n: tagged(n,"projects-page"), "projects after saving"); project("Book club"); tab("instructions")
 wait(lambda n: n.get("text")=="Use plain words.", "instructions kept")
 tab("files"); local = Path(os.environ["QA_OUT"],"Reading-list.txt"); local.write_text("Synthetic chapter one\nSynthetic chapter two\n")
 subprocess.check_call(adb+["push",str(local),"/sdcard/Download/Reading-list.txt"])
@@ -346,12 +361,32 @@ chat_option("Beta notes two","Move to a project"); tap(wait(button("Book club"),
 project("Book club"); wait(row("Beta notes two"), "moved chat is in its project")
 tap(wait(lambda n: tagged(n,"project-options"), "project menu")); shot("light-project-menu"); tap(wait(button("Delete project"), "delete project"))
 wait(holds("Its 1 chat will be kept on Home."), "deletion explained"); shot("light-project-delete")
-tap(wait(button("Delete project"), "confirm project deletion")); wait(home, "home after deletion"); go_home()
-assert not any(project_row("Book club")(n) for n in nodes()); find_visible(row("Beta notes two"), "its chat was kept")
-tap(wait(lambda n: tagged(n,"connected-search"), "search")); tap(wait(lambda n: tagged(n,"connected-search-field"), "search field")); time.sleep(1)
+tap(wait(button("Delete project"), "confirm project deletion")); wait(lambda n: tagged(n,"projects-page"), "projects after deletion")
+assert not any(project_row("Book club")(n) for n in nodes()); recent(); find_visible(row("Beta notes two"), "its chat was kept")
+go_home(); tap(wait(lambda n: tagged(n,"connected-search"), "search")); tap(wait(lambda n: tagged(n,"connected-search-field"), "search field")); time.sleep(1)
 call("shell","input","text","kitchen"); wait(lambda n: n.get("text")=="Kitchen remodel", "project found by name"); hide_ime(); shot("light-search")
 # Drafts only fill the message box.
-settings(); tap(find_visible(lambda n: tagged(n,"connected-open-workspace"), "drafts and tool servers"))
+# The prompt library: a new prompt, its blank selected in a new chat, pinned, then deleted. Nothing is sent.
+open_menu("prompts"); tap(wait(lambda n: tagged(n,"prompts-new"), "new prompt"))
+tap(wait(lambda n: tagged(n,"prompt-title"), "prompt name")); time.sleep(1); call("shell","input","text","Synthetic%sprompt"); time.sleep(1); hide_ime()
+tap(wait(lambda n: tagged(n,"prompt-words"), "prompt words")); time.sleep(1); call("shell","input","text","Name%sthree%s[things]"); time.sleep(1); hide_ime(); shot("light-prompt-edit")
+tap(find_visible(lambda n: tagged(n,"prompt-pin") and n.get("checked")=="false", "pin it")); tap(find_visible(lambda n: tagged(n,"prompt-save") and n.get("enabled")=="true", "save prompt"))
+prompt_row = lambda name: lambda n: tagged(n,"prompt-row") and any(c.get("text")==name for c in n.iter("node"))
+wait(lambda n: tagged(n,"prompts-page"), "library again"); open_menu("pinned"); wait(prompt_row("Synthetic prompt"), "pinned prompt"); shot("light-pinned")
+tap(wait(prompt_row("Synthetic prompt"), "use the prompt")); wait(lambda n: prompt(n) and n.get("text")=="Name three [things]", "prompt fills the message box")
+time.sleep(1); call("shell","input","text","fruits"); wait(lambda n: prompt(n) and n.get("text")=="Name three fruits", "typing replaces the blank"); hide_ime(); shot("light-prompt-used")
+clear_field(wait(prompt, "message box")); hide_ime()
+open_menu("prompts"); hold(find_visible(prompt_row("Synthetic prompt"), "edit prompt")); tap(find_visible(lambda n: tagged(n,"prompt-delete"), "delete prompt"))
+wait(lambda n: tagged(n,"prompts-page"), "library after deletion"); time.sleep(1); assert not any(prompt_row("Synthetic prompt")(n) for n in nodes())
+# The router keeps its two limits. A private chat with nothing in it closes without a question.
+open_menu("router"); tap(find_visible(lambda n: tagged(n,"router-level-Balanced"), "ceiling")); tap(find_visible(lambda n: tagged(n,"router-limit-$1"), "day limit")); back(); time.sleep(1)
+open_menu("private"); wait(lambda n: tagged(n,"private-blank"), "private chat"); tap(wait(lambda n: tagged(n,"private-end"), "end private chat")); wait(home, "home after a private chat")
+go_home(); leave_app(); launch(); go_home(); open_menu("router")
+for choice in ("router-level-Balanced","router-limit-$1"): find_visible(lambda n: tagged(n,choice) and n.get("selected")=="true", choice + " kept")
+for _ in range(6): scroll(True)
+tap(find_visible(lambda n: tagged(n,"router-forget"), "forget", down=False)); time.sleep(1); assert not any(tagged(n,"router-forget") for n in nodes())
+for page_name in ("agents","plugins"): open_menu(page_name); wait(lambda n: tagged(n,page_name+"-page"), page_name + " page"); shot("light-"+page_name)
+tap(find_visible(lambda n: tagged(n,"connected-open-workspace"), "tool servers and drafts"))
 wait(lambda n: tagged(n,"hub-screen"), "drafts page"); assert not any("not connected" in n.get("text","") for n in nodes()); shot("light-tools-hub")
 tap(find_visible(lambda n: tagged(n,"open-personal-drafts"), "drafts"))
 tap(wait(lambda n: tagged(n,"personal-draft-editor"), "draft editor")); time.sleep(1)
@@ -368,7 +403,7 @@ size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 time.sleep(2)
 settings()
-tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings"))
+tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "router settings"))
 tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="true", "automatic is on"))
 find_visible(lambda n: tagged(n,"connected-model"), "optional model field")
 find_visible(lambda n: tagged(n,"connected-provider"), "optional provider field")
@@ -430,7 +465,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -568,7 +603,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/m
 fi
 # Encrypted saved chats: real Keystore, damage handling, largest chat and older-format import.
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ProjectFilesRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/project-files-instrumentation.txt"
-grep -F 'OK (3 tests)' "$out/project-files-instrumentation.txt"
+grep -F 'OK (4 tests)' "$out/project-files-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/project-files-instrumentation.txt"; then exit 1; fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ChatLibraryRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/chat-library-instrumentation.txt"
 grep -F 'OK (3 tests)' "$out/chat-library-instrumentation.txt"

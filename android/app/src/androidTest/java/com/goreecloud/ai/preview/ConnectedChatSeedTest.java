@@ -61,6 +61,16 @@ public final class ConnectedChatSeedTest {
             library.save(ChatLibrary.newId(), "Counter height", now - 100_000_000L, id,
                     ChatLibraryRuntimeTest.history("How high should the counter be?", "Synthetic height answer"));
         }
+        // A week of made-up results, so the router page and the week on Home have something to show.
+        java.util.List<SmartRouter.Entry> log = new java.util.ArrayList<>();
+        SmartRouter.Kind[] kinds = {SmartRouter.Kind.QUICK, SmartRouter.Kind.QUICK, SmartRouter.Kind.WRITING, SmartRouter.Kind.CODE, SmartRouter.Kind.QUICK, SmartRouter.Kind.BUILD};
+        for (int i = 0; i < 42; i++) {
+            SmartRouter.Kind kind = kinds[i % kinds.length];
+            boolean poor = kind == SmartRouter.Kind.WRITING && i < 14;
+            log.add(new SmartRouter.Entry(now - (43L - i) * 7_200_000L, kind, kind.start, "synthetic/example-model",
+                    kind == SmartRouter.Kind.BUILD ? 0.03 : 0.0004, poor ? SmartRouter.Outcome.REPLACED : SmartRouter.Outcome.KEPT));
+        }
+        new RouterLog(context).write(log);
         // Left in the older format so the app itself must move it.
         new OpenRouterArchiveStore(context).save(
                 ChatLibraryRuntimeTest.history("Legacy synthetic question", "Legacy synthetic answer"), null);

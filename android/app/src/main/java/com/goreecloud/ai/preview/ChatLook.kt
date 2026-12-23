@@ -66,6 +66,9 @@ private val DarkPalette = ChatPalette(
     tint = Color(0xFF263456), model = Color(0xFF75E8DD), danger = Color(0xFFFFB4AB),
     number = Color(0xFFF3C98B), comment = Color(0xFF8491B3),
     field = Color(0xFF172033), onField = Color.White, onFieldSoft = Color(0xFFC3CCDD), watermark = Color(0xFF222D45), fieldAccent = Color(0xFF75E8DD))
+/** The private chat's own ground: darker than the rest of the app, in light mode too, so it is never mistaken for a saved one. */
+private val PrivatePalette = DarkPalette.run { ChatPalette(Color(0xFF080C15), Color(0xFF172033), Color(0xFF05080F), line, text, soft, action, onAction, tint,
+    model, danger, number, comment, field, onField, onFieldSoft, watermark, fieldAccent) }
 private val LightPalette = ChatPalette(
     canvas = Color(0xFFFFFFFF), raised = Color(0xFFEEF1F6), well = Color(0xFFF5F7FA), line = Color(0xFFE1E6ED),
     text = Color(0xFF172033), soft = Color(0xFF566179), action = Color(0xFF172033), onAction = Color(0xFF75E8DD),
@@ -78,9 +81,9 @@ internal val palette: ChatPalette @Composable get() = LocalChatPalette.current
 
 /** GoreeCloud UI type, shape and components, with this product's own palette in every Material role. */
 @Composable
-internal fun ChatTheme(dark: Boolean, room: String? = null, content: @Composable () -> Unit) {
-    val p = remember(dark, room) {
-        val base = if (dark) DarkPalette else LightPalette
+internal fun ChatTheme(dark: Boolean, room: String? = null, hushed: Boolean = false, content: @Composable () -> Unit) {
+    val p = remember(dark, room, hushed) {
+        val base = if (hushed) PrivatePalette else if (dark) DarkPalette else LightPalette
         if (room == null) base else base.inside(RoomColors(RoomColors.parse(room), dark))
     }
     GoreeCloudExpressiveTheme(customAccent = p.action, darkTheme = dark, reduceMotion = true) {
@@ -340,7 +343,7 @@ internal fun ModelLine(name: String, modifier: Modifier = Modifier, status: Stri
 
 /** Copy, ask again, details, and quietly who answered and how long it took. */
 @Composable
-internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, canRetry: Boolean, raw: Boolean,
+internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, canRetry: Boolean, raw: Boolean, onWhy: (() -> Unit)? = null,
     onRaw: () -> Unit, onRetry: () -> Unit) {
     var open by remember(exchange.id) { mutableStateOf(false) }
     val run = exchange.run
@@ -356,7 +359,8 @@ internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, 
         }
         val facts = listOfNotNull(run?.shortModel(), run?.time()).filter { it.isNotEmpty() }.joinToString(", ")
         Text(facts, style = MaterialTheme.typography.bodyMedium, color = p.soft, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("connected-answered-by"))
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).then(if (onWhy == null) Modifier else Modifier
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Why this model", onClick = onWhy).padding(vertical = 14.dp)).testTag("connected-answered-by"))
     }
     if (open) Column(Modifier.fillMaxWidth().padding(top = 2.dp).bringIntoViewRequester(details).testTag("connected-run-details"),
         verticalArrangement = Arrangement.spacedBy(7.dp)) {

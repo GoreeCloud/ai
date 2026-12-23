@@ -86,9 +86,13 @@ final class OpenRouterHistory {
     }
 
     /** The newest complete exchanges that fit the automatic context limit with this prompt. */
-    OpenRouterHistory recentFor(String prompt) {
+    OpenRouterHistory recentFor(String prompt) { return recentFor(prompt, AUTOMATIC_CONTEXT_BYTES); }
+
+    /** A larger limit keeps a long page in view while it is being changed. */
+    OpenRouterHistory recentFor(String prompt, int limit) {
+        if (limit > MAX_CONTEXT_BYTES) throw new IllegalArgumentException("Context limit too large");
         OpenRouterHistory kept = this;
-        while (!kept.exchanges.isEmpty() && kept.bytes + size(prompt) > AUTOMATIC_CONTEXT_BYTES)
+        while (!kept.exchanges.isEmpty() && kept.bytes + size(prompt) > limit)
             kept = kept.withoutOldest();
         return kept;
     }

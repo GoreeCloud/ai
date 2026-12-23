@@ -140,7 +140,29 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     private var stoppedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, MODEL }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, PROMPTS, PROMPT }
+    internal var menuOpen by mutableStateOf(false)
+    /** Kept in memory only: never saved, listed, learned from or counted. */
+    internal var privateChat by mutableStateOf(false)
+    internal var endPrivate by mutableStateOf<(() -> Unit)?>(null)
+    // The Smart Router's memory: kinds, levels, models, costs and results. No words.
+    private val routerFile by lazy { RouterLog(applicationContext) }
+    internal var routeLog by mutableStateOf<List<SmartRouter.Entry>>(emptyList())
+    internal class Routed(val choice: SmartRouter.Choice, val entry: SmartRouter.Entry?)
+    /** How each reply made since this chat was opened was routed. */
+    internal val routed = mutableStateMapOf<Long, Routed>()
+    internal var why by mutableStateOf<Long?>(null)
+    internal var strongest by mutableStateOf(SmartRouter.Level.STRONG)
+    /** In cents. Zero means no limit. */
+    internal var dayLimit by mutableIntStateOf(50)
+    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val choice: SmartRouter.Choice, val clear: Boolean)
+    private var attempt: Attempt? = null
+    private var switches = 0
+    private var switchedFrom = 0L
+    internal var prompts by mutableStateOf<List<PromptStore.Prompt>>(emptyList())
+    internal var promptEdit by mutableStateOf<PromptEdit?>(null)
+    private var promptFrom = Page.PROMPTS
+    private var lastBackup by mutableLongStateOf(0L)
     internal enum class Tab { CHATS, FILES, INSTRUCTIONS }
     internal var page by mutableStateOf(Page.HOME)
     internal val composerFocus = FocusRequester()
@@ -174,7 +196,8 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var recordedId = 0L
     private var rejectedKeyTurnId = 0L
     internal var includeHistory by mutableStateOf(false)
-    private var resetReview by mutableStateOf(false)
+    private class Fresh(val sends: Boolean, val go: () -> Unit)
+    private var resetReview by mutableStateOf<Fresh?>(null)
     // The project this chat follows, or 0. What it adds is read fresh for every message.
     internal var chatProject by mutableLongStateOf(0L)
     internal var projects by mutableStateOf<List<WorkspaceStore.Project>?>(null)
@@ -194,6 +217,9 @@ class ConnectedChatActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         saveChats = preferences().getBoolean("save_chats", true)
         finishAway = preferences().getBoolean("finish_away", true)
+        strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
+        dayLimit = preferences().getInt("router_day_limit", 50)
+        lastBackup = preferences().getLong("backup_at", 0L)
         if (savedInstanceState == null) {
             wantedChat = intent.getStringExtra(ReplyService.CHAT)
             wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
@@ -201,10 +227,10 @@ class ConnectedChatActivity : ComponentActivity() {
         }
         // None of the sensitive controls use rememberSaveable or a Bundle.
         setContent {
-            val dark = isSystemInDarkTheme()
+            val dark = isSystemInDarkTheme() || privateChat && page == Page.CHAT
             val room = room()
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || !ready())
+            val lightTop = if (menuOpen) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || !ready())
                 RoomColors(RoomColors.parse(room ?: "#172033"), dark).onField == RoomColors.WHITE else dark
             SideEffect {
                 val transparent = android.graphics.Color.TRANSPARENT
@@ -212,7 +238,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars(lightTop), navigationBarStyle = bars(dark))
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
             }
-            ChatTheme(dark, room) {
+            ChatTheme(dark, room, hushed = privateChat && page == Page.CHAT) {
                 Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
                     Chat()
                 }
@@ -230,12 +256,15 @@ class ConnectedChatActivity : ComponentActivity() {
         readNotify()
         refreshSavedKey()
         refreshChats()
+        refreshPrompts()
+        if (routeLog.isEmpty()) onDisk { val read = routerFile.read(); runOnUiThread { if (routeLog.isEmpty()) routeLog = read } }
     }
     override fun onStop() {
         foreground = false
         stopCatalog()
         catalogReview = false
-        resetReview = false
+        resetReview = null
+        endPrivate = null
         removeKeyReview = false
         renaming = null
         deleting = null
@@ -243,6 +272,7 @@ class ConnectedChatActivity : ComponentActivity() {
         deletingProject = null
         openFile = null
         leaveInstructions = null
+        why = null
         closeBackupDialogs()
         includeHistory = false
         catalogOpen = false
@@ -447,7 +477,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val known = try { WorkspaceStore(applicationContext).use { it.projects() } } catch (_: RuntimeException) { null }
         runOnUiThread {
             projects = known ?: emptyList()
-            if (page == Page.PROJECT && viewedProject() == null) page = Page.HOME
+            if (page == Page.PROJECT && viewedProject() == null) page = Page.PROJECTS
             if (listing == null) libraryStatus = "Saved chats are unavailable right now."
             else {
                 chats = listing.chats
@@ -464,7 +494,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     /** Runs after every completed reply. Failed, stopped and partial replies are never saved. */
     private fun persistChat() {
-        if (!saveChats || history.exchanges().isEmpty()) return
+        if (!saveChats || privateChat || history.exchanges().isEmpty()) return
         val id = chatId ?: ChatLibrary.newId().also { chatId = it }
         if (chatTitle.isEmpty()) chatTitle = ChatLibrary.title(history.exchanges().first().prompt)
         val title = chatTitle
@@ -492,6 +522,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     internal fun openChat(chat: ChatLibrary.Summary, from: Page) {
         if (chat.id == chatId) { chatFrom = from; page = Page.CHAT; return }
+        if (privateChat) { leaving { openChat(chat, from) }; return }
         if (!idle()) { sayBusy(); return }
         diskBusy = true
         onDisk {
@@ -573,9 +604,214 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun startIn(project: Long) {
         if (!idle()) { sayBusy(); return }
         nextProject = project
-        if (savedCount < history.exchanges().size) { resetReview = true; return }
-        beginNext()
+        fresh(sends = true) { beginNext() }
     }
+
+    /** Asks first only when a chat that is not saved would be lost. */
+    private fun fresh(sends: Boolean, go: () -> Unit) {
+        if (!privateChat && savedCount < history.exchanges().size) resetReview = Fresh(sends, go) else go()
+    }
+
+    /** A private chat ends the moment the person goes elsewhere, so they are asked before anything is lost. */
+    internal fun leaving(next: () -> Unit) {
+        if (!privateChat) { next(); return }
+        if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) { val kept = draft; resetConversation(); draft = kept; next() }
+        else endPrivate = next
+    }
+
+    private fun endPrivateChat(next: () -> Unit) {
+        endPrivate = null
+        if (shown.phase == LocalTurnController.Phase.RUNNING) stopTurn()
+        resetConversation()
+        next()
+    }
+
+    internal fun newChat(then: () -> Unit = {}) = leaving { afterInstructions {
+        if (!idle()) sayBusy() else fresh(sends = false) { resetConversation(); chatFrom = Page.HOME; openPage(Page.CHAT); then() }
+    } }
+
+    internal fun startPrivate() {
+        if (privateChat) { page = Page.CHAT; return }
+        newChat { privateChat = true }
+    }
+
+    /** Everywhere the sidebar leads. */
+    internal fun go(next: Page) = leaving { afterInstructions { openPage(next) } }
+
+    // ---------------------------------------------------------------- Prompts
+
+    internal fun refreshPrompts() = onDisk {
+        val read = try { PromptStore(applicationContext).use { it.list() } } catch (_: RuntimeException) { null }
+        runOnUiThread { if (read != null) prompts = read }
+    }
+
+    /** Fills the message box of a new chat and selects the first blank. Nothing is sent. */
+    internal fun usePrompt(prompt: PromptStore.Prompt) = newChat {
+        val blank = PromptStore.blank(prompt.words)
+        draft = TextFieldValue(prompt.words, if (blank == null) TextRange(prompt.words.length) else TextRange(blank[0], blank[1]))
+        focusComposer = true
+    }
+
+    internal var focusComposer by mutableStateOf(false)
+
+    internal fun editPrompt(prompt: PromptStore.Prompt?) {
+        promptFrom = page
+        promptEdit = PromptEdit(prompt)
+        openPage(Page.PROMPT)
+    }
+
+    private fun promptTask(problem: String, task: (PromptStore) -> Unit) {
+        if (diskBusy) return
+        diskBusy = true
+        onDisk {
+            var full = false
+            val read = try { PromptStore(applicationContext).use { task(it); it.list() } }
+                catch (refused: IllegalArgumentException) { full = refused.message == "Prompt capacity reached"; null } catch (_: RuntimeException) { null }
+            runOnUiThread {
+                diskBusy = false
+                if (read == null) failure = if (full) "You can keep up to " + PromptStore.MAX + " prompts. Delete one to make room." else problem
+                else { prompts = read; promptEdit = null; openPage(promptFrom) }
+            }
+        }
+    }
+
+    internal fun savePrompt() {
+        val edit = promptEdit ?: return
+        promptTask("This prompt could not be saved. Check its name and words.") {
+            it.save(PromptStore.Prompt(edit.old?.uid ?: ChatLibrary.newId(), edit.title, edit.words, edit.shelf, edit.pinned))
+        }
+    }
+
+    internal fun deletePrompt(prompt: PromptStore.Prompt) = promptTask("This prompt could not be deleted.") { it.remove(prompt.uid) }
+
+    // ---------------------------------------------------------------- Smart Router
+
+    private fun dayStart() = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    /** One running total for the day. It includes private chats, and forgetting what was learned does not reset it. */
+    internal fun spentToday(): Double = if (spentVersion >= 0 && preferences().getLong("router_spent_day", 0L) == dayStart())
+        Double.fromBits(preferences().getLong("router_spent", 0L)) else 0.0
+    private var spentVersion by mutableIntStateOf(0)
+    private fun addSpent(cost: Double) {
+        if (cost <= 0) return
+        val total = spentToday() + cost
+        preferences().edit().putLong("router_spent_day", dayStart()).putLong("router_spent", total.toRawBits()).apply()
+        spentVersion++
+    }
+    internal fun overDayLimit() = automatic && dayLimit > 0 && spentToday() * 100 >= dayLimit
+
+    internal fun chooseStrongest(level: SmartRouter.Level) { strongest = level; preferences().edit().putString("router_level", level.name).apply() }
+    internal fun chooseDayLimit(cents: Int) { dayLimit = cents; preferences().edit().putInt("router_day_limit", cents).apply() }
+
+    /** The person's own ceiling, lowered for today where OpenRouter found nothing inside the price and privacy limits. */
+    private fun ceiling(): SmartRouter.Level {
+        var level = strongest
+        while (level != SmartRouter.Level.LOW && preferences().getLong("router_none_" + level.tier, 0L) == dayStart()) level = level.down()
+        return level
+    }
+
+    private fun keepLog(log: List<SmartRouter.Entry>) {
+        routeLog = if (log.size > RouterLog.MAX) log.takeLast(RouterLog.MAX) else log
+        val writing = routeLog
+        onDisk { try { routerFile.write(writing) } catch (_: IOException) { } }
+    }
+
+    internal fun forgetLearned() {
+        routeLog = emptyList()
+        routed.keys.toList().forEach { id -> routed[id]?.let { routed[id] = Routed(it.choice, null) } }
+        onDisk { routerFile.clear() }
+    }
+
+    /** Changes what the router remembers about one reply. */
+    internal fun rate(id: Long, outcome: SmartRouter.Outcome) {
+        val given = routed[id] ?: return
+        val entry = given.entry ?: return
+        val changed = entry.with(outcome)
+        routed[id] = Routed(given.choice, changed)
+        keepLog(routeLog.map { if (it === entry) changed else it })
+    }
+
+    /** What kind of work a chat has been about, found again from its last few messages. */
+    private fun before(base: OpenRouterHistory): SmartRouter.Kind? {
+        var kind: SmartRouter.Kind? = null
+        base.exchanges().takeLast(6).forEach { kind = SmartRouter.kind(it.prompt, 0, kind) }
+        return kind
+    }
+
+    private fun routedRequest(one: Attempt): OpenRouterRequest {
+        val working = one.choice.kind == SmartRouter.Kind.BUILD || one.choice.kind == SmartRouter.Kind.CODE
+        val limit = if (working) OpenRouterHistory.MAX_CONTEXT_BYTES else OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES
+        return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources,
+            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind), true)
+    }
+
+    /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
+    private fun sendRouted(text: String, base: OpenRouterHistory, clear: Boolean, stronger: Boolean = false, notModel: String? = null, problem: String, begin: () -> Unit = {}) {
+        withProject { added ->
+            try {
+                val size = added.sources.sumOf { it.text.toByteArray().size }
+                val choice = SmartRouter.choose(text, size, before(base), routeLog, ceiling(), overDayLimit(), stronger, notModel)
+                val one = Attempt(text, base, added, choice, clear)
+                val request = routedRequest(one)
+                attempt = one
+                switches = 0
+                begin()
+                reviewedPrompt = text
+                pending = request
+                approve(request, text, clear)
+            } catch (_: RuntimeException) {
+                attempt = null
+                clearReview()
+                failure = problem
+            }
+        }
+    }
+
+    /**
+     * Tries once or twice more when a message got no answer at all: without the models left out, then one level
+     * lower when nothing fits the limits, or the same level again when a model was down. True when it did.
+     */
+    private fun switchModel(): Boolean {
+        val one = attempt ?: return false
+        if (!foreground || !automatic || switches >= 2 || shown.id <= switchedFrom || shown.reply.isNotEmpty()) return false
+        val none = shown.failure == LocalTurnController.Failure.NO_ELIGIBLE_MODEL
+        val down = shown.failure == LocalTurnController.Failure.GATEWAY_UNAVAILABLE || shown.failure == LocalTurnController.Failure.EMPTY_REPLY
+        if (!none && !down || none && one.choice.level == SmartRouter.Level.LOW && one.choice.avoid.isEmpty()) return false
+        val lower = none && one.choice.avoid.isEmpty()
+        if (lower) preferences().edit().putLong("router_none_" + one.choice.level.tier, dayStart()).apply()
+        switchedFrom = shown.id
+        switches++
+        val next = Attempt(one.text, one.base, one.added, one.choice.switched(lower), one.clear)
+        return try {
+            val request = routedRequest(next)
+            attempt = next
+            reviewedPrompt = next.text
+            pending = request
+            approve(request, next.text, clearDraft = false)
+            session.snapshot().phase == LocalTurnController.Phase.RUNNING
+        } catch (_: RuntimeException) { clearReview(); false }
+    }
+
+    /** Remembers how a finished message went. A private chat keeps the reasons on screen and nothing else. */
+    private fun remember(id: Long?, outcome: SmartRouter.Outcome) {
+        val one = attempt ?: return
+        attempt = null
+        val run = turnCall?.run()
+        addSpent(run?.cost ?: 0.0)
+        val entry = if (privateChat) null else SmartRouter.Entry(System.currentTimeMillis(), one.choice.kind, one.choice.level,
+            run?.model.orEmpty(), run?.cost ?: OpenRouterRun.UNKNOWN.toDouble(), outcome)
+        if (id != null) routed[id] = Routed(one.choice, entry)
+        if (entry != null) keepLog(routeLog + entry)
+    }
+
+    /** Shown on Home only when there is something worth protecting and no recent copy of it. */
+    internal fun backupLine(): String? {
+        if (chats.size < 3 && projects.isNullOrEmpty()) return null
+        if (lastBackup == 0L) return "No backup yet. A lost phone would lose them."
+        val days = (System.currentTimeMillis() - lastBackup) / (24L * 60 * 60 * 1000)
+        return if (days < 14) null else "The last one was $days days ago."
+    }
+
+    internal fun offerBackup() { openPage(Page.SETTINGS); clearPhrase(); backupOpen = true }
 
     private fun beginNext() {
         val draft = this.draft
@@ -609,7 +845,7 @@ class ConnectedChatActivity : ComponentActivity() {
         notice = null
         failure = null
         libraryStatus = null
-        page = if (viewedProject() == null) Page.HOME else Page.PROJECT
+        page = if (viewedProject() == null) Page.PROJECTS else Page.PROJECT
         if (page == Page.PROJECT) preferences().edit().putLong("opened.$id", System.currentTimeMillis()).apply()
         loadFiles()
     }
@@ -620,7 +856,8 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun leaveChat() {
         notice = null
         failure = null
-        if (chatFrom == Page.PROJECT && viewedProject() != null) { page = Page.PROJECT; loadFiles() } else page = Page.HOME
+        if (chatFrom != Page.PROJECT) page = chatFrom
+        else if (viewedProject() != null) { page = Page.PROJECT; loadFiles() } else page = Page.HOME
     }
 
     /** Runs only once changed instructions are saved or dropped on purpose. */
@@ -635,7 +872,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     internal fun leaveEditor() {
-        page = if (editor?.existing != null) Page.PROJECT else Page.HOME
+        page = if (editor?.existing != null) Page.PROJECT else Page.PROJECTS
         editor = null
         failure = null
     }
@@ -686,7 +923,7 @@ class ConnectedChatActivity : ComponentActivity() {
             inside.forEach { library.move(it.id, 0) }
             projectFiles.removeAll(project.id)
             store.remove(project.id)
-        }) { preferences().edit().remove("opened.${project.id}").apply(); if (chatProject == project.id) chatProject = 0L; page = Page.HOME; refreshChats() }
+        }) { preferences().edit().remove("opened.${project.id}").apply(); if (chatProject == project.id) chatProject = 0L; page = Page.PROJECTS; refreshChats() }
     }
 
     private fun loadFiles() {
@@ -788,6 +1025,7 @@ class ConnectedChatActivity : ComponentActivity() {
             recordedId = shown.id
             try {
                 history = history.appendNext(shown, turnCall?.run())
+                remember(history.exchanges().last().id, SmartRouter.Outcome.KEPT)
                 if (sending > 0) history.exchanges().lastOrNull()?.let { filesSent[it.id] = sending }
                 replaced = null
                 replyKept = true
@@ -797,6 +1035,13 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             historyFull = history.full()
         }
+        if (shown.phase == LocalTurnController.Phase.FAILED && attempt != null) {
+            if (switchModel()) return
+            // Only answers that broke say something about a level. A dropped connection or a busy service does not.
+            if (shown.failure == LocalTurnController.Failure.EMPTY_REPLY || shown.failure == LocalTurnController.Failure.INVALID_REPLY ||
+                shown.failure == LocalTurnController.Failure.INCOMPLETE_REPLY) remember(null, SmartRouter.Outcome.BROKEN) else attempt = null
+        }
+        if (shown.phase == LocalTurnController.Phase.CANCELLED) attempt = null
         val earlier = replaced
         if (earlier != null && shown.phase != LocalTurnController.Phase.RUNNING && shown.phase != LocalTurnController.Phase.IDLE) {
             // The new attempt did not finish or could not be kept. Put the earlier reply back.
@@ -812,8 +1057,11 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    /** Asks the newest question again. Both attempts are billed; only the new reply is kept if it finishes. */
-    internal fun askAgain() {
+    /**
+     * Asks the newest question again, leaving out the model that just answered. Both attempts are billed; only
+     * the new reply is kept if it finishes.
+     */
+    internal fun askAgain(stronger: Boolean = false) {
         if (!idle() || !automatic) return
         refreshTurn()
         failure = null
@@ -821,17 +1069,12 @@ class ConnectedChatActivity : ComponentActivity() {
         val latest = history.exchanges().lastOrNull()
         val text = if (unfinished) shown.prompt else latest?.prompt ?: return
         val base = if (unfinished) history else history.withoutLatest()
-        withProject { added ->
-            try {
-                val request = OpenRouterRequest.automatic(text, base.recentFor(text), added.instructions, added.sources, true)
-                reviewedPrompt = text
-                pending = request
-                if (!unfinished) { replaced = history; history = base; historyFull = false }
-                approve(request, text, clearDraft = false)
-            } catch (_: RuntimeException) {
-                clearReview()
-                failure = "That message could not be sent again."
-            }
+        if (!unfinished && latest != null) {
+            val said = routed[latest.id]?.entry?.outcome
+            if (said == SmartRouter.Outcome.KEPT) rate(latest.id, SmartRouter.Outcome.REPLACED)
+        }
+        sendRouted(text, base, clear = false, stronger, if (unfinished) null else latest?.run?.model, "That message could not be sent again.") {
+            if (!unfinished) { replaced = history; history = base; historyFull = false }
         }
     }
 
@@ -867,10 +1110,14 @@ class ConnectedChatActivity : ComponentActivity() {
         answeredBy = null
         recordedId = shown.id
         replaced = null
+        attempt = null
+        routed.clear()
+        why = null
+        privateChat = false
         prompt = ""
         failure = null
         notice = null
-        resetReview = false
+        resetReview = null
     }
 
     internal fun stopTurn() {
@@ -918,17 +1165,7 @@ class ConnectedChatActivity : ComponentActivity() {
             session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         refreshTurn()
         failure = null
-        withProject { added ->
-            try {
-                val request = OpenRouterRequest.automatic(prompt, history.recentFor(prompt), added.instructions, added.sources, true)
-                reviewedPrompt = prompt
-                pending = request
-                approve(request)
-            } catch (_: RuntimeException) {
-                clearReview()
-                failure = "That message is empty, too long, or has unsupported characters."
-            }
-        }
+        sendRouted(prompt, history, clear = true, problem = "That message is empty, too long, or has unsupported characters.")
     }
 
     private fun clearPhrase() { phrase = TextFieldState(); phraseAgain = TextFieldState() }
@@ -982,12 +1219,13 @@ class ConnectedChatActivity : ComponentActivity() {
                         catch (_: IOException) { missed++ }
                     }
                 }
-                val entries = rooms.map { ChatBackup.room(it.second) } + papers +
+                val words = PromptStore(applicationContext).use { it.list() }
+                val entries = words.map { ChatBackup.prompt(it) } + rooms.map { ChatBackup.room(it.second) } + papers +
                     readable.map { ChatBackup.chat(it, uids[it.project].orEmpty(), library::load) }
                 if (entries.isEmpty()) return@fileTask "There is nothing to back up yet." to true
                 workFile.outputStream().buffered().use { ChatBackup.write(it, pass, entries) }
                 runOnUiThread {
-                    backupAmounts = amounts(readable.size, rooms.size, papers.size)
+                    backupAmounts = amounts(readable.size, rooms.size, papers.size, words.size)
                     backupMissed = missed
                     if (foreground) picker { saveBackup.launch("GoreeCloud-AI-backup-" + java.time.LocalDate.now() + ".gcai") }
                     else onDisk { workFile.delete() }
@@ -1004,8 +1242,8 @@ class ConnectedChatActivity : ComponentActivity() {
     private var backupMissed = 0
 
     /** For example "3 chats, 1 project and 2 files". Kinds with nothing in them are left out. */
-    private fun amounts(chats: Int, projects: Int, files: Int): String {
-        val parts = listOf(chats to "chat", projects to "project", files to "file").filter { it.first > 0 }
+    private fun amounts(chats: Int, projects: Int, files: Int, prompts: Int = 0): String {
+        val parts = listOf(chats to "chat", projects to "project", files to "file", prompts to "prompt").filter { it.first > 0 }
             .map { (count, name) -> "$count $name" + if (count == 1) "" else "s" }
         return if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString() + " and " + parts.last()
     }
@@ -1028,6 +1266,9 @@ class ConnectedChatActivity : ComponentActivity() {
             try {
                 contentResolver.openOutputStream(uri, "wt")!!.use { out -> workFile.inputStream().use { it.copyTo(out) } }
                 if (!hash(contentResolver.openInputStream(uri)!!).contentEquals(hash(workFile.inputStream()))) throw IOException("Readback")
+                val made = System.currentTimeMillis()
+                preferences().edit().putLong("backup_at", made).apply()
+                runOnUiThread { lastBackup = made }
                 val missed = if (backupMissed > 0) " $backupMissed could not be read and were left out." else ""
                 (backupAmounts + " backed up. The saved file was read back and matches." + missed) to (backupMissed > 0)
             } catch (_: Exception) {
@@ -1100,6 +1341,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         chatProject = current.first.project; openedChats++
                     }
                     refreshChats()
+                    refreshPrompts()
                 }
                 result.said(problem) to (problem != null || result.needsLook())
             } catch (_: ChatBackup.PassphraseException) {
@@ -1115,6 +1357,7 @@ class ConnectedChatActivity : ComponentActivity() {
         private val back = HashSet<String>()
         val newRooms = mutableListOf<Long>()
         var openChanged = false
+        private var wordsBack = 0; private var wordsHere = 0
         private var chatsBack = 0; private var chatsHere = 0; private var chatsKept = 0
         private var roomsHere = 0; private var roomsOut = 0
         private var filesBack = 0; private var filesHere = 0; private var filesOut = 0; private var filesOff = 0
@@ -1125,6 +1368,10 @@ class ConnectedChatActivity : ComponentActivity() {
             val id = try { store.restore(room) }
                 catch (_: IllegalArgumentException) { roomsOut++; return }
             local[room.uid] = id; back += room.uid; newRooms += id
+        }
+
+        override fun prompt(prompt: PromptStore.Prompt) {
+            try { PromptStore(applicationContext).use { if (it.restore(prompt)) wordsBack++ else wordsHere++ } } catch (_: IllegalArgumentException) { wordsOut++ }
         }
 
         override fun paper(paper: ChatBackup.Paper) {
@@ -1148,16 +1395,18 @@ class ConnectedChatActivity : ComponentActivity() {
             }
         }
 
-        fun needsLook() = chatsKept + roomsOut + filesOut + filesOff > 0
+        private var wordsOut = 0
+        fun needsLook() = wordsOut + chatsKept + roomsOut + filesOut + filesOff > 0
 
         fun said(problem: String?): String {
-            val restored = amounts(chatsBack, newRooms.size, filesBack)
-            val here = amounts(chatsHere, roomsHere, filesHere)
+            val restored = amounts(chatsBack, newRooms.size, filesBack, wordsBack)
+            val here = amounts(chatsHere, roomsHere, filesHere, wordsHere)
             return listOfNotNull(
                 if (restored.isNotEmpty()) "$restored restored." else if (problem == null) "Nothing new to restore." else null,
                 if (here.isNotEmpty()) "$here already here." else null,
                 if (chatsKept > 0) chatsLabel(chatsKept) + " differed, so this phone's version was kept." else null,
                 if (roomsOut > 0) "You already have 64 projects, so " + amounts(0, roomsOut, 0) + " could not be added." else null,
+                if (wordsOut > 0) amounts(0, 0, 0, wordsOut) + " could not be added." else null,
                 if (filesOut > 0) amounts(0, 0, filesOut) + " could not be added." else null,
                 if (filesOff > 0) amounts(0, 0, filesOff) + " switched off, because the project would send too much." else null,
                 problem
@@ -1192,7 +1441,7 @@ class ConnectedChatActivity : ComponentActivity() {
         notice = null
         failure = null
         libraryStatus = null
-        if (next == Page.MODEL) modelFrom = page
+        if (next == Page.MODEL && page != Page.MODEL) modelFrom = page
         page = next
     }
 
@@ -1200,10 +1449,11 @@ class ConnectedChatActivity : ComponentActivity() {
         when (page) {
             Page.HOME -> if (shown.phase == LocalTurnController.Phase.RUNNING && finishAway) moveTaskToBack(true)
                 else { clearReview(); clearKey(); stopTurn(); finish() }
-            Page.CHAT -> leaveChat()
-            Page.PROJECT -> afterInstructions { openPage(Page.HOME) }
+            Page.CHAT -> if (privateChat) leaving { openPage(Page.HOME) } else leaveChat()
+            Page.PROJECT -> afterInstructions { openPage(Page.PROJECTS) }
             Page.EDIT -> leaveEditor()
             Page.MODEL -> { val from = modelFrom; openPage(from) }
+            Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
             else -> openPage(Page.HOME)
         }
     }
@@ -1244,19 +1494,28 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             lease?.close(); lease = null
         }
-        BackHandler { rest(); goBack() }
-        Arriving(page, motionAllowed(applicationContext)) {
-            if (!ready() && page != Page.SETTINGS && page != Page.MODEL) KeySetup(::rest)
+        BackHandler { rest(); if (menuOpen) menuOpen = false else goBack() }
+        val setUp = ready() || page == Page.SETTINGS || page == Page.MODEL
+        WithMenu(setUp && page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+            if (!setUp) KeySetup(::rest)
             else when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
                 Page.EDIT -> editor?.let { EditPage(it, { rest(); goBack() }) }
                 Page.CHAT -> ChatPage({ rest(); goBack() }, ::rest)
                 Page.SEARCH -> SearchPage({ rest(); goBack() }, ::rest)
-                Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }) { SettingsPage(running, ready(), it) }
-                Page.MODEL -> PlainPage("Model", { rest(); goBack() }) { ModelPage(running, ready(), it, ::rest) }
+                Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = ready()) { SettingsPage(running, ready(), it) }
+                Page.MODEL -> PlainPage("Smart Router", { rest(); goBack() }) { ModelPage(running, ready(), it, ::rest) }
+                Page.PINNED -> PinnedPage(::rest)
+                Page.PROJECTS -> ProjectsPage(::rest)
+                Page.AGENTS -> AgentsPage()
+                Page.RECENT -> RecentPage(::rest)
+                Page.PLUGINS -> PluginsPage()
+                Page.PROMPTS -> PromptsPage(::rest)
+                Page.PROMPT -> promptEdit?.let { edit -> PlainPage(if (edit.old == null) "New prompt" else "Edit prompt", { rest(); goBack() }) { PromptPage(edit, it) } } ?: Spacer(Modifier.fillMaxSize())
             }
-        }
+        } }
+        WhySheet()
         Reviews()
         BackupDialogs()
     }
@@ -1291,7 +1550,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 Text("Add your OpenRouter key", style = titleLine(32), color = p.onField,
                     modifier = Modifier.padding(top = 34.dp).semantics { heading() }.testTag("connected-key-setup"))
-                Text("That is the only setup. Models are chosen for you.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
+                Text("That is the only setup. The Smart Router picks models for you.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
                     modifier = Modifier.padding(top = 6.dp))
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 24.dp)) {
@@ -1388,11 +1647,11 @@ class ConnectedChatActivity : ComponentActivity() {
                 TextButton(enabled = !running && !catalogLoading, onClick = { removeKeyReview = true },
                     modifier = Modifier.testTag("connected-remove-key")) { Text("Remove", color = palette.danger) }
             } else Setting("OpenRouter key", "No key saved. Go back to add one.", R.drawable.gcai_glyph_lock)
-            Setting("Model", if (automatic) "Automatic" else model.ifBlank { "Not chosen yet" }, R.drawable.gcai_glyph_cloud,
+            Setting("Smart Router", if (automatic) "On. Picks a model for each message" else "Off. " + model.ifBlank { "No model chosen yet" }, R.drawable.gcai_glyph_router,
                 Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("connected-model-settings")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
-            Setting("Drafts and tool servers", "Write a message for later, or save an MCP server. Chat cannot use tool servers yet.",
+            if (!keyReady) Setting("Tool servers and drafts", "Save an MCP server, or write a message for later. Chats cannot use tool servers yet.",
                 R.drawable.gcai_glyph_tools, Modifier.clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
@@ -1414,8 +1673,8 @@ class ConnectedChatActivity : ComponentActivity() {
             if (finishAway && !canNotify) TextButton(onClick = { allowNotify() },
                 modifier = Modifier.padding(start = 46.dp).testTag("connected-allow-notify")) { Text("Turn on notifications") }
             val nothing = chats.isEmpty() && projects.isNullOrEmpty()
-            Setting("Back up chats and projects", if (nothing) "Nothing saved yet" else "Save one encrypted file with your " + amounts(chats.size, projects.orEmpty().size, 0) +
-                ". Project files are included. Your OpenRouter key, tool servers and drafts outside a project are not.",
+            Setting("Back up chats and projects", if (nothing) "Nothing saved yet" else "Save one encrypted file with your " + amounts(chats.size, projects.orEmpty().size, 0, prompts.size) +
+                ". Project files are included. Your OpenRouter key, tool servers, drafts outside a project and what the Smart Router learned are not.",
                 R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && !nothing, role = Role.Button) {
                     clearPhrase(); notice = null; backupOpen = true }.testTag("connected-backup"))
             Setting("Restore from a backup", "Add chats and projects from a backup file. Nothing on this phone is overwritten.", R.drawable.gcai_glyph_upload,
@@ -1430,16 +1689,11 @@ class ConnectedChatActivity : ComponentActivity() {
 
     @Composable private fun ModelPage(running: Boolean, keyReady: Boolean, modifier: Modifier, rest: () -> Unit) {
         Column(modifier.verticalScroll(rememberScrollState())) {
-            Setting("Automatic", "OpenRouter picks a low-cost model for each message, and only from providers listed as keeping no data. The model is named under every reply.",
-                R.drawable.gcai_glyph_cloud) {
+            Setting("Smart Router", if (automatic) "On" else "Off", R.drawable.gcai_glyph_router) {
                 Switch(checked = automatic, enabled = !running, onCheckedChange = { automatic = it },
-                    modifier = Modifier.testTag("connected-automatic").semantics { contentDescription = "Automatic model" })
+                    modifier = Modifier.testTag("connected-automatic").semantics { contentDescription = "Smart Router" })
             }
-            if (automatic) Column(Modifier.padding(horizontal = 21.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Promise(R.drawable.gcai_glyph_cost, "Price limit: $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
-                    OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written.")
-                Promise(R.drawable.gcai_glyph_info, "Turn this off to choose one exact model and review every message before it is sent.")
-            }
+            if (automatic) RouterPart(running)
             if (!automatic) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 HorizontalDivider(color = palette.line)
                 Text("Use exact OpenRouter names. You review every message before it is sent.",
@@ -1530,16 +1784,24 @@ class ConnectedChatActivity : ComponentActivity() {
                 confirmButton = { TextButton(onClick = { openFile = null }) { Text("Done") } },
                 dismissButton = { TextButton(enabled = !diskBusy, onClick = { removeFile(item) }) { Text("Remove file", color = palette.danger) } })
         }
+        endPrivate?.let { next ->
+            AlertDialog(onDismissRequest = { endPrivate = null }, title = { Text("End this private chat?") },
+                text = { Text("It was never saved, so it will be gone from this phone. This does not delete anything from OpenRouter.") },
+                confirmButton = { TextButton(onClick = { endPrivateChat(next) }) { Text("End chat") } },
+                dismissButton = { TextButton(onClick = { endPrivate = null }) { Text("Stay") } })
+        }
         if (removeKeyReview) AlertDialog(onDismissRequest = { removeKeyReview = false },
             title = { Text("Remove key?") },
             text = { Text("This deletes the key from this phone. It does not revoke the key at OpenRouter.") },
             confirmButton = { TextButton(enabled = foreground, onClick = { removeKey(); page = Page.HOME }) { Text("Remove key") } },
             dismissButton = { TextButton(onClick = { removeKeyReview = false }) { Text("Cancel") } })
-        if (resetReview) AlertDialog(onDismissRequest = { resetReview = false },
-            title = { Text("Start a new chat?") },
-            text = { Text("This chat is not saved. Starting a new one clears it. What you just typed is kept and sent. This does not delete anything from OpenRouter.") },
-            confirmButton = { TextButton(onClick = { beginNext() }) { Text("New chat") } },
-            dismissButton = { TextButton(onClick = { resetReview = false }) { Text("Cancel") } })
+        resetReview?.let { fresh ->
+            AlertDialog(onDismissRequest = { resetReview = null },
+                title = { Text("Start a new chat?") },
+                text = { Text("The open chat is not saved. Starting a new one clears it. " + (if (fresh.sends) "What you just typed is kept and sent. " else "") + "This does not delete anything from OpenRouter.") },
+                confirmButton = { TextButton(onClick = { resetReview = null; fresh.go() }) { Text("New chat") } },
+                dismissButton = { TextButton(onClick = { resetReview = null }) { Text("Cancel") } })
+        }
         if (catalogReview) AlertDialog(onDismissRequest = { catalogReview = false },
             title = { Text("Load OpenRouter model catalog?") },
             text = { Text("Use your API key to request model metadata from openrouter.ai. No message, project context or inference request is sent.") },
