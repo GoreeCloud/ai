@@ -441,11 +441,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /** One saved draft in the connected app. Using it fills the chat composer and sends nothing. */
-    @Composable private fun DraftRow(text: String, editing: Boolean, onEdit: () -> Unit, onRemove: () -> Unit) {
+    @Composable private fun DraftRow(text: String, editing: Boolean, unsaved: Boolean, onEdit: () -> Unit, onRemove: () -> Unit) {
         Column(Modifier.fillMaxWidth()) {
             Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 6, overflow = TextOverflow.Ellipsis)
             Row(Modifier.offset(x = (-12).dp)) {
-                TextButton(onClick = { openConnectedChat(text) }, modifier = Modifier.testTag("draft-use-in-chat")) { Text("Use in chat") }
+                // Closing this page makes Back in the chat leave the app, and Projects and tools start fresh.
+                TextButton(onClick = { leave(unsaved) { openConnectedChat(text); finish() } }, modifier = Modifier.testTag("draft-use-in-chat")) { Text("Use in chat") }
                 TextButton(onClick = onEdit) { Text("Edit") }
                 TextButton(enabled = !editing, onClick = onRemove) { Text("Remove") }
             }
@@ -1125,7 +1126,7 @@ class MainActivity : ComponentActivity() {
             }
             items(visibleDrafts, key = { it.id }) { draft ->
                 if (connected) {
-                    DraftRow(draft.text, editingDraft?.id == draft.id, { loadDraft(draft, true) }) {
+                    DraftRow(draft.text, editingDraft?.id == draft.id, draftDirty, { loadDraft(draft, true) }) {
                         confirm("Remove this draft?", "It will be deleted from this phone.") {
                             store.removeDraft(p.id, draft.id)
                             drafts = store.drafts(p.id)
@@ -1208,7 +1209,7 @@ class MainActivity : ComponentActivity() {
             }
             items(visible, key = { it.id }) { draft ->
                 if (connected) {
-                    DraftRow(draft.text, editing?.id == draft.id, { load(draft) }) {
+                    DraftRow(draft.text, editing?.id == draft.id, dirty, { load(draft) }) {
                         confirm("Remove this draft?", "It will be deleted from this phone.") {
                             personalStore.remove(draft.id, draft.revision)
                             personalDrafts = personalStore.drafts()
