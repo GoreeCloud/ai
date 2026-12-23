@@ -795,7 +795,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun remember(id: Long?, outcome: SmartRouter.Outcome) {
         val one = attempt ?: return
         attempt = null
-        val run = turnCall?.run()
+        val run = designRun
         addSpent(run?.cost ?: 0.0)
         val entry = if (privateChat) null else SmartRouter.Entry(System.currentTimeMillis(), one.choice.kind, one.choice.level,
             run?.model.orEmpty(), run?.cost ?: OpenRouterRun.UNKNOWN.toDouble(), outcome)
@@ -1024,7 +1024,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
-                history = history.appendNext(shown, turnCall?.run())
+                history = history.appendNext(shown, designRun)
                 remember(history.exchanges().last().id, SmartRouter.Outcome.KEPT)
                 if (sending > 0) history.exchanges().lastOrNull()?.let { filesSent[it.id] = sending }
                 replaced = null
@@ -1141,7 +1141,7 @@ class ConnectedChatActivity : ComponentActivity() {
             sending = review.sources.size
             turnStartedAt = android.os.SystemClock.elapsedRealtime()
             elapsed = 0
-            session.start(submitted, turn)
+            session.start(submitted, DesignFixtureCall(String(review.body(), Charsets.UTF_8)))
             refreshTurn()
             if (shown.phase != LocalTurnController.Phase.FAILED) {
                 if (clearDraft) prompt = ""
