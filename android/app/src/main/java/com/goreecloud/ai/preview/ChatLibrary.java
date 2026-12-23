@@ -210,6 +210,7 @@ final class ChatLibrary {
     }
 
     OpenRouterHistory load(String id) throws IOException {
+        file(id); // Refuse an invalid ID before any file access.
         synchronized (LOCK) {
             try {
                 Sealed sealed = read(id, true);
@@ -270,6 +271,7 @@ final class ChatLibrary {
 
     Summary rename(String id, String title) throws IOException {
         checkedTitle(title);
+        file(id);
         synchronized (LOCK) {
             long updatedAt;
             OpenRouterHistory history;
