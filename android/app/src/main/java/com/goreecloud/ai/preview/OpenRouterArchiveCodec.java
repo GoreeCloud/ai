@@ -9,10 +9,11 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
-/** Versioned, bounded text-only archive. No credentials, draft, project, or routing fields. */
+/** Versioned, bounded archive. Version 2 adds the reported run; version 1 is still read. No credentials or draft. */
 final class OpenRouterArchiveCodec {
-    private static final int VERSION = 1;
-    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * 8;
+    private static final int VERSION = 2;
+    private static final int MAX_RUN = 1 + 2 + 160 + 8 * 4;
+    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * (8 + MAX_RUN);
 
     static byte[] encode(OpenRouterHistory history) throws IOException {
         int count = history.exchanges().size();
@@ -24,6 +25,12 @@ final class OpenRouterArchiveCodec {
             for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
                 write(out, exchange.prompt);
                 write(out, exchange.reply);
+                out.writeBoolean(exchange.run != null);
+                if (exchange.run != null) {
+                    out.writeUTF(exchange.run.model);
+                    out.writeLong(exchange.run.inputTokens); out.writeLong(exchange.run.outputTokens);
+                    out.writeDouble(exchange.run.cost); out.writeLong(exchange.run.millis);
+                }
             }
         }
         byte[] encoded = bytes.toByteArray();
@@ -43,15 +50,26 @@ final class OpenRouterArchiveCodec {
     static OpenRouterHistory decode(byte[] encoded) throws IOException {
         if (encoded == null || encoded.length > MAX_BYTES) throw new IOException("Invalid archive");
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(encoded))) {
-            if (in.readInt() != VERSION) throw new IOException("Unknown archive version");
+            int version = in.readInt();
+            if (version != 1 && version != VERSION) throw new IOException("Unknown archive version");
             int count = in.readInt();
             if (count < 1 || count > OpenRouterHistory.MAX_EXCHANGES) throw new IOException("Archive count");
             OpenRouterHistory result = OpenRouterHistory.empty();
             for (int i = 1; i <= count; i++) {
                 String prompt = read(in, OpenRouterRequest.MAX_PROMPT_BYTES);
                 String reply = read(in, OpenRouterHistory.MAX_CONTEXT_BYTES);
+                OpenRouterRun run = null;
+                if (version == VERSION) {
+                    int recorded = in.readUnsignedByte();
+                    if (recorded > 1) throw new IOException("Invalid archive run");
+                    if (recorded == 1) {
+                        String model = in.readUTF();
+                        if (!model.isEmpty() && !OpenRouterReply.validModel(model)) throw new IOException("Invalid archive run");
+                        run = new OpenRouterRun(model, in.readLong(), in.readLong(), in.readDouble(), in.readLong());
+                    }
+                }
                 result = result.append(new LocalTurnController.Snapshot(i,
-                        LocalTurnController.Phase.COMPLETE, prompt, reply, null));
+                        LocalTurnController.Phase.COMPLETE, prompt, reply, null), run);
             }
             if (in.read() != -1) throw new IOException("Trailing archive data");
             return result;

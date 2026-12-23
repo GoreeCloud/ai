@@ -50,6 +50,32 @@ that keeps chats already saved. This replaces the single manual slot described b
 - There is no backup, sync, export or cross-device recovery yet. Uninstalling, clearing app
   data or losing the Keystore key loses the chats. Open Sync integration is outstanding.
 
+## Chat screen and screenshots (current default)
+
+Founder direction, 2026-12-22: screenshots must work, and the app must look and behave like an
+AI app. This section replaces the screen, layout and presentation notes further down.
+
+- Screenshots and screen recording are allowed on every screen. The key and token fields hide
+  what is typed. On Android 13 or later the chat's recent-apps preview stays blank.
+- A normal launch opens the chat, and Back leaves the app. The menu holds new chat, chats grouped
+  by age, title search once there are more than seven, Projects and tools, and Settings.
+- Color has one meaning each: periwinkle is the person, teal is the model. Both come from the
+  existing app mark. Text and control colors measure at least 4.5:1 in light and dark.
+- The model is named above each reply. The line below it shows time and cost; tapping it shows
+  the full model name, tokens and the exact original text. Time is measured on the phone. Tokens
+  and cost are what OpenRouter reported, never an invoice. Older replies say they have no record.
+- Replies show headings, bold, italic, inline code, nested lists, quotes, rules, tables and
+  colored code with exact copying. Nothing in a reply runs, loads or opens. A link shows its
+  label with its real host beside it. Unrecognized or oversized text stays literal.
+- Ask again repeats the newest question as a new paid request. The earlier reply is replaced only
+  if the new one finishes.
+- Starters only put an opening in the composer. Nothing is sent until Send is tapped.
+- Chat files use archive version 2, which adds the run record. Version 1 chats still open. An
+  older build cannot open a chat after this build has saved it.
+
+Hosted checks capture these screens with synthetic chats in light and dark. Physical-device,
+TalkBack and large-text acceptance remain outstanding.
+
 ## Implemented test workflow
 
 From the candidate's navigation drawer, open OpenRouter test conversation.

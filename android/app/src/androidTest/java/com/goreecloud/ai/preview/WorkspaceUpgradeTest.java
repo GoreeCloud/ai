@@ -13,7 +13,7 @@ public final class WorkspaceUpgradeTest {
         assertEquals("com.goreecloud.ai.preview", context.getPackageName());
         assertEquals("Unexpected installed application version", expectedVersion,
                 context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionCode);
-        assertEquals("disposable-build5-to-build8",
+        assertEquals("disposable-build5-to-build9",
                 InstrumentationRegistry.getArguments().getString("gcUpgradeFixture"));
         return context;
     }
@@ -38,8 +38,8 @@ public final class WorkspaceUpgradeTest {
         }
     }
 
-    @Test public void verifyBuild8() throws Exception {
-        Context context = target(8);
+    @Test public void verifyBuild9() throws Exception {
+        Context context = target(9);
         assertTrue("Upgrade lost the existing database",
                 context.getDatabasePath("workspace.db").isFile());
         try (WorkspaceStore store = new WorkspaceStore(context)) {

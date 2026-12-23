@@ -18,8 +18,10 @@ final class OpenRouterHistory {
     static final class Exchange {
         final long id;
         final String prompt, reply;
-        private Exchange(long id, String prompt, String reply) {
-            this.id = id; this.prompt = prompt; this.reply = reply;
+        // Null for replies saved before runs were recorded.
+        final OpenRouterRun run;
+        private Exchange(long id, String prompt, String reply, OpenRouterRun run) {
+            this.id = id; this.prompt = prompt; this.reply = reply; this.run = run;
         }
     }
 
@@ -37,7 +39,9 @@ final class OpenRouterHistory {
 
     List<Exchange> exchanges() { return exchanges; }
 
-    OpenRouterHistory append(LocalTurnController.Snapshot turn) {
+    OpenRouterHistory append(LocalTurnController.Snapshot turn) { return append(turn, null); }
+
+    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run) {
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
             throw new IllegalArgumentException("Only completed exchanges may be included");
         if (!exchanges.isEmpty() && turn.id <= exchanges.get(exchanges.size() - 1).id)
@@ -50,16 +54,18 @@ final class OpenRouterHistory {
         if (combined > MAX_STORED_BYTES)
             throw new IllegalArgumentException("Conversation storage limit reached");
         List<Exchange> next = new ArrayList<>(exchanges);
-        next.add(new Exchange(turn.id, turn.prompt, turn.reply));
+        next.add(new Exchange(turn.id, turn.prompt, turn.reply, run));
         return new OpenRouterHistory(next, combined);
     }
 
     // Live session IDs restart after process loss; archive order is independent of them.
-    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn) {
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn) { return appendNext(turn, null); }
+
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run) {
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
             throw new IllegalArgumentException("Only completed exchanges may be included");
         long next = exchanges.isEmpty() ? 1 : exchanges.get(exchanges.size() - 1).id + 1;
-        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null));
+        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null), run);
     }
 
     /** Line endings become newlines and other control characters are dropped; visible text is unchanged. */
@@ -85,6 +91,14 @@ final class OpenRouterHistory {
         while (!kept.exchanges.isEmpty() && kept.bytes + size(prompt) > AUTOMATIC_CONTEXT_BYTES)
             kept = kept.withoutOldest();
         return kept;
+    }
+
+    /** For asking again: everything before the newest exchange. */
+    OpenRouterHistory withoutLatest() {
+        if (exchanges.isEmpty()) return this;
+        Exchange latest = exchanges.get(exchanges.size() - 1);
+        return new OpenRouterHistory(new ArrayList<>(exchanges.subList(0, exchanges.size() - 1)),
+                bytes - size(latest.prompt) - size(latest.reply));
     }
 
     private OpenRouterHistory withoutOldest() {

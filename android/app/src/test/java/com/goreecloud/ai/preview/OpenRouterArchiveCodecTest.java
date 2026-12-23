@@ -29,13 +29,32 @@ public final class OpenRouterArchiveCodecTest {
                 new LocalTurnController.Snapshot(1, LocalTurnController.Phase.FAILED, "q", "partial", null)));
     }
 
+    @Test public void runsRoundTripAndTheFirstFormatStillOpens() throws Exception {
+        OpenRouterRun run = new OpenRouterRun("vendor/model-1:exact", 412, 88, 0.00031, 2140);
+        OpenRouterHistory saved = OpenRouterArchiveCodec.decode(OpenRouterArchiveCodec.encode(
+                OpenRouterHistory.empty().append(completed(1, "q", "a"), run).append(completed(2, "q2", "a2"))));
+        assertEquals("vendor/model-1:exact", saved.exchanges().get(0).run.model);
+        assertEquals(88, saved.exchanges().get(0).run.outputTokens);
+        assertEquals(0.00031, saved.exchanges().get(0).run.cost, 0);
+        assertNull(saved.exchanges().get(1).run);
+        byte[] first = ByteBuffer.allocate(18).putInt(1).putInt(1).putInt(1).put((byte) 'q').putInt(1).put((byte) 'a').array();
+        assertEquals("a", OpenRouterArchiveCodec.decode(first).exchanges().get(0).reply);
+        assertNull(OpenRouterArchiveCodec.decode(first).exchanges().get(0).run);
+        assertEquals("model-1:exact", run.shortModel());
+        assertEquals("2.1 s", run.time());
+        assertEquals("$0.0003", run.price());
+        assertEquals("Free", new OpenRouterRun("a/b", 1, 1, 0, 1).price());
+        assertEquals("", new OpenRouterRun(null, -5, -5, Double.NaN, -5).price());
+        assertEquals("Model not reported", new OpenRouterRun("not a model", 1, 1, 1, 1).shortModel());
+    }
+
     @Test public void rejectsEmptyMalformedTruncatedAndOversizedArchive() throws Exception {
         assertThrows(IOException.class, () -> OpenRouterArchiveCodec.encode(OpenRouterHistory.empty()));
         byte[] valid = OpenRouterArchiveCodec.encode(OpenRouterHistory.empty().append(completed(1,"q","a")));
         assertThrows(IOException.class, () -> OpenRouterArchiveCodec.decode(Arrays.copyOf(valid, valid.length-1)));
         assertThrows(IOException.class, () -> OpenRouterArchiveCodec.decode(Arrays.copyOf(valid, valid.length+1)));
         assertThrows(IOException.class, () -> OpenRouterArchiveCodec.decode(new byte[OpenRouterArchiveCodec.MAX_BYTES+1]));
-        byte[] version = valid.clone(); ByteBuffer.wrap(version).putInt(2);
+        byte[] version = valid.clone(); ByteBuffer.wrap(version).putInt(3);
         assertThrows(IOException.class, () -> OpenRouterArchiveCodec.decode(version));
         byte[] count = valid.clone(); ByteBuffer.wrap(count).putInt(4, 9);
         assertThrows(IOException.class, () -> OpenRouterArchiveCodec.decode(count));
