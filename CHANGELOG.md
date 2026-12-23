@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.27. Last edited: 2026-12-18T21:18:38+00:00.
+Internal document revision: rev.28. Last edited: 2026-12-22T23:46:00+00:00.
 
 ## Unreleased
+- Add a development library that uses a local MCP server over standard streams, protocol 2026-07-28 only, with no application wiring.
 - Retain bounded metadata-only recovery records for explicitly approved saves across database reopen, without automatic retry.
 - Add optional atomic save receipts and an additive conversation schema v1-to-v2 migration; qualify recovery with disposable SQLite fixtures.
 - Move caller-bound destination reads and confirmed writes off the Compose UI thread; reserve once without holding storage I/O under session locks.
