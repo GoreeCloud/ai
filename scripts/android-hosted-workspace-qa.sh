@@ -352,6 +352,32 @@ wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").en
 tap(wait(lambda n: tagged(n,"connected-prompt"), "composer")); time.sleep(1)
 call("shell","input","keycombination","113","29"); call("shell","input","keyevent","KEYCODE_DEL"); hide_ime()
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "composer cleared, nothing sent")
+# A project's instructions are visible before use, follow only its own chats, and can be removed. Nothing is sent.
+KITCHEN = "Answer in short steps. Use metric units."
+def kitchen():
+    hub(); tap(find_visible(lambda n: dialog_action(n,"Kitchen remodel"), "seeded project"))
+    wait(lambda n: tagged(n,"project-new-chat"), "project page")
+chip = lambda n: tagged(n,"connected-project")
+kitchen(); wait(lambda n: n.get("text")==KITCHEN, "instructions in plain view"); shot("light-project")
+tap(find_visible(lambda n: tagged(n,"project-chat"), "project chat"))
+wait(lambda n: n.get("text")=="Synthetic height answer", "project chat opened"); wait(chip, "project named in its chat"); shot("light-project-chat")
+tap(wait(chip, "project chip"))
+wait(lambda n: tagged(n,"connected-project-instructions") and any(c.get("text")==KITCHEN for c in n.iter("node")), "exact instructions shown"); shot("light-project-sends")
+tap(wait(lambda n: dialog_action(n,"Done"), "close project details"))
+kitchen(); tap(wait(lambda n: tagged(n,"project-new-chat"), "new project chat"))
+wait(lambda n: tagged(n,"connected-welcome") and n.get("text")=="Kitchen remodel", "new chat names its project"); wait(chip, "chip in new chat"); shot("light-project-new")
+tap(wait(chip, "chip again")); tap(wait(lambda n: tagged(n,"connected-leave-project"), "remove project"))
+wait(lambda n: tagged(n,"connected-welcome") and n.get("text")=="What are we working on?", "project removed")
+assert not any(chip(n) for n in nodes())
+tap(find_visible(lambda n: tagged(n,"connected-pick-project"), "work in a project"))
+tap(wait(lambda n: dialog_action(n,"Kitchen remodel"), "pick project")); wait(chip, "picked project")
+open_menu(); tap(wait(lambda n: tagged(n,"connected-new-chat"), "ordinary new chat"))
+wait(lambda n: tagged(n,"connected-welcome") and n.get("text")=="What are we working on?", "ordinary chat has no project")
+assert not any(chip(n) for n in nodes())
+kitchen(); tap(find_visible(lambda n: tagged(n,"project-edit-instructions"), "edit instructions"))
+wait(lambda n: tagged(n,"project-instructions"), "instructions editor"); shot("light-project-settings")
+back(); wait(lambda n: tagged(n,"project-new-chat"), "project after settings"); back(); wait(lambda n: tagged(n,"hub-screen"), "hub after project"); back()
+wait(lambda n: tagged(n,"connected-welcome"), "chat after projects")
 call("shell","cmd","uimode","night","no")
 call("shell","wm","size","reset"); call("shell","wm","density","reset")
 size = call("shell","wm","size").decode().strip().splitlines()[-1]
@@ -422,7 +448,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, starters, screenshots in both themes, run details, original text, encrypted backup, wrong passphrase refusal, restore, text export, projects page, draft into composer, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, starters, screenshots in both themes, run details, original text, encrypted backup, wrong passphrase refusal, restore, text export, projects page, draft into composer, project instructions shown, followed and removed, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -435,7 +461,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='11' versionName='0.1.10-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='12' versionName='0.1.11-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -452,7 +478,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build11 \
+      -e gcUpgradeFixture disposable-build5-to-build12 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -465,7 +491,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild11
+  verify_upgrade_test verifyBuild12
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -560,7 +586,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/m
 fi
 # Encrypted saved chats: real Keystore, damage handling, largest chat and older-format import.
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ChatLibraryRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/chat-library-instrumentation.txt"
-grep -F 'OK (2 tests)' "$out/chat-library-instrumentation.txt"
+grep -F 'OK (3 tests)' "$out/chat-library-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/chat-library-instrumentation.txt"; then
   echo 'Saved chat fixture reported a failure'; exit 1
 fi

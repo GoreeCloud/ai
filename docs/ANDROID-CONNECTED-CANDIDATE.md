@@ -69,8 +69,23 @@ reply can finish after the person leaves.
 ## Projects and tools
 
 The connected app has one page for projects, tool servers and drafts in the chat's design. The older
-local composer is not shown there. A saved draft can fill the chat composer; nothing is sent. Chat does
-not read project instructions or use tool servers yet, and the page says so.
+local composer is not shown there. A saved draft can fill the chat composer; nothing is sent. Chat
+does not use tool servers yet, and the page says so.
+
+## Project instructions in chat
+
+- A chat follows a project only when it is started in that project, from its page or from "Work in a
+  project" on an empty chat. An ordinary new chat follows none.
+- The project's instructions are sent word for word as the first (system) message with every message
+  in that chat, to OpenRouter and the model it picks. Edits apply from the next message.
+- The project name stays beside the message box. Tapping it shows exactly what is sent and offers
+  "Remove from this chat". A manual model's review shows the instructions too.
+- If the project cannot be read, the message is held and the reason is shown. It is never sent
+  without the instructions, and instructions over 16 KiB are refused, never cut short.
+- The link is stored inside the encrypted chat header as a local ID. Backups leave it out, because the
+  ID means nothing on another phone. Restoring keeps a link this phone already has.
+- An older build cannot list a chat that has a project link. Other chats are unaffected.
+- A project's drafts, description and other chats are never added to a message.
 
 ## Backup, restore and text export
 

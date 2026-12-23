@@ -18,6 +18,33 @@ public final class ChatLibraryRuntimeTest {
         return h;
     }
 
+    @Test public void projectLinksStayLocalAndSurviveEdits() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        ChatLibrary library = new ChatLibrary(context);
+        assertTrue("Fresh disposable library required", library.list().chats.isEmpty());
+        String linked = ChatLibrary.newId(), plain = ChatLibrary.newId();
+        assertEquals(7, library.save(linked, "Linked", 2000, 7, history("q", "a")).project);
+        assertEquals(0, library.save(plain, "Plain", 1000, history("q", "a")).project);
+        assertEquals(7, new ChatLibrary(context).list().chats.get(0).project);
+        assertEquals(7, library.rename(linked, "Renamed").project);
+        assertThrows(IllegalArgumentException.class, () -> library.save(plain, "Plain", 1000, -1, history("q", "a")));
+        // A backup carries no project ID. Restoring keeps the link this phone already has, and never invents one.
+        char[] pass = "synthetic passphrase".toCharArray();
+        library.save(linked, "Renamed", 2000, 7, history("q", "a", "q2", "a2"));
+        java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream();
+        ChatBackup.write(file, pass, library.list().chats, library::load);
+        ChatBackup.Sink restore = (chat, history) -> { assertEquals(0, chat.project); library.restore(chat, history); };
+        library.save(linked, "Renamed", 2000, 7, history("q", "a"));
+        ChatBackup.read(new java.io.ByteArrayInputStream(file.toByteArray()), pass, restore);
+        assertEquals(7, library.list().chats.get(0).project);
+        assertEquals(2, library.load(linked).exchanges().size());
+        library.remove(linked);
+        ChatBackup.read(new java.io.ByteArrayInputStream(file.toByteArray()), pass, restore);
+        assertEquals(0, library.list().chats.get(0).project);
+        assertEquals(0, library.save(linked, "Renamed", 3000, 0, history("q", "a")).project);
+        library.remove(linked); library.remove(plain);
+    }
+
     @Test public void backupRestoresAfterLossWithoutOverwriting() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         ChatLibrary library = new ChatLibrary(context);
