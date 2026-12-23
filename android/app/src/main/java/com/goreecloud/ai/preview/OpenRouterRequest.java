@@ -8,6 +8,8 @@ final class OpenRouterRequest {
     static final URI ENDPOINT = URI.create("https://openrouter.ai/api/v1/chat/completions");
     static final int MAX_PROMPT_BYTES = 16_384;
     static final int MAX_OUTPUT_TOKENS = 4_096;
+    /** Enough for a whole small web page. At the price limit, with the most to read, about 30 cents. */
+    static final int MAX_BUILD_TOKENS = 12_000;
     static final int MAX_INSTRUCTION_BYTES = 16_384;
     // About 24 pages in every message. Beyond this a file has to be switched off first.
     static final int MAX_SOURCE_BYTES = 24 * ProjectFiles.PAGE_BYTES;
@@ -92,17 +94,32 @@ final class OpenRouterRequest {
 
     static OpenRouterRequest automatic(String prompt, OpenRouterHistory history, String instructions,
             java.util.List<Source> sources, boolean approvedAutomaticRouting) {
+        return automatic(prompt, history, instructions, sources, SmartRouter.Level.LOW, java.util.Collections.<String>emptyList(),
+                MAX_OUTPUT_TOKENS, approvedAutomaticRouting);
+    }
+
+    /** The level and the models to leave out come from the Smart Router. The price and privacy limits never move. */
+    static OpenRouterRequest automatic(String prompt, OpenRouterHistory history, String instructions, java.util.List<Source> sources,
+            SmartRouter.Level level, java.util.List<String> avoid, int maxTokens, boolean approvedAutomaticRouting) {
+        if (maxTokens != MAX_OUTPUT_TOKENS && maxTokens != MAX_BUILD_TOKENS) throw new IllegalArgumentException("Unknown reply limit");
+        if (avoid.size() > SmartRouter.MAX_AVOID) throw new IllegalArgumentException("Too many models left out");
+        StringBuilder excluded = new StringBuilder();
+        for (String model : avoid) {
+            if (!OpenRouterReply.validModel(model)) throw new IllegalArgumentException("Invalid model name");
+            excluded.append(excluded.length() == 0 ? ",\"excluded_models\":[" : ",").append(quote(model));
+        }
+        if (excluded.length() > 0) excluded.append(']');
         if (history == null) throw new IllegalArgumentException("Missing conversation history");
         if (!approvedAutomaticRouting)
             throw new IllegalArgumentException("Approve automatic routing before sending");
         checkPrompt(prompt, history);
         String system = checkedInstructions(instructions);
         java.util.List<Source> files = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(sources));
-        String body = messages(AUTOMATIC_MODEL, context(system, files), prompt, history, MAX_OUTPUT_TOKENS)
-                + ",\"plugins\":[{\"id\":\"auto-router\",\"cost_tier\":\"low\"}]"
+        String body = messages(AUTOMATIC_MODEL, context(system, files), prompt, history, maxTokens)
+                + ",\"plugins\":[{\"id\":\"auto-router\",\"cost_tier\":\"" + level.tier + "\"" + excluded + "}]"
                 + ",\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":" + MAX_INPUT_PRICE
                 + ",\"completion\":" + MAX_OUTPUT_PRICE + "}}}";
-        return new OpenRouterRequest(AUTOMATIC_MODEL, "automatic", MAX_OUTPUT_TOKENS, prompt,
+        return new OpenRouterRequest(AUTOMATIC_MODEL, "automatic", maxTokens, prompt,
                 body.getBytes(StandardCharsets.UTF_8), history, system, files);
     }
 

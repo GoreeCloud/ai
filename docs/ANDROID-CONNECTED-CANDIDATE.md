@@ -18,14 +18,14 @@ to enter. Where older sections below conflict with this one, this section applie
   key in app-private, no-backup storage. It is never synced, logged or shown. If secure
   storage fails, the key stays in memory only. Remove key deletes both ciphertext and
   storage key; it does not revoke the key at OpenRouter.
-- Each send uses `openrouter/auto` with the low cost tier, 4,096 output tokens, denied
-  data collection, required zero data retention, and maximum prices of $3 input and $15
-  output per million tokens. OpenRouter refuses a request that cannot meet the limits.
+- Each send uses `openrouter/auto` with denied data collection, required zero data retention,
+  and maximum prices of $3 input and $15 output per million tokens. OpenRouter refuses a request
+  that cannot meet the limits. The Smart Router below sets the cost tier for each message.
 - The key screen states the destination, who pays, the price ceiling and that recent
   messages are resent. Send then needs no per-message approval. Up to 32 KiB of recent
-  complete exchanges are resent. Failed and stopped replies are never resent.
+  complete exchanges are resent, or 64 KiB while code or a page is being worked on. Failed and stopped replies are never resent.
 - The answering model reported by OpenRouter is shown under the reply.
-- Manual model, provider and token selection remains in Settings and keeps its review
+- Manual model, provider and token selection remains on the Smart Router page and keeps its review
   and charge acknowledgment for every message.
 
 The offline package still accepts synthetic fixtures only and has no Internet permission.
@@ -44,7 +44,7 @@ that keeps chats already saved. This replaces the single manual slot described b
 - Each save is atomic and read back. A damaged chat is reported, left unchanged, and does not
   hide the others. Limits: 200 chats, 512 exchanges and 512 KiB of text per chat. At a limit
   the app says so and never removes older chats or messages.
-- Only recent messages (32 KiB) are resent, whatever the size of the saved chat.
+- Only recent messages (32 KiB, or 64 KiB for code and pages) are resent, whatever the size of the saved chat.
 - A chat saved by an earlier build is moved in once, and the original is removed only after a
   verified copy.
 - Uninstalling, clearing app data or losing the Keystore key loses the chats unless there is a
@@ -66,12 +66,57 @@ reply can finish after the person leaves.
 - Removing the app from the recent list stops the reply. If Android refuses the service, the reply
   stops instead of continuing without its notification.
 
-## Home, projects and color
+## Sidebar, Home and private chat
+
+Founder direction, 2026-12-23: a menu button at the top left opens a sidebar, and Home is a dashboard rather
+than a list of projects. The founder approved the drawn screens before they were built.
+
+- The sidebar has Home, Private chat, New chat, Pinned, Projects, Agents, Recent chats, Plugins, Prompt
+  library and Settings, with the Smart Router's state at the foot. It opens from the button or an edge swipe.
+- Home shows the day, recent chats to pick up, what the Smart Router did this week, pinned prompts and, when it
+  matters, that there is no recent backup or that the day's limit is reached. It shows nothing it does not know.
+- A private chat is dark in both themes, joins no project, and is never saved, pinned, backed up or used for
+  learning. It is still sent to OpenRouter under the same limits. Leaving it asks first, then forgets it.
+  If the phone ends the app, the private chat is gone. Only its cost is added to the day's total.
+- Agents and Plugins are described as not working yet. The Plugins page opens the existing drafts and tool
+  servers. No agent, tool or local model runs in this build.
+
+## Smart Router
+
+Founder direction, 2026-12-23: the app should choose the best model for each task, switch on its own and keep
+learning, and later choose between OpenRouter and the owner's own models. This build routes over OpenRouter only.
+
+- `SmartRouter` runs on the phone with fixed rules. It sorts each message as a quick question, writing, a long
+  document, a harder problem, code, or something to build, then picks a level: low-cost, balanced or strong. These
+  are OpenRouter's `low`, `medium` and `high` cost tiers. OpenRouter picks the exact model. Sorting costs nothing
+  and sends nothing. The rules read English words, so other languages are sorted by length and code only.
+- A short follow-up keeps the level of the work it changes. Something to build may take 12,000 output tokens
+  and seven minutes; everything else keeps 4,096 tokens and three minutes.
+- Two limits are the person's own: the strongest level it may use, and a spending limit for a day ($0.50 at
+  first). Past the limit only the low-cost level is used. It is not a hard stop. Spending is what OpenRouter
+  reported; a reply without a reported cost is not counted.
+- When no model fits, or one is down before any words arrive, the message is tried again up to twice: first with
+  no models left out, then one level lower. Privacy and price limits never loosen. A reply that already
+  started is never repeated.
+- It learns from what happens next: kept, marked good or poor, asked again, or failed. Two poor results move that
+  kind of message up a level. Twenty good ones in a row try a cheaper level, and a failed try waits twice as long
+  before the next. A model marked poor twice for a kind of work is left out of it.
+- The learning record holds time, kind, level, model name, cost and result for at most 500 messages, in app-private
+  no-backup storage. It holds no words from any chat, is never sent, and one button clears it.
+- Tapping the model under a reply shows why it was used and offers a stronger try, which is a new paid request.
+
+## Prompt library
+
+- Prompts have a name, words and one of five shelves. The library starts with eleven examples that can be changed
+  or deleted. Square brackets mark a blank to fill in; using a prompt opens a new chat with the first blank selected.
+- Using a prompt sends nothing. Prompts are stored in the app's private database, which is not separately
+  encrypted, and travel in the encrypted backup. Limits: 200 prompts, 8 KiB each.
+
+## Projects and color
 
 Founder direction, 2026-12-23: projects must work more like ChatGPT and Claude projects, with many more
 icons, and the app must not look like a prototype. The founder approved the design before it was built.
 
-- Home is the first page. It lists projects, then recent chats, over a message box. There is no side menu.
 - A project has a name, a purpose line, one color and one of 272 icons. Its badge uses the rounded diamond
   of the GoreeCloud AI icon. Inside a project the app takes on that color.
 - `RoomColors` works out every shade from the one color and keeps text and controls at 4.5:1 or better in
@@ -80,7 +125,7 @@ icons, and the app must not look like a prototype. The founder approved the desi
 - A project page has Chats, Files and Instructions, and its message box starts a new chat there.
 - Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
 - Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
-- Drafts and tool servers have one page, opened from Settings. Chat does not use tool servers yet.
+- Drafts and tool servers have one page, opened from Plugins. Chat does not use tool servers yet.
 
 ## What a project adds to a message
 
@@ -115,10 +160,10 @@ builds before 13 cannot list one that has a pin.
 
 ## Backup, restore and text export
 
-- Settings can save every readable chat and project to one file in a place chosen with the system file picker.
+- Settings can save every readable chat, project and prompt to one file in a place chosen with the system file picker.
   No storage permission is requested. Projects travel with their color, icon, instructions, drafts and
-  files, and chats with their pin and project. The OpenRouter key, tool servers, settings and drafts outside
-  a project are never included.
+  files, and chats with their pin and project. The OpenRouter key, tool servers, settings, what the Smart Router
+  learned and drafts outside a project are never included.
 - The file is sealed with AES-256-GCM under a key derived from a passphrase of at least 12
   characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each record is bound to
   the file header, the count and its position, so records cannot be removed, reordered or mixed.
@@ -151,7 +196,6 @@ AI app. This section replaces the screen, layout and presentation notes further 
   label with its real host beside it. Unrecognized or oversized text stays literal.
 - Ask again repeats the newest question as a new paid request. The earlier reply is replaced only
   if the new one finishes.
-- Before the first chat, Home offers starters. They only put an opening in the message box.
 - Chat files use archive version 2, which adds the run record. Version 1 chats still open. An
   older build cannot open a chat after this build has saved it.
 
