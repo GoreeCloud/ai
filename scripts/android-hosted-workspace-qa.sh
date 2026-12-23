@@ -115,7 +115,7 @@ size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
-    viewport = next((n for n in nodes() if tagged(n,"connections-screen")), None)
+    viewport = next((n for n in nodes() if tagged(n,"connections-screen") or tagged(n,"connected-transcript")), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:

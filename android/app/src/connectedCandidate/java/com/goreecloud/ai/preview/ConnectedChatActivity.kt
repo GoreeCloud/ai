@@ -868,7 +868,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val choice = if (automatic) "Auto" else model.substringAfter('/').ifBlank { "Choose a model" }
-                    Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50)).clickable(enabled = !running, role = Role.Button,
+                    Box(Modifier.weight(1f)) { Row(Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !running, role = Role.Button,
                         onClickLabel = "Change model") { rest(); openPage(Page.MODEL) }
                         .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("connected-model-choice"),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -876,8 +876,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text(choice, style = MaterialTheme.typography.labelLarge, color = p.text, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp, end = 4.dp))
                         Glyph(R.drawable.gcai_glyph_expand, p.soft, size = 14)
-                    }
-                    Spacer(Modifier.weight(0.01f))
+                    } }
                     val colors = IconButtonDefaults.filledIconButtonColors(containerColor = p.action, contentColor = p.onAction,
                         disabledContainerColor = p.line, disabledContentColor = p.soft)
                     if (running) FilledIconButton(onClick = { stopTurn() }, colors = colors,
@@ -890,7 +889,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         modifier = Modifier.testTag("connected-review")) { Text("Review") }
                 }
             }
-            Text("Replies can be wrong. Leave out private family details.", style = MaterialTheme.typography.labelSmall, color = p.soft,
+            Text("Replies can be wrong. Keep private details out.", style = MaterialTheme.typography.labelSmall, color = p.soft,
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp))
         }
     }

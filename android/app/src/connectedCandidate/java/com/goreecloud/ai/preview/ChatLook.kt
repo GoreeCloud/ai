@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -166,14 +168,16 @@ private fun inline(text: String): AnnotatedString {
 /** A formatted reply on the open canvas. The exact original stays available through [raw]. */
 @Composable
 internal fun ReplyBody(message: String, streaming: Boolean, raw: Boolean, modifier: Modifier = Modifier) {
-    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
+    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp, letterSpacing = 0.15.sp)
     if (raw) {
         SelectionContainer(modifier) {
             Text(message, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
         }
         return
     }
-    val blocks = remember(message, streaming) { ResponseBlocks.parse(message, streaming) }
+    // Blank lines between blocks are spacing here, not empty paragraphs. The original keeps them.
+    val blocks = remember(message, streaming) { ResponseBlocks.parse(message, streaming)
+        .filter { it.kind != ResponseBlocks.Kind.TEXT || it.text.isNotBlank() } }
     SelectionContainer(modifier) {
         Column(Modifier.fillMaxWidth()) {
             blocks.forEachIndexed { index, block ->
@@ -312,6 +316,8 @@ internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, 
     var open by remember(exchange.id) { mutableStateOf(false) }
     val run = exchange.run
     val p = palette
+    val details = remember { BringIntoViewRequester() }
+    LaunchedEffect(open) { if (open) { withFrameNanos {}; details.bringIntoView() } }
     Row(Modifier.fillMaxWidth().offset(x = (-14).dp), verticalAlignment = Alignment.CenterVertically) {
         CopyButton("Copy reply", exchange.reply, "connected-copy-reply")
         if (latest) GlyphButton(R.drawable.gcai_glyph_retry, "Ask again", "connected-retry", enabled = canRetry, onClick = onRetry)
@@ -324,7 +330,7 @@ internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, 
             Glyph(if (open) R.drawable.gcai_glyph_close else R.drawable.gcai_glyph_expand, p.soft, size = 14)
         }
     }
-    if (open) Column(Modifier.fillMaxWidth().padding(top = 2.dp).testTag("connected-run-details"),
+    if (open) Column(Modifier.fillMaxWidth().padding(top = 2.dp).bringIntoViewRequester(details).testTag("connected-run-details"),
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
         if (run == null) Text("This reply was saved before run details were recorded.",
             style = MaterialTheme.typography.bodySmall, color = p.soft)
