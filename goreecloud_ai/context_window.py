@@ -9,6 +9,7 @@ import time
 from queue import Empty, Queue
 from threading import Thread
 
+from . import icons
 from .accounts import AccountError
 from .context_link import ContextLink, Question, readable, visible
 from .gateway import GatewayError
@@ -185,12 +186,17 @@ class ContextWindow:
     def _header(self):
         top = self._frame(self.root)
         top.grid(row=0, column=0, sticky="ew", padx=28, pady=(24, 20))
-        self.ttk.Label(top, text="Ask with Context", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        self.ttk.Label(top, text=f"{visible(self.profile.name)}  ·  {visible(self.profile.model)}  ·  on this computer", style="Quiet.TLabel").grid(row=1, column=0, sticky="w", pady=(2, 0))
+        top.columnconfigure(0, weight=0)
+        top.columnconfigure(1, weight=1)
+        self.pictures = icons.show(self.root)
+        if self.pictures:
+            self.ttk.Label(top, image=self.pictures[48]).grid(row=0, column=0, rowspan=2, padx=(0, 14))
+        self.ttk.Label(top, text="Ask with Context", style="Title.TLabel").grid(row=0, column=1, sticky="w")
+        self.ttk.Label(top, text=f"{visible(self.profile.name)}  ·  {visible(self.profile.model)}  ·  on this computer", style="Quiet.TLabel").grid(row=1, column=1, sticky="w", pady=(2, 0))
         self.switch_label = self.ttk.Label(top)
-        self.switch_label.grid(row=0, column=1, sticky="e", padx=(12, 14), rowspan=2)
+        self.switch_label.grid(row=0, column=2, sticky="e", padx=(12, 14), rowspan=2)
         self.switch_button = self.ttk.Button(top, command=self.toggle)
-        self.switch_button.grid(row=0, column=2, sticky="e", rowspan=2)
+        self.switch_button.grid(row=0, column=3, sticky="e", rowspan=2)
         self.switch_button.bind("<Return>", lambda event: self.switch_button.invoke())
 
     def refresh_switch(self):

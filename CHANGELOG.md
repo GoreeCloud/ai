@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.34. Last edited: 2026-12-23T11:20:57+00:00.
+Internal document revision: rev.35. Last edited: 2026-12-23T12:07:16+00:00.
 
 ## Unreleased
+- Show the official GoreeCloud AI icon in the Context window and the project conversation browser.
 - Add `context-window`: a desktop window to connect to GoreeCloud Context, use the switch, see everything before it is sent, and read the record.
 - Let a connected Android chat follow a project's instructions, shown word for word before use, and list each project's chats.
 - Add `chat --context`: approved files from GoreeCloud Context for the local model, with an off switch, permission for each question and a record without content. Unsaved personal chats only.
