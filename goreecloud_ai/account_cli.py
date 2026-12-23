@@ -15,6 +15,8 @@ from .document_sources import extract_document, MAX_DOCUMENT_BYTES, DocumentSour
 from .retrieval import ProjectRetrieval, MAX_QUERY_BYTES
 from .chat_blocks import message_blocks
 from .web_search import search_web, search_prompt, MAX_SEARCH_QUERY_BYTES
+from .context_link import ContextLink, compose, describe, MAX_RECORDS as MAX_CONTEXT_RECORDS
+from .terminal import ask_yes
 from .mcp_profiles import MCPProfiles, PURPOSES
 from .mcp_library import library_entry
 from .mcp_review import MCPToolReview, MAX_MANIFEST_BYTES
@@ -142,6 +144,24 @@ def main(argv):
     q.add_argument("--id",required=True)
     q.add_argument("--confirm-search",action="store_true",required=True)
 
+    for action, about in (("context-connect", "Save which GoreeCloud Context this profile may ask; it stays off"),
+                          ("context-on", "Let chats ask Context, with permission each time"),
+                          ("context-off", "Stop every Context request that has not been sent yet"),
+                          ("context-status", "Show the Context connection"),
+                          ("context-log", "Show when Context was used, and which files were sent"),
+                          ("context-log-clear", "Delete the record of Context use"),
+                          ("context-disconnect", "Forget the Context connection; the record stays")):
+        q = sub.add_parser(action, help=about)
+        q.add_argument("--id", required=True)
+        if action == "context-connect":
+            q.add_argument("--program", required=True, help="full path of the gc-context program")
+            q.add_argument("--home", required=True, help="full path of the agent's Context folder")
+            q.add_argument("--agent-key-file", required=True, help="full path of agent.key; only its path is saved")
+        if action == "context-log":
+            q.add_argument("--limit", type=int, default=50, help=f"newest records to show, up to {MAX_CONTEXT_RECORDS}")
+        if action == "context-log-clear":
+            q.add_argument("--confirm-clear", action="store_true", required=True)
+
     q = sub.add_parser("message-blocks", help="Parse inert chat text/code blocks from stdin")
     q.add_argument("--id", required=True)
 
@@ -170,6 +190,9 @@ def main(argv):
     chat.add_argument("--id", required=True)
     chat.add_argument("--web-search", help="Exact user-reviewed public search query, not the chat prompt")
     chat.add_argument("--confirm-search",action="store_true",help="Permit sending only the explicit search query to the search service")
+
+    chat.add_argument("--context", action="store_true", help="Ask GoreeCloud Context for approved files first; unsaved, and asks for permission")
+    chat.add_argument("--allow-context", action="store_true", help="For scripts: permit sending the files for this one request without asking")
 
     chat.add_argument("--model-alias", help="Select a registered alternative model for this request")
     chat.add_argument("--conversation", help="Opt in to saving successful turns to this conversation")
@@ -359,6 +382,12 @@ def main(argv):
                     raise HistoryError("Web search requires explicit consent, default model selection and an unsaved non-private request without attached context")
             elif a.confirm_search:
                 raise HistoryError("Specify an explicit web search query")
+            if a.context:
+                if (a.web_search is not None or a.private or a.stream or a.resume or a.conversation or a.project_conversation or a.use_memory
+                        or a.project_context or a.project_item or a.project_source or a.project_instructions or a.model_alias not in (None,"default")):
+                    raise HistoryError("Context works only in an unsaved personal chat with the default model and nothing else attached")
+            elif a.allow_context:
+                raise HistoryError("--allow-context needs --context")
             if (a.project_item or a.project_source or a.project_instructions or a.project_conversation) and not a.project_context:
                 raise HistoryError("Project selections require explicit project context")
             if a.project_context and (a.private or a.conversation or a.use_memory or (a.resume and not a.project_conversation)):
@@ -429,6 +458,22 @@ def main(argv):
                 print(profiles.add(a.id,a.project,a.agent,a.revision,label=a.label,endpoint=a.endpoint,purpose=a.purpose))
             else:
                 profiles.remove(a.id,a.project,a.agent,a.revision,a.connection)
+        elif a.action.startswith("context-"):
+            import json
+            link = ContextLink(store)
+            if a.action == "context-connect":
+                print(json.dumps(link.connect(a.id, program=a.program, home=a.home, key_file=a.agent_key_file), ensure_ascii=True))
+            elif a.action in ("context-on", "context-off"):
+                link.switch(a.id, a.action == "context-on")
+                print(json.dumps(link.status(a.id), ensure_ascii=True))
+            elif a.action == "context-status":
+                print(json.dumps(link.status(a.id), ensure_ascii=True))
+            elif a.action == "context-log":
+                print(json.dumps(link.records(a.id, a.limit), ensure_ascii=True))
+            elif a.action == "context-log-clear":
+                print(json.dumps({"deleted": link.clear(a.id)}))
+            else:
+                link.disconnect(a.id)
         elif a.action=="web-search":
             import json
             store.get(a.id)
@@ -797,6 +842,31 @@ def main(argv):
                 if a.project_context and ProjectModels(store).settings(a.id,project,project_revision)!=preference:
                     raise HistoryError("Project changed; review current revision")
                 print(json.dumps({"answer":answer,"search":evidence,"requested_model":model},ensure_ascii=True))
+                return 0
+            if a.context:
+                compose(prompt, "")  # A bad question must not start anything.
+                request = ContextLink(store).begin(a.id, model)
+                request.fetch()
+                state = "failed"
+                try:
+                    composed = compose(prompt, request.text)
+                    if not a.allow_context and not ask_yes(describe(request.items, model, account.endpoint), "Send it for this one question?"):
+                        state = "declined"
+                        raise HistoryError("Not sent; the model was not asked")
+                    if store.get(a.id) != account:
+                        raise HistoryError("Account changed; review current profile")
+                except (AccountError, HistoryError):
+                    request.close(state)
+                    raise
+                request.allow_sending()
+                try:
+                    answer = gateway.chat_patiently(model, composed)
+                except GatewayError:
+                    request.close("unanswered")
+                    raise
+                request.close("answered")
+                print("".join(c if c in "\n\t" or c.isprintable() else "\\u%04x" % ord(c) for c in answer))
+                print(f"Context record {request.number}: {len(request.items)} item(s) were sent to the model.", file=sys.stderr)
                 return 0
             def save_project(answer):
                 project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,sources=source_refs,requested_model=model,model_alias=model_alias,project_model=project_model)

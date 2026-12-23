@@ -23,19 +23,20 @@ class TransportDeadlineExceeded(GatewayError):
     """The local completion transport exhausted its absolute time budget."""
 
 
-def _remaining(deadline):
+def _remaining(deadline, idle=SOCKET_IDLE_SECONDS):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TransportDeadlineExceeded("Local model transport deadline exceeded")
-    return min(SOCKET_IDLE_SECONDS, remaining)
+    return min(idle, remaining)
 
 
 class _DeadlineSocket(socket.socket):
     """Recompute remaining time on every raw I/O, including buffered reads."""
 
-    def __init__(self, family, deadline):
+    def __init__(self, family, deadline, idle=SOCKET_IDLE_SECONDS):
         super().__init__(family, socket.SOCK_STREAM)
         self.deadline = deadline
+        self.idle = idle
 
     def connect(self, address):
         self.settimeout(_remaining(self.deadline))
@@ -46,21 +47,22 @@ class _DeadlineSocket(socket.socket):
         return super().sendall(data, flags)
 
     def recv_into(self, buffer, nbytes=0, flags=0):
-        self.settimeout(_remaining(self.deadline))
+        self.settimeout(_remaining(self.deadline, self.idle))
         return super().recv_into(buffer, nbytes, flags)
 
 
 class _DeadlineConnection(http.client.HTTPConnection):
     """Use the standard HTTP parser over an explicitly numeric local socket."""
 
-    def __init__(self, host, port, deadline):
+    def __init__(self, host, port, deadline, idle=SOCKET_IDLE_SECONDS):
         super().__init__(host, port, timeout=SOCKET_IDLE_SECONDS)
         self.deadline = deadline
+        self.idle = idle
 
     def connect(self):
         # LocalEndpoint has already validated the address and port.
         family = socket.AF_INET6 if ipaddress.ip_address(self.host).version == 6 else socket.AF_INET
-        sock = _DeadlineSocket(family, self.deadline)
+        sock = _DeadlineSocket(family, self.deadline, self.idle)
         try:
             sock.connect((self.host, self.port))
         except BaseException:
@@ -109,7 +111,16 @@ class ModelGateway:
             raise GatewayError("Invalid local transport deadline")
         return self.chat_until(model, prompt, deadline=time.monotonic() + seconds)
 
-    def chat_until(self, model: str, prompt: str, *, deadline) -> str:
+    def chat_patiently(self, model: str, prompt: str) -> str:
+        """Wait up to the transport limit for a server that is silent while it works.
+
+        Without streaming, a slow machine sends nothing until the whole answer is
+        ready. Only waiting for the answer is longer; connecting and sending are not.
+        """
+        return self.chat_until(model, prompt, deadline=time.monotonic() + MAX_TRANSPORT_SECONDS,
+                               idle=MAX_TRANSPORT_SECONDS)
+
+    def chat_until(self, model: str, prompt: str, *, deadline, idle=SOCKET_IDLE_SECONDS) -> str:
         """Use a trusted caller's absolute monotonic deadline, never reset it."""
         now = time.monotonic()
         if (type(deadline) not in (int, float)
@@ -119,7 +130,7 @@ class ModelGateway:
         if deadline <= now:
             raise TransportDeadlineExceeded("Local model transport deadline exceeded")
         payload = self._payload(model, prompt, (), stream=False)
-        return self._complete(payload, deadline=deadline)
+        return self._complete(payload, deadline=deadline, idle=idle)
 
     def chat_with_history(self, model: str, prompt: str, turns) -> str:
         """Replay a bounded contiguous suffix of complete user/assistant turns."""
@@ -160,10 +171,10 @@ class ModelGateway:
             return json.dumps({"model": model, "messages": messages, "stream": stream}).encode("utf-8")
         except UnicodeError:
             raise GatewayError("Prompt encoding is invalid") from None
-    def _complete(self, payload, *, deadline=None):
+    def _complete(self, payload, *, deadline=None, idle=SOCKET_IDLE_SECONDS):
         c = (http.client.HTTPConnection(self._endpoint.host, self._endpoint.port, timeout=30)
              if deadline is None else
-             _DeadlineConnection(self._endpoint.host, self._endpoint.port, deadline))
+             _DeadlineConnection(self._endpoint.host, self._endpoint.port, deadline, idle))
         r = None
         try:
             if deadline is not None:

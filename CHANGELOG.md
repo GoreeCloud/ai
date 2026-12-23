@@ -1,8 +1,10 @@
 # Changelog
 
-Internal document revision: rev.31. Last edited: 2026-12-23T06:11:00+00:00.
+Internal document revision: rev.32. Last edited: 2026-12-23T08:37:25+00:00.
 
 ## Unreleased
+- Add `chat --context`: approved files from GoreeCloud Context for the local model, with an off switch, permission for each question and a record without content. Unsaved personal chats only.
+- Let a Context chat wait up to 300 seconds for a silent local model. Other chats keep the 30-second limit.
 - Let a connected Android reply finish after leaving the app, with private notifications; redesign Projects and tools and let drafts fill the chat composer.
 - Add passphrase-encrypted chat backup, verified restore that never overwrites newer text, and single-chat text export to the connected Android build.
 - Redesign the connected Android chat with a menu, formatted replies, run details and ask again; allow screenshots; open straight into the chat.
