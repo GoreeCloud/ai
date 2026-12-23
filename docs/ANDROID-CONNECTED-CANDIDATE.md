@@ -47,8 +47,23 @@ that keeps chats already saved. This replaces the single manual slot described b
 - Only recent messages (32 KiB) are resent, whatever the size of the saved chat.
 - A chat saved by an earlier build is moved in once, and the original is removed only after a
   verified copy.
-- There is no backup, sync, export or cross-device recovery yet. Uninstalling, clearing app
-  data or losing the Keystore key loses the chats. Open Sync integration is outstanding.
+- Uninstalling, clearing app data or losing the Keystore key loses the chats unless there is a
+  backup file. Open Sync integration is outstanding.
+
+## Backup, restore and text export
+
+- Settings can save every readable chat to one file in a place chosen with the system file picker.
+  No storage permission is requested. The OpenRouter key is never included.
+- The file is sealed with AES-256-GCM under a key derived from a passphrase of at least 12
+  characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each chat is bound to
+  the file header, the count and its position, so records cannot be removed, reordered or mixed.
+- The passphrase is not stored and cannot be reset. Without it the backup cannot be opened.
+- The saved file is read back and compared before success is reported.
+- Restore opens and checks the whole file before changing anything. Missing chats are added. A chat
+  on the phone is extended only when the backup purely continues it; otherwise the phone keeps its own.
+- One chat can be saved as a Markdown text file. That file is not encrypted, and the app says so.
+
+Backups are made by hand. There is no schedule, sync or cross-device check yet.
 
 ## Chat screen and screenshots (current default)
 

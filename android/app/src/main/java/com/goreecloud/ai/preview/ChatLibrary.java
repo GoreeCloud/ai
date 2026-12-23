@@ -297,6 +297,32 @@ final class ChatLibrary {
         }
     }
 
+    enum Restored { ADDED, UPDATED, SAME, KEPT }
+
+    /** Never loses text on this phone: an existing chat changes only when the backup purely continues it. */
+    Restored restore(Summary chat, OpenRouterHistory history) throws IOException {
+        file(chat.id);
+        synchronized (LOCK) {
+            if (!ids().contains(chat.id)) {
+                save(chat.id, chat.title, chat.updatedAt, history);
+                return Restored.ADDED;
+            }
+            Summary current;
+            OpenRouterHistory present;
+            try {
+                Sealed sealed = read(chat.id, true);
+                SecretKey key = key(false);
+                current = summary(key, chat.id, sealed);
+                present = history(key, chat.id, sealed);
+            } catch (Exception unreadable) { return Restored.KEPT; }
+            if (!ChatBackup.continues(history, present))
+                return ChatBackup.continues(present, history) ? Restored.SAME : Restored.KEPT;
+            if (history.exchanges().size() == present.exchanges().size()) return Restored.SAME;
+            save(chat.id, current.title, Math.max(chat.updatedAt, current.updatedAt), history);
+            return Restored.UPDATED;
+        }
+    }
+
     /** Moves the earlier single saved chat in, removing the original only after a verified copy. */
     void importSingle(OpenRouterArchiveStore old, long now) throws IOException {
         synchronized (LOCK) {
