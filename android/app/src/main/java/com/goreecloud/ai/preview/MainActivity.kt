@@ -162,6 +162,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A normal launch of the connected build opens the chat. Its menu leads back to this workspace.
+        if (savedInstanceState == null && BuildConfig.CONNECTED_CANDIDATE &&
+            intent?.hasCategory(android.content.Intent.CATEGORY_LAUNCHER) == true) {
+            openConnectedChat()
+            finish()
+            return
+        }
         store = WorkspaceStore(this)
         mcpStore = McpDefinitionStore(this, store)
         openRouterVault = OpenRouterKeyVault(this)
@@ -178,9 +185,6 @@ class MainActivity : ComponentActivity() {
         }
         showConnections = savedInstanceState?.getBoolean("connectionsPage") == true
         setContent { Workspace() }
-        // A normal launch of the connected build opens the chat. Its menu leads back to this workspace.
-        if (savedInstanceState == null && BuildConfig.CONNECTED_CANDIDATE &&
-            intent?.hasCategory(android.content.Intent.CATEGORY_LAUNCHER) == true) { openConnectedChat(); finish() }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("project", project?.id ?: -1L)

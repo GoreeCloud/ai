@@ -159,7 +159,7 @@ def described(label):
     return lambda n: n.get("content-desc")==label and n.get("enabled")=="true"
 def launch():
     call("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",
-         "-n",package+"/com.goreecloud.ai.preview.MainActivity")
+         "-f","0x10200000","-n",package+"/com.goreecloud.ai.preview.MainActivity")
 def open_menu():
     tap(wait(lambda n: tagged(n,"connected-menu") and n.get("enabled")=="true", "menu button"))
     wait(lambda n: tagged(n,"connected-new-chat"), "chat list")
@@ -197,6 +197,11 @@ find_visible(lambda n: n.get("text")=="Legacy synthetic question", "older saved 
 tap(find_visible(lambda n: dialog_action(n,"Alpha plan"), "saved chat row"))
 wait(lambda n: n.get("text")=="Alpha synthetic answer", "saved chat opened")
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "opening a chat sends nothing")
+# Leaving with Home and tapping the app icon again returns to the same open chat.
+call("shell","input","keyevent","KEYCODE_HOME")
+time.sleep(2)
+launch()
+wait(lambda n: n.get("text")=="Alpha synthetic answer", "same chat after Home")
 open_menu()
 chat_option("Beta notes","Rename")
 wait(lambda n: n.get("text")=="Rename chat", "rename dialog")
