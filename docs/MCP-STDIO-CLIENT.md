@@ -1,6 +1,6 @@
 # Local MCP client
 
-Internal document revision: rev.1. Last edited: 2026-12-22T23:46:00+00:00.
+Internal document revision: rev.2. Last edited: 2026-12-23T00:12:00+00:00.
 
 `goreecloud_ai.mcp_stdio` lets GoreeCloud AI use a tool server that runs on the
 same machine. It is a library for development. Nothing in the application
@@ -28,6 +28,8 @@ with McpSession(["/path/to/server", "option"]) as server:
   of turn or sends a malformed message is stopped.
 - Messages, tools and descriptions have size limits.
 - Error text from the server is not passed on.
+- Closing a session also stops programs the server started and left running,
+  unless they moved to a session of their own. This needs Linux.
 
 ## What it does not do
 

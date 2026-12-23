@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -10,7 +11,7 @@ from goreecloud_ai.mcp_stdio import VERSION, McpError, McpSession, ToolResult
 
 # A tool server that can be told to misbehave. It answers one request per line.
 SERVER = r'''
-import json, os, sys, time
+import json, os, signal, subprocess, sys, time
 mode = sys.argv[1]
 def out(value):
     sys.stdout.write((value if isinstance(value, str) else json.dumps(value)) + "\n"); sys.stdout.flush()
@@ -39,6 +40,13 @@ for line in sys.stdin:
     if mode == "garbage": reply = "{"
     if mode == "duplicate": reply = '{"jsonrpc":"2.0","id":%d,"id":%d,"result":{"resultType":"complete"}}' % (n, n)
     if mode == "list": reply = "[]"
+    if mode == "nan": result["extra"] = float("nan")
+    if mode == "infinity": reply = json.dumps(reply)[:-2] + ',"extra":1e999}}'
+    if mode == "half-character": result["content"] = [{"type": "text", "text": "\ud800"}]
+    if mode in ("helper", "stubborn"):
+        if mode == "stubborn": signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        quiet = subprocess.DEVNULL
+        result["instructions"] = str(subprocess.Popen(["/bin/sleep", "60"], stdin=quiet, stdout=quiet, stderr=quiet).pid)
     if mode == "deep": reply = "[" * 100000
     if mode == "wrong-id": reply["id"] = n + 1
     if mode == "true-id": reply["id"] = True
@@ -165,3 +173,53 @@ def test_sessions_are_independent():
         a.close()
         a.close()
         assert b.discover() == "use me"
+
+
+@pytest.mark.parametrize("mode", ["nan", "infinity", "half-character"])
+def test_values_that_cannot_be_passed_on(mode):
+    with session(mode) as s:
+        with pytest.raises(McpError, match="invalid message"):
+            s.call("get_context", {})
+        with pytest.raises(McpError, match="ended"):
+            s.discover()
+
+
+def _running(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+@pytest.mark.parametrize("mode", ["helper", "stubborn"])
+def test_nothing_is_left_running(mode):
+    with session(mode) as s:
+        helper = int(s.discover())
+        assert _running(helper)
+        server = s._process
+    try:
+        for _ in range(200):
+            if not _running(helper):
+                break
+            time.sleep(0.01)
+        assert not _running(helper)
+        assert server.returncode is not None
+    finally:
+        if _running(helper):
+            os.kill(helper, signal.SIGKILL)
+
+
+def test_a_busy_server_may_tidy_up_before_it_is_stopped(tmp_path):
+    mark = tmp_path / "tidied"
+    code = ("import signal,sys,time\n"
+            "def end(*_): open(sys.argv[1],'w').close(); sys.exit(0)\n"
+            "signal.signal(signal.SIGTERM,end); open(sys.argv[1]+'.ready','w').close()\n"
+            "while True: time.sleep(1)\n")
+    s = McpSession([sys.executable, "-c", code, str(mark)])
+    for _ in range(500):
+        if (tmp_path / "tidied.ready").exists():
+            break
+        time.sleep(0.01)
+    s.close()
+    assert mark.exists() and s._process.returncode == 0

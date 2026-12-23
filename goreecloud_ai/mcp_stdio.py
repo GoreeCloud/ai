@@ -8,6 +8,7 @@ import json
 import os
 import re
 import selectors
+import signal
 import subprocess
 import time
 from dataclasses import dataclass
@@ -95,14 +96,36 @@ class McpSession:
                 stream.close()
             except OSError:
                 pass
-        for stop in (None, process.terminate, process.kill):
-            if stop:
-                stop()
+        if self._ended(2) is False:
+            self._signal(signal.SIGTERM)
+        # Then force an end to the server, and to anything it started and left
+        # running. The server is not collected until after this, so its group
+        # number is still its own.
+        if self._ended(2) is not None:
+            self._signal(signal.SIGKILL)
+        try:
+            process.wait(2)
+        except subprocess.TimeoutExpired:
+            pass
+
+    def _ended(self, seconds):
+        """Wait for the server to end without collecting it. None if already collected."""
+        until = time.monotonic() + seconds
+        while True:
             try:
-                process.wait(2)
-                return
-            except subprocess.TimeoutExpired:
-                continue
+                if os.waitid(os.P_PID, self._process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                    return True
+            except ChildProcessError:
+                return None
+            if time.monotonic() >= until:
+                return False
+            time.sleep(0.01)
+
+    def _signal(self, number):
+        try:
+            os.killpg(self._process.pid, number)
+        except OSError:
+            pass
 
     def _send(self, message, deadline):
         data = json.dumps(message, separators=(",", ":"), allow_nan=False).encode() + b"\n"
@@ -151,6 +174,9 @@ class McpSession:
             while True:
                 try:
                     reply = json.loads(self._line(deadline).decode("utf-8", "strict"), object_pairs_hook=_unique)
+                    # Refuse what cannot be stored or sent on: NaN, infinity,
+                    # half characters and nesting that is too deep.
+                    json.dumps(reply, ensure_ascii=False, allow_nan=False).encode()
                 except (ValueError, RecursionError):
                     raise McpError("The tool server sent an invalid message") from None
                 if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
