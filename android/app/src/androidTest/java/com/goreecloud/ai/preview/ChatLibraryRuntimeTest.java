@@ -18,6 +18,38 @@ public final class ChatLibraryRuntimeTest {
         return h;
     }
 
+    @Test public void backupRestoresAfterLossWithoutOverwriting() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        ChatLibrary library = new ChatLibrary(context);
+        assertTrue("Fresh disposable library required", library.list().chats.isEmpty());
+        String a = ChatLibrary.newId(), b = ChatLibrary.newId(), c = ChatLibrary.newId();
+        library.save(a, "Alpha", 1000, history("Alpha question", "Alpha answer"));
+        library.save(b, "Beta", 2000, history("Beta question", "Beta answer", "More", "Second"));
+        library.save(c, "Gamma", 3000, history("Gamma question", "Gamma answer"));
+        char[] pass = "synthetic passphrase".toCharArray();
+        java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream();
+        ChatBackup.write(file, pass, library.list().chats, library::load);
+
+        // A lost, B an earlier part of the backup, C changed differently on this phone.
+        library.remove(a);
+        library.save(b, "Beta renamed", 2500, history("Beta question", "Beta answer"));
+        library.save(c, "Gamma", 3500, history("Gamma question", "Another answer"));
+        java.util.List<ChatLibrary.Restored> results = new java.util.ArrayList<>();
+        ChatBackup.Sink restore = (chat, history) -> results.add(library.restore(chat, history));
+        assertEquals(3, ChatBackup.read(new java.io.ByteArrayInputStream(file.toByteArray()), pass, restore));
+        assertEquals(java.util.Arrays.asList(ChatLibrary.Restored.KEPT, ChatLibrary.Restored.UPDATED, ChatLibrary.Restored.ADDED), results);
+        assertEquals("Another answer", library.load(c).exchanges().get(0).reply);
+        assertEquals("Second", library.load(b).exchanges().get(1).reply);
+        assertEquals("Beta renamed", library.list().chats.get(1).title);
+        assertEquals("Alpha answer", library.load(a).exchanges().get(0).reply);
+        assertEquals(1000, library.list().chats.get(2).updatedAt);
+        results.clear();
+        ChatBackup.read(new java.io.ByteArrayInputStream(file.toByteArray()), pass, restore);
+        assertEquals(java.util.Arrays.asList(ChatLibrary.Restored.KEPT, ChatLibrary.Restored.SAME, ChatLibrary.Restored.SAME), results);
+        assertEquals(3, library.list().chats.size());
+        for (String id : new String[]{a, b, c}) library.remove(id);
+    }
+
     @Test public void chatsStayEncryptedSeparateAndRecoverable() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File directory = new File(context.getNoBackupFilesDir(), "gcai.connected.chats.v1");

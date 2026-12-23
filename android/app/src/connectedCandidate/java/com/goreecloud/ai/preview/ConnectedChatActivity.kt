@@ -6,6 +6,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -57,6 +58,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /** Separate-package development chat. The key is the only required setup; routing is automatic by default. */
@@ -101,6 +105,18 @@ class ConnectedChatActivity : ComponentActivity() {
     private var savedCount by mutableIntStateOf(0)
     private var openedChats by mutableIntStateOf(0)
     private var saveChats by mutableStateOf(true)
+    // Backup and restore. Only sealed bytes ever reach the working file, and a passphrase is never kept.
+    private var notice by mutableStateOf<Pair<String, Boolean>?>(null)
+    private var working by mutableStateOf<String?>(null)
+    private var backupOpen by mutableStateOf(false)
+    private var restoreReady by mutableStateOf(false)
+    private var phrase by mutableStateOf(TextFieldState())
+    private var phraseAgain by mutableStateOf(TextFieldState())
+    private var textExport: ChatLibrary.Summary? = null
+    private val workFile by lazy { File(noBackupFilesDir, "gcai.connected.backup.work") }
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { finishBackup(it) }
+    private val pickBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { receiveBackup(it) }
+    private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishText(it) }
     private enum class Page { CHAT, SETTINGS, MODEL }
     private var page by mutableStateOf(Page.CHAT)
     private var modelFromSettings = false
@@ -161,6 +177,7 @@ class ConnectedChatActivity : ComponentActivity() {
         removeKeyReview = false
         renaming = null
         deleting = null
+        closeBackupDialogs()
         includeHistory = false
         catalogOpen = false
         catalog = emptyList()
@@ -501,6 +518,7 @@ class ConnectedChatActivity : ComponentActivity() {
         replaced = null
         prompt = ""
         failure = null
+        notice = null
         resetReview = false
     }
 
@@ -559,7 +577,190 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
+    private fun clearPhrase() { phrase = TextFieldState(); phraseAgain = TextFieldState() }
+
+    private fun closeBackupDialogs() {
+        clearPhrase()
+        backupOpen = false
+        if (restoreReady) { restoreReady = false; onDisk { workFile.delete() } }
+    }
+
+    private fun takePhrase(): CharArray {
+        val text = phrase.text
+        return CharArray(text.length) { text[it] }.also { clearPhrase() }
+    }
+
+    /** Runs one file task off the screen thread. Nothing else may open or change chats meanwhile. */
+    private fun fileTask(label: String, task: () -> Pair<String, Boolean>?) {
+        diskBusy = true
+        working = label
+        notice = null
+        onDisk {
+            val result = try { task() } catch (_: Exception) { "That did not work. Your chats on this phone were not changed." to true }
+            runOnUiThread { diskBusy = false; working = null; if (result != null) notice = result }
+        }
+    }
+
+    private fun picker(open: () -> Unit) {
+        try { open() } catch (_: android.content.ActivityNotFoundException) {
+            notice = "This phone has no file picker, so a file cannot be chosen." to true
+        }
+    }
+
+    private fun startBackup() {
+        if (!idle()) return
+        val pass = takePhrase()
+        backupOpen = false
+        fileTask("Encrypting your chats…") {
+            try {
+                // A chat that cannot be read is reported and left out, never allowed to block the others.
+                val listing = library.list()
+                val readable = listing.chats.filter { try { library.load(it.id); true } catch (_: IOException) { false } }
+                val missed = listing.unreadable + listing.chats.size - readable.size
+                if (readable.isEmpty()) return@fileTask "There are no chats to back up yet." to true
+                workFile.outputStream().buffered().use { ChatBackup.write(it, pass, readable, library::load) }
+                runOnUiThread {
+                    backupCount = readable.size
+                    backupMissed = missed
+                    if (foreground) picker { saveBackup.launch("GoreeCloud-AI-chats-" + java.time.LocalDate.now() + ".gcai") }
+                    else onDisk { workFile.delete() }
+                }
+                null
+            } finally { pass.fill('\u0000') }
+        }
+    }
+
+    private var backupCount = 0
+    private var backupMissed = 0
+
+    private fun discard(uri: android.net.Uri) {
+        try { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) } catch (_: Exception) { }
+    }
+
+    private fun hash(input: java.io.InputStream) = MessageDigest.getInstance("SHA-256").also { digest ->
+        input.use { source ->
+            val buffer = ByteArray(65_536)
+            while (true) { val n = source.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+        }
+    }.digest()
+
+    /** Copies the sealed file to the chosen place, then reads it back from there before reporting success. */
+    private fun finishBackup(uri: android.net.Uri?) {
+        if (uri == null) { onDisk { workFile.delete() }; notice = "Backup cancelled. No file was saved." to false; return }
+        fileTask("Saving the backup…") {
+            try {
+                contentResolver.openOutputStream(uri, "wt")!!.use { out -> workFile.inputStream().use { it.copyTo(out) } }
+                if (!hash(contentResolver.openInputStream(uri)!!).contentEquals(hash(workFile.inputStream()))) throw IOException("Readback")
+                val missed = if (backupMissed > 0) " $backupMissed could not be read and were left out." else ""
+                (chatsLabel(backupCount) + " backed up. The saved file was read back and matches." + missed) to (backupMissed > 0)
+            } catch (_: Exception) {
+                discard(uri)
+                "The backup could not be saved there. Try a different place." to true
+            } finally { workFile.delete() }
+        }
+    }
+
+    private fun chatsLabel(count: Int) = if (count == 1) "1 chat" else "$count chats"
+
+    private fun receiveBackup(uri: android.net.Uri?) {
+        if (uri == null) return
+        fileTask("Opening the backup…") {
+            try {
+                contentResolver.openInputStream(uri)!!.use { source ->
+                    val start = ByteArray(8)
+                    var filled = 0
+                    while (filled < start.size) { val n = source.read(start, filled, start.size - filled); if (n < 0) break; filled += n }
+                    if (filled < start.size || !ChatBackup.looksLikeBackup(start)) return@fileTask "That file is not a GoreeCloud AI chat backup." to true
+                    workFile.outputStream().use { out ->
+                        out.write(start)
+                        val buffer = ByteArray(65_536)
+                        var total = start.size.toLong()
+                        while (true) {
+                            val n = source.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            if (total > ChatBackup.MAX_FILE) throw IOException("Too large")
+                            out.write(buffer, 0, n)
+                        }
+                    }
+                }
+                runOnUiThread { if (foreground) restoreReady = true else onDisk { workFile.delete() } }
+                null
+            } catch (_: Exception) {
+                workFile.delete()
+                "That file could not be opened." to true
+            }
+        }
+    }
+
+    private fun startRestore() {
+        if (!idle()) return
+        val pass = takePhrase()
+        restoreReady = false
+        val open = chatId
+        fileTask("Restoring your chats…") {
+            var added = 0; var updated = 0; var kept = 0; var same = 0
+            var reopened: OpenRouterHistory? = null
+            var full = false
+            try {
+                // The whole file must open correctly before any chat on this phone changes.
+                workFile.inputStream().buffered().use { ChatBackup.read(it, pass) { _, _ -> } }
+                try {
+                    workFile.inputStream().buffered().use {
+                        ChatBackup.read(it, pass) { chat, history ->
+                            when (library.restore(chat, history)) {
+                                ChatLibrary.Restored.ADDED -> added++
+                                ChatLibrary.Restored.UPDATED -> { updated++; if (chat.id == open) reopened = history }
+                                ChatLibrary.Restored.SAME -> same++
+                                else -> kept++
+                            }
+                        }
+                    }
+                } catch (_: ChatLibrary.FullException) { full = true }
+                runOnUiThread {
+                    val longer = reopened
+                    if (longer != null && chatId == open) {
+                        history = longer; historyFull = longer.full(); savedCount = longer.exchanges().size; openedChats++
+                    }
+                    refreshChats()
+                }
+                listOfNotNull(
+                    if (added + updated == 0 && !full) "Nothing new to restore." else chatsLabel(added + updated) + " restored.",
+                    if (same > 0) chatsLabel(same) + " already here." else null,
+                    if (kept > 0) chatsLabel(kept) + " differed, so this phone's version was kept." else null,
+                    if (full) "Chat storage is full, so the rest were not restored." else null
+                ).joinToString(" ") to (full || kept > 0)
+            } catch (_: ChatBackup.PassphraseException) {
+                "That passphrase did not open the backup. Nothing was changed." to true
+            } finally { pass.fill('\u0000'); workFile.delete() }
+        }
+    }
+
+    private fun startText(chat: ChatLibrary.Summary) {
+        if (!idle()) return
+        textExport = chat
+        picker { saveText.launch(ChatBackup.fileName(chat.title, ".md")) }
+    }
+
+    private fun finishText(uri: android.net.Uri?) {
+        val chat = textExport
+        textExport = null
+        if (uri == null) return
+        fileTask("Saving the text file…") {
+            try {
+                if (chat == null) throw IOException("Restarted")
+                val text = ChatBackup.text(chat.title, library.load(chat.id)).toByteArray()
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text) }
+                "Saved as a text file. Anyone who can open that file can read it." to false
+            } catch (_: Exception) {
+                discard(uri)
+                "That chat could not be saved as text. Try again." to true
+            }
+        }
+    }
+
     private fun openPage(next: Page) {
+        notice = null
         if (next == Page.MODEL) modelFromSettings = page == Page.SETTINGS
         page = next
     }
@@ -621,6 +822,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     ChatList(
                         onNew = { rest(); newChat(); closeDrawer() },
                         onOpen = { rest(); page = Page.CHAT; if (it.id != chatId) openChat(it); closeDrawer() },
+                        onText = { closeDrawer(); page = Page.CHAT; startText(it) },
                         onWorkspace = { closeDrawer(); openWorkspace() },
                         onSettings = { openPage(Page.SETTINGS); closeDrawer() })
                 }
@@ -635,6 +837,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     else -> {
                         Transcript(running, width.weight(1f))
                         Column(width.padding(horizontal = 16.dp)) {
+                            Progress()
                             libraryStatus?.let { Notice(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                             if (historyFull && !running) Notice("This chat is full. Start a new chat to continue.")
                             if (!replyKept) Notice("The newest reply is too long to keep in this chat. Copy it if you need it.")
@@ -646,6 +849,13 @@ class ConnectedChatActivity : ComponentActivity() {
             }
         }
         Reviews()
+        BackupDialogs()
+    }
+
+    @Composable private fun Progress() {
+        val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        working?.let { Notice(it, live.testTag("connected-working"), problem = false) }
+        notice?.let { (text, problem) -> Notice(text, live.testTag("connected-notice"), problem = problem) }
     }
 
     @Composable private fun TopBar(running: Boolean, keyReady: Boolean, onMenu: () -> Unit, onBack: () -> Unit) {
@@ -662,7 +872,7 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun ChatList(onNew: () -> Unit, onOpen: (ChatLibrary.Summary) -> Unit,
+    @Composable private fun ChatList(onNew: () -> Unit, onOpen: (ChatLibrary.Summary) -> Unit, onText: (ChatLibrary.Summary) -> Unit,
         onWorkspace: () -> Unit, onSettings: () -> Unit) {
         var query by remember { mutableStateOf("") }
         val p = palette
@@ -683,6 +893,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     Text(if (saveChats) "Finished chats appear here. They are encrypted on this phone." else "Saving chats is off. Turn it on in Settings.",
                         style = MaterialTheme.typography.bodyMedium, color = p.soft,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp).testTag("connected-no-chats"))
+                    TextButton(onClick = onSettings, modifier = Modifier.testTag("connected-restore-hint")) { Text("Restore from a backup") }
                 } else if (shownChats.isEmpty()) item {
                     Text("No chat titles match.", style = MaterialTheme.typography.bodyMedium, color = p.soft,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp))
@@ -692,7 +903,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text(label, style = MaterialTheme.typography.labelMedium, color = p.soft,
                             modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 4.dp).semantics { heading() })
                     }
-                    items(group, key = { it.id }) { ChatRow(it, onOpen) }
+                    items(group, key = { it.id }) { ChatRow(it, onOpen, onText) }
                 }
                 if (unreadableChats > 0) item {
                     Notice("$unreadableChats saved chat file(s) cannot be read on this phone. They were left unchanged.",
@@ -723,7 +934,8 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun ChatRow(chat: ChatLibrary.Summary, onOpen: (ChatLibrary.Summary) -> Unit) {
+    @Composable private fun ChatRow(chat: ChatLibrary.Summary, onOpen: (ChatLibrary.Summary) -> Unit,
+        onText: (ChatLibrary.Summary) -> Unit) {
         val current = chat.id == chatId
         var menu by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -738,6 +950,8 @@ class ConnectedChatActivity : ComponentActivity() {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.raised) {
                     DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Glyph(R.drawable.gcai_glyph_edit, palette.soft) },
                         onClick = { menu = false; renaming = chat })
+                    DropdownMenuItem(text = { Text("Save as text file") }, leadingIcon = { Glyph(R.drawable.gcai_glyph_file, palette.soft) },
+                        onClick = { menu = false; onText(chat) })
                     DropdownMenuItem(text = { Text("Delete", color = palette.danger) },
                         leadingIcon = { Glyph(R.drawable.gcai_glyph_trash, palette.danger) },
                         onClick = { menu = false; deleting = chat })
@@ -917,7 +1131,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         inputTransformation = InputTransformation.maxLengthReject(512),
                         modifier = Modifier.fillMaxWidth().testTag("connected-key"))
                     failure?.let { Notice(it, Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
-                    Button(enabled = foreground && apiKey.text.isNotBlank(), onClick = { rest(); saveKey() },
+                    Button(enabled = foreground && apiKey.text.isNotBlank(), onClick = { rest(); saveKey() }, colors = quietButton(),
                         modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 52.dp).testTag("connected-save-key")) {
                         Text("Save key and start")
                     }
@@ -932,9 +1146,54 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
+    // Disabled buttons stay in the product palette instead of turning gray.
+    @Composable private fun quietButton() = ButtonDefaults.buttonColors(containerColor = palette.action, contentColor = palette.onAction,
+        disabledContainerColor = palette.line, disabledContentColor = palette.soft)
+
+    @Composable private fun PhraseFields(repeat: Boolean) {
+        var visible by remember { mutableStateOf(false) }
+        val mode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden
+        val limit = InputTransformation.maxLengthReject(ChatBackup.MAX_PASSPHRASE)
+        val shape = RoundedCornerShape(14.dp)
+        OutlinedSecureTextField(state = phrase, label = { Text("Passphrase") }, textObfuscationMode = mode, shape = shape,
+            inputTransformation = limit, modifier = Modifier.fillMaxWidth().testTag("connected-phrase"))
+        if (repeat) OutlinedSecureTextField(state = phraseAgain, label = { Text("Passphrase again") }, textObfuscationMode = mode, shape = shape,
+            inputTransformation = limit, modifier = Modifier.fillMaxWidth().testTag("connected-phrase-again"))
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { visible = !visible }, verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = visible, onCheckedChange = null, modifier = Modifier.padding(vertical = 12.dp, horizontal = 2.dp))
+            Text("Show passphrase", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp))
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Composable private fun BackupDialogs() {
+        val tagged = Modifier.semantics { testTagsAsResourceId = true }
+        if (backupOpen) {
+            val matches = phrase.text.contentEquals(phraseAgain.text)
+            AlertDialog(onDismissRequest = { closeBackupDialogs() }, modifier = tagged, title = { Text("Back up chats") },
+                text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Choose a passphrase of at least " + ChatBackup.MIN_PASSPHRASE + " characters. Keep it somewhere safe. Without it, nobody can open the backup.")
+                    PhraseFields(repeat = true)
+                    if (phraseAgain.text.isNotEmpty() && !matches) Text("These do not match yet.", color = palette.danger,
+                        style = MaterialTheme.typography.bodyMedium)
+                } },
+                confirmButton = { TextButton(enabled = foreground && !diskBusy && matches && ChatBackup.acceptable(phrase.text),
+                    onClick = { startBackup() }, modifier = Modifier.testTag("connected-backup-start")) { Text("Create backup") } },
+                dismissButton = { TextButton(onClick = { closeBackupDialogs() }) { Text("Cancel") } })
+        }
+        if (restoreReady) AlertDialog(onDismissRequest = { closeBackupDialogs() }, modifier = tagged, title = { Text("Restore chats") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Enter the passphrase you chose when you made this backup.")
+                PhraseFields(repeat = false)
+            } },
+            confirmButton = { TextButton(enabled = foreground && !diskBusy && phrase.text.isNotEmpty(), onClick = { startRestore() },
+                modifier = Modifier.testTag("connected-restore-start")) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { closeBackupDialogs() }) { Text("Cancel") } })
+    }
+
     @Composable private fun Promise(icon: Int, text: String) = Row {
         Glyph(icon, palette.model, Modifier.padding(top = 1.dp), size = 20)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(start = 14.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(start = 17.dp))
     }
 
     @Composable private fun Setting(title: String, detail: String, icon: Int, modifier: Modifier = Modifier,
@@ -960,11 +1219,18 @@ class ConnectedChatActivity : ComponentActivity() {
                 Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("connected-model-settings")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
-            Setting("Save chats", "Encrypted on this phone only. There is no backup or sync yet. Turning this off keeps chats already saved.",
+            Setting("Save chats", "Encrypted on this phone only. Turning this off keeps chats already saved.",
                 R.drawable.gcai_glyph_save) {
                 Switch(checked = saveChats, enabled = !running, onCheckedChange = { changeSaving(it) },
                     modifier = Modifier.testTag("connected-save-chats").semantics { contentDescription = "Save chats" })
             }
+            Setting("Back up chats", if (chats.isEmpty()) "No saved chats yet" else "Save an encrypted file with your " + chatsLabel(chats.size) + ". Your key is not included.",
+                R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && chats.isNotEmpty(), role = Role.Button) {
+                    clearPhrase(); notice = null; backupOpen = true }.testTag("connected-backup"))
+            Setting("Restore chats", "Add chats from a backup file. Nothing on this phone is lost.", R.drawable.gcai_glyph_upload,
+                Modifier.clickable(enabled = !running && !diskBusy, role = Role.Button) {
+                    notice = null; picker { pickBackup.launch(arrayOf("*/*")) } }.testTag("connected-restore"))
+            Column(Modifier.padding(horizontal = 20.dp)) { Progress() }
             Setting("Version " + BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate"), "Development build, not a stable release.", R.drawable.gcai_glyph_info)
             failure?.let { Notice(it, Modifier.padding(horizontal = 20.dp)) }
         }
@@ -976,6 +1242,11 @@ class ConnectedChatActivity : ComponentActivity() {
                 R.drawable.gcai_glyph_cloud) {
                 Switch(checked = automatic, enabled = !running, onCheckedChange = { automatic = it },
                     modifier = Modifier.testTag("connected-automatic").semantics { contentDescription = "Automatic model" })
+            }
+            if (automatic) Column(Modifier.padding(horizontal = 21.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Promise(R.drawable.gcai_glyph_cost, "Price limit: $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
+                    OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written.")
+                Promise(R.drawable.gcai_glyph_info, "Turn this off to choose one exact model and review every message before it is sent.")
             }
             if (!automatic) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 HorizontalDivider(color = palette.line)
@@ -1019,7 +1290,7 @@ class ConnectedChatActivity : ComponentActivity() {
         deleting?.let { chat ->
             AlertDialog(onDismissRequest = { deleting = null },
                 title = { Text("Delete this chat?") },
-                text = { Text("\u201c" + chat.title + "\u201d will be permanently deleted from this phone. There is no backup. This does not delete anything from OpenRouter.") },
+                text = { Text("\u201c" + chat.title + "\u201d will be permanently deleted from this phone. Only a backup you made can bring it back. This does not delete anything from OpenRouter.") },
                 confirmButton = { TextButton(enabled = foreground, onClick = { deleteChat(chat) }) { Text("Delete chat") } },
                 dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
         }

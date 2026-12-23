@@ -267,6 +267,60 @@ for theme in ("light","dark"):
     open_menu()
     tap(wait(lambda n: dialog_action(n,"Compare battery types"), "formatted chat for capture"))
     wait(lambda n: tagged(n,"connected-run"), "reply for capture")
+# Back up, lose a chat, refuse a wrong passphrase, restore. Real system file picker, synthetic text and passphrase.
+def anywhere(predicate, label):
+    for _ in range(12):
+        try:
+            call("shell","uiautomator","dump",remote)
+            match = next((n for n in ET.fromstring(call("exec-out","cat",remote)).iter("node") if predicate(n)), None)
+            if match is not None: return match
+        except (subprocess.SubprocessError, ET.ParseError): pass
+        time.sleep(1)
+    failure(label)
+def settings():
+    open_menu()
+    tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings for backup"))
+    wait(lambda n: tagged(n,"connected-save-chats"), "settings page for backup")
+def phrase(tag, value):
+    tap(wait(lambda n: tagged(n,tag), tag)); time.sleep(1)
+    call("shell","input","text",value); time.sleep(1)
+def starts(text): return lambda n: n.get("text","").startswith(text)
+def holds(text): return lambda n: text in n.get("text","")
+settings()
+tap(find_visible(lambda n: tagged(n,"connected-backup"), "back up"))
+wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="false", "empty passphrase refused")
+phrase("connected-phrase","synthetic-words-1"); phrase("connected-phrase-again","synthetic-words")
+wait(lambda n: n.get("text")=="These do not match yet.", "mismatch explained")
+wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="false", "mismatch refused")
+phrase("connected-phrase-again","-1"); shot("backup-dialog")
+tap(wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="true", "create backup"))
+tap(anywhere(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true" and "documentsui" in n.get("package",""), "system save button"))
+find_visible(holds("The saved file was read back and matches."), "verified backup"); shot("backup-done")
+call("shell","input","keyevent","KEYCODE_BACK")
+open_menu(); chat_option("Beta notes two","Delete")
+tap(wait(lambda n: dialog_action(n,"Delete chat"), "delete before restore"))
+wait(lambda n: tagged(n,"connected-new-chat"), "deleted before restore"); time.sleep(1)
+assert not any(n.get("text")=="Beta notes two" for n in nodes())
+call("shell","input","keyevent","KEYCODE_BACK"); time.sleep(1)
+settings()
+for value, result in (("not-the-passphrase","That passphrase did not open the backup."),("synthetic-words-1","1 chat restored.")):
+    tap(find_visible(lambda n: tagged(n,"connected-restore"), "restore"))
+    tap(anywhere(lambda n: starts("GoreeCloud-AI-chats")(n) and "documentsui" in n.get("package",""), "backup in system picker"))
+    phrase("connected-phrase",value)
+    tap(wait(lambda n: tagged(n,"connected-restore-start") and n.get("enabled")=="true", "start restore"))
+    find_visible(starts(result), result)
+shot("restore-done")
+call("shell","input","keyevent","KEYCODE_BACK")
+open_menu()
+tap(find_visible(lambda n: dialog_action(n,"Beta notes two"), "restored chat"))
+wait(lambda n: n.get("text")=="Beta synthetic answer", "restored text")
+open_menu(); chat_option("Beta notes two","Save as text file")
+tap(anywhere(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true" and "documentsui" in n.get("package",""), "save text button"))
+wait(starts("Saved as a text file."), "text file saved")
+exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
+assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
+sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-chats-*.gcai")
+assert sealed[:8]==b"GCAICHT1" and b"synthetic" not in sealed
 call("shell","cmd","uimode","night","no")
 call("shell","wm","size","reset"); call("shell","wm","density","reset")
 size = call("shell","wm","size").decode().strip().splitlines()[-1]
@@ -337,7 +391,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, starters, screenshots in both themes, run details, original text, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, starters, screenshots in both themes, run details, original text, encrypted backup, wrong passphrase refusal, restore, text export, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -350,7 +404,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='9' versionName='0.1.8-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='10' versionName='0.1.9-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -367,7 +421,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build9 \
+      -e gcUpgradeFixture disposable-build5-to-build10 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -380,7 +434,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild9
+  verify_upgrade_test verifyBuild10
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -475,7 +529,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/m
 fi
 # Encrypted saved chats: real Keystore, damage handling, largest chat and older-format import.
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ChatLibraryRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/chat-library-instrumentation.txt"
-grep -F 'OK (1 test)' "$out/chat-library-instrumentation.txt"
+grep -F 'OK (2 tests)' "$out/chat-library-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/chat-library-instrumentation.txt"; then
   echo 'Saved chat fixture reported a failure'; exit 1
 fi

@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.29. Last edited: 2026-12-23T02:34:00+00:00.
+Internal document revision: rev.30. Last edited: 2026-12-23T03:39:00+00:00.
 
 ## Unreleased
+- Add passphrase-encrypted chat backup, verified restore that never overwrites newer text, and single-chat text export to the connected Android build.
 - Redesign the connected Android chat with a menu, formatted replies, run details and ask again; allow screenshots; open straight into the chat.
 - Add a development library that uses a local MCP server over standard streams, protocol 2026-07-28 only, with no application wiring.
 - Retain bounded metadata-only recovery records for explicitly approved saves across database reopen, without automatic retry.
