@@ -241,8 +241,10 @@ width,height = 1080,2280
 for theme in ("light","dark"):
     call("shell","cmd","uimode","night","yes" if theme=="dark" else "no")
     time.sleep(2)
+    for _ in range(4): scroll(True)
     shot(theme+"-reply-end")
-    for _ in range(3): scroll(False)
+    scroll(False); shot(theme+"-reply-middle")
+    for _ in range(4): scroll(False)
     shot(theme+"-reply")
     open_menu(); shot(theme+"-menu")
     tap(wait(lambda n: tagged(n,"connected-new-chat"), "new chat for capture"))

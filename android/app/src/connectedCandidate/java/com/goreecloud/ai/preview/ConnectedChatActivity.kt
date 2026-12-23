@@ -37,10 +37,12 @@ import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -811,11 +813,11 @@ class ConnectedChatActivity : ComponentActivity() {
                         UserMessage(shown.prompt)
                         Spacer(Modifier.height(22.dp))
                         val waiting = shown.reply.isEmpty()
-                        ModelLine(answeredBy?.substringAfter('/') ?: if (running) "Choosing a model" else "GoreeCloud AI",
+                        ModelLine(answeredBy?.substringAfter('/') ?: if (running && waiting) "Choosing a model" else "GoreeCloud AI",
                             Modifier.testTag("connected-answered-by"),
                             status = if (!running) "" else (if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
                         if (running && waiting) Waiting()
-                        if (!waiting) ReplyBody(shown.reply, streaming = running, raw = false, modifier = Modifier.testTag("connected-reply"))
+                        if (!waiting) ReplyBody(shown.reply, streaming = shown.phase != LocalTurnController.Phase.COMPLETE, raw = false, modifier = Modifier.testTag("connected-reply"))
                         if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
                             if (shown.phase == LocalTurnController.Phase.CANCELLED) "Stopped. This reply is not saved." else explain(shown.failure),
                             Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -823,13 +825,14 @@ class ConnectedChatActivity : ComponentActivity() {
                             if (automatic) TextButton(enabled = !diskBusy && !catalogLoading, onClick = { askAgain() },
                                 modifier = Modifier.testTag("connected-retry")) { Text("Ask again") }
                         }
-                        if (!running && !waiting) CopyButton("Copy reply", shown.reply, "connected-copy-reply")
+                        if (!running && !waiting) Box(Modifier.offset(x = (-14).dp)) { CopyButton("Copy reply", shown.reply, "connected-copy-reply") }
                     }
                 }
                 item(key = "end") { Spacer(Modifier.height(4.dp)) }
             }
             if (list.canScrollForward && !follow) FilledIconButton(onClick = { follow = true; scope.launch { list.scrollToItem(end) } },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(44.dp).testTag("connected-latest"),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(44.dp)
+                    .border(1.dp, palette.line, CircleShape).testTag("connected-latest"),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.raised, contentColor = palette.text)) {
                 Icon(painterResource(R.drawable.gcai_glyph_latest), contentDescription = "Go to the newest message", modifier = Modifier.size(20.dp))
             }
@@ -962,7 +965,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Switch(checked = saveChats, enabled = !running, onCheckedChange = { changeSaving(it) },
                     modifier = Modifier.testTag("connected-save-chats").semantics { contentDescription = "Save chats" })
             }
-            Setting("Version " + BuildConfig.VERSION_NAME, "Development build, not a stable release.", R.drawable.gcai_glyph_info)
+            Setting("Version " + BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate"), "Development build, not a stable release.", R.drawable.gcai_glyph_info)
             failure?.let { Notice(it, Modifier.padding(horizontal = 20.dp)) }
         }
     }

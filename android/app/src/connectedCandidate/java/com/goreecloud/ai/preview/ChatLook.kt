@@ -230,13 +230,13 @@ private fun CodeBlock(block: ResponseBlocks.Block) {
     val p = palette
     val colored = remember(block.text, block.language, p) {
         buildAnnotatedString {
-            append(block.text)
+            append(block.text.trimEnd('\n'))
             for (span in CodeTones.of(block.text, block.language)) addStyle(SpanStyle(color = when (span.tone) {
                 CodeTones.Tone.KEYWORD -> p.action
                 CodeTones.Tone.STRING -> p.model
                 CodeTones.Tone.NUMBER -> p.number
                 else -> p.comment
-            }), span.start, span.end)
+            }), span.start, minOf(span.end, length))
         }
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.well)) {
