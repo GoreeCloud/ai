@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -164,7 +165,7 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("connected-home"), contentPadding = PaddingValues(bottom = 14.dp)) {
             item(key = "today") {
                 Column(Modifier.fillMaxWidth().background(p.field).then(pageSides).padding(bottom = 16.dp)) {
-                    Text(LocalDate.now().dayOfWeek.getDisplayName(DayStyle.FULL, Locale.getDefault()), style = titleLine(34), color = p.onField,
+                    Text(LocalDate.now().dayOfWeek.getDisplayName(DayStyle.FULL, LocalConfiguration.current.locales[0]), style = titleLine(34), color = p.onField,
                         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).semantics { heading() }.testTag("home-day"))
                     Text(todayLine(today, open != null), style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp).testTag("home-line"))
                     DayLine(today, rest)
