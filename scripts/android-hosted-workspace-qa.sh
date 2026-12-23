@@ -115,7 +115,7 @@ size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
-    viewport = next((n for n in nodes() if tagged(n,"connections-screen")), None)
+    viewport = next((n for n in nodes() if tagged(n,"connections-screen") or tagged(n,"connected-transcript")), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:
@@ -155,28 +155,57 @@ wait(lambda n: tagged(n,"connected-key-setup"), "still on key setup")
 enter_key("sk-or-v1-SyntheticOnlyNotARealKey0123")
 wait(lambda n: tagged(n,"connected-welcome"), "chat ready after key only")
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "empty message cannot send")
-# The key must survive leaving the screen; nothing else needs setup.
-call("shell","input","keyevent","KEYCODE_BACK")
-wait(lambda n: tagged(n,"open-navigation"), "return to local workspace")
-tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer"))
-tap(wait(lambda n: tagged(n,"open-connected-chat") and n.get("clickable")=="true", "chat entry"))
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "saved key reopened")
-# Saved chats: open, rename, delete, and survive leaving. Text is synthetic and nothing is sent.
 def described(label):
     return lambda n: n.get("content-desc")==label and n.get("enabled")=="true"
-def open_chats():
-    tap(wait(lambda n: tagged(n,"connected-chats-toggle") and n.get("enabled")=="true", "chats button"))
-    wait(lambda n: tagged(n,"connected-new-chat"), "chats screen")
-open_chats()
+def launch():
+    call("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",
+         "-f","0x10200000","-n",package+"/com.goreecloud.ai.preview.MainActivity")
+def open_menu():
+    tap(wait(lambda n: tagged(n,"connected-menu") and n.get("enabled")=="true", "menu button"))
+    wait(lambda n: tagged(n,"connected-new-chat"), "chat list")
+    time.sleep(0.6)
+def chat_option(title, action):
+    tap(find_visible(described("Options for " + title), "options for " + title))
+    tap(wait(lambda n: dialog_action(n,action), action + " option"))
+def leave_app():
+    call("shell","input","keyevent","KEYCODE_BACK")
+    for _ in range(10):
+        try:
+            if not nodes(): return
+        except (subprocess.SubprocessError, ET.ParseError): pass
+        time.sleep(1)
+    failure("back leaves the app")
+# Back leaves the app, not to another screen. The key must survive that; nothing else needs setup.
+leave_app()
+launch()
+wait(lambda n: tagged(n,"connected-welcome"), "launch opens the chat")
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "saved key reopened")
+# A starter only fills the composer. Nothing is sent.
+tap(find_visible(lambda n: tagged(n,"connected-starter"), "starter"))
+wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").strip()=="Explain", "starter fills the composer")
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "starter can be completed")
+wait(lambda n: tagged(n,"connected-welcome"), "starter sends nothing")
+call("shell","input","text","tides")
+wait(lambda n: n.get("text")=="Explain tides", "typing continues after the starter")
+hide_ime()
+leave_app()
+launch()
+wait(lambda n: tagged(n,"connected-welcome"), "chat after leaving")
+# Saved chats: open, rename, delete, and survive leaving. Text is synthetic and nothing is sent.
+open_menu()
 find_visible(lambda n: n.get("text")=="Legacy synthetic question", "older saved chat moved in")
 tap(find_visible(lambda n: dialog_action(n,"Alpha plan"), "saved chat row"))
 wait(lambda n: n.get("text")=="Alpha synthetic answer", "saved chat opened")
-wait(lambda n: n.get("text")=="Saved on this phone", "saved status")
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "opening a chat sends nothing")
-open_chats()
-tap(find_visible(described("Rename Beta notes"), "rename action"))
+# Leaving with Home and tapping the app icon again returns to the same open chat.
+call("shell","input","keyevent","KEYCODE_HOME")
+time.sleep(2)
+launch()
+wait(lambda n: n.get("text")=="Alpha synthetic answer", "same chat after Home")
+open_menu()
+chat_option("Beta notes","Rename")
 wait(lambda n: n.get("text")=="Rename chat", "rename dialog")
-tap(wait(lambda n: n.get("class")=="android.widget.EditText", "rename field"))
+tap(wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text")=="Beta notes", "rename field"))
 wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("focused")=="true", "rename field focused")
 call("shell","input","keyevent","KEYCODE_MOVE_END")
 call("shell","input","text","%stwo")
@@ -184,37 +213,82 @@ wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text")=="Bet
 hide_ime()
 tap(wait(lambda n: dialog_action(n,"Save name"), "save name"))
 wait(lambda n: tagged(n,"connected-new-chat"), "rename closed")
-find_visible(lambda n: n.get("text")=="Beta notes two", "renamed chat", down=False)
-tap(find_visible(described("Delete Legacy synthetic question"), "delete action", down=False))
+find_visible(lambda n: n.get("text")=="Beta notes two", "renamed chat")
+chat_option("Legacy synthetic question","Delete")
 wait(lambda n: n.get("text")=="Delete this chat?", "delete review")
 tap(wait(lambda n: dialog_action(n,"Delete chat"), "confirm delete"))
 wait(lambda n: tagged(n,"connected-new-chat"), "delete closed")
 time.sleep(1)
 tap(wait(lambda n: tagged(n,"connected-new-chat") and n.get("enabled")=="true", "new chat"))
 wait(lambda n: tagged(n,"connected-welcome"), "new empty chat")
-call("shell","input","keyevent","KEYCODE_BACK")
-wait(lambda n: tagged(n,"open-navigation"), "leave after chats")
-tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer after chats"))
-tap(wait(lambda n: tagged(n,"open-connected-chat") and n.get("clickable")=="true", "chat entry after chats"))
-open_chats()
+leave_app()
+launch()
+open_menu()
 find_visible(lambda n: n.get("text")=="Beta notes two", "rename survived leaving")
 find_visible(lambda n: n.get("text")=="Alpha plan", "chat survived leaving")
 assert not any(n.get("text")=="Legacy synthetic question" for n in nodes())
-call("shell","input","keyevent","KEYCODE_BACK")
-wait(lambda n: tagged(n,"connected-welcome"), "back from chats")
-toggle = lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true"
-tap(wait(toggle, "settings"))
+# A formatted reply keeps its exact original and shows what it took.
+tap(find_visible(lambda n: dialog_action(n,"Compare battery types"), "formatted chat"))
+tap(find_visible(lambda n: tagged(n,"connected-run"), "run line"))
+find_visible(lambda n: n.get("text")=="synthetic/example-model", "exact model in run details")
+tap(find_visible(lambda n: tagged(n,"connected-response-source"), "original text"))
+find_visible(lambda n: "| Type | Cycles |" in n.get("text",""), "exact original text", down=False)
+tap(find_visible(lambda n: tagged(n,"connected-response-source"), "formatted again"))
+find_visible(described("Ask again"), "ask again", down=False)
+# Real captures at phone size, in both themes. A secure window would make screencap fail or return black.
+def shot(name):
+    time.sleep(1.2)
+    data = call("exec-out","screencap","-p")
+    assert data[:8]==b"\x89PNG\r\n\x1a\n" and len(data)>20_000, "screenshot blocked: " + name
+    Path(os.environ["QA_OUT"],name+".png").write_bytes(data)
+call("shell","wm","size","1080x2280"); call("shell","wm","density","420")
+width,height = 1080,2280
+for theme in ("light","dark"):
+    call("shell","cmd","uimode","night","yes" if theme=="dark" else "no")
+    time.sleep(2)
+    for _ in range(4): scroll(True)
+    shot(theme+"-reply-end")
+    scroll(False); shot(theme+"-reply-middle")
+    for _ in range(4): scroll(False)
+    shot(theme+"-reply")
+    open_menu(); shot(theme+"-menu")
+    tap(wait(lambda n: tagged(n,"connected-new-chat"), "new chat for capture"))
+    wait(lambda n: tagged(n,"connected-welcome"), "welcome for capture"); shot(theme+"-welcome")
+    tap(wait(lambda n: tagged(n,"connected-starter"), "starter for capture"))
+    wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").strip()=="Explain", "starter text for capture"); shot(theme+"-composing")
+    hide_ime()
+    tap(wait(lambda n: tagged(n,"connected-model-choice"), "model choice"))
+    wait(lambda n: tagged(n,"connected-automatic"), "model page"); shot(theme+"-model")
+    call("shell","input","keyevent","KEYCODE_BACK")
+    open_menu()
+    tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings for capture"))
+    wait(lambda n: tagged(n,"connected-key-ready"), "settings page"); shot(theme+"-settings")
+    call("shell","input","keyevent","KEYCODE_BACK")
+    open_menu()
+    tap(wait(lambda n: dialog_action(n,"Compare battery types"), "formatted chat for capture"))
+    wait(lambda n: tagged(n,"connected-run"), "reply for capture")
+call("shell","cmd","uimode","night","no")
+call("shell","wm","size","reset"); call("shell","wm","density","reset")
+size = call("shell","wm","size").decode().strip().splitlines()[-1]
+width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
+time.sleep(2)
+open_menu()
+tap(wait(lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true", "settings"))
 wait(lambda n: tagged(n,"connected-key-ready"), "saved key status")
+tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings"))
 tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="true", "automatic is on"))
 find_visible(lambda n: tagged(n,"connected-model"), "optional model field")
 find_visible(lambda n: tagged(n,"connected-provider"), "optional provider field")
 tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="false", "automatic is off", down=False))
+call("shell","input","keyevent","KEYCODE_BACK")
 tap(find_visible(lambda n: tagged(n,"connected-remove-key") and n.get("enabled")=="true", "remove key", down=False))
 wait(lambda n: n.get("text")=="Remove key?", "removal review")
 tap(wait(lambda n: dialog_action(n,"Remove key"), "confirm removal"))
 wait(lambda n: tagged(n,"connected-key-setup"), "key removed")
-call("shell","input","keyevent","KEYCODE_BACK")
-wait(lambda n: tagged(n,"open-navigation"), "return to local workspace again")
+# The workspace is reachable from the chat menu, with or without a key.
+open_menu()
+tap(wait(lambda n: tagged(n,"connected-open-workspace"), "workspace entry"))
+wait(lambda n: tagged(n,"open-navigation"), "local workspace")
 # Exercise the real MCP definition -> review path using a reserved invalid domain.
 # Cancel the confirmation; do not dispatch any MCP or provider network request.
 tap(wait(lambda n: tagged(n,"open-navigation") and n.get("clickable")=="true", "drawer again"))
@@ -263,7 +337,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, starters, screenshots in both themes, run details, original text, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -276,7 +350,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='8' versionName='0.1.7-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='9' versionName='0.1.8-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -293,7 +367,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build8 \
+      -e gcUpgradeFixture disposable-build5-to-build9 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -306,7 +380,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild8
+  verify_upgrade_test verifyBuild9
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

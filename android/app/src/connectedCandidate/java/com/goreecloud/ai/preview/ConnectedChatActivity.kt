@@ -1,16 +1,12 @@
 package com.goreecloud.ai.preview
 
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,7 +35,27 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.ui.unit.dp
-import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 
@@ -63,7 +79,11 @@ class ConnectedChatActivity : ComponentActivity() {
     private var apiKey by mutableStateOf(TextFieldState())
     private var foreground by mutableStateOf(false)
     private var pending by mutableStateOf<OpenRouterRequest?>(null)
-    private var prompt by mutableStateOf("")
+    private var draft by mutableStateOf(TextFieldValue(""))
+    // Setting the text puts the cursor after it, so a starter can be continued by typing.
+    private var prompt: String
+        get() = draft.text
+        set(value) { draft = TextFieldValue(value, TextRange(value.length)) }
     private var reviewedPrompt by mutableStateOf("")
     private var shown by mutableStateOf(session.snapshot())
     private var failure by mutableStateOf<String?>(null)
@@ -81,7 +101,16 @@ class ConnectedChatActivity : ComponentActivity() {
     private var savedCount by mutableIntStateOf(0)
     private var openedChats by mutableIntStateOf(0)
     private var saveChats by mutableStateOf(true)
-    private var chatsOpen by mutableStateOf(false)
+    private enum class Page { CHAT, SETTINGS, MODEL }
+    private var page by mutableStateOf(Page.CHAT)
+    private var modelFromSettings = false
+    private var model by mutableStateOf("")
+    private var provider by mutableStateOf("")
+    private var tokens by mutableStateOf("512")
+    private var elapsed by mutableIntStateOf(0)
+    private var turnStartedAt = 0L
+    // While asking again, the chat as it was, so a failed attempt never loses the earlier reply.
+    private var replaced: OpenRouterHistory? = null
     private var renaming by mutableStateOf<ChatLibrary.Summary?>(null)
     private var deleting by mutableStateOf<ChatLibrary.Summary?>(null)
     private var recordedId = 0L
@@ -98,7 +127,8 @@ class ConnectedChatActivity : ComponentActivity() {
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Screenshots are allowed. The key field hides what is typed, and the recent-apps preview stays blank.
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         saveChats = preferences().getBoolean("save_chats", true)
         // None of the sensitive controls use rememberSaveable or a Bundle.
         setContent {
@@ -109,7 +139,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            GoreeCloudExpressiveTheme(customAccent = Color(0xFF2563EB), darkTheme = dark, reduceMotion = true) {
+            ChatTheme(dark) {
                 Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
                     Chat()
                 }
@@ -330,7 +360,6 @@ class ConnectedChatActivity : ComponentActivity() {
                     savedCount = loaded.exchanges().size
                     libraryStatus = null
                     openedChats++
-                    chatsOpen = false
                 }
             }
         }
@@ -374,7 +403,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     private fun newChat() {
         if (!idle()) return
-        chatsOpen = false
+        page = Page.CHAT
         if (savedCount < history.exchanges().size) { resetReview = true; return }
         val draft = prompt
         resetConversation()
@@ -384,6 +413,8 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun refreshTurn() {
         shown = session.snapshot()
         answeredBy = turnCall?.answeredModel()
+        if (shown.phase == LocalTurnController.Phase.RUNNING)
+            elapsed = ((android.os.SystemClock.elapsedRealtime() - turnStartedAt) / 1000).toInt()
         if (shown.phase == LocalTurnController.Phase.FAILED &&
             shown.failure == LocalTurnController.Failure.AUTHORIZATION_REJECTED &&
             shown.id > rejectedKeyTurnId) {
@@ -393,7 +424,8 @@ class ConnectedChatActivity : ComponentActivity() {
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
-                history = history.appendNext(shown)
+                history = history.appendNext(shown, turnCall?.run())
+                replaced = null
                 replyKept = true
                 persistChat()
             } catch (_: IllegalArgumentException) {
@@ -401,6 +433,54 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             historyFull = history.full()
         }
+        val earlier = replaced
+        if (earlier != null && shown.phase != LocalTurnController.Phase.RUNNING && shown.phase != LocalTurnController.Phase.IDLE) {
+            // The new attempt did not finish or could not be kept. Put the earlier reply back.
+            replaced = null
+            failure = if (shown.phase == LocalTurnController.Phase.CANCELLED) "Stopped. The earlier reply is unchanged."
+                else explain(shown.failure) + " The earlier reply is unchanged."
+            session.clear()
+            shown = session.snapshot()
+            recordedId = shown.id
+            replyKept = true
+            history = earlier
+            historyFull = earlier.full()
+        }
+    }
+
+    /** Asks the newest question again. Both attempts are billed; only the new reply is kept if it finishes. */
+    private fun askAgain() {
+        if (!idle() || !automatic) return
+        refreshTurn()
+        failure = null
+        val unfinished = shown.phase == LocalTurnController.Phase.FAILED || shown.phase == LocalTurnController.Phase.CANCELLED
+        val latest = history.exchanges().lastOrNull()
+        val text = if (unfinished) shown.prompt else latest?.prompt ?: return
+        val base = if (unfinished) history else history.withoutLatest()
+        try {
+            val request = OpenRouterRequest.automatic(text, base.recentFor(text), true)
+            reviewedPrompt = text
+            pending = request
+            if (!unfinished) { replaced = history; history = base; historyFull = false }
+            approve(request, text, clearDraft = false)
+        } catch (_: RuntimeException) {
+            clearReview()
+            failure = "That message could not be sent again."
+        }
+    }
+
+    private fun explain(problem: LocalTurnController.Failure?) = when (problem) {
+        LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings."
+        LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Too many requests. Wait a moment, then ask again."
+        LocalTurnController.Failure.CREDITS_REQUIRED -> "Your OpenRouter account needs credits."
+        LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "No model matched the privacy and price limits. Nothing was generated."
+        LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "OpenRouter or the model is unavailable right now."
+        LocalTurnController.Failure.TIMEOUT -> "The model took too long to answer."
+        LocalTurnController.Failure.INVALID_REPLY -> "The reply was in a form this app cannot read."
+        LocalTurnController.Failure.INCOMPLETE_REPLY -> "The reply ended early, so it is incomplete."
+        LocalTurnController.Failure.EMPTY_REPLY -> "The model sent an empty reply."
+        LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
+        else -> "The connection failed. Check your internet connection."
     }
 
     private fun resetConversation() {
@@ -418,6 +498,7 @@ class ConnectedChatActivity : ComponentActivity() {
         turnCall = null
         answeredBy = null
         recordedId = shown.id
+        replaced = null
         prompt = ""
         failure = null
         resetReview = false
@@ -430,29 +511,32 @@ class ConnectedChatActivity : ComponentActivity() {
         refreshTurn()
     }
 
-    private fun approve(review: OpenRouterRequest) {
+    private fun approve(review: OpenRouterRequest, text: String = prompt, clearDraft: Boolean = true) {
         if (!foreground || diskBusy || catalogLoading || pending !== review || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         val submitted = reviewedPrompt
         clearReview()
         try {
-            review.requirePrompt(prompt)
+            review.requirePrompt(text)
             val oneUse = requestKey()
             lease?.close()
             lease = oneUse
             val turn = OpenRouterTurnCall(review, oneUse, worker, stopper)
             turnCall = turn
+            turnStartedAt = android.os.SystemClock.elapsedRealtime()
+            elapsed = 0
             session.start(submitted, turn)
             refreshTurn()
             if (shown.phase != LocalTurnController.Phase.FAILED) {
-                prompt = ""
+                if (clearDraft) prompt = ""
                 includeHistory = false
             }
             if (shown.phase == LocalTurnController.Phase.FAILED) {
                 lease?.close(); lease = null
             }
-            failure = null
+            if (shown.phase == LocalTurnController.Phase.RUNNING) failure = null
         } catch (_: RuntimeException) {
             lease?.close(); lease = null
+            replaced?.let { history = it; historyFull = it.full(); replaced = null }
             clearKey()
             failure = "Could not send. Check your key in Settings."
         }
@@ -475,374 +559,455 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun AssistantMessage(message: String, completed: Boolean, modifier: Modifier = Modifier) {
-        // The original bytes are kept for history and request review. Formatting is presentation only.
-        if (!completed) {
-            Text(message, style = MaterialTheme.typography.bodyLarge, modifier = modifier)
-            return
-        }
-        val blocks = remember(message) { ResponseBlocks.parse(message) }
-        var raw by remember(message) { mutableStateOf(false) }
-        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (blocks.any { it.kind != ResponseBlocks.Kind.TEXT }) {
-                TextButton(onClick = { raw = !raw }, modifier = Modifier.testTag("connected-response-source")) {
-                    Text(if (raw) "Formatted response" else "Original text")
-                }
-            }
-            SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (raw) Text(message, style = MaterialTheme.typography.bodyLarge)
-                    else blocks.forEach { block ->
-                        when (block.kind) {
-                            ResponseBlocks.Kind.HEADING -> Text(block.text,
-                                style = if (block.level <= 2) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
-                            ResponseBlocks.Kind.LIST -> Text(block.text, style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(start = 8.dp))
-                            ResponseBlocks.Kind.CODE -> Surface(shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(block.language.ifEmpty { "Code" }, style = MaterialTheme.typography.labelMedium)
-                                    Text(block.text, fontFamily = FontFamily.Monospace,
-                                        style = MaterialTheme.typography.bodyMedium, softWrap = false,
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()))
-                                }
-                            }
-                            else -> Text(block.text, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            }
-        }
+    private fun openPage(next: Page) {
+        if (next == Page.MODEL) modelFromSettings = page == Page.SETTINGS
+        page = next
     }
 
-    @Composable private fun UserMessage(message: String) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.fillMaxWidth(0.88f)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("You", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text(message, style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-            }
-        }
+    private fun leavePage() {
+        page = if (page == Page.MODEL && modelFromSettings) Page.SETTINGS else Page.CHAT
     }
 
-    @Composable private fun Chats() {
-        Button(onClick = { newChat() }, enabled = !diskBusy, modifier = Modifier.fillMaxWidth().testTag("connected-new-chat")) { Text("New chat") }
-        libraryStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-        if (unreadableChats > 0) Text("$unreadableChats saved chat file(s) cannot be read on this phone. They were left unchanged.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        if (chats.isEmpty()) Text(if (saveChats) "No saved chats yet. Finished replies are saved here automatically."
-            else "Saving is off. You can turn it on in Settings.", style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.testTag("connected-no-chats"))
-        chats.forEach { chat ->
-            key(chat.id) {
-                Surface(onClick = { openChat(chat) }, enabled = !diskBusy, shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(chat.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text((if (chat.id == chatId) "Open now · " else "") + android.text.format.DateUtils.getRelativeTimeSpanString(chat.updatedAt),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(enabled = !diskBusy, onClick = { renaming = chat },
-                        modifier = Modifier.semantics { contentDescription = "Rename " + chat.title }) { Text("Rename") }
-                    TextButton(enabled = !diskBusy, onClick = { deleting = chat },
-                        modifier = Modifier.semantics { contentDescription = "Delete " + chat.title }) { Text("Delete") }
-                }
-            }
-        }
+    private fun openWorkspace() {
+        startActivity(android.content.Intent().setClassName(packageName, "com.goreecloud.ai.preview.MainActivity")
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
-    @Composable private fun KeySetup() {
-        val focus = LocalFocusManager.current
-        val keyboard = LocalSoftwareKeyboardController.current
-        Column(Modifier.fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Enter your OpenRouter key", style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.testTag("connected-key-setup"))
-            Text("This is the only setup. The model and settings are chosen for you.",
-                style = MaterialTheme.typography.bodyLarge)
-            if (savedKey == null) {
-                Text("The saved key cannot be read on this phone. Remove it, then enter it again.",
-                    color = MaterialTheme.colorScheme.error)
-                Button(onClick = { removeKey() }, modifier = Modifier.testTag("connected-reset-key")) { Text("Remove unreadable key") }
-            } else {
-                OutlinedSecureTextField(state = apiKey, label = { Text("OpenRouter API key") },
-                    textObfuscationMode = TextObfuscationMode.Hidden,
-                    inputTransformation = InputTransformation.maxLengthReject(512),
-                    modifier = Modifier.fillMaxWidth().testTag("connected-key"))
-                Button(enabled = foreground && apiKey.text.isNotBlank(),
-                    onClick = { focus.clearFocus(); keyboard?.hide(); saveKey() },
-                    modifier = Modifier.fillMaxWidth().testTag("connected-save-key")) { Text("Save key and start") }
-            }
-            Text("Your key and finished chats are encrypted on this phone. When you tap Send, your message and recent messages in this chat go to OpenRouter and the model it picks. " +
-                "Your OpenRouter account pays, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million input tokens and $" +
-                OpenRouterRequest.MAX_OUTPUT_PRICE + " per million output tokens. Only providers listed as zero data retention are requested.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    /** Builds the reviewed request for a manually chosen model. Nothing is sent here. */
+    private fun prepareReview() {
+        failure = null
+        try {
+            refreshTurn()
+            check(!historyFull)
+            val request = OpenRouterRequest.approvedWithHistory(model, provider, tokens.toIntOrNull() ?: 0, prompt,
+                if (includeHistory) history.recentFor(prompt) else OpenRouterHistory.empty(), true)
+            reviewedPrompt = prompt
+            pending = request
+        } catch (_: RuntimeException) {
+            failure = "Check the model, provider, output limit and total reviewed context."
         }
     }
 
     @Composable private fun Chat() {
-        var model by remember { mutableStateOf("") }
-        var provider by remember { mutableStateOf("") }
-        var tokens by remember { mutableStateOf("512") }
-        var settingsOpen by remember { mutableStateOf(false) }
-        var visibleCount by remember(openedChats) { mutableIntStateOf(20) }
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
+        val scope = rememberCoroutineScope()
+        // A changed display size moves the menu's closed position; an old state could settle open.
+        val drawer = key(androidx.compose.ui.platform.LocalDensity.current.density) { rememberDrawerState(DrawerValue.Closed) }
         val running = shown.phase == LocalTurnController.Phase.RUNNING
         val keyReady = sessionKeyReady || savedKey == true
+        fun rest() { focus.clearFocus(); keyboard?.hide() }
+        fun closeDrawer() { scope.launch { drawer.close() } }
 
         LaunchedEffect(shown.id, shown.phase) {
             while (shown.phase == LocalTurnController.Phase.RUNNING) {
                 delay(100)
                 refreshTurn()
             }
-            if (shown.phase != LocalTurnController.Phase.RUNNING) {
-                lease?.close(); lease = null
-            }
-        }
-        fun closeSettings() {
-            focus.clearFocus()
-            keyboard?.hide()
-            settingsOpen = false
+            lease?.close(); lease = null
         }
         BackHandler {
-            if (settingsOpen) closeSettings()
-            else if (chatsOpen) chatsOpen = false
-            else { clearReview(); clearKey(); stopTurn(); finish() }
+            when {
+                drawer.isOpen -> closeDrawer()
+                page != Page.CHAT -> { rest(); leavePage() }
+                else -> { clearReview(); clearKey(); stopTurn(); finish() }
+            }
         }
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (keyReady && !settingsOpen && !chatsOpen) TextButton(enabled = !running && !diskBusy,
-                    onClick = { focus.clearFocus(); keyboard?.hide(); chatsOpen = true },
-                    modifier = Modifier.testTag("connected-chats-toggle")) { Text("Chats") }
-                else TextButton(onClick = {
-                    if (settingsOpen) closeSettings()
-                    else if (chatsOpen) chatsOpen = false
-                    else { clearReview(); clearKey(); stopTurn(); finish() }
-                }) { Text("Back") }
-                Column(Modifier.weight(1f)) {
-                    Text(if (settingsOpen) "Settings" else if (chatsOpen) "Chats" else chatTitle.ifEmpty { "GoreeCloud AI" },
-                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (automatic) "Automatic model" else "Manual model", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen || page == Page.CHAT,
+            scrimColor = Color.Black.copy(alpha = 0.5f),
+            drawerContent = {
+                ModalDrawerSheet(drawerState = drawer, drawerContainerColor = palette.canvas, drawerContentColor = palette.text,
+                    modifier = Modifier.widthIn(max = 320.dp)) {
+                    ChatList(
+                        onNew = { rest(); newChat(); closeDrawer() },
+                        onOpen = { rest(); page = Page.CHAT; if (it.id != chatId) openChat(it); closeDrawer() },
+                        onWorkspace = { closeDrawer(); openWorkspace() },
+                        onSettings = { openPage(Page.SETTINGS); closeDrawer() })
                 }
-                if (!chatsOpen) TextButton(onClick = { if (settingsOpen) closeSettings() else settingsOpen = true },
-                    enabled = !running, modifier = Modifier.testTag("connected-settings-toggle")) {
-                    Text(if (settingsOpen) "Done" else "Settings")
-                }
-            }
-            Text("Development build · Avoid private or family information", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val configScroll = rememberScrollState()
-            val conversationScroll = rememberScrollState()
-            val chatsScroll = rememberScrollState()
-            LaunchedEffect(openedChats) {
-                if (openedChats > 0) { delay(80); conversationScroll.scrollTo(conversationScroll.maxValue) }
-            }
-            val transcriptFollow = remember { mutableStateOf(true) }
-            // Follow a new response only while the reader is already near the bottom.
-            LaunchedEffect(shown.id) { transcriptFollow.value = true }
-            LaunchedEffect(conversationScroll.isScrollInProgress) {
-                if (!settingsOpen && !chatsOpen && conversationScroll.isScrollInProgress)
-                    transcriptFollow.value = conversationScroll.maxValue - conversationScroll.value <= 64
-            }
-            LaunchedEffect(shown.id, shown.reply, shown.phase, settingsOpen) {
-                if (!settingsOpen && !chatsOpen && shown.phase != LocalTurnController.Phase.IDLE && transcriptFollow.value) {
-                    kotlinx.coroutines.yield()
-                    conversationScroll.scrollTo(conversationScroll.maxValue)
-                }
-            }
-            Column(Modifier.weight(1f).fillMaxWidth()
-                .verticalScroll(if (settingsOpen) configScroll else if (chatsOpen) chatsScroll else conversationScroll),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (settingsOpen) {
-                    Text("OpenRouter key", style = MaterialTheme.typography.titleMedium)
-                    if (keyReady) {
-                        Text(if (savedKey == true) "Saved and encrypted on this phone" else "In memory until you leave this screen",
-                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("connected-key-ready"))
-                        TextButton(enabled = !running && !catalogLoading, onClick = { removeKeyReview = true },
-                            modifier = Modifier.testTag("connected-remove-key")) { Text("Remove key") }
-                    } else Text("No key saved. Tap Done to add one.", style = MaterialTheme.typography.bodySmall)
-                    HorizontalDivider()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Save chats", style = MaterialTheme.typography.titleMedium)
-                            Text("Encrypted on this phone only, with no backup or sync. Turning this off keeps chats already saved.",
-                                style = MaterialTheme.typography.bodySmall)
+            }) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                TopBar(running, keyReady, onMenu = { rest(); scope.launch { drawer.open() } }, onBack = { rest(); leavePage() })
+                val width = Modifier.fillMaxWidth().widthIn(max = 720.dp)
+                when {
+                    page == Page.SETTINGS -> SettingsPage(running, keyReady, width.weight(1f))
+                    page == Page.MODEL -> ModelPage(running, keyReady, width.weight(1f), ::rest)
+                    !keyReady -> KeySetup(width.weight(1f), ::rest)
+                    else -> {
+                        Transcript(running, width.weight(1f))
+                        Column(width.padding(horizontal = 16.dp)) {
+                            libraryStatus?.let { Notice(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                            if (historyFull && !running) Notice("This chat is full. Start a new chat to continue.")
+                            if (!replyKept) Notice("The newest reply is too long to keep in this chat. Copy it if you need it.")
+                            failure?.let { Notice(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                         }
-                        Switch(checked = saveChats, enabled = !running, onCheckedChange = { changeSaving(it) },
-                            modifier = Modifier.testTag("connected-save-chats"))
+                        Composer(running, width, ::rest)
                     }
-                    HorizontalDivider()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Automatic model", style = MaterialTheme.typography.titleMedium)
-                            Text("OpenRouter picks a low-cost model for each message.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = automatic, enabled = !running, onCheckedChange = { automatic = it },
-                            modifier = Modifier.testTag("connected-automatic"))
+                }
+            }
+        }
+        Reviews()
+    }
+
+    @Composable private fun TopBar(running: Boolean, keyReady: Boolean, onMenu: () -> Unit, onBack: () -> Unit) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (page == Page.CHAT) GlyphButton(R.drawable.gcai_glyph_menu, "Open chats and settings", "connected-menu",
+                enabled = !running && !diskBusy, tint = palette.text, size = 24, onClick = onMenu)
+            else GlyphButton(R.drawable.gcai_glyph_back, "Back", "connected-back", tint = palette.text, size = 24, onClick = onBack)
+            Text(when (page) { Page.SETTINGS -> "Settings"; Page.MODEL -> "Model"; else -> chatTitle },
+                style = MaterialTheme.typography.titleMedium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+            if (page == Page.CHAT && keyReady && (history.exchanges().isNotEmpty() || shown.phase != LocalTurnController.Phase.IDLE))
+                GlyphButton(R.drawable.gcai_glyph_compose, "New chat", "connected-new-conversation",
+                    enabled = !running && !diskBusy, tint = palette.text, size = 24) { newChat() }
+        }
+    }
+
+    @Composable private fun ChatList(onNew: () -> Unit, onOpen: (ChatLibrary.Summary) -> Unit,
+        onWorkspace: () -> Unit, onSettings: () -> Unit) {
+        var query by remember { mutableStateOf("") }
+        val p = palette
+        Column(Modifier.fillMaxHeight().padding(horizontal = 12.dp)) {
+            Row(Modifier.padding(start = 10.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Mark(26)
+                Text("GoreeCloud AI", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 10.dp))
+            }
+            DrawerRow(R.drawable.gcai_glyph_compose, "New chat", "connected-new-chat", enabled = !diskBusy, tint = p.action, onClick = onNew)
+            if (chats.size > 7) TextField(query, { if (it.length <= 60) query = it }, singleLine = true,
+                placeholder = { Text("Search chats", style = MaterialTheme.typography.bodyLarge) },
+                leadingIcon = { Glyph(R.drawable.gcai_glyph_search, p.soft) }, shape = RoundedCornerShape(14.dp),
+                colors = plainField(p.raised), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("connected-chat-search"))
+            val shownChats = remember(chats, query) { chats.filter { it.title.contains(query.trim(), ignoreCase = true) } }
+            val groups = remember(shownChats) { shownChats.groupBy { age(it.updatedAt) } }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                if (chats.isEmpty()) item {
+                    Text(if (saveChats) "Finished chats appear here. They are encrypted on this phone." else "Saving chats is off. Turn it on in Settings.",
+                        style = MaterialTheme.typography.bodyMedium, color = p.soft,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp).testTag("connected-no-chats"))
+                } else if (shownChats.isEmpty()) item {
+                    Text("No chat titles match.", style = MaterialTheme.typography.bodyMedium, color = p.soft,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp))
+                }
+                groups.forEach { (label, group) ->
+                    item(key = label) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = p.soft,
+                            modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 4.dp).semantics { heading() })
                     }
-                    if (!automatic) {
-                    Text("Use exact OpenRouter identifiers. Every manual message is reviewed before sending.",
-                        style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(model, { if (it.length <= 128) model = it }, label = { Text("Model ID") },
-                        singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth().testTag("connected-model"))
-                    OutlinedTextField(provider, { if (it.length <= 80) provider = it }, label = { Text("Provider slug") },
-                        singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth().testTag("connected-provider"))
-                    OutlinedTextField(tokens, { if (it.length <= 4 && it.all(Char::isDigit)) tokens = it },
-                        label = { Text("Maximum output tokens (1–4096)") }, singleLine = true, enabled = !running,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth().testTag("connected-token-limit"))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = foreground && !diskBusy && !running && !catalogLoading && keyReady,
-                            onClick = { focus.clearFocus(); keyboard?.hide(); catalogReview = true },
-                            modifier = Modifier.testTag("connected-catalog-load")) { Text("Load model catalog") }
-                        if (catalogLoading) TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
-                        else if (catalog.isNotEmpty()) TextButton(onClick = { catalogOpen = true }) { Text("Browse models") }
-                    }
-                    if (catalogLoading) Text("Loading model catalog…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    catalogStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    }
-                } else if (chatsOpen) {
-                    Chats()
-                } else if (!keyReady) {
-                    KeySetup()
-                } else {
-                libraryStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-                if (history.exchanges().isNotEmpty() || historyFull || shown.phase != LocalTurnController.Phase.IDLE) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (savedCount > 0 && savedCount == history.exchanges().size) "Saved on this phone" else "Not saved",
-                            modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                        TextButton(enabled = !diskBusy && !running && !catalogLoading, onClick = { newChat() },
-                            modifier = Modifier.testTag("connected-new-conversation")) { Text("New chat") }
-                    }
-                    if (historyFull) Text("This chat is full. Start a new chat to continue.",
-                        color = MaterialTheme.colorScheme.error)
-                    if (!replyKept) Text("The latest reply is too long to keep in this chat. Copy it if you need it.",
-                        color = MaterialTheme.colorScheme.error)
-                    val finished = if (shown.phase == LocalTurnController.Phase.COMPLETE &&
-                        shown.id == recordedId && replyKept) history.exchanges().dropLast(1)
-                        else history.exchanges()
-                    val earlier = finished.takeLast(visibleCount)
-                    if (earlier.size < finished.size) TextButton(onClick = { visibleCount += 20 },
-                        modifier = Modifier.testTag("connected-show-earlier")) {
-                        Text("Show earlier messages (" + (finished.size - earlier.size) + ")")
-                    }
-                    earlier.forEach { exchange ->
+                    items(group, key = { it.id }) { ChatRow(it, onOpen) }
+                }
+                if (unreadableChats > 0) item {
+                    Notice("$unreadableChats saved chat file(s) cannot be read on this phone. They were left unchanged.",
+                        Modifier.padding(horizontal = 12.dp))
+                }
+            }
+            HorizontalDivider(color = p.line)
+            DrawerRow(R.drawable.gcai_glyph_folder, "Projects and tools", "connected-open-workspace", onClick = onWorkspace)
+            DrawerRow(R.drawable.gcai_glyph_settings, "Settings", "connected-settings-toggle", onClick = onSettings)
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    private fun age(time: Long): String {
+        val zone = java.time.ZoneId.systemDefault()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(
+            java.time.Instant.ofEpochMilli(time).atZone(zone).toLocalDate(), java.time.LocalDate.now(zone))
+        return when { days <= 0 -> "Today"; days == 1L -> "Yesterday"; days <= 7 -> "Past week"; days <= 31 -> "Past month"; else -> "Older" }
+    }
+
+    @Composable private fun DrawerRow(icon: Int, label: String, tag: String, enabled: Boolean = true,
+        tint: Color = palette.soft, onClick: () -> Unit) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 50.dp).padding(horizontal = 12.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, tint)
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                color = if (tint == palette.action) tint else palette.text, modifier = Modifier.padding(start = 14.dp))
+        }
+    }
+
+    @Composable private fun ChatRow(chat: ChatLibrary.Summary, onOpen: (ChatLibrary.Summary) -> Unit) {
+        val current = chat.id == chatId
+        var menu by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (current) palette.tint else Color.Transparent)
+            .semantics { selected = current }
+            .clickable(enabled = !diskBusy, role = Role.Button) { onOpen(chat) }.padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(chat.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            Box {
+                GlyphButton(R.drawable.gcai_glyph_more, "Options for " + chat.title, "connected-chat-options", enabled = !diskBusy) { menu = true }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.raised) {
+                    DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Glyph(R.drawable.gcai_glyph_edit, palette.soft) },
+                        onClick = { menu = false; renaming = chat })
+                    DropdownMenuItem(text = { Text("Delete", color = palette.danger) },
+                        leadingIcon = { Glyph(R.drawable.gcai_glyph_trash, palette.danger) },
+                        onClick = { menu = false; deleting = chat })
+                }
+            }
+        }
+    }
+
+    @Composable private fun Welcome(modifier: Modifier) {
+        val focusField = composerFocus
+        BoxWithConstraints(modifier) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+                .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) {
+                Mark(52)
+                Text("What are we working on?", style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(top = 18.dp, bottom = 14.dp).testTag("connected-welcome"))
+                Starter(R.drawable.gcai_glyph_brain, "Explain an idea", "Explain ", focusField)
+                Starter(R.drawable.gcai_glyph_edit, "Write or edit text", "Help me write ", focusField)
+                Starter(R.drawable.gcai_glyph_code, "Work through code", "Help me with this code:\n", focusField)
+                Starter(R.drawable.gcai_glyph_list, "Make a plan", "Make a step-by-step plan for ", focusField)
+            }
+        }
+    }
+
+    /** Puts an opening in the composer. Nothing is sent until the person finishes it and taps Send. */
+    @Composable private fun Starter(icon: Int, label: String, opening: String, focusField: FocusRequester) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) {
+            prompt = opening
+            focusField.requestFocus()
+        }.heightIn(min = 52.dp).testTag("connected-starter"), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, palette.action)
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
+        }
+    }
+
+    private val composerFocus = FocusRequester()
+
+    @Composable private fun Transcript(running: Boolean, modifier: Modifier) {
+        val exchanges = history.exchanges()
+        // A finished reply is drawn from the chat itself. This covers one that is running, unfinished or too long to keep.
+        val live = shown.phase != LocalTurnController.Phase.IDLE &&
+            !(shown.phase == LocalTurnController.Phase.COMPLETE && shown.id == recordedId && replyKept)
+        if (exchanges.isEmpty() && !live) { Welcome(modifier); return }
+        val list = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val dragged by list.interactionSource.collectIsDraggedAsState()
+        var follow by remember { mutableStateOf(true) }
+        val end = exchanges.size + if (live) 1 else 0
+        // Follow a new reply only while the reader is already at the bottom.
+        LaunchedEffect(dragged) { if (dragged) follow = false }
+        LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (!it) follow = !list.canScrollForward } }
+        LaunchedEffect(openedChats) { follow = true; list.scrollToItem(end) }
+        LaunchedEffect(shown.id) { if (running) { follow = true; list.scrollToItem(end) } }
+        LaunchedEffect(shown.reply, shown.phase, exchanges.size) { if (follow && !dragged) list.scrollToItem(end) }
+        var original by remember(openedChats) { mutableLongStateOf(0L) }
+        Box(modifier) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize().testTag("connected-transcript"),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp)) {
+                itemsIndexed(exchanges, key = { _, it -> it.id }) { index, exchange ->
+                    val latest = index == exchanges.lastIndex && !live
+                    Column(Modifier.padding(bottom = 18.dp)) {
                         UserMessage(exchange.prompt)
-                        Text("OpenRouter", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        AssistantMessage(exchange.reply, completed = true)
+                        Spacer(Modifier.height(22.dp))
+                        ModelLine(exchange.run?.shortModel() ?: "GoreeCloud AI",
+                            if (latest) Modifier.testTag("connected-answered-by") else Modifier)
+                        ReplyBody(exchange.reply, streaming = false, raw = original == exchange.id)
+                        ReplyFooter(exchange, latest, canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
+                            onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() })
                     }
                 }
-                if (shown.phase == LocalTurnController.Phase.IDLE && history.exchanges().isEmpty()) {
-                    Column(Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("What can I help with?", style = MaterialTheme.typography.headlineMedium,
-                            textAlign = TextAlign.Center, modifier = Modifier.testTag("connected-welcome"))
-                        Text(if (automatic) "Type a message. A suitable model is chosen for each reply." else "Your message stays on this device until you review and approve it.",
-                            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else if (shown.phase != LocalTurnController.Phase.IDLE) {
-                    UserMessage(shown.prompt)
-                    Text(answeredBy ?: "OpenRouter", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("connected-answered-by"))
-                    Text(when (shown.phase) {
-                        LocalTurnController.Phase.RUNNING -> "Generating…"
-                        LocalTurnController.Phase.COMPLETE -> "Reply complete"
-                        LocalTurnController.Phase.CANCELLED -> "Stopped locally · Reply may be incomplete"
-                        LocalTurnController.Phase.FAILED -> when (shown.failure) {
-                            LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings."
-                            LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Too many requests. Wait a moment and try again."
-                            LocalTurnController.Failure.CREDITS_REQUIRED -> "Your OpenRouter account needs credits."
-                            LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "No model matched the privacy and price limits. Nothing was generated."
-                            LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Provider unavailable."
-                            LocalTurnController.Failure.TIMEOUT -> "Request timed out."
-                            LocalTurnController.Failure.INVALID_REPLY -> "Unsupported or invalid provider response."
-                            LocalTurnController.Failure.INCOMPLETE_REPLY -> "Response ended early."
-                            LocalTurnController.Failure.EMPTY_REPLY -> "No visible reply."
-                            LocalTurnController.Failure.REPLY_LIMIT -> "Output limit reached. Reply is incomplete."
-                            else -> "Request failed. Any partial reply is incomplete."
+                if (live) item(key = "live") {
+                    Column(Modifier.padding(bottom = 18.dp)) {
+                        UserMessage(shown.prompt)
+                        Spacer(Modifier.height(22.dp))
+                        val waiting = shown.reply.isEmpty()
+                        ModelLine(answeredBy?.substringAfter('/') ?: if (running && waiting) "Choosing a model" else "GoreeCloud AI",
+                            Modifier.testTag("connected-answered-by"),
+                            status = if (!running) "" else (if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
+                        if (running && waiting) Waiting()
+                        if (!waiting) ReplyBody(shown.reply, streaming = shown.phase != LocalTurnController.Phase.COMPLETE, raw = false, modifier = Modifier.testTag("connected-reply"))
+                        if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
+                            if (shown.phase == LocalTurnController.Phase.CANCELLED) "Stopped. This reply is not saved." else explain(shown.failure),
+                            Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            problem = shown.phase == LocalTurnController.Phase.FAILED) {
+                            if (automatic) TextButton(enabled = !diskBusy && !catalogLoading, onClick = { askAgain() },
+                                modifier = Modifier.testTag("connected-retry")) { Text("Ask again") }
                         }
-                        else -> ""
-                    }, style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    if (shown.reply.isNotEmpty()) AssistantMessage(shown.reply,
-                        completed = shown.phase == LocalTurnController.Phase.COMPLETE,
-                        modifier = Modifier.testTag("connected-reply"))
+                        if (!running && !waiting) Box(Modifier.offset(x = (-14).dp)) { CopyButton("Copy reply", shown.reply, "connected-copy-reply") }
+                    }
                 }
-                }
-                failure?.let { Text(it, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                item(key = "end") { Spacer(Modifier.height(4.dp)) }
             }
-            if (!settingsOpen && !chatsOpen && keyReady) Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextField(prompt, { if (it.length <= OpenRouterRequest.MAX_PROMPT_BYTES) prompt = it },
-                        placeholder = { Text("Message") }, enabled = !running && !diskBusy,
-                        minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("connected-prompt"),
-                        colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent))
-                    if (catalogLoading) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Loading catalog…", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-                            TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
-                        }
-                    }
-                    if (!automatic && history.exchanges().isNotEmpty() && !historyFull) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = includeHistory, enabled = !running,
-                                onCheckedChange = { includeHistory = it },
-                                modifier = Modifier.testTag("connected-include-history"))
-                            Text("Include ${history.recentFor(prompt).exchanges().size} recent completed exchanges",
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        val configured = model.isNotBlank() && provider.isNotBlank() && keyReady
-                        Column(Modifier.weight(1f)) {
-                            Text(if (automatic) "Automatic" else if (model.isBlank()) "No model selected" else model,
-                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (automatic) "Low cost · Zero data retention requested" else if (provider.isBlank()) "Provider required" else "Review required",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (!automatic && !configured && !running) TextButton(onClick = { settingsOpen = true },
-                            modifier = Modifier.testTag("connected-configure")) { Text("Setup") }
-                        if (running) Button(onClick = { stopTurn() }) { Text("Stop") }
-                        else if (automatic) Button(
-                            enabled = foreground && !diskBusy && !catalogLoading && !historyFull && prompt.isNotBlank(),
-                            onClick = { focus.clearFocus(); keyboard?.hide(); sendAutomatic() },
-                            modifier = Modifier.testTag("connected-send")) { Text("Send") }
-                        else Button(enabled = foreground && !diskBusy && !catalogLoading && !historyFull && configured && prompt.isNotBlank(), onClick = {
-                            focus.clearFocus(); keyboard?.hide()
-                            failure = null
-                            try {
-                                // Preparing a review does not acquire credentials or transmit anything.
-                                refreshTurn()
-                                check(!historyFull)
-                                val request = OpenRouterRequest.approvedWithHistory(model, provider,
-                                    tokens.toIntOrNull() ?: 0, prompt,
-                                    if (includeHistory) history.recentFor(prompt) else OpenRouterHistory.empty(), true)
-                                reviewedPrompt = prompt
-                                pending = request
-                            } catch (_: RuntimeException) {
-                                failure = "Check the model, provider, output limit and total reviewed context."
-                            }
-                        }, modifier = Modifier.testTag("connected-review")) { Text("Review") }
-                    }
-                }
+            if (list.canScrollForward && !follow) FilledIconButton(onClick = { follow = true; scope.launch { list.scrollToItem(end) } },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(44.dp)
+                    .border(1.dp, palette.line, CircleShape).testTag("connected-latest"),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.raised, contentColor = palette.text)) {
+                Icon(painterResource(R.drawable.gcai_glyph_latest), contentDescription = "Go to the newest message", modifier = Modifier.size(20.dp))
             }
-            Spacer(Modifier.height(4.dp))
         }
+    }
+
+    /** Teal pulse while the model has not written anything. Still when system animations are off. */
+    @Composable private fun Waiting() {
+        val moving = remember { motionAllowed(applicationContext) }
+        val alpha = if (moving) rememberInfiniteTransition(label = "waiting").animateFloat(0.3f, 1f,
+            infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "waiting").value else 1f
+        Box(Modifier.padding(vertical = 8.dp).size(width = 28.dp, height = 4.dp).graphicsLayer { this.alpha = alpha }
+            .background(palette.model, RoundedCornerShape(50)))
+    }
+
+    @Composable private fun plainField(container: Color) = TextFieldDefaults.colors(
+        focusedContainerColor = container, unfocusedContainerColor = container, disabledContainerColor = container,
+        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+        disabledIndicatorColor = Color.Transparent, cursorColor = palette.action,
+        focusedPlaceholderColor = palette.soft, unfocusedPlaceholderColor = palette.soft)
+
+    @Composable private fun Composer(running: Boolean, modifier: Modifier, rest: () -> Unit) {
+        val p = palette
+        val configured = model.isNotBlank() && provider.isNotBlank()
+        val ready = foreground && !diskBusy && !catalogLoading && !historyFull && prompt.isNotBlank()
+        Column(modifier.padding(horizontal = 12.dp)) {
+            Column(Modifier.fillMaxWidth().background(p.raised, RoundedCornerShape(26.dp)).padding(start = 4.dp, end = 6.dp, bottom = 6.dp)) {
+                TextField(draft, { if (it.text.length <= OpenRouterRequest.MAX_PROMPT_BYTES) draft = it },
+                    placeholder = { Text("Message GoreeCloud AI") }, enabled = !diskBusy,
+                    minLines = 1, maxLines = 6, colors = plainField(Color.Transparent),
+                    modifier = Modifier.fillMaxWidth().focusRequester(composerFocus).testTag("connected-prompt"))
+                if (!automatic && history.exchanges().isNotEmpty() && !historyFull) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = includeHistory, enabled = !running, onCheckedChange = { includeHistory = it },
+                        modifier = Modifier.testTag("connected-include-history"))
+                    Text("Include ${history.recentFor(prompt).exchanges().size} earlier messages and replies",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val choice = if (automatic) "Auto" else model.substringAfter('/').ifBlank { "Choose a model" }
+                    Box(Modifier.weight(1f)) { Row(Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !running, role = Role.Button,
+                        onClickLabel = "Change model") { rest(); openPage(Page.MODEL) }
+                        .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("connected-model-choice"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(R.drawable.gcai_glyph_cloud, p.model, size = 18)
+                        Text(choice, style = MaterialTheme.typography.labelLarge, color = p.text, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp, end = 4.dp))
+                        Glyph(R.drawable.gcai_glyph_expand, p.soft, size = 14)
+                    } }
+                    val colors = IconButtonDefaults.filledIconButtonColors(containerColor = p.action, contentColor = p.onAction,
+                        disabledContainerColor = p.line, disabledContentColor = p.soft)
+                    if (running) FilledIconButton(onClick = { stopTurn() }, colors = colors,
+                        modifier = Modifier.size(48.dp).testTag("connected-stop")) {
+                        Icon(painterResource(R.drawable.gcai_glyph_stop), contentDescription = "Stop", modifier = Modifier.size(22.dp))
+                    } else if (automatic) FilledIconButton(enabled = ready, onClick = { rest(); sendAutomatic() }, colors = colors,
+                        modifier = Modifier.size(48.dp).testTag("connected-send")) {
+                        Icon(painterResource(R.drawable.gcai_glyph_send), contentDescription = "Send", modifier = Modifier.size(22.dp))
+                    } else Button(enabled = ready && configured, onClick = { rest(); prepareReview() },
+                        modifier = Modifier.testTag("connected-review")) { Text("Review") }
+                }
+            }
+            Text("Replies can be wrong. Keep private details out.", style = MaterialTheme.typography.labelSmall, color = p.soft,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp))
+        }
+    }
+
+    @Composable private fun KeySetup(modifier: Modifier, rest: () -> Unit) {
+        val p = palette
+        BoxWithConstraints(modifier) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+                .padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.Center) {
+                Mark(52)
+                Text("Add your OpenRouter key", style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(top = 18.dp).testTag("connected-key-setup"))
+                Text("That is the only setup. Models are chosen for you.", style = MaterialTheme.typography.bodyLarge, color = p.soft,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
+                if (savedKey == null) {
+                    Notice("The saved key cannot be read on this phone. Remove it, then add it again.")
+                    Button(onClick = { removeKey() }, modifier = Modifier.testTag("connected-reset-key")) { Text("Remove unreadable key") }
+                } else {
+                    OutlinedSecureTextField(state = apiKey, label = { Text("OpenRouter key") }, placeholder = { Text("sk-or-v1-") },
+                        textObfuscationMode = TextObfuscationMode.Hidden, shape = RoundedCornerShape(14.dp),
+                        inputTransformation = InputTransformation.maxLengthReject(512),
+                        modifier = Modifier.fillMaxWidth().testTag("connected-key"))
+                    failure?.let { Notice(it, Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
+                    Button(enabled = foreground && apiKey.text.isNotBlank(), onClick = { rest(); saveKey() },
+                        modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 52.dp).testTag("connected-save-key")) {
+                        Text("Save key and start")
+                    }
+                }
+                Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Promise(R.drawable.gcai_glyph_lock, "Your key and finished chats are encrypted on this phone.")
+                    Promise(R.drawable.gcai_glyph_cloud, "When you tap Send, that message and recent ones in the chat go to OpenRouter and the model it picks. Only providers listed as keeping no data are requested.")
+                    Promise(R.drawable.gcai_glyph_cost, "Your OpenRouter account pays, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE +
+                        " per million tokens read and $" + OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written.")
+                }
+            }
+        }
+    }
+
+    @Composable private fun Promise(icon: Int, text: String) = Row {
+        Glyph(icon, palette.model, Modifier.padding(top = 1.dp), size = 20)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(start = 14.dp))
+    }
+
+    @Composable private fun Setting(title: String, detail: String, icon: Int, modifier: Modifier = Modifier,
+        control: (@Composable () -> Unit)? = null) {
+        Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, palette.action, Modifier.align(Alignment.Top).padding(top = 1.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = palette.soft)
+            }
+            control?.invoke()
+        }
+    }
+
+    @Composable private fun SettingsPage(running: Boolean, keyReady: Boolean, modifier: Modifier) {
+        Column(modifier.verticalScroll(rememberScrollState())) {
+            if (keyReady) Setting("OpenRouter key", if (savedKey == true) "Saved and encrypted on this phone" else "In memory until you leave this screen",
+                R.drawable.gcai_glyph_lock, Modifier.testTag("connected-key-ready")) {
+                TextButton(enabled = !running && !catalogLoading, onClick = { removeKeyReview = true },
+                    modifier = Modifier.testTag("connected-remove-key")) { Text("Remove", color = palette.danger) }
+            } else Setting("OpenRouter key", "No key saved. Go back to add one.", R.drawable.gcai_glyph_lock)
+            Setting("Model", if (automatic) "Automatic" else model.ifBlank { "Not chosen yet" }, R.drawable.gcai_glyph_cloud,
+                Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("connected-model-settings")) {
+                Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
+            }
+            Setting("Save chats", "Encrypted on this phone only. There is no backup or sync yet. Turning this off keeps chats already saved.",
+                R.drawable.gcai_glyph_save) {
+                Switch(checked = saveChats, enabled = !running, onCheckedChange = { changeSaving(it) },
+                    modifier = Modifier.testTag("connected-save-chats").semantics { contentDescription = "Save chats" })
+            }
+            Setting("Version " + BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate"), "Development build, not a stable release.", R.drawable.gcai_glyph_info)
+            failure?.let { Notice(it, Modifier.padding(horizontal = 20.dp)) }
+        }
+    }
+
+    @Composable private fun ModelPage(running: Boolean, keyReady: Boolean, modifier: Modifier, rest: () -> Unit) {
+        Column(modifier.verticalScroll(rememberScrollState())) {
+            Setting("Automatic", "OpenRouter picks a low-cost model for each message, and only from providers listed as keeping no data. The model is named above every reply.",
+                R.drawable.gcai_glyph_cloud) {
+                Switch(checked = automatic, enabled = !running, onCheckedChange = { automatic = it },
+                    modifier = Modifier.testTag("connected-automatic").semantics { contentDescription = "Automatic model" })
+            }
+            if (!automatic) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                HorizontalDivider(color = palette.line)
+                Text("Use exact OpenRouter names. You review every message before it is sent.",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.soft)
+                val shape = RoundedCornerShape(14.dp)
+                OutlinedTextField(model, { if (it.length <= 128) model = it }, label = { Text("Model ID") }, shape = shape,
+                    singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth().testTag("connected-model"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = foreground && !diskBusy && !running && !catalogLoading && keyReady,
+                        onClick = { rest(); catalogReview = true },
+                        modifier = Modifier.testTag("connected-catalog-load")) { Text("Load model catalog") }
+                    if (catalogLoading) TextButton(onClick = { stopCatalog(); catalogStatus = "Catalog stopped." }) { Text("Cancel") }
+                    else if (catalog.isNotEmpty()) TextButton(onClick = { catalogOpen = true }) { Text("Browse models") }
+                }
+                (if (catalogLoading) "Loading model catalog…" else catalogStatus)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = palette.soft,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
+                OutlinedTextField(provider, { if (it.length <= 80) provider = it }, label = { Text("Provider name") }, shape = shape,
+                    singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth().testTag("connected-provider"))
+                OutlinedTextField(tokens, { if (it.length <= 4 && it.all(Char::isDigit)) tokens = it }, shape = shape,
+                    label = { Text("Longest reply in tokens (1 to 4096)") }, singleLine = true, enabled = !running,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().testTag("connected-token-limit"))
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    /** Every dialog. Each one names exactly what will happen. */
+    @Composable private fun Reviews() {
         renaming?.let { chat ->
             var name by remember(chat.id) { mutableStateOf(chat.title) }
             AlertDialog(onDismissRequest = { renaming = null },
@@ -861,7 +1026,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (removeKeyReview) AlertDialog(onDismissRequest = { removeKeyReview = false },
             title = { Text("Remove key?") },
             text = { Text("This deletes the key from this phone. It does not revoke the key at OpenRouter.") },
-            confirmButton = { TextButton(enabled = foreground, onClick = { removeKey(); closeSettings() }) { Text("Remove key") } },
+            confirmButton = { TextButton(enabled = foreground, onClick = { removeKey(); page = Page.CHAT }) { Text("Remove key") } },
             dismissButton = { TextButton(onClick = { removeKeyReview = false }) { Text("Cancel") } })
         if (resetReview) AlertDialog(onDismissRequest = { resetReview = false },
             title = { Text("Start a new chat?") },
@@ -882,7 +1047,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(query, { if (it.length <= 128) query = it },
                             label = { Text("Search model IDs") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Text("Catalog metadata only · Provider and pricing must be verified before sending.",
+                        Text("Check the provider and price before sending.",
                             style = MaterialTheme.typography.bodySmall)
                         Text("${filtered.size} matching models", style = MaterialTheme.typography.labelMedium)
                         LazyColumn(Modifier.heightIn(max = 320.dp)) {
@@ -894,7 +1059,7 @@ class ConnectedChatActivity : ComponentActivity() {
                                 }, modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.fillMaxWidth()) {
                                         Text(entry.id, style = MaterialTheme.typography.bodyMedium)
-                                        Text("${entry.context} context · $/M input: ${entry.promptPerMillion ?: "unknown"} · output: ${entry.completionPerMillion ?: "unknown"}",
+                                        Text("Reads up to ${entry.context} tokens. Per million: $${entry.promptPerMillion ?: "?"} in, $${entry.completionPerMillion ?: "?"} out",
                                             style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -934,7 +1099,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                 },
                 confirmButton = { TextButton(enabled = chargeAccepted && foreground, onClick = {
-                    if (chargeAccepted) { settingsOpen = false; approve(review) }
+                    if (chargeAccepted) { page = Page.CHAT; approve(review) }
                 }) { Text("Send to OpenRouter") } },
                 dismissButton = { TextButton(onClick = { clearReview() }) { Text("Cancel") } })
         }

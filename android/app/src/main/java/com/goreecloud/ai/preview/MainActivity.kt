@@ -5,8 +5,6 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -158,11 +156,19 @@ class MainActivity : ComponentActivity() {
 
     private fun openConnectedChat() {
         startActivity(android.content.Intent().setClassName(packageName,
-            "com.goreecloud.ai.preview.ConnectedChatActivity"))
+            "com.goreecloud.ai.preview.ConnectedChatActivity")
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A normal launch of the connected build opens the chat. Its menu leads back to this workspace.
+        if (savedInstanceState == null && BuildConfig.CONNECTED_CANDIDATE &&
+            intent?.hasCategory(android.content.Intent.CATEGORY_LAUNCHER) == true) {
+            openConnectedChat()
+            finish()
+            return
+        }
         store = WorkspaceStore(this)
         mcpStore = McpDefinitionStore(this, store)
         openRouterVault = OpenRouterKeyVault(this)
@@ -179,9 +185,6 @@ class MainActivity : ComponentActivity() {
         }
         showConnections = savedInstanceState?.getBoolean("connectionsPage") == true
         setContent { Workspace() }
-        // A normal launch of the connected build opens the chat. Back returns to this workspace.
-        if (savedInstanceState == null && BuildConfig.CONNECTED_CANDIDATE &&
-            intent?.hasCategory(android.content.Intent.CATEGORY_LAUNCHER) == true) openConnectedChat()
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("project", project?.id ?: -1L)
@@ -781,7 +784,6 @@ class MainActivity : ComponentActivity() {
         if (keyDialog) {
             val dismiss = { fixtureKey = ""; keyDialog = false }
             AlertDialog(onDismissRequest = dismiss,
-                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
                 title = { Text("OpenRouter credential storage") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

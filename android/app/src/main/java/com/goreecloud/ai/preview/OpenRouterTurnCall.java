@@ -38,9 +38,19 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     private final AtomicBoolean expired = new AtomicBoolean();
     private final AtomicReference<HttpsURLConnection> active = new AtomicReference<>();
     private volatile String answeredModel;
+    private volatile OpenRouterRun usage;
+    private volatile long startedAt, finishedAt;
 
     /** Provider-reported metadata for display only; null until a valid reply frame arrives. */
     String answeredModel() { return answeredModel; }
+
+    /** Provider-reported usage with locally measured time, for a finished reply. */
+    OpenRouterRun run() {
+        OpenRouterRun reported = usage;
+        long millis = finishedAt == 0 ? OpenRouterRun.UNKNOWN : (finishedAt - startedAt) / 1_000_000;
+        return reported == null ? new OpenRouterRun(answeredModel, -1, -1, -1, millis)
+                : new OpenRouterRun(answeredModel, reported.inputTokens, reported.outputTokens, reported.cost, millis);
+    }
 
     OpenRouterTurnCall(OpenRouterRequest request, CredentialLease credential,
             Executor worker, ScheduledExecutorService stopWorker) {
@@ -91,6 +101,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
 
     private void run(LocalTurnSession.Listener listener) {
         if (cancelled()) return;
+        startedAt = System.nanoTime();
         ScheduledFuture<?> deadline = null;
         char[] secret = null;
         LocalTurnController.Failure failure = null;
@@ -142,7 +153,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
                                 if (cancelled()) return false;
                                 listener.onText(text);
                                 return !cancelled();
-                            }, model -> answeredModel = model);
+                            }, model -> answeredModel = model, reported -> usage = reported);
                     if (result != LocalGatewayReply.Result.COMPLETE)
                         failure = LocalGatewayTurnCall.failureFor(result);
                 }
@@ -156,6 +167,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             if (deadline != null) deadline.cancel(false);
             disconnect();
         }
+        finishedAt = System.nanoTime();
         if (stopped.get()) return;
         if (expired.get()) failure = LocalTurnController.Failure.TIMEOUT;
         if (failure == null) listener.onComplete();

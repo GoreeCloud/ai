@@ -25,6 +25,8 @@ final class OpenRouterReply {
     private static final class Frame {
         String content = "", reason, model;
         boolean usage, emptyChoices;
+        long inputTokens = OpenRouterRun.UNKNOWN, outputTokens = OpenRouterRun.UNKNOWN;
+        double cost = OpenRouterRun.UNKNOWN;
     }
 
     static LocalGatewayReply.Result read(Reader source, String selectedModel,
@@ -35,6 +37,12 @@ final class OpenRouterReply {
     /** A null selectedModel admits any well-formed model ID, because automatic routing chooses it. */
     static LocalGatewayReply.Result read(Reader source, String selectedModel,
             BooleanSupplier cancelled, LocalSseReader.EventSink sink, Consumer<String> onModel) {
+        return read(source, selectedModel, cancelled, sink, onModel, run -> {});
+    }
+
+    /** Usage is reported at most once, with its model and without timing. It never affects acceptance. */
+    static LocalGatewayReply.Result read(Reader source, String selectedModel, BooleanSupplier cancelled,
+            LocalSseReader.EventSink sink, Consumer<String> onModel, Consumer<OpenRouterRun> onUsage) {
         String[] terminal = {null};
         boolean[] accounted = {false}, invalid = {false};
         LocalSseReader.Result result = LocalSseReader.read(source, cancelled, payload -> {
@@ -42,6 +50,8 @@ final class OpenRouterReply {
             try {
                 frame = frame(payload, selectedModel);
                 onModel.accept(frame.model);
+                if (frame.usage) onUsage.accept(new OpenRouterRun(frame.model, frame.inputTokens,
+                        frame.outputTokens, frame.cost, OpenRouterRun.UNKNOWN));
                 require(!accounted[0]);
                 if (terminal[0] != null) {
                     // Only one accounting chunk may follow the terminal reason, never more text.
@@ -100,7 +110,7 @@ final class OpenRouterReply {
                         break;
                     case "usage":
                         frame.usage = json.peek() == JsonToken.BEGIN_OBJECT;
-                        json.skipValue();
+                        if (frame.usage) usage(json, frame); else json.skipValue();
                         break;
                     case "error":
                         throw new IOException("Provider error");
@@ -123,6 +133,26 @@ final class OpenRouterReply {
             if (frame.emptyChoices) require(frame.usage);
         }
         return frame;
+    }
+
+    // Tolerant on purpose: unusual accounting must never turn a delivered reply into a failure.
+    private static void usage(JsonReader json, Frame frame) throws IOException {
+        json.beginObject();
+        while (json.hasNext()) {
+            String name = json.nextName();
+            if (json.peek() != JsonToken.NUMBER) { json.skipValue(); continue; }
+            double value;
+            try { value = Double.parseDouble(json.nextString()); }
+            catch (NumberFormatException unusual) { continue; }
+            if (!(value >= 0 && value < 1e12)) continue;
+            switch (name) {
+                case "prompt_tokens": frame.inputTokens = (long) value; break;
+                case "completion_tokens": frame.outputTokens = (long) value; break;
+                case "cost": frame.cost = value; break;
+                default: break;
+            }
+        }
+        json.endObject();
     }
 
     private static void choice(JsonReader json, Frame frame) throws IOException {
