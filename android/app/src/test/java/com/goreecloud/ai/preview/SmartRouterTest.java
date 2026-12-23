@@ -30,9 +30,20 @@ public final class SmartRouterTest {
         for (String text : new String[]{"Why does this throw an exception? ```x()```", "explain this regex", "def add(a, b):", "What is wrong with this SQL?"}) assertEquals(text, Kind.CODE, kind(text));
         for (String text : new String[]{"Write a thank-you note to my neighbor", "Translate this to Spanish: good morning", "summarize this article"}) assertEquals(text, Kind.WRITING, kind(text));
         for (String text : new String[]{"Compare a heat pump and a gas furnace", "Solve 3x + 4 = 19", "Which laptop should I buy for school?"}) assertEquals(text, Kind.THINKING, kind(text));
+        for (String text : new String[]{"Can you put together a small site for our yard sale?", "make me a simple tip calculator", "design a landing page for my bakery"}) assertEquals(text, Kind.BUILD, kind(text));
+        for (String text : new String[]{"fix my code", "let x = 4", "my rust program panics", "write a function that adds two numbers", "<div class=\"a\">hi</div>", "How do I undo a git commit?", "for (i) {\n x;\n}"})
+            assertEquals(text, Kind.CODE, kind(text));
         assertEquals(Kind.LONG, SmartRouter.kind("What does the manual say about filters?", 40_000, null));
         assertEquals(Kind.THINKING, kind("word ".repeat(300)));
         assertEquals(Kind.LONG, kind("word ".repeat(3_000)));
+    }
+
+    @Test public void everydayWordsAreNotMistakenForCodeOrBuilding() {
+        for (String text : new String[]{"Private words", "let me know what to cook", "What is the return policy at a hardware store?", "my class starts at nine", "public library hours", "private school or public school?",
+                "How do I remove rust from a pan?", "Which terminal does my flight leave from?", "what is the function of the liver", "what's the zip code for Omaha", "what is the dress code", "compile a list of parks",
+                "make snacks for the game", "make sure the app is closed", "make dinner after the game", "ruby earrings for mom", "exception to the rule", "import taxes on shoes", "what tool cuts tile", "I <3 you",
+                "when does the bus schedule change?", "why is the sky blue?", "recommend a movie"}) assertEquals(text, Kind.QUICK, kind(text));
+        for (String text : new String[]{"Make a game plan for Saturday", "make a plan for game night"}) assertEquals(text, Kind.THINKING, kind(text));
     }
 
     @Test public void aShortFollowUpStaysWithTheWorkItChanges() {

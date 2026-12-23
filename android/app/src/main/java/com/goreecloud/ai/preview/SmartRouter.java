@@ -66,15 +66,25 @@ final class SmartRouter {
     static final int PATIENCE = 20, MOST_PATIENCE = 160;
     private static final int LONG_BYTES = 12_000, FOLLOW_UP = 160;
 
-    private static final String THING = "(web ?site|web ?page|landing page|home ?page|app|game|dashboard|calculator|program|tool|bot|extension|plugin|widget|script|site)";
-    private static final Pattern BUILDING = Pattern.compile("\\b(build|create|make|develop|design|code|write|generate)\\b[^.?!\\n]{0,60}\\b" + THING + "s?\\b");
-    private static final Pattern CODE = Pattern.compile("```|</?[a-z][a-z0-9]*[ >/]|\\b(html|css|javascript|typescript|python|kotlin|java|rust|golang|sql|regex|bash|php|ruby|swift"
-            + "|json|yaml|docker|git|compile[rs]?|debug|stack ?trace|exception|function|source code|codebase|refactor|unit test|api|terminal|command line)\\b"
-            + "|\\b(def|class|import|const|let|var|return|public|private|void) [a-z_(]|[;{}]\\s*\\n|c\\+\\+|\\bcode\\b");
+    // These read everyday English. "Private school", "let me know" and "return policy" must not look like code.
+    private static final String THING = "(web ?sites?|web ?pages?|landing pages?|home ?pages?|apps?|games?|dashboards?|calculators?|programs?|bots?|chatbots?|browser extensions?"
+            + "|plugins?|widgets?|scripts?|sites?)";
+    private static final Pattern BUILDING = Pattern.compile("\\b(build|create|make|develop|design|code|write|generate|program|put together)"
+            + "(?: (?!for\\b|about\\b|at\\b|with\\b|to\\b|of\\b|on\\b|in\\b|before\\b|after\\b|during\\b|from\\b|and\\b|sure\\b)[\\w'’-]+){0,6} " + THING
+            + "\\b(?! (plan|night|day|time|of|idea|snack|store|review))");
+    private static final Pattern CODE = Pattern.compile("```|</?[a-z][a-z0-9]*( [a-z-]+=|>|/>)"
+            + "|\\b(html|css|javascript|typescript|python|kotlin|java|golang|c\\+\\+|sql|regex|bash|php|json|yaml|docker|dockerfile|github|gitlab|git|debug|stack ?trace|source code"
+            + "|codebase|refactor|unit tests?|apis?|command line|null pointer|syntax error)(?!\\w)"
+            + "|\\b(rust|swift|ruby) (code|program|function|error|crate|struct|class|script)\\b"
+            + "|\\b(my|this|that|the|some|your|following|fix|review|explain) code\\b(?! of)|\\bcode (review|snippet|sample|example)\\b"
+            + "|\\bfunction (that|which|called|named|returns)\\b|\\b(throws?|throwing|threw|catch|unhandled) (an )?exceptions?\\b"
+            + "|\\b(won't|doesn't|does not|will not|fails to) compile\\b|\\bcompil(er|e|ation) errors?\\b"
+            + "|\\bdef \\w+\\(|\\bclass \\w+ ?[({:]|\\bimport [\\w.]+ ?(;|\\n|$)|\\b(const|let|var) \\w+ ?=|\\bfun(c|ction)? \\w+\\("
+            + "|\\b(public|private|protected) (static|class|void|int|string|final|fun|val)\\b|[;{}][ \\t]*\\n");
     private static final Pattern WRITING = Pattern.compile("\\b(write|rewrite|reword|draft|proofread|translate|summari[sz]e|shorten|e-?mail|letter|essay|story|poem|speech|caption"
             + "|cover letter|thank[- ]you note|reply to|tone|grammar|invitation|toast|blog)\\b");
     private static final Pattern THINKING = Pattern.compile("\\b(prove|proof|solve|equation|calculate|probability|derive|step[- ]by[- ]step|analy[sz]e|compare|pros and cons|trade-?offs?"
-            + "|strategy|plan|schedule|budget|diagnose|troubleshoot|figure out|why (is|does|do|are|did|would)|which .{0,40} should|decide|recommend|optimi[sz]e|estimate)\\b");
+            + "|strategy|plan|budget|diagnose|troubleshoot|figure out|which .{0,40} should|decide|optimi[sz]e|estimate)\\b");
     private static final Pattern STANDALONE = Pattern.compile("^\\s*(who|when|where|what|which|how many|how much|how old|is|are|was|were|did|does|do|can|define)\\b.*\\?\\s*$", Pattern.DOTALL);
 
     private SmartRouter() {}

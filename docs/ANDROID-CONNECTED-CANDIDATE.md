@@ -98,8 +98,8 @@ learning, and later choose between OpenRouter and the owner's own models. This b
 - When no model fits, or one is down before any words arrive, the message is tried again up to twice: first with
   no models left out, then one level lower. Privacy and price limits never loosen. A reply that already
   started is never repeated.
-- It learns from what happens next: kept, marked good or poor, asked again, or failed. Two poor results move that
-  kind of message up a level. Twenty good ones in a row try a cheaper level, and a failed try waits twice as long
+- It learns from what happens next: kept, marked good or poor, asked again, or failed. Two replies asked again,
+  or one marked poor, move that kind of message up a level. Twenty good ones in a row try a cheaper level, and a failed try waits twice as long
   before the next. A model marked poor twice for a kind of work is left out of it.
 - The learning record holds time, kind, level, model name, cost and result for at most 500 messages, in app-private
   no-backup storage. It holds no words from any chat, is never sent, and one button clears it.
