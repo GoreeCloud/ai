@@ -8,6 +8,24 @@ public final class OpenRouterHistoryTest {
     private static LocalTurnController.Snapshot complete(long id, String prompt, String reply) {
         return new LocalTurnController.Snapshot(id, LocalTurnController.Phase.COMPLETE, prompt, reply, null);
     }
+    @Test public void projectInstructionsGoFirstWordForWordOrNotAtAll() {
+        OpenRouterHistory one = OpenRouterHistory.empty().append(complete(1, "First", "Reply"));
+        String text = "Be \"brief\".\nUse metric\tunits. 😀";
+        String expected = "\"messages\":[{\"role\":\"system\",\"content\":\"Be \\\"brief\\\".\\nUse metric\\tunits. 😀\"},{\"role\":\"user\",\"content\":\"First\"}";
+        OpenRouterRequest automatic = OpenRouterRequest.automatic("Next", one, text, true);
+        assertTrue(new String(automatic.body(), StandardCharsets.UTF_8).contains(expected));
+        assertEquals(text, automatic.instructions);
+        assertTrue(new String(OpenRouterRequest.approvedWithHistory("example/test-model", "example-provider", 512,
+            "Next", one, text, true).body(), StandardCharsets.UTF_8).contains(expected));
+        for (String none : new String[]{"", " \n\t "})
+            assertArrayEquals(OpenRouterRequest.automatic("Next", one, true).body(), OpenRouterRequest.automatic("Next", one, none, true).body());
+        assertFalse(new String(OpenRouterRequest.automatic("Next", one, true).body(), StandardCharsets.UTF_8).contains("system"));
+        // Too long or invalid text is refused, never cut short or sent without it.
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterRequest.automatic("Next", one, "x".repeat(16_385), true));
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterRequest.automatic("Next", one, "bad\u0000", true));
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterRequest.automatic("Next", one, null, true));
+        assertEquals(16_384, OpenRouterRequest.automatic("Next", one, "x".repeat(16_384), true).instructions.length());
+    }
     @Test public void reviewedHistorySerializesInOrderAndRemainsImmutable() {
         OpenRouterHistory empty = OpenRouterHistory.empty();
         OpenRouterHistory one = empty.append(complete(1, "First", "A \"reply\""));

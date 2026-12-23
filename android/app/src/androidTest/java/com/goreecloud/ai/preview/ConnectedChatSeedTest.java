@@ -41,6 +41,13 @@ public final class ConnectedChatSeedTest {
         library.save(ChatLibrary.newId(), "Compare battery types", now - 30_000, formatted);
         library.save(ChatLibrary.newId(), "Weekend garden plan", now - 90_000_000L,
                 ChatLibraryRuntimeTest.history("Plan a garden weekend", "Synthetic plan"));
+        try (WorkspaceStore projects = new WorkspaceStore(context)) {
+            long id = projects.create("Kitchen remodel");
+            projects.update(id, 0, "Kitchen remodel", "Synthetic project", "Answer in short steps. Use metric units.",
+                    "", "house", "#2F54D6", "system");
+            library.save(ChatLibrary.newId(), "Counter height", now - 100_000_000L, id,
+                    ChatLibraryRuntimeTest.history("How high should the counter be?", "Synthetic height answer"));
+        }
         // Left in the older format so the app itself must move it.
         new OpenRouterArchiveStore(context).save(
                 ChatLibraryRuntimeTest.history("Legacy synthetic question", "Legacy synthetic answer"), null);

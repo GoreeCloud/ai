@@ -156,6 +156,14 @@ class ConnectedChatActivity : ComponentActivity() {
     private var rejectedKeyTurnId = 0L
     private var includeHistory by mutableStateOf(false)
     private var resetReview by mutableStateOf(false)
+    // The project this chat follows, or 0. Its instructions are read fresh for every message.
+    private var chatProject by mutableLongStateOf(0L)
+    private var projects by mutableStateOf<List<WorkspaceStore.Project>?>(null)
+    private var projectsFresh = false
+    private var nextProject = 0L
+    private var wantedProject = 0L
+    private var projectOpen by mutableStateOf(false)
+    private var projectPick by mutableStateOf(false)
     private var catalogCall: OpenRouterCatalogCall? = null
     private var catalogLoading by mutableStateOf(false)
     private var catalog by mutableStateOf<List<OpenRouterCatalog.Model>>(emptyList())
@@ -170,7 +178,11 @@ class ConnectedChatActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         saveChats = preferences().getBoolean("save_chats", true)
         finishAway = preferences().getBoolean("finish_away", true)
-        if (savedInstanceState == null) { wantedChat = intent.getStringExtra(ReplyService.CHAT); takeDraft(intent) }
+        if (savedInstanceState == null) {
+            wantedChat = intent.getStringExtra(ReplyService.CHAT)
+            wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
+            takeDraft(intent)
+        }
         // None of the sensitive controls use rememberSaveable or a Bundle.
         setContent {
             val dark = isSystemInDarkTheme()
@@ -197,6 +209,7 @@ class ConnectedChatActivity : ComponentActivity() {
         ReplyService.clearReady(this)
         readNotify()
         refreshSavedKey()
+        projectsFresh = false
         refreshChats()
     }
     override fun onStop() {
@@ -204,6 +217,8 @@ class ConnectedChatActivity : ComponentActivity() {
         stopCatalog()
         catalogReview = false
         resetReview = false
+        projectOpen = false
+        projectPick = false
         removeKeyReview = false
         renaming = null
         deleting = null
@@ -227,6 +242,7 @@ class ConnectedChatActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         wantedChat = intent.getStringExtra(ReplyService.CHAT)
+        wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
         takeDraft(intent)
         openWanted()
     }
@@ -243,6 +259,11 @@ class ConnectedChatActivity : ComponentActivity() {
 
     /** From a finished-reply notification. The chat is usually still open; otherwise it is loaded. */
     private fun openWanted() {
+        if (wantedProject > 0 && projects != null && idle()) {
+            val project = wantedProject
+            wantedProject = 0
+            startIn(project)
+        }
         val wanted = wantedChat ?: return
         if (wanted == chatId) { wantedChat = null; page = Page.CHAT; return }
         val chat = chats.firstOrNull { it.id == wanted } ?: return
@@ -403,14 +424,17 @@ class ConnectedChatActivity : ComponentActivity() {
         try { library.importSingle(OpenRouterArchiveStore(applicationContext), System.currentTimeMillis()) }
         catch (_: Exception) { status = "The chat saved by an earlier version could not be moved here. It was left unchanged." }
         val listing = try { library.list() } catch (_: Exception) { null }
+        val known = try { WorkspaceStore(applicationContext).use { it.projects() } } catch (_: RuntimeException) { null }
         runOnUiThread {
+            projects = known ?: emptyList()
+            projectsFresh = true
             if (listing == null) libraryStatus = "Saved chats are unavailable right now."
             else {
                 chats = listing.chats
                 unreadableChats = listing.unreadable
                 libraryStatus = status
-                openWanted()
             }
+            openWanted()
         }
     }
 
@@ -425,10 +449,11 @@ class ConnectedChatActivity : ComponentActivity() {
         if (chatTitle.isEmpty()) chatTitle = ChatLibrary.title(history.exchanges().first().prompt)
         val title = chatTitle
         val snapshot = history
+        val project = chatProject
         onDisk {
             var saved: ChatLibrary.Summary? = null
             var problem: String? = null
-            try { saved = library.save(id, title, System.currentTimeMillis(), snapshot) }
+            try { saved = library.save(id, title, System.currentTimeMillis(), project, snapshot) }
             catch (_: ChatLibrary.FullException) {
                 problem = "Chat storage is full, so this chat is not saved. Delete an older chat to make room."
             } catch (_: Exception) {
@@ -460,6 +485,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     historyFull = loaded.full()
                     chatId = chat.id
                     chatTitle = chat.title
+                    chatProject = chat.project
                     savedCount = loaded.exchanges().size
                     libraryStatus = null
                     openedChats++
@@ -504,13 +530,43 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    private fun newChat() {
+    private fun newChat() { startIn(0) }
+
+    /** A new chat, in a project only when the person started it there. */
+    private fun startIn(project: Long) {
         if (!idle()) return
         page = Page.CHAT
+        nextProject = project
         if (savedCount < history.exchanges().size) { resetReview = true; return }
+        beginNext(keepDraft = true)
+    }
+
+    private fun beginNext(keepDraft: Boolean) {
         val draft = prompt
+        val project = nextProject
         resetConversation()
-        prompt = draft
+        if (keepDraft) prompt = draft
+        chatProject = project
+    }
+
+    private fun project() = projects?.firstOrNull { it.id == chatProject }
+
+    /** Null when this chat's project cannot be read. The message is then held, never sent without it. */
+    private fun instructions(): String? {
+        if (chatProject == 0L) return ""
+        // A project edited a moment ago must not send its old instructions.
+        val project = if (projectsFresh) project() else null
+        if (project == null) failure = if (!projectsFresh) "Still opening this chat's project. Try again."
+            else "This chat's project could not be read, so nothing was sent. Tap the project name to remove it from this chat."
+        return project?.instructions
+    }
+
+    private fun leaveProject() {
+        projectOpen = false
+        if (!idle()) return
+        chatProject = 0L
+        failure = null
+        persistChat()
     }
 
     private fun refreshTurn() {
@@ -560,8 +616,9 @@ class ConnectedChatActivity : ComponentActivity() {
         val latest = history.exchanges().lastOrNull()
         val text = if (unfinished) shown.prompt else latest?.prompt ?: return
         val base = if (unfinished) history else history.withoutLatest()
+        val follow = instructions() ?: return
         try {
-            val request = OpenRouterRequest.automatic(text, base.recentFor(text), true)
+            val request = OpenRouterRequest.automatic(text, base.recentFor(text), follow, true)
             reviewedPrompt = text
             pending = request
             if (!unfinished) { replaced = history; history = base; historyFull = false }
@@ -597,6 +654,7 @@ class ConnectedChatActivity : ComponentActivity() {
         replyKept = true
         chatId = null
         chatTitle = ""
+        chatProject = 0L
         savedCount = 0
         turnCall = null
         answeredBy = null
@@ -652,8 +710,9 @@ class ConnectedChatActivity : ComponentActivity() {
             session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         refreshTurn()
         failure = null
+        val follow = instructions() ?: return
         try {
-            val request = OpenRouterRequest.automatic(prompt, history.recentFor(prompt), true)
+            val request = OpenRouterRequest.automatic(prompt, history.recentFor(prompt), follow, true)
             reviewedPrompt = prompt
             pending = request
             approve(request)
@@ -855,19 +914,21 @@ class ConnectedChatActivity : ComponentActivity() {
         page = if (page == Page.MODEL && modelFromSettings) Page.SETTINGS else Page.CHAT
     }
 
-    private fun openWorkspace() {
+    private fun openWorkspace(project: Long = 0L) {
         startActivity(android.content.Intent().setClassName(packageName, "com.goreecloud.ai.preview.MainActivity")
+            .putExtra("project", project)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     /** Builds the reviewed request for a manually chosen model. Nothing is sent here. */
     private fun prepareReview() {
         failure = null
+        val follow = instructions() ?: return
         try {
             refreshTurn()
             check(!historyFull)
             val request = OpenRouterRequest.approvedWithHistory(model, provider, tokens.toIntOrNull() ?: 0, prompt,
-                if (includeHistory) history.recentFor(prompt) else OpenRouterHistory.empty(), true)
+                if (includeHistory) history.recentFor(prompt) else OpenRouterHistory.empty(), follow, true)
             reviewedPrompt = prompt
             pending = request
         } catch (_: RuntimeException) {
@@ -937,6 +998,7 @@ class ConnectedChatActivity : ComponentActivity() {
         }
         Reviews()
         BackupDialogs()
+        ProjectDialogs()
     }
 
     @Composable private fun Progress() {
@@ -1030,8 +1092,11 @@ class ConnectedChatActivity : ComponentActivity() {
             .semantics { selected = current }
             .clickable(enabled = !diskBusy, role = Role.Button) { onOpen(chat) }.padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(chat.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(chat.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                projects?.firstOrNull { it.id == chat.project }?.let { Text(it.name, style = MaterialTheme.typography.labelMedium,
+                    color = palette.soft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
             Box {
                 GlyphButton(R.drawable.gcai_glyph_more, "Options for " + chat.title, "connected-chat-options", enabled = !diskBusy) { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.raised) {
@@ -1053,12 +1118,19 @@ class ConnectedChatActivity : ComponentActivity() {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
                 .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) {
                 Mark(52)
-                Text("What are we working on?", style = MaterialTheme.typography.headlineMedium,
+                val inside = project()
+                Text(if (inside == null) "What are we working on?" else inside.name, style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.padding(top = 18.dp, bottom = 14.dp).testTag("connected-welcome"))
                 Starter(R.drawable.gcai_glyph_brain, "Explain an idea", "Explain ", focusField)
                 Starter(R.drawable.gcai_glyph_edit, "Write or edit text", "Help me write ", focusField)
                 Starter(R.drawable.gcai_glyph_code, "Work through code", "Help me with this code:\n", focusField)
                 Starter(R.drawable.gcai_glyph_list, "Make a plan", "Make a step-by-step plan for ", focusField)
+                if (chatProject == 0L && !projects.isNullOrEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button) { projectPick = true }.heightIn(min = 52.dp).testTag("connected-pick-project"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(R.drawable.gcai_glyph_folder, palette.action)
+                    Text("Work in a project", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
+                }
             }
         }
     }
@@ -1173,7 +1245,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val choice = if (automatic) "Auto" else model.substringAfter('/').ifBlank { "Choose a model" }
-                    Box(Modifier.weight(1f)) { Row(Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !running, role = Role.Button,
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Row(Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !running, role = Role.Button,
                         onClickLabel = "Change model") { rest(); openPage(Page.MODEL) }
                         .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("connected-model-choice"),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -1181,6 +1253,13 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text(choice, style = MaterialTheme.typography.labelLarge, color = p.text, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp, end = 4.dp))
                         Glyph(R.drawable.gcai_glyph_expand, p.soft, size = 14)
+                    }
+                    if (chatProject != 0L) Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50))
+                        .clickable(enabled = !running, role = Role.Button, onClickLabel = "See what this project sends") { rest(); projectOpen = true }
+                        .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("connected-project"), verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(R.drawable.gcai_glyph_folder, p.action, size = 18)
+                        Text(project()?.name ?: if (projects == null) "Project" else "Project missing", style = MaterialTheme.typography.labelLarge, color = p.text,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
                     } }
                     val colors = IconButtonDefaults.filledIconButtonColors(containerColor = p.action, contentColor = p.onAction,
                         disabledContainerColor = p.line, disabledContentColor = p.soft)
@@ -1225,7 +1304,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Promise(R.drawable.gcai_glyph_lock, "Your key and finished chats are encrypted on this phone.")
-                    Promise(R.drawable.gcai_glyph_cloud, "When you tap Send, that message and recent ones in the chat go to OpenRouter and the model it picks. Only providers listed as keeping no data are requested.")
+                    Promise(R.drawable.gcai_glyph_cloud, "When you tap Send, that message, recent ones in the chat and any project instructions you use go to OpenRouter and the model it picks. Only providers listed as keeping no data are requested.")
                     Promise(R.drawable.gcai_glyph_cost, "Your OpenRouter account pays, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE +
                         " per million tokens read and $" + OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written.")
                 }
@@ -1371,6 +1450,46 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
+    /** What a project adds to every message, word for word, and the way out of it. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Composable private fun ProjectDialogs() {
+        val tagged = Modifier.semantics { testTagsAsResourceId = true }
+        if (projectOpen) {
+            val project = project()
+            AlertDialog(onDismissRequest = { projectOpen = false }, modifier = tagged,
+                title = { Text(project?.name ?: "Project missing") },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(when {
+                        project == null -> "This chat's project could not be read. Messages are held until you remove it from this chat."
+                        project.instructions.isBlank() -> "This project has no instructions yet, so nothing extra is sent."
+                        else -> "Sent to OpenRouter and the model with every message in this chat:"
+                    })
+                    if (project != null && project.instructions.isNotBlank()) Text(project.instructions, color = palette.text,
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
+                            .background(palette.well, RoundedCornerShape(12.dp)).verticalScroll(rememberScrollState()).padding(14.dp)
+                            .testTag("connected-project-instructions"))
+                    if (project != null) TextButton(onClick = { projectOpen = false; openWorkspace(project.id) },
+                        contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Open project") }
+                    TextButton(onClick = { leaveProject() }, contentPadding = PaddingValues(horizontal = 0.dp),
+                        modifier = Modifier.testTag("connected-leave-project")) { Text("Remove from this chat") }
+                } },
+                confirmButton = { TextButton(onClick = { projectOpen = false }) { Text("Done") } })
+        }
+        if (projectPick) AlertDialog(onDismissRequest = { projectPick = false }, modifier = tagged, title = { Text("Work in a project") },
+            text = { LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(projects.orEmpty(), key = { it.id }) { item ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) {
+                        projectPick = false
+                        startIn(item.id)
+                    }.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(R.drawable.gcai_glyph_folder, palette.action)
+                        Text(item.name, style = MaterialTheme.typography.bodyLarge, color = palette.text, modifier = Modifier.padding(start = 14.dp))
+                    }
+                }
+            } },
+            confirmButton = { TextButton(onClick = { projectPick = false }) { Text("Cancel") } })
+    }
+
     /** Every dialog. Each one names exactly what will happen. */
     @Composable private fun Reviews() {
         renaming?.let { chat ->
@@ -1396,7 +1515,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (resetReview) AlertDialog(onDismissRequest = { resetReview = false },
             title = { Text("Start a new chat?") },
             text = { Text("This chat is not saved. Starting a new one clears it and its draft. This does not delete anything from OpenRouter.") },
-            confirmButton = { TextButton(onClick = { resetConversation() }) { Text("New chat") } },
+            confirmButton = { TextButton(onClick = { beginNext(keepDraft = false) }) { Text("New chat") } },
             dismissButton = { TextButton(onClick = { resetReview = false }) { Text("Cancel") } })
         if (catalogReview) AlertDialog(onDismissRequest = { catalogReview = false },
             title = { Text("Load OpenRouter model catalog?") },
@@ -1447,6 +1566,10 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text("Provider: " + review.provider)
                         Text("Output limit: " + review.maxTokens)
                         Text("Zero-retention routing requested; upstream policy is not independently verified. No fallback.")
+                        if (review.instructions.isNotEmpty()) {
+                            Text("Project instructions to send", style = MaterialTheme.typography.titleSmall)
+                            Text(review.instructions)
+                        }
                         if (review.history.exchanges().isNotEmpty()) {
                             Text("Earlier completed exchanges to resend", style = MaterialTheme.typography.titleSmall)
                             review.history.exchanges().forEach { exchange ->

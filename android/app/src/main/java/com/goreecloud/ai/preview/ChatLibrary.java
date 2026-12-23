@@ -29,6 +29,7 @@ import javax.crypto.spec.GCMParameterSpec;
 /**
  * Saved chats, one encrypted file each, in app-private no-backup storage. The title and the
  * messages are sealed separately so listing never decrypts messages. Completed text only.
+ * A chat started in a project also seals that project's local ID beside its title.
  */
 final class ChatLibrary {
     static final int MAX_CHATS = 200;
@@ -39,15 +40,18 @@ final class ChatLibrary {
     static final String IMPORTED = "00000000000000000000000000000000";
     private static final Pattern FILE = Pattern.compile("([0-9a-f]{32})\\.bin(\\.bak)?");
     private static final int VERSION = 1, IV = 12, TAG = 16;
-    private static final int MAX_HEADER = 8 + 2 + MAX_TITLE_BYTES + TAG;
+    private static final int MAX_HEADER = 8 + 2 + MAX_TITLE_BYTES + 8 + TAG;
     private static final int MAX_FILE = 1 + 4 + IV + MAX_HEADER + IV + OpenRouterArchiveCodec.MAX_BYTES + TAG;
     private static final Object LOCK = new Object();
 
     static final class Summary {
         final String id, title;
         final long updatedAt;
-        Summary(String id, String title, long updatedAt) {
-            this.id = id; this.title = title; this.updatedAt = updatedAt;
+        // The local project this chat follows, or 0. IDs mean nothing on another phone, so backups omit it.
+        final long project;
+        Summary(String id, String title, long updatedAt) { this(id, title, updatedAt, 0); }
+        Summary(String id, String title, long updatedAt, long project) {
+            this.id = id; this.title = title; this.updatedAt = updatedAt; this.project = project;
         }
     }
     static final class Listing {
@@ -179,8 +183,9 @@ final class ChatLibrary {
             long updatedAt = in.readLong();
             byte[] title = new byte[in.readUnsignedShort()];
             in.readFully(title);
-            if (in.read() != -1) throw unavailable();
-            return new Summary(id, checkedTitle(new String(title, StandardCharsets.UTF_8)), updatedAt);
+            long project = in.available() == 0 ? 0 : in.readLong();
+            if (project < 0 || in.read() != -1) throw unavailable();
+            return new Summary(id, checkedTitle(new String(title, StandardCharsets.UTF_8)), updatedAt, project);
         } finally { Arrays.fill(plain, (byte) 0); }
     }
 
@@ -223,6 +228,11 @@ final class ChatLibrary {
 
     /** Creates or replaces one chat atomically, then reads it back. Never evicts another chat. */
     Summary save(String id, String title, long updatedAt, OpenRouterHistory history) throws IOException {
+        return save(id, title, updatedAt, 0, history);
+    }
+
+    Summary save(String id, String title, long updatedAt, long project, OpenRouterHistory history) throws IOException {
+        if (project < 0) throw new IllegalArgumentException("Invalid project");
         String checked = checkedTitle(title);
         synchronized (LOCK) {
             TreeSet<String> ids = ids();
@@ -237,6 +247,7 @@ final class ChatLibrary {
                 byte[] name = checked.getBytes(StandardCharsets.UTF_8);
                 try (DataOutputStream data = new DataOutputStream(header)) {
                     data.writeLong(updatedAt); data.writeShort(name.length); data.write(name);
+                    if (project > 0) data.writeLong(project);
                 }
                 out = file.startWrite();
                 DataOutputStream data = new DataOutputStream(out);
@@ -273,15 +284,15 @@ final class ChatLibrary {
         checkedTitle(title);
         file(id);
         synchronized (LOCK) {
-            long updatedAt;
+            Summary current;
             OpenRouterHistory history;
             try {
                 Sealed sealed = read(id, true);
                 SecretKey key = key(false);
-                updatedAt = summary(key, id, sealed).updatedAt;
+                current = summary(key, id, sealed);
                 history = history(key, id, sealed);
             } catch (Exception rejected) { throw unavailable(); }
-            return save(id, title, updatedAt, history);
+            return save(id, title, current.updatedAt, current.project, history);
         }
     }
 
@@ -318,7 +329,7 @@ final class ChatLibrary {
             if (!ChatBackup.continues(history, present))
                 return ChatBackup.continues(present, history) ? Restored.SAME : Restored.KEPT;
             if (history.exchanges().size() == present.exchanges().size()) return Restored.SAME;
-            save(chat.id, current.title, Math.max(chat.updatedAt, current.updatedAt), history);
+            save(chat.id, current.title, Math.max(chat.updatedAt, current.updatedAt), current.project, history);
             return Restored.UPDATED;
         }
     }

@@ -51,6 +51,7 @@ class ReplyService : Service() {
         private const val READY = 2
         const val CHAT = "chat"
         const val DRAFT = "draft"
+        const val PROJECT = "project"
         private var running: ReplyService? = null
         private var wanted = false
         private var startedAt = 0L
