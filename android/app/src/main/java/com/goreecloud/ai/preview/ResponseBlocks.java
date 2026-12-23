@@ -27,7 +27,7 @@ final class ResponseBlocks {
     private static final Pattern QUOTE = Pattern.compile("^> ?(.*)$");
     private static final Pattern RULE = Pattern.compile("^(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$");
     private static final Pattern DIVIDER = Pattern.compile("^\\|?[ \\t]*:?-{2,}:?[ \\t]*(?:\\|[ \\t]*:?-{2,}:?[ \\t]*)*\\|?[ \\t]*$");
-    private static final Pattern OPEN = Pattern.compile("^(`{3,32}|~{3,32})([A-Za-z0-9_+.-]{0,32})[ \\t]*$");
+    private static final Pattern OPEN = Pattern.compile("^( {0,12})(`{3,32}|~{3,32})([A-Za-z0-9_+.-]{0,32})[ \\t]*$");
 
     private static List<Block> plain(String source) {
         return Collections.singletonList(new Block(Kind.TEXT, source, "", source, 0));
@@ -51,18 +51,20 @@ final class ResponseBlocks {
             Matcher item = LIST.matcher(line);
             Block next = null;
             if (opening.matches()) {
-                String fence = opening.group(1);
+                // A fence inside a list item is indented. Its code loses that indent; the original keeps it.
+                int indent = opening.group(1).length();
+                String fence = opening.group(2);
                 int end = i + 1;
-                while (end < lines.length && !lines[end].equals(fence)) end++;
+                while (end < lines.length && !lines[end].trim().equals(fence)) end++;
                 // Unclosed or unsupported fences remain entirely literal.
                 if (end == lines.length && streaming) {
                     StringBuilder open = new StringBuilder(), original = new StringBuilder(raw);
                     for (int j = i + 1; j < lines.length; j++) {
                         if (j > i + 1) { open.append('\n'); original.append('\n'); }
-                        open.append(lines[j]); original.append(lines[j]);
+                        open.append(outdent(lines[j], indent)); original.append(lines[j]);
                     }
                     flush(blocks, prose);
-                    blocks.add(new Block(Kind.CODE, open.toString(), opening.group(2), original.toString(), 0));
+                    blocks.add(new Block(Kind.CODE, open.toString(), opening.group(3), original.toString(), 0));
                     break;
                 }
                 if (end == lines.length) {
@@ -75,12 +77,12 @@ final class ResponseBlocks {
                 StringBuilder code = new StringBuilder(), original = new StringBuilder(raw);
                 for (int j = i + 1; j < end; j++) {
                     if (j > i + 1) code.append('\n');
-                    code.append(lines[j]);
+                    code.append(outdent(lines[j], indent));
                     original.append(lines[j]).append('\n');
                 }
                 original.append(lines[end]);
                 if (end + 1 < lines.length) original.append('\n');
-                next = new Block(Kind.CODE, code.toString(), opening.group(2), original.toString(), 0);
+                next = new Block(Kind.CODE, code.toString(), opening.group(3), original.toString(), 0);
                 i = end + 1;
             } else if (heading.matches()) {
                 next = new Block(Kind.HEADING, heading.group(2), "", raw, heading.group(1).length());
@@ -126,6 +128,12 @@ final class ResponseBlocks {
         flush(blocks, prose);
         return blocks.isEmpty() ? plain(source) : Collections.unmodifiableList(blocks);
     }
+    private static String outdent(String line, int most) {
+        int spaces = 0;
+        while (spaces < most && spaces < line.length() && line.charAt(spaces) == ' ') spaces++;
+        return line.substring(spaces);
+    }
+
     /** Cells of one table row, without outer pipes. An escaped pipe stays in its cell. */
     static List<String> cells(String row) {
         String line = row.trim();

@@ -53,6 +53,14 @@ public final class ResponseBlocksTest {
         assertEquals("3.",b.get(6).language);
         assertEquals(ResponseBlocks.Kind.TEXT,ResponseBlocks.parse("a | b\nnot a table").get(0).kind);
     }
+    @Test public void codeInsideListItemsLosesOnlyItsIndent() {
+        String text="1. Run\n   ```sh\n   if true; then\n     echo hi\n   fi\n   ```\n2. Done";
+        List<ResponseBlocks.Block> b=ResponseBlocks.parse(text);
+        assertEquals(3,b.size());
+        assertEquals("if true; then\n  echo hi\nfi",b.get(1).text);
+        assertEquals("sh",b.get(1).language);
+        preserved(text,b);
+    }
     @Test public void openFencesShowAsCodeOnlyWhileStreaming() {
         String text="Look:\n```kotlin\nval x = 1";
         List<ResponseBlocks.Block> live=ResponseBlocks.parse(text,true);

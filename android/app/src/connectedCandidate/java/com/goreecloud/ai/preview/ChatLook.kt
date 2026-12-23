@@ -216,7 +216,7 @@ private fun ReplyBlock(block: ResponseBlocks.Block, body: TextStyle) {
         ResponseBlocks.Kind.RULE -> HorizontalDivider(color = p.line)
         ResponseBlocks.Kind.CODE -> CodeBlock(block)
         ResponseBlocks.Kind.TABLE -> TableBlock(block)
-        else -> Text(inline(block.text.trim('\n')), style = body)
+        else -> Text(inline(remember(block.text) { block.text.trim('\n').lines().joinToString("\n") { it.trimStart() } }), style = body)
     }
 }
 
