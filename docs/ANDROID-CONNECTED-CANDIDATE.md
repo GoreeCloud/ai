@@ -5,7 +5,7 @@ offline preview. The ordinary application remains `com.goreecloud.ai.preview`
 with its existing offline manifest, app-private storage and version. The new
 `connectedCandidate` build type uses `com.goreecloud.ai.preview.connected`, a
 distinct launcher label, a development signer and a non-debuggable application.
-Only that package requests Internet access, and only its internal chat activity
+Only that package requests Internet access (and, since build 11, the two permissions described below), and only its internal chat activity
 has the new connected UI route. Neither package permits cleartext or app backup.
 
 ## Key-only setup and automatic routing (current default)
@@ -49,6 +49,28 @@ that keeps chats already saved. This replaces the single manual slot described b
   verified copy.
 - Uninstalling, clearing app data or losing the Keystore key loses the chats unless there is a
   backup file. Open Sync integration is outstanding.
+
+## Finishing a reply after leaving (current default)
+
+Founder approval, 2026-12-23: the connected app may add background and notification permissions so a
+reply can finish after the person leaves.
+
+- Added permissions: `FOREGROUND_SERVICE` and `POST_NOTIFICATIONS`. No data-sync type, wake lock or
+  boot permission is requested. The one service is private and uses Android's short service type,
+  which Android ends after about three minutes. The package gate checks this exactly.
+- The service starts only if a reply is being written when the person leaves, and ends with it.
+- Notifications say only that a reply is being written, is ready, or did not finish. They never
+  contain a message, reply, chat title or model name. The first has a Stop button.
+- Notification permission is asked once, after a message is sent. Without it replies still finish.
+- Settings can turn this off; a reply then stops when the person leaves, as in earlier builds.
+- Removing the app from the recent list stops the reply. If Android refuses the service, the reply
+  stops instead of continuing without its notification.
+
+## Projects and tools
+
+The connected app has one page for projects, tool servers and drafts in the chat's design. The older
+local composer is not shown there. A saved draft can fill the chat composer; nothing is sent. Chat does
+not read project instructions or use tool servers yet, and the page says so.
 
 ## Backup, restore and text export
 

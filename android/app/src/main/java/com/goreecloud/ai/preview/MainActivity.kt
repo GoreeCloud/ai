@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -154,9 +155,11 @@ class MainActivity : ComponentActivity() {
     private data class Review(val title: String, val message: String, val action: () -> Unit)
     private var review by mutableStateOf<Review?>(null)
 
-    private fun openConnectedChat() {
+    private val connected = BuildConfig.CONNECTED_CANDIDATE
+
+    private fun openConnectedChat(draft: String? = null) {
         startActivity(android.content.Intent().setClassName(packageName,
-            "com.goreecloud.ai.preview.ConnectedChatActivity")
+            "com.goreecloud.ai.preview.ConnectedChatActivity").putExtra("draft", draft)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
@@ -308,29 +311,33 @@ class MainActivity : ComponentActivity() {
                 isAppearanceLightNavigationBars = !dark
             }
         }
-        GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion) {
+        ShellTheme(accent, dark, reduceMotion) {
             Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                     val enlarged = LocalDensity.current.fontScale > 1.2f
+                    // The connected app gives each page its own title and Back, like the chat.
+                    if (!connected) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_ai_mark), contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
                         Text("GoreeCloud AI", modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium)
-                        if (!enlarged) Text(if (BuildConfig.CONNECTED_CANDIDATE) "Local workspace" else "Offline preview", style = MaterialTheme.typography.labelMedium,
+                        if (!enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (enlarged) Text(if (BuildConfig.CONNECTED_CANDIDATE) "Local workspace" else "Offline preview", style = MaterialTheme.typography.labelMedium,
+                    if (enlarged) Text("Offline preview", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (BuildConfig.CONNECTED_CANDIDATE) "Local workspace · Nothing is sent here" else "Synthetic data only · Nothing is sent",
+                    Text("Synthetic data only · Nothing is sent",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 4.dp))
+                    }
                     if (showConnections) key(p?.id) { ConnectionsScreen(p) }
                     else if (p == null) {
                         if (showConversations) ConversationsScreen()
                         else if (showPersonal) PersonalScreen()
+                        else if (connected) HubScreen()
                         else if (showProjects) HomeScreen() else LandingScreen()
                     }
                     else key(p.id, p.revision, settings) {
@@ -350,6 +357,103 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    @Composable private fun ShellTheme(accent: Color, dark: Boolean, reduceMotion: Boolean, content: @Composable () -> Unit) {
+        if (connected) ChatTheme(dark, content)
+        else GoreeCloudExpressiveTheme(customAccent = accent, darkTheme = dark, reduceMotion = reduceMotion, content = content)
+    }
+
+    /** The same top row as the chat: Back, one title, and at most one action. */
+    @Composable private fun PageHeader(title: String, backName: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp).testTag("page-back").semantics { contentDescription = backName }) {
+                Glyph("back")
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            action?.invoke()
+        }
+    }
+
+    @Composable private fun HubRow(glyph: String, title: String, detail: String, tag: String, onClick: () -> Unit) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick)
+            .testTag(tag).heightIn(min = 60.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(glyph, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Glyph("chevron", Modifier, MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    private fun pagePadding(usual: Int) = PaddingValues(top = if (connected) 0.dp else usual.dp, bottom = usual.dp)
+
+    @Composable private fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() })
+
+    /** Projects and tools in the connected app. It only offers what works here and says what does not yet. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Composable private fun HubScreen() {
+        var creating by remember { mutableStateOf(false) }
+        var name by remember { mutableStateOf("") }
+        var draftCount by remember { mutableIntStateOf(0) }
+        var serverCount by remember { mutableIntStateOf(0) }
+        var olderCount by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) { safely {
+            draftCount = personalStore.drafts().size
+            serverCount = mcpStore.list(McpDefinitionStore.PERSONAL).definitions.size
+            olderCount = conversationStore.conversations().size
+        } }
+        BackHandler { finish() }
+        PageHeader("Projects and tools", "Back to chat", { finish() })
+        LazyColumn(Modifier.fillMaxSize().testTag("hub-screen"), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                SectionTitle("Projects")
+                Text("Keep instructions and drafts together by topic. Chat does not read projects yet.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(projects, key = { it.id }) { ProjectTile(it) { safely { open(it.id) } } }
+            if (projects.size < WorkspaceRules.MAX_PROJECTS) item {
+                TextButton(onClick = { name = ""; creating = true }, contentPadding = PaddingValues(horizontal = 0.dp),
+                    modifier = Modifier.heightIn(min = 52.dp).testTag("hub-new-project")) {
+                    Glyph("plus", tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(16.dp))
+                    Text("New project", style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            item {
+                SectionTitle("Tools")
+                HubRow("globe", "Tool servers", if (serverCount == 0) "Add an MCP server and see which tools it offers. Chat cannot use them yet."
+                    else (if (serverCount == 1) "1 server saved." else "$serverCount servers saved.") + " Chat cannot use them yet.",
+                    "open-connections") { showConnections = true }
+                SectionTitle("Writing")
+                HubRow("book", "Drafts", when (draftCount) { 0 -> "Write something now and use it in a chat later."
+                    1 -> "1 draft"; else -> "$draftCount drafts" }, "open-personal-drafts") { safely { openPersonal() } }
+                // Only for people who already have them. New chats are saved in the chat menu.
+                if (olderCount > 0) HubRow("save", "Older local conversations", "Saved before chat was connected. Read only.",
+                    "open-personal-conversations") { safely { openConversations() } }
+            }
+        }
+        if (creating) AlertDialog(onDismissRequest = { creating = false }, modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("New project") },
+            text = { Field("Project name", name, 128, modifier = Modifier.testTag("hub-project-name")) { name = it } },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { safely { val id = store.create(name); creating = false; open(id) } },
+                modifier = Modifier.testTag("hub-create-project")) { Text("Create project") } },
+            dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } })
+    }
+
+    /** One saved draft in the connected app. Using it fills the chat composer and sends nothing. */
+    @Composable private fun DraftRow(text: String, editing: Boolean, unsaved: Boolean, onEdit: () -> Unit, onRemove: () -> Unit) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.offset(x = (-12).dp)) {
+                // Closing this page makes Back in the chat leave the app, and Projects and tools start fresh.
+                TextButton(onClick = { leave(unsaved) { openConnectedChat(text); finish() } }, modifier = Modifier.testTag("draft-use-in-chat")) { Text("Use in chat") }
+                TextButton(onClick = onEdit) { Text("Edit") }
+                TextButton(enabled = !editing, onClick = onRemove) { Text("Remove") }
+            }
+            HorizontalDivider()
+        }
+    }
+
     @Composable private fun Field(label: String, value: String, limit: Int,
                                   multiline: Boolean = false, modifier: Modifier = Modifier,
                                   onChange: (String) -> Unit) {
@@ -385,12 +489,12 @@ class MainActivity : ComponentActivity() {
     @Composable private fun ProjectTile(p: WorkspaceStore.Project, onClick: () -> Unit) {
         Surface(onClick = onClick, color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(vertical = 8.dp, horizontal = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.padding(vertical = 8.dp, horizontal = if (connected) 0.dp else 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlyphTile(p.glyph, accentColor(p.color).copy(alpha = .15f), MaterialTheme.colorScheme.onSurface)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(p.description.ifBlank { "Local project" }, style = MaterialTheme.typography.bodySmall,
+                    if (!connected || p.description.isNotBlank()) Text(p.description.ifBlank { "Local project" }, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Glyph("chevron", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -811,21 +915,20 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler(onBack = back)
         LazyColumn(Modifier.fillMaxSize().testTag("connections-screen"),
-            contentPadding = PaddingValues(vertical = 8.dp),
+            contentPadding = pagePadding(8),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (connected) PageHeader("Tool servers", "Back", { back() })
+                else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back to workspace" }) { Glyph("back") }
                     Text("Models and connections", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 }
-                Text(p?.name ?: "Personal workspace", style = MaterialTheme.typography.labelLarge,
+                if (!connected || p != null) Text(p?.name ?: "Personal workspace", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            item {
+            if (!connected) item {
                 Text("OpenRouter", style = MaterialTheme.typography.titleMedium)
-                Text(if (BuildConfig.CONNECTED_CANDIDATE)
-                    "Keys are not stored here. To chat, open Chat from the menu."
-                    else "Not connected. Real keys and cloud requests are disabled in this offline build.",
+                Text("Not connected. Real keys and cloud requests are disabled in this offline build.",
                     style = MaterialTheme.typography.bodyMedium)
                 Text(when (keyConfigured) {
                     true -> "Encrypted test key stored"
@@ -843,12 +946,12 @@ class MainActivity : ComponentActivity() {
                 HorizontalDivider(Modifier.padding(top = 12.dp))
             }
             item {
-                Text("MCP server definitions", style = MaterialTheme.typography.titleMedium)
+                if (!connected) Text("MCP server definitions", style = MaterialTheme.typography.titleMedium)
                 Text(if (BuildConfig.CONNECTED_CANDIDATE)
-                    "Save credential-free HTTPS definitions. Discovery is explicit and never authorizes tool execution. Never include secrets in an endpoint."
+                    "Save the address of an MCP server, then check which tools it offers. Checking never runs a tool, and chat cannot use them yet. Do not put a password or token in the address."
                     else "Save synthetic HTTPS definitions in this workspace. No server is contacted, no tools are discovered, and nothing is authorized. Never include secrets in an endpoint.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { reload() }) { Text("Reload definitions") }
+                if (!connected) TextButton(onClick = { reload() }) { Text("Reload definitions") }
             }
             val current = snapshot
             if (current != null) {
@@ -856,27 +959,27 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.fillMaxWidth()) {
                         Text(definition.label, style = MaterialTheme.typography.titleMedium)
                         Text(definition.endpoint, style = MaterialTheme.typography.bodySmall)
-                        Text("Not connected · " + definition.purpose, style = MaterialTheme.typography.labelMedium,
+                        Text(if (connected) definition.purpose.replaceFirstChar { it.uppercase() } else "Not connected · " + definition.purpose, style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (BuildConfig.CONNECTED_CANDIDATE) TextButton(enabled = !dirty, onClick = {
                             startActivity(android.content.Intent().setClassName(packageName,
                                 "com.goreecloud.ai.preview.McpInventoryActivity")
                                 .putExtra("scope", scope).putExtra("revision", current.revision)
                                 .putExtra("definition", definition.id))
-                        }, modifier = Modifier.testTag("mcp-open-discovery")) { Text("Discover tools") }
+                        }, modifier = Modifier.testTag("mcp-open-discovery")) { Text("Check tools") }
                         TextButton(onClick = {
                             confirm("Remove MCP definition?", "Only this local definition in " + (p?.name ?: "Personal") + " is removed.") {
                                 mcpStore.remove(scope, current.revision, definition.id); reload()
                             }
-                        }) { Text("Remove definition") }
+                        }) { Text(if (connected) "Remove" else "Remove definition") }
                         HorizontalDivider()
                     }
                 }
-                if (current.definitions.isEmpty()) item { Text("No saved definitions") }
+                if (current.definitions.isEmpty()) item { Text(if (connected) "No servers saved yet." else "No saved definitions") }
                 if (current.definitions.size < McpDefinitionStore.MAX) {
                     item { Text("Add an MCP server", style = MaterialTheme.typography.titleMedium) }
-                    item { Field("Connection name", label, 64, modifier = Modifier.testTag("mcp-name")) { label = it } }
-                    item { Field("HTTPS endpoint", endpoint, 512, modifier = Modifier.testTag("mcp-endpoint")) { endpoint = it } }
+                    item { Field(if (connected) "Name" else "Connection name", label, 64, modifier = Modifier.testTag("mcp-name")) { label = it } }
+                    item { Field(if (connected) "Address, starting with https://" else "HTTPS endpoint", endpoint, 512, modifier = Modifier.testTag("mcp-endpoint")) { endpoint = it } }
                     item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = purpose == "general", onClick = { purpose = "general" }, label = { Text("General") })
                         FilterChip(selected = purpose == "search", onClick = { purpose = "search" }, label = { Text("Search") })
@@ -888,12 +991,12 @@ class MainActivity : ComponentActivity() {
                             val name = McpDefinitionStore.label(label)
                             val url = McpDefinitionStore.endpoint(endpoint)
                             val selectedPurpose = McpDefinitionStore.purpose(purpose)
-                            confirm("Save MCP definition?", "Workspace: " + (p?.name ?: "Personal") + "\n" + name + "\n" + url + "\nNo network request is sent.") {
+                            confirm(if (connected) "Save this server?" else "Save MCP definition?", "Workspace: " + (p?.name ?: "Personal") + "\n" + name + "\n" + url + "\nNo network request is sent.") {
                                 mcpStore.add(scope, current.revision, name, url, selectedPurpose)
                                 label = ""; endpoint = ""; purpose = "general"; reload()
                             }
                         }
-                    }, modifier = Modifier.testTag("mcp-save")) { Text("Save definition") } }
+                    }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.testTag("mcp-save")) { Text(if (connected) "Save server" else "Save definition") } }
                 }
             }
         }
@@ -951,15 +1054,21 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler { leave(draftDirty) { home() } }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(vertical = 16.dp)) {
+            contentPadding = pagePadding(16)) {
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                if (connected) PageHeader(p.name, "Back to projects", { leave(draftDirty) { home() } }) {
+                    IconButton(onClick = { leave(draftDirty) { resetEditor(); settings = true } },
+                        modifier = Modifier.semantics { contentDescription = "Project settings" }) { Glyph("settings") }
+                }
+                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { leave(draftDirty) { home() } }) { Glyph("back"); Text("All projects") }
                     TextButton(onClick = { leave(draftDirty) { resetEditor(); settings = true } }) {
                         Glyph("settings"); Text("Project settings")
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (connected) { if (p.description.isNotBlank()) Text(p.description, style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphTile(p.glyph, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 52)
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.titleLarge)
@@ -969,13 +1078,14 @@ class MainActivity : ComponentActivity() {
                 if (p.model.isNotBlank()) Text("Preferred model: " + p.model, style = MaterialTheme.typography.bodySmall)
             }
             item {
-                Text("Local conversation drafts", style = MaterialTheme.typography.titleMedium)
+                Text(if (connected) "Drafts" else "Local conversation drafts", style = MaterialTheme.typography.titleMedium)
                 val selected = editingDraft
                 if (selected != null) {
                     Text("Editing a saved draft")
                     if (!draftDirty) Text("No unsaved changes", style = MaterialTheme.typography.bodySmall)
                 }
-                Field(if (selected == null) "New draft (not sent)" else "Edit saved draft (not sent)",
+                Field(if (connected) { if (selected == null) "New draft" else "Edit draft" }
+                    else if (selected == null) "New draft (not sent)" else "Edit saved draft (not sent)",
                     prompt, 32768, true) { prompt = it }
                 Button(enabled = draftDirty && prompt.isNotBlank(), onClick = {
                     safely {
@@ -988,7 +1098,8 @@ class MainActivity : ComponentActivity() {
                             drafts = store.drafts(p.id)
                         }
                     }
-                }, modifier = Modifier.padding(top = 8.dp).testTag("draft-save-action")) { Text(if (selected == null) "Save draft locally" else "Update draft locally") }
+                }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.padding(top = 8.dp).testTag("draft-save-action")) {
+                    Text(if (connected) "Save draft" else if (selected == null) "Save draft locally" else "Update draft locally") }
                 if (prompt.isNotEmpty() || selected != null) {
                     TextButton(onClick = {
                         confirm("Clear the draft editor?", "Saved drafts will stay unchanged.") { resetEditor() }
@@ -996,7 +1107,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             if (drafts.isEmpty()) item {
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                if (connected) Text("No drafts in this project yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Glyph("book"); Column { Text("No saved drafts.", style = MaterialTheme.typography.titleSmall)
                             Text("Saved text will appear here.", style = MaterialTheme.typography.bodySmall) }
@@ -1013,6 +1125,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             items(visibleDrafts, key = { it.id }) { draft ->
+                if (connected) {
+                    DraftRow(draft.text, editingDraft?.id == draft.id, draftDirty, { loadDraft(draft, true) }) {
+                        confirm("Remove this draft?", "It will be deleted from this phone.") {
+                            store.removeDraft(p.id, draft.id)
+                            drafts = store.drafts(p.id)
+                        }
+                    }
+                    return@items
+                }
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) { Text(draft.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp)) }
                 TextButton(onClick = { loadDraft(draft, false) }) { Text("Copy to draft editor") }
                 TextButton(onClick = { loadDraft(draft, true) }) { Text("Edit saved draft") }
@@ -1040,15 +1161,18 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler { leave(dirty) { home(false) } }
         LazyColumn(Modifier.fillMaxSize().testTag("personal-drafts"),
-            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = pagePadding(16)) {
             item {
+                if (connected) PageHeader("Drafts", "Back", { leave(dirty) { home(false) } })
+                else {
                 TextButton(onClick = { leave(dirty) { home(false) } }) { Glyph("back"); Text("Home") }
                 Text("Personal drafts", style = MaterialTheme.typography.titleLarge)
                 Text("No project · Local only · No AI request is sent", style = MaterialTheme.typography.bodySmall)
+                }
             }
             item {
-                if (editing != null) Text("Editing a saved personal draft")
-                Field(if (editing == null) "New personal draft" else "Edit personal draft", prompt, 32768, true,
+                if (editing != null && !connected) Text("Editing a saved personal draft")
+                Field(if (connected) { if (editing == null) "New draft" else "Edit draft" } else if (editing == null) "New personal draft" else "Edit personal draft", prompt, 32768, true,
                     modifier = Modifier.testTag("personal-draft-editor")) { prompt = it }
                 Button(enabled = dirty && prompt.isNotBlank(), onClick = {
                     safely {
@@ -1062,16 +1186,16 @@ class MainActivity : ComponentActivity() {
                             reset()
                         }
                     }
-                }, modifier = Modifier.testTag("personal-save-draft")) {
-                    Text(if (editing == null) "Save personal draft" else "Update personal draft")
+                }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.testTag("personal-save-draft")) {
+                    Text(if (connected) "Save draft" else if (editing == null) "Save personal draft" else "Update personal draft")
                 }
                 if (prompt.isNotEmpty() || editing != null) TextButton(onClick = {
                     confirm("Clear the editor?", "Saved drafts stay unchanged.") { reset() }
                 }) { Text("Clear editor") }
             }
-            if (personalDrafts.isEmpty()) item { Text("No saved personal drafts.") }
+            if (personalDrafts.isEmpty()) item { Text(if (connected) "No drafts yet." else "No saved personal drafts.") }
             else item {
-                Field("Filter personal drafts", filter, 128,
+                Field(if (connected) "Search drafts" else "Filter personal drafts", filter, 128,
                     modifier = Modifier.testTag("personal-draft-filter")) { filter = it }
                 if (filter.isNotEmpty()) {
                     TextButton(onClick = { filter = "" },
@@ -1084,6 +1208,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             items(visible, key = { it.id }) { draft ->
+                if (connected) {
+                    DraftRow(draft.text, editing?.id == draft.id, dirty, { load(draft) }) {
+                        confirm("Remove this draft?", "It will be deleted from this phone.") {
+                            personalStore.remove(draft.id, draft.revision)
+                            personalDrafts = personalStore.drafts()
+                        }
+                    }
+                    return@items
+                }
                 Text(draft.text, style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { load(draft) }) { Text("Edit personal draft") }
                 TextButton(enabled = !dirty && landingDraft.prompt.value.isEmpty(), onClick = {
@@ -1200,14 +1333,17 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler { goBack() }
         LazyColumn(Modifier.fillMaxSize().testTag("personal-conversations"),
-            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = pagePadding(16)) {
             item {
+                if (connected) PageHeader(target?.title ?: "Older local conversations", "Back", { goBack() })
+                else {
                 TextButton(onClick = { goBack() }) { Glyph("back"); Text(if (target == null) "Home" else "All conversations") }
                 Text(if (target == null) "Personal conversations" else target.title,
                     style = MaterialTheme.typography.titleLarge)
                 Text("Local only · Synthetic data only", style = MaterialTheme.typography.bodySmall)
                 Text("AI replies are not connected. Saved history is read-only in this preview.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
                 if (landingDraft.prompt.value.isNotEmpty()) Text(
                     "Your unsaved Home draft is still open.",
                     modifier = Modifier.testTag("home-draft-open-in-library"),
@@ -1403,11 +1539,11 @@ class MainActivity : ComponentActivity() {
                 HorizontalDivider()
                 Text("Project context", style = MaterialTheme.typography.titleMedium)
                 Field("Description", description, 2048, true) { description = it }
-                Field("Saved instructions (not sent)", instructions, 16384, true) { instructions = it }
-                Field("Model preference (not connected)", model, 128) { model = it }
+                Field(if (connected) "Instructions (chat does not read these yet)" else "Saved instructions (not sent)", instructions, 16384, true) { instructions = it }
+                if (!connected) Field("Model preference (not connected)", model, 128) { model = it }
                 TextButton(enabled = !dirty, onClick = { showConnections = true },
                     modifier = Modifier.fillMaxWidth().testTag("open-project-connections")) {
-                    Glyph("settings"); Spacer(Modifier.width(8.dp)); Text("Project MCP connections")
+                    Glyph("settings"); Spacer(Modifier.width(8.dp)); Text(if (connected) "Tool servers for this project" else "Project MCP connections")
                 }
             }
             HorizontalDivider()
@@ -1425,7 +1561,7 @@ class MainActivity : ComponentActivity() {
                         open(p.id)
                     }
                 }
-            }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("project-settings-save")) { Glyph("save"); Spacer(Modifier.width(8.dp)); Text("Review and save settings") }
+            }, colors = if (connected) quietButton() else ButtonDefaults.buttonColors(), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("project-settings-save")) { Glyph("save"); Spacer(Modifier.width(8.dp)); Text(if (connected) "Save settings" else "Review and save settings") }
         }
     }
 }

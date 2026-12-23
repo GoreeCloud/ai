@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.30. Last edited: 2026-12-23T03:39:00+00:00.
+Internal document revision: rev.31. Last edited: 2026-12-23T06:11:00+00:00.
 
 ## Unreleased
+- Let a connected Android reply finish after leaving the app, with private notifications; redesign Projects and tools and let drafts fill the chat composer.
 - Add passphrase-encrypted chat backup, verified restore that never overwrites newer text, and single-chat text export to the connected Android build.
 - Redesign the connected Android chat with a menu, formatted replies, run details and ask again; allow screenshots; open straight into the chat.
 - Add a development library that uses a local MCP server over standard streams, protocol 2026-07-28 only, with no application wiring.

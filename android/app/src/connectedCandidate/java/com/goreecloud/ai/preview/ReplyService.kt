@@ -1,0 +1,111 @@
+package com.goreecloud.ai.preview
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.IBinder
+
+/**
+ * Keeps the app awake only while one reply is being written after the person leaves. Android's short
+ * service type limits this to about three minutes. Notifications never contain a message, reply or title.
+ */
+class ReplyService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android requires the notification first, even when the person has already come back.
+        val notification = working(this)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(WORKING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+        else startForeground(WORKING, notification)
+        running = this
+        if (intent?.action == STOP) stopRequested?.invoke(true)
+        if (!wanted) finish()
+        return START_NOT_STICKY
+    }
+
+    // Android's own time limit for this kind of work.
+    override fun onTimeout(startId: Int) { stopRequested?.invoke(false); finish() }
+
+    override fun onTaskRemoved(rootIntent: Intent?) { stopRequested?.invoke(true); finish() }
+
+    override fun onDestroy() {
+        if (running === this) running = null
+        super.onDestroy()
+    }
+
+    private fun finish() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    companion object {
+        private const val STOP = "com.goreecloud.ai.preview.STOP_REPLY"
+        private const val WORKING = 1
+        private const val READY = 2
+        const val CHAT = "chat"
+        const val DRAFT = "draft"
+        private var running: ReplyService? = null
+        private var wanted = false
+        private var startedAt = 0L
+        // True when the person asked, false when Android ran out of time.
+        private var stopRequested: ((Boolean) -> Unit)? = null
+
+        /** False when Android refuses, so the caller stops the reply instead of leaving it unattended. */
+        fun begin(context: Context, elapsedMillis: Long, onStop: (Boolean) -> Unit): Boolean {
+            wanted = true
+            startedAt = System.currentTimeMillis() - elapsedMillis
+            stopRequested = onStop
+            return try {
+                context.startForegroundService(Intent(context, ReplyService::class.java))
+                true
+            } catch (_: RuntimeException) { wanted = false; stopRequested = null; false }
+        }
+
+        /** Safe at any moment, including before Android has delivered the start. */
+        fun end() {
+            wanted = false
+            stopRequested = null
+            running?.finish()
+        }
+
+        fun clearReady(context: Context) = manager(context).cancel(READY)
+
+        fun ready(context: Context, finished: Boolean, chat: String?) {
+            val open = PendingIntent.getActivity(context, READY, Intent(context, ConnectedChatActivity::class.java)
+                .putExtra(CHAT, chat).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            manager(context).notify(READY, base(context, "ready")
+                .setContentTitle(if (finished) "Reply ready" else "The reply did not finish")
+                .setContentText(if (finished) "Tap to read it." else "Tap to see why.")
+                .setContentIntent(open).setAutoCancel(true).build())
+        }
+
+        private fun working(context: Context): Notification {
+            val open = PendingIntent.getActivity(context, WORKING, Intent(context, ConnectedChatActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+            val stop = PendingIntent.getService(context, WORKING, Intent(context, ReplyService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+            val builder = base(context, "working").setContentTitle("Writing a reply").setContentIntent(open).setOngoing(true)
+                .setWhen(startedAt).setShowWhen(true).setUsesChronometer(true)
+                .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.gcai_glyph_stop), "Stop", stop).build())
+            if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            return builder.build()
+        }
+
+        private fun base(context: Context, channel: String): Notification.Builder {
+            manager(context).createNotificationChannels(listOf(
+                NotificationChannel("working", "Reply in progress", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel("ready", "Reply finished", NotificationManager.IMPORTANCE_DEFAULT)))
+            return Notification.Builder(context, channel).setSmallIcon(R.drawable.gcai_notification).setColor(0xFF2F54D6.toInt())
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+        }
+
+        fun manager(context: Context): NotificationManager = context.getSystemService(NotificationManager::class.java)
+    }
+}

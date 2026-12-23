@@ -93,6 +93,11 @@ internal fun ChatTheme(dark: Boolean, content: @Composable () -> Unit) {
     }
 }
 
+/** Disabled buttons stay in the product palette instead of turning gray. */
+@Composable
+internal fun quietButton() = ButtonDefaults.buttonColors(containerColor = palette.action, contentColor = palette.onAction,
+    disabledContainerColor = palette.line, disabledContentColor = palette.soft)
+
 @Composable
 internal fun Glyph(@DrawableRes id: Int, tint: Color, modifier: Modifier = Modifier, size: Int = 22) =
     Icon(painterResource(id), contentDescription = null, modifier = modifier.size(size.dp), tint = tint)

@@ -23,13 +23,22 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     guard = package + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
     assert manifest.get("package") == package
     requested = [n.get(a+"name") for n in manifest if n.tag.startswith("uses-permission")]
-    assert sorted(requested) == sorted([guard]+(["android.permission.INTERNET"] if connected else [])), requested
+    assert sorted(requested) == sorted([guard]+(["android.permission." + n for n in
+        ("INTERNET","FOREGROUND_SERVICE","POST_NOTIFICATIONS")] if connected else [])), requested
     declared = manifest.findall("permission")
     assert len(declared)==1 and declared[0].get(a+"name")==guard
     assert declared[0].get(a+"protectionLevel") in ("signature","0x2","0x00000002","2")
     app = manifest.find("application")
     assert app is not None and app.get(a+"allowBackup")=="false"
     assert app.get(a+"usesCleartextTraffic")=="false"
+    services = app.findall("service")
+    if connected:
+        # One private service, limited by Android to short work.
+        assert len(services)==1 and services[0].get(a+"name")=="com.goreecloud.ai.preview.ReplyService"
+        assert services[0].get(a+"exported")=="false" and not services[0].findall("intent-filter")
+        assert services[0].get(a+"foregroundServiceType") in ("shortService","0x800","2048"), services[0].attrib
+    else:
+        assert not services
     activities = {n.get(a+"name"):n for n in app.findall("activity")}
     chat = activities.get("com.goreecloud.ai.preview.ConnectedChatActivity")
     mcp = activities.get("com.goreecloud.ai.preview.McpInventoryActivity")
