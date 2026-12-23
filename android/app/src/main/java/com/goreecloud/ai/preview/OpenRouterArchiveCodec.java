@@ -12,7 +12,7 @@ import java.util.Arrays;
 /** Versioned, bounded text-only archive. No credentials, draft, project, or routing fields. */
 final class OpenRouterArchiveCodec {
     private static final int VERSION = 1;
-    static final int MAX_BYTES = OpenRouterHistory.MAX_CONTEXT_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * 8;
+    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * 8;
 
     static byte[] encode(OpenRouterHistory history) throws IOException {
         int count = history.exchanges().size();
