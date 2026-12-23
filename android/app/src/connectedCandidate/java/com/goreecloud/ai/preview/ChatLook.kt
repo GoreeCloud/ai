@@ -83,7 +83,12 @@ internal fun ChatTheme(dark: Boolean, content: @Composable () -> Unit) {
             surfaceBright = p.raised, surfaceDim = p.canvas,
             outline = p.soft, outlineVariant = p.line, error = p.danger, onError = p.canvas, surfaceTint = p.action)
         CompositionLocalProvider(LocalChatPalette provides p) {
-            MaterialTheme(colorScheme = scheme, content = content)
+            // Same GoreeCloud UI sizes and weights; Material's wide tracking is closed up for long reading.
+            val type = MaterialTheme.typography.run { copy(
+                bodyLarge = bodyLarge.copy(letterSpacing = 0.1.sp), bodyMedium = bodyMedium.copy(letterSpacing = 0.1.sp),
+                bodySmall = bodySmall.copy(letterSpacing = 0.15.sp), labelLarge = labelLarge.copy(letterSpacing = 0.05.sp),
+                labelMedium = labelMedium.copy(letterSpacing = 0.15.sp), labelSmall = labelSmall.copy(letterSpacing = 0.15.sp)) }
+            MaterialTheme(colorScheme = scheme, typography = type, content = content)
         }
     }
 }
@@ -168,7 +173,7 @@ private fun inline(text: String): AnnotatedString {
 /** A formatted reply on the open canvas. The exact original stays available through [raw]. */
 @Composable
 internal fun ReplyBody(message: String, streaming: Boolean, raw: Boolean, modifier: Modifier = Modifier) {
-    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp, letterSpacing = 0.15.sp)
+    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
     if (raw) {
         SelectionContainer(modifier) {
             Text(message, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)

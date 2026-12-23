@@ -590,7 +590,8 @@ class ConnectedChatActivity : ComponentActivity() {
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         val scope = rememberCoroutineScope()
-        val drawer = rememberDrawerState(DrawerValue.Closed)
+        // A changed display size moves the menu's closed position; an old state could settle open.
+        val drawer = key(androidx.compose.ui.platform.LocalDensity.current.density) { rememberDrawerState(DrawerValue.Closed) }
         val running = shown.phase == LocalTurnController.Phase.RUNNING
         val keyReady = sessionKeyReady || savedKey == true
         fun rest() { focus.clearFocus(); keyboard?.hide() }

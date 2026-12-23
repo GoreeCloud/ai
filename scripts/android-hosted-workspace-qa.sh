@@ -236,8 +236,8 @@ def shot(name):
     data = call("exec-out","screencap","-p")
     assert data[:8]==b"\x89PNG\r\n\x1a\n" and len(data)>20_000, "screenshot blocked: " + name
     Path(os.environ["QA_OUT"],name+".png").write_bytes(data)
-call("shell","wm","size","1080x2340"); call("shell","wm","density","420")
-width,height = 1080,2340
+call("shell","wm","size","1080x2280"); call("shell","wm","density","420")
+width,height = 1080,2280
 for theme in ("light","dark"):
     call("shell","cmd","uimode","night","yes" if theme=="dark" else "no")
     time.sleep(2)
