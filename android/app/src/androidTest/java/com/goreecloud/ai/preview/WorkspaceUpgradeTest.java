@@ -13,7 +13,7 @@ public final class WorkspaceUpgradeTest {
         assertEquals("com.goreecloud.ai.preview", context.getPackageName());
         assertEquals("Unexpected installed application version", expectedVersion,
                 context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionCode);
-        assertEquals("disposable-build5-to-build13",
+        assertEquals("disposable-build5-to-build14",
                 InstrumentationRegistry.getArguments().getString("gcUpgradeFixture"));
         return context;
     }
@@ -38,11 +38,18 @@ public final class WorkspaceUpgradeTest {
         }
     }
 
-    @Test public void verifyBuild13() throws Exception {
-        Context context = target(13);
+    @Test public void verifyBuild14() throws Exception {
+        Context context = target(14);
         assertTrue("Upgrade lost the existing database",
                 context.getDatabasePath("workspace.db").isFile());
+        String first, second;
         try (WorkspaceStore store = new WorkspaceStore(context)) {
+            first = store.read(1L).uid; second = store.read(2L).uid;
+            assertTrue(first.matches("[0-9a-f]{32}") && second.matches("[0-9a-f]{32}") && !first.equals(second));
+        }
+        try (WorkspaceStore store = new WorkspaceStore(context)) {
+            assertEquals("A project keeps its ID", first, store.read(1L).uid);
+            assertEquals(second, store.read(2L).uid);
             assertPreserved(store);
             assertThrows(IllegalArgumentException.class,
                     () -> store.removeDraft(2L, 1L));

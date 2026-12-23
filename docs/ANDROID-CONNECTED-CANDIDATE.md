@@ -106,25 +106,31 @@ icons, and the app must not look like a prototype. The founder approved the desi
 - PDF reading happens in memory with Android's own reader. No unencrypted copy is written.
 - Project names, descriptions, instructions and drafts stay in the app's private database, which is not
   separately encrypted.
-- Backups hold chats only. Projects and their files are not in them yet, and Settings says so.
+- Each project also has a random lasting ID, added to older projects by the upgrade to build 14. It is
+  the same on every phone that restores the project. Open Sync will need such an ID; it is not connected yet.
 
-A chat's project link and pin are stored inside its encrypted header. Backups leave the link out, because
-a project ID means nothing on another phone. Restoring keeps a link and pin this phone already has. An
-older build cannot list a chat that has a pin; build 12 and newer can list one that has only a link.
+A chat's project link and pin are stored inside its encrypted header. The link is this phone's own project
+number, so backups use the lasting ID instead. Builds before 12 cannot list a chat that has a link, and
+builds before 13 cannot list one that has a pin.
 
 ## Backup, restore and text export
 
-- Settings can save every readable chat to one file in a place chosen with the system file picker.
-  No storage permission is requested. The OpenRouter key is never included.
+- Settings can save every readable chat and project to one file in a place chosen with the system file picker.
+  No storage permission is requested. Projects travel with their color, icon, instructions, drafts and
+  files, and chats with their pin and project. The OpenRouter key, tool servers, settings and drafts outside
+  a project are never included.
 - The file is sealed with AES-256-GCM under a key derived from a passphrase of at least 12
-  characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each chat is bound to
+  characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each record is bound to
   the file header, the count and its position, so records cannot be removed, reordered or mixed.
 - The passphrase is not stored and cannot be reset. Without it the backup cannot be opened.
 - The saved file is read back and compared before success is reported.
-- Restore opens and checks the whole file before changing anything. Missing chats are added. A chat
-  on the phone is extended only when the backup purely continues it; otherwise the phone keeps its own.
+- Restore opens and checks the whole file before changing anything. Missing projects, files and chats are
+  added. A project or file already on the phone is left exactly as it is. A chat that was kept when its
+  project was deleted goes back into that project when the project returns. A chat on the phone is
+  extended only when the backup purely continues it; otherwise the phone keeps its own.
 - One chat can be saved as a Markdown text file. That file is not encrypted, and the app says so.
 
+Backups made by builds 10 to 13 hold chats only and still open. Those builds cannot open a newer backup.
 Backups are made by hand. There is no schedule, sync or cross-device check yet.
 
 ## Chat screen and screenshots (current default)

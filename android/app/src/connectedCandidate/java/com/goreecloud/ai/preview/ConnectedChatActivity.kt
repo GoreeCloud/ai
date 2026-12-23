@@ -950,7 +950,7 @@ class ConnectedChatActivity : ComponentActivity() {
         working = label
         notice = null
         onDisk {
-            val result = try { task() } catch (_: Exception) { "That did not work. Your chats on this phone were not changed." to true }
+            val result = try { task() } catch (_: Exception) { "That did not work. Nothing on this phone was changed." to true }
             runOnUiThread { diskBusy = false; working = null; if (result != null) notice = result }
         }
     }
@@ -965,27 +965,50 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!idle()) return
         val pass = takePhrase()
         backupOpen = false
-        fileTask("Encrypting your chats…") {
+        fileTask("Encrypting your chats and projects…") {
             try {
-                // A chat that cannot be read is reported and left out, never allowed to block the others.
+                // Anything that cannot be read is reported and left out, never allowed to block the rest.
                 val listing = library.list()
                 val readable = listing.chats.filter { try { library.load(it.id); true } catch (_: IOException) { false } }
-                val missed = listing.unreadable + listing.chats.size - readable.size
-                if (readable.isEmpty()) return@fileTask "There are no chats to back up yet." to true
-                workFile.outputStream().buffered().use { ChatBackup.write(it, pass, readable, library::load) }
+                var missed = listing.unreadable + listing.chats.size - readable.size
+                val rooms = WorkspaceStore(applicationContext).use { store -> store.projects().map { it to store.archive(it) } }
+                val uids = rooms.associate { it.first.id to it.first.uid }
+                val papers = mutableListOf<ChatBackup.Entry>()
+                rooms.forEach { (project, _) ->
+                    val held = projectFiles.list(project.id)
+                    missed += held.unreadable
+                    held.items.forEach { item ->
+                        try { projectFiles.text(item); papers += ChatBackup.paper(item, project.uid, projectFiles::text) }
+                        catch (_: IOException) { missed++ }
+                    }
+                }
+                val entries = rooms.map { ChatBackup.room(it.second) } + papers +
+                    readable.map { ChatBackup.chat(it, uids[it.project].orEmpty(), library::load) }
+                if (entries.isEmpty()) return@fileTask "There is nothing to back up yet." to true
+                workFile.outputStream().buffered().use { ChatBackup.write(it, pass, entries) }
                 runOnUiThread {
-                    backupCount = readable.size
+                    backupAmounts = amounts(readable.size, rooms.size, papers.size)
                     backupMissed = missed
-                    if (foreground) picker { saveBackup.launch("GoreeCloud-AI-chats-" + java.time.LocalDate.now() + ".gcai") }
+                    if (foreground) picker { saveBackup.launch("GoreeCloud-AI-backup-" + java.time.LocalDate.now() + ".gcai") }
                     else onDisk { workFile.delete() }
                 }
                 null
+            } catch (failed: Exception) {
+                workFile.delete()
+                throw failed
             } finally { pass.fill('\u0000') }
         }
     }
 
-    private var backupCount = 0
+    private var backupAmounts = ""
     private var backupMissed = 0
+
+    /** For example "3 chats, 1 project and 2 files". Kinds with nothing in them are left out. */
+    private fun amounts(chats: Int, projects: Int, files: Int): String {
+        val parts = listOf(chats to "chat", projects to "project", files to "file").filter { it.first > 0 }
+            .map { (count, name) -> "$count $name" + if (count == 1) "" else "s" }
+        return if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString() + " and " + parts.last()
+    }
 
     private fun discard(uri: android.net.Uri) {
         try { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) } catch (_: Exception) { }
@@ -1006,7 +1029,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 contentResolver.openOutputStream(uri, "wt")!!.use { out -> workFile.inputStream().use { it.copyTo(out) } }
                 if (!hash(contentResolver.openInputStream(uri)!!).contentEquals(hash(workFile.inputStream()))) throw IOException("Readback")
                 val missed = if (backupMissed > 0) " $backupMissed could not be read and were left out." else ""
-                (chatsLabel(backupCount) + " backed up. The saved file was read back and matches." + missed) to (backupMissed > 0)
+                (backupAmounts + " backed up. The saved file was read back and matches." + missed) to (backupMissed > 0)
             } catch (_: Exception) {
                 discard(uri)
                 "The backup could not be saved there. Try a different place." to true
@@ -1024,7 +1047,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     val start = ByteArray(8)
                     var filled = 0
                     while (filled < start.size) { val n = source.read(start, filled, start.size - filled); if (n < 0) break; filled += n }
-                    if (filled < start.size || !ChatBackup.looksLikeBackup(start)) return@fileTask "That file is not a GoreeCloud AI chat backup." to true
+                    if (filled < start.size || !ChatBackup.looksLikeBackup(start)) return@fileTask "That file is not a GoreeCloud AI backup." to true
                     workFile.outputStream().use { out ->
                         out.write(start)
                         val buffer = ByteArray(65_536)
@@ -1052,41 +1075,93 @@ class ConnectedChatActivity : ComponentActivity() {
         val pass = takePhrase()
         restoreReady = false
         val open = chatId
-        fileTask("Restoring your chats…") {
-            var added = 0; var updated = 0; var kept = 0; var same = 0
-            var reopened: OpenRouterHistory? = null
-            var full = false
+        fileTask("Restoring your backup…") {
             try {
-                // The whole file must open correctly before any chat on this phone changes.
-                workFile.inputStream().buffered().use { ChatBackup.read(it, pass) { _, _ -> } }
-                try {
-                    workFile.inputStream().buffered().use {
-                        ChatBackup.read(it, pass) { chat, history ->
-                            when (library.restore(chat, history)) {
-                                ChatLibrary.Restored.ADDED -> added++
-                                ChatLibrary.Restored.UPDATED -> { updated++; if (chat.id == open) reopened = history }
-                                ChatLibrary.Restored.SAME -> same++
-                                else -> kept++
-                            }
-                        }
+                // The whole file must open correctly before anything on this phone changes.
+                workFile.inputStream().buffered().use { ChatBackup.read(it, pass) { _, _, _ -> } }
+                val result = Restoring(open)
+                val problem = try {
+                    WorkspaceStore(applicationContext).use { store ->
+                        result.store = store
+                        workFile.inputStream().buffered().use { ChatBackup.read(it, pass, result) }
                     }
-                } catch (_: ChatLibrary.FullException) { full = true }
+                    null
+                } catch (_: ChatLibrary.FullException) { "Chat storage is full, so the rest were not restored." }
+                catch (_: Exception) { "Restoring stopped early. Nothing already on this phone was lost, and you can try again." }
+                // Projects that came back are shown first, in the order they had.
+                val now = System.currentTimeMillis()
+                preferences().edit().apply { result.newRooms.forEachIndexed { i, id -> putLong("opened.$id", now - i) } }.apply()
+                val current = open?.takeIf { result.openChanged }?.let { id ->
+                    library.list().chats.firstOrNull { it.id == id }?.to(library.load(id))
+                }
                 runOnUiThread {
-                    val longer = reopened
-                    if (longer != null && chatId == open) {
-                        history = longer; historyFull = longer.full(); savedCount = longer.exchanges().size; openedChats++
+                    if (current != null && chatId == open) {
+                        history = current.second; historyFull = history.full(); savedCount = history.exchanges().size
+                        chatProject = current.first.project; openedChats++
                     }
                     refreshChats()
                 }
-                listOfNotNull(
-                    if (added + updated == 0 && !full) "Nothing new to restore." else chatsLabel(added + updated) + " restored.",
-                    if (same > 0) chatsLabel(same) + " already here." else null,
-                    if (kept > 0) chatsLabel(kept) + " differed, so this phone's version was kept." else null,
-                    if (full) "Chat storage is full, so the rest were not restored." else null
-                ).joinToString(" ") to (full || kept > 0)
+                result.said(problem) to (problem != null || result.needsLook())
             } catch (_: ChatBackup.PassphraseException) {
                 "That passphrase did not open the backup. Nothing was changed." to true
             } finally { pass.fill('\u0000'); workFile.delete() }
+        }
+    }
+
+    /** Puts a checked backup back piece by piece and counts what happened. */
+    private inner class Restoring(private val open: String?) : ChatBackup.Sink {
+        lateinit var store: WorkspaceStore
+        private val local = HashMap<String, Long>()
+        private val back = HashSet<String>()
+        val newRooms = mutableListOf<Long>()
+        var openChanged = false
+        private var chatsBack = 0; private var chatsHere = 0; private var chatsKept = 0
+        private var roomsHere = 0; private var roomsOut = 0
+        private var filesBack = 0; private var filesHere = 0; private var filesOut = 0; private var filesOff = 0
+
+        override fun room(room: ChatBackup.Room) {
+            val here = store.find(room.uid)
+            if (here != 0L) { local[room.uid] = here; roomsHere++; return }
+            val id = try { store.restore(room) }
+                catch (_: IllegalArgumentException) { roomsOut++; return }
+            local[room.uid] = id; back += room.uid; newRooms += id
+        }
+
+        override fun paper(paper: ChatBackup.Paper) {
+            val project = local[paper.room] ?: run { filesOut++; return }
+            // Never lets a restored file push a project over what one message can carry.
+            val sent = projectFiles.list(project).items.filter { it.on }.sumOf { it.bytes }
+            val fits = sent + paper.text.toByteArray().size <= OpenRouterRequest.MAX_SOURCE_BYTES
+            try {
+                if (!projectFiles.restore(project, paper, paper.on && fits)) filesHere++
+                else { filesBack++; if (paper.on && !fits) filesOff++ }
+            } catch (_: FileText.Refused) { filesOut++ }
+        }
+
+        override fun chat(chat: ChatLibrary.Summary, room: String, history: OpenRouterHistory) {
+            val placed = ChatLibrary.Summary(chat.id, chat.title, chat.updatedAt, local[room] ?: 0L, chat.pinned)
+            when (library.restore(placed, history, room in back)) {
+                ChatLibrary.Restored.ADDED -> chatsBack++
+                ChatLibrary.Restored.UPDATED -> { chatsBack++; if (chat.id == open) openChanged = true }
+                ChatLibrary.Restored.SAME -> chatsHere++
+                else -> chatsKept++
+            }
+        }
+
+        fun needsLook() = chatsKept + roomsOut + filesOut + filesOff > 0
+
+        fun said(problem: String?): String {
+            val restored = amounts(chatsBack, newRooms.size, filesBack)
+            val here = amounts(chatsHere, roomsHere, filesHere)
+            return listOfNotNull(
+                if (restored.isNotEmpty()) "$restored restored." else if (problem == null) "Nothing new to restore." else null,
+                if (here.isNotEmpty()) "$here already here." else null,
+                if (chatsKept > 0) chatsLabel(chatsKept) + " differed, so this phone's version was kept." else null,
+                if (roomsOut > 0) "You already have 64 projects, so " + amounts(0, roomsOut, 0) + " could not be added." else null,
+                if (filesOut > 0) amounts(0, 0, filesOut) + " could not be added." else null,
+                if (filesOff > 0) amounts(0, 0, filesOff) + " switched off, because the project would send too much." else null,
+                problem
+            ).joinToString(" ")
         }
     }
 
@@ -1264,7 +1339,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val tagged = Modifier.semantics { testTagsAsResourceId = true }
         if (backupOpen) {
             val matches = phrase.text.contentEquals(phraseAgain.text)
-            AlertDialog(onDismissRequest = { closeBackupDialogs() }, modifier = tagged, title = { Text("Back up chats") },
+            AlertDialog(onDismissRequest = { closeBackupDialogs() }, modifier = tagged, title = { Text("Back up chats and projects") },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Choose a passphrase of at least " + ChatBackup.MIN_PASSPHRASE + " characters. Keep it somewhere safe. Without it, nobody can open the backup.")
                     PhraseFields(repeat = true)
@@ -1275,7 +1350,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     onClick = { startBackup() }, modifier = Modifier.testTag("connected-backup-start")) { Text("Create backup") } },
                 dismissButton = { TextButton(onClick = { closeBackupDialogs() }) { Text("Cancel") } })
         }
-        if (restoreReady) AlertDialog(onDismissRequest = { closeBackupDialogs() }, modifier = tagged, title = { Text("Restore chats") },
+        if (restoreReady) AlertDialog(onDismissRequest = { closeBackupDialogs() }, modifier = tagged, title = { Text("Restore from a backup") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Enter the passphrase you chose when you made this backup.")
                 PhraseFields(repeat = false)
@@ -1338,10 +1413,12 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             if (finishAway && !canNotify) TextButton(onClick = { allowNotify() },
                 modifier = Modifier.padding(start = 46.dp).testTag("connected-allow-notify")) { Text("Turn on notifications") }
-            Setting("Back up chats", if (chats.isEmpty()) "No saved chats yet" else "Save an encrypted file with your " + chatsLabel(chats.size) + ". Your key, projects and their files are not included.",
-                R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && chats.isNotEmpty(), role = Role.Button) {
+            val nothing = chats.isEmpty() && projects.isNullOrEmpty()
+            Setting("Back up chats and projects", if (nothing) "Nothing saved yet" else "Save one encrypted file with your " + amounts(chats.size, projects.orEmpty().size, 0) +
+                ". Project files are included. Your OpenRouter key, tool servers and drafts outside a project are not.",
+                R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && !nothing, role = Role.Button) {
                     clearPhrase(); notice = null; backupOpen = true }.testTag("connected-backup"))
-            Setting("Restore chats", "Add chats from a backup file. Nothing on this phone is lost.", R.drawable.gcai_glyph_upload,
+            Setting("Restore from a backup", "Add chats and projects from a backup file. Nothing on this phone is overwritten.", R.drawable.gcai_glyph_upload,
                 Modifier.clickable(enabled = !running && !diskBusy, role = Role.Button) {
                     notice = null; picker { pickBackup.launch(arrayOf("*/*")) } }.testTag("connected-restore"))
             Column(Modifier.padding(horizontal = 20.dp)) { Progress() }
@@ -1431,7 +1508,7 @@ class ConnectedChatActivity : ComponentActivity() {
         deletingProject?.let { project ->
             val inside = chats.count { it.project == project.id }
             AlertDialog(onDismissRequest = { deletingProject = null }, title = { Text("Delete this project?") },
-                text = { Text("\u201c" + project.name + "\u201d, its instructions, files and drafts will be permanently deleted from this phone. " +
+                text = { Text("\u201c" + project.name + "\u201d, its instructions, files and drafts will be permanently deleted from this phone. Only a backup you made can bring them back. " +
                     if (inside == 0) "It has no saved chats." else "Its " + chatsLabel(inside) + " will be kept on Home.") },
                 confirmButton = { TextButton(enabled = foreground && !diskBusy, onClick = { deleteProject(project) }) { Text("Delete project", color = palette.danger) } },
                 dismissButton = { TextButton(onClick = { deletingProject = null }) { Text("Cancel") } })

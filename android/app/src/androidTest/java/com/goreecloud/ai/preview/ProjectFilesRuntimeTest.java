@@ -55,6 +55,72 @@ public final class ProjectFilesRuntimeTest {
         assertThrows(IOException.class, () -> files.text(plan));
     }
 
+    @Test public void aWholeProjectComesBackAfterLoss() throws Exception {
+        ProjectFiles files = new ProjectFiles(context);
+        ChatLibrary chats = new ChatLibrary(context);
+        assertTrue("Fresh disposable storage required", chats.list().chats.isEmpty());
+        char[] pass = "synthetic passphrase".toCharArray();
+        String inside = ChatLibrary.newId(), outside = ChatLibrary.newId();
+        try (WorkspaceStore store = new WorkspaceStore(context)) {
+            int before = store.projects().size();
+            long id = store.create("Synthetic kitchen");
+            store.update(id, 0, "Synthetic kitchen", "Plans", "Use metric.", "", "hammer", "#0B5C7A", "system");
+            store.saveDraft(id, "Older draft"); store.saveDraft(id, "Newer draft");
+            files.add(id, "Sizes.csv", "csv", "north,3.4", true);
+            files.add(id, "Notes.txt", "txt", "Later", false);
+            chats.save(inside, "Inside", 2000, id, true, ChatLibraryRuntimeTest.history("q", "a"));
+            chats.save(outside, "Outside", 1000, ChatLibraryRuntimeTest.history("q", "a"));
+            WorkspaceStore.Project project = store.read(id);
+            assertTrue(project.uid.matches("[0-9a-f]{32}"));
+            java.util.List<ChatBackup.Entry> entries = new java.util.ArrayList<>();
+            entries.add(ChatBackup.room(store.archive(project)));
+            for (ProjectFiles.Item item : files.list(id).items) entries.add(ChatBackup.paper(item, project.uid, files::text));
+            for (ChatLibrary.Summary chat : chats.list().chats) entries.add(ChatBackup.chat(chat, chat.project == id ? project.uid : "", chats::load));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ChatBackup.write(out, pass, entries);
+            // Deleting a project keeps its chats. One of them is then lost as well.
+            chats.move(inside, 0); chats.remove(outside); files.removeAll(id); store.remove(id);
+            assertEquals(0, store.find(project.uid));
+            long[] back = {0};
+            java.util.List<Object> said = new java.util.ArrayList<>();
+            ChatBackup.Sink sink = new ChatBackup.Sink() {
+                @Override public void room(ChatBackup.Room room) {
+                    long here = store.find(room.uid);
+                    said.add(here == 0); back[0] = here == 0 ? store.restore(room) : here;
+                }
+                @Override public void paper(ChatBackup.Paper paper) throws IOException { said.add(files.restore(back[0], paper, paper.on)); }
+                @Override public void chat(ChatLibrary.Summary chat, String room, OpenRouterHistory history) throws IOException {
+                    said.add(chats.restore(new ChatLibrary.Summary(chat.id, chat.title, chat.updatedAt, room.isEmpty() ? 0 : back[0], chat.pinned), history, true));
+                }
+            };
+            ChatBackup.read(new ByteArrayInputStream(out.toByteArray()), pass, sink);
+            assertEquals(java.util.Arrays.asList(true, true, true, ChatLibrary.Restored.UPDATED, ChatLibrary.Restored.ADDED), said);
+            assertTrue(back[0] > id);
+            WorkspaceStore.Project again = store.read(back[0]);
+            assertEquals(project.uid, again.uid);
+            assertEquals("Use metric.", again.instructions);
+            assertEquals("hammer#0B5C7A", again.glyph + again.color);
+            assertEquals("Newer draft", store.drafts(back[0]).get(0).text);
+            assertEquals("Older draft", store.drafts(back[0]).get(1).text);
+            assertFalse(files.list(back[0]).items.get(0).on);
+            assertTrue(files.list(back[0]).items.get(1).on);
+            assertEquals("north,3.4", files.text(files.list(back[0]).items.get(1)));
+            assertEquals(back[0], chats.list().chats.get(0).project);
+            assertTrue(chats.list().chats.get(0).pinned);
+            assertEquals(0, chats.list().chats.get(1).project);
+            // A second restore changes nothing, and never undoes an edit made on this phone.
+            store.update(again.id, again.revision, "Renamed here", "", "", "", "house", "#1E6B4A", "system");
+            said.clear();
+            ChatBackup.read(new ByteArrayInputStream(out.toByteArray()), pass, sink);
+            assertEquals(java.util.Arrays.asList(false, false, false, ChatLibrary.Restored.SAME, ChatLibrary.Restored.SAME), said);
+            assertEquals("Renamed here", store.read(back[0]).name);
+            assertEquals(before + 1, store.projects().size());
+            assertThrows(RuntimeException.class, () -> store.restore(store.archive(store.read(back[0]))));
+            assertEquals(before + 1, store.projects().size());
+            chats.remove(inside); chats.remove(outside); files.removeAll(back[0]); store.remove(back[0]);
+        }
+    }
+
     @Test public void wordsComeOutOfWordAndPdfFiles() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {

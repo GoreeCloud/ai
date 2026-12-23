@@ -47,7 +47,7 @@ final class ChatLibrary {
     static final class Summary {
         final String id, title;
         final long updatedAt;
-        // The local project this chat follows, or 0. IDs mean nothing on another phone, so backups omit it.
+        // This phone's number for the project this chat follows, or 0. Backups use the project's lasting ID instead.
         final long project;
         Summary(String id, String title, long updatedAt) { this(id, title, updatedAt, 0); }
         final boolean pinned;
@@ -328,12 +328,17 @@ final class ChatLibrary {
 
     enum Restored { ADDED, UPDATED, SAME, KEPT }
 
-    /** Never loses text on this phone: an existing chat changes only when the backup purely continues it. */
-    Restored restore(Summary chat, OpenRouterHistory history) throws IOException {
+    Restored restore(Summary chat, OpenRouterHistory history) throws IOException { return restore(chat, history, false); }
+
+    /**
+     * Never loses text on this phone: an existing chat changes only when the backup purely continues it. A chat
+     * already here keeps its project and pin. With rejoin, one that is in no project returns to the one it left.
+     */
+    Restored restore(Summary chat, OpenRouterHistory history, boolean rejoin) throws IOException {
         file(chat.id);
         synchronized (LOCK) {
             if (!ids().contains(chat.id)) {
-                save(chat.id, chat.title, chat.updatedAt, history);
+                save(chat.id, chat.title, chat.updatedAt, chat.project, chat.pinned, history);
                 return Restored.ADDED;
             }
             Summary current;
@@ -344,10 +349,12 @@ final class ChatLibrary {
                 current = summary(key, chat.id, sealed);
                 present = history(key, chat.id, sealed);
             } catch (Exception unreadable) { return Restored.KEPT; }
-            if (!ChatBackup.continues(history, present))
-                return ChatBackup.continues(present, history) ? Restored.SAME : Restored.KEPT;
-            if (history.exchanges().size() == present.exchanges().size()) return Restored.SAME;
-            save(chat.id, current.title, Math.max(chat.updatedAt, current.updatedAt), current.project, current.pinned, history);
+            boolean longer = ChatBackup.continues(history, present), shorter = ChatBackup.continues(present, history);
+            if (!longer && !shorter) return Restored.KEPT;
+            long project = rejoin && current.project == 0 ? chat.project : current.project;
+            if (shorter && project == current.project) return Restored.SAME;
+            save(chat.id, current.title, shorter ? current.updatedAt : Math.max(chat.updatedAt, current.updatedAt),
+                    project, current.pinned, shorter ? present : history);
             return Restored.UPDATED;
         }
     }
