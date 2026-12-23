@@ -29,7 +29,7 @@ import javax.crypto.spec.GCMParameterSpec;
 /**
  * Saved chats, one encrypted file each, in app-private no-backup storage. The title and the
  * messages are sealed separately so listing never decrypts messages. Completed text only.
- * A chat started in a project also seals that project's local ID beside its title.
+ * A chat in a project also seals that project's local ID beside its title, and a pinned chat its pin.
  */
 final class ChatLibrary {
     static final int MAX_CHATS = 200;
@@ -40,7 +40,7 @@ final class ChatLibrary {
     static final String IMPORTED = "00000000000000000000000000000000";
     private static final Pattern FILE = Pattern.compile("([0-9a-f]{32})\\.bin(\\.bak)?");
     private static final int VERSION = 1, IV = 12, TAG = 16;
-    private static final int MAX_HEADER = 8 + 2 + MAX_TITLE_BYTES + 8 + TAG;
+    private static final int MAX_HEADER = 8 + 2 + MAX_TITLE_BYTES + 8 + 1 + TAG;
     private static final int MAX_FILE = 1 + 4 + IV + MAX_HEADER + IV + OpenRouterArchiveCodec.MAX_BYTES + TAG;
     private static final Object LOCK = new Object();
 
@@ -50,8 +50,10 @@ final class ChatLibrary {
         // The local project this chat follows, or 0. IDs mean nothing on another phone, so backups omit it.
         final long project;
         Summary(String id, String title, long updatedAt) { this(id, title, updatedAt, 0); }
-        Summary(String id, String title, long updatedAt, long project) {
-            this.id = id; this.title = title; this.updatedAt = updatedAt; this.project = project;
+        final boolean pinned;
+        Summary(String id, String title, long updatedAt, long project) { this(id, title, updatedAt, project, false); }
+        Summary(String id, String title, long updatedAt, long project, boolean pinned) {
+            this.id = id; this.title = title; this.updatedAt = updatedAt; this.project = project; this.pinned = pinned;
         }
     }
     static final class Listing {
@@ -184,8 +186,9 @@ final class ChatLibrary {
             byte[] title = new byte[in.readUnsignedShort()];
             in.readFully(title);
             long project = in.available() == 0 ? 0 : in.readLong();
-            if (project < 0 || in.read() != -1) throw unavailable();
-            return new Summary(id, checkedTitle(new String(title, StandardCharsets.UTF_8)), updatedAt, project);
+            int pin = in.available() == 0 ? 0 : in.readUnsignedByte();
+            if (project < 0 || pin > 1 || in.read() != -1) throw unavailable();
+            return new Summary(id, checkedTitle(new String(title, StandardCharsets.UTF_8)), updatedAt, project, pin == 1);
         } finally { Arrays.fill(plain, (byte) 0); }
     }
 
@@ -232,6 +235,10 @@ final class ChatLibrary {
     }
 
     Summary save(String id, String title, long updatedAt, long project, OpenRouterHistory history) throws IOException {
+        return save(id, title, updatedAt, project, false, history);
+    }
+
+    Summary save(String id, String title, long updatedAt, long project, boolean pinned, OpenRouterHistory history) throws IOException {
         if (project < 0) throw new IllegalArgumentException("Invalid project");
         String checked = checkedTitle(title);
         synchronized (LOCK) {
@@ -247,7 +254,8 @@ final class ChatLibrary {
                 byte[] name = checked.getBytes(StandardCharsets.UTF_8);
                 try (DataOutputStream data = new DataOutputStream(header)) {
                     data.writeLong(updatedAt); data.writeShort(name.length); data.write(name);
-                    if (project > 0) data.writeLong(project);
+                    if (project > 0 || pinned) data.writeLong(project);
+                    if (pinned) data.writeByte(1);
                 }
                 out = file.startWrite();
                 DataOutputStream data = new DataOutputStream(out);
@@ -282,6 +290,15 @@ final class ChatLibrary {
 
     Summary rename(String id, String title) throws IOException {
         checkedTitle(title);
+        return change(id, title, null, null);
+    }
+
+    /** Moves a chat into a project, or out of every project with 0. Its messages and date stay the same. */
+    Summary move(String id, long project) throws IOException { return change(id, null, project, null); }
+
+    Summary pin(String id, boolean pinned) throws IOException { return change(id, null, null, pinned); }
+
+    private Summary change(String id, String title, Long project, Boolean pinned) throws IOException {
         file(id);
         synchronized (LOCK) {
             Summary current;
@@ -292,7 +309,8 @@ final class ChatLibrary {
                 current = summary(key, id, sealed);
                 history = history(key, id, sealed);
             } catch (Exception rejected) { throw unavailable(); }
-            return save(id, title, current.updatedAt, current.project, history);
+            return save(id, title == null ? current.title : title, current.updatedAt,
+                    project == null ? current.project : project, pinned == null ? current.pinned : pinned, history);
         }
     }
 
@@ -329,7 +347,7 @@ final class ChatLibrary {
             if (!ChatBackup.continues(history, present))
                 return ChatBackup.continues(present, history) ? Restored.SAME : Restored.KEPT;
             if (history.exchanges().size() == present.exchanges().size()) return Restored.SAME;
-            save(chat.id, current.title, Math.max(chat.updatedAt, current.updatedAt), current.project, history);
+            save(chat.id, current.title, Math.max(chat.updatedAt, current.updatedAt), current.project, current.pinned, history);
             return Restored.UPDATED;
         }
     }

@@ -115,7 +115,7 @@ size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
-    viewport = next((n for n in nodes() if tagged(n,"connections-screen") or tagged(n,"connected-transcript") or tagged(n,"hub-screen")), None)
+    viewport = next((n for n in nodes() if any(tagged(n,name) for name in ("connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor"))), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:
@@ -153,84 +153,90 @@ enter_key("not-a-key-SyntheticOnly0123456789")
 find_visible(lambda n: n.get("text","").startswith("That is not an OpenRouter key"), "wrong key format refused")
 wait(lambda n: tagged(n,"connected-key-setup"), "still on key setup")
 enter_key("sk-or-v1-SyntheticOnlyNotARealKey0123")
-wait(lambda n: tagged(n,"connected-welcome"), "chat ready after key only")
+home = lambda n: tagged(n,"connected-home")
+back = lambda: call("shell","input","keyevent","KEYCODE_BACK")
+def starts(text): return lambda n: n.get("text","").startswith(text)
+def holds(text): return lambda n: text in n.get("text","")
+def button(label): return lambda n: dialog_action(n,label)
+wait(home, "home ready after key only")
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "empty message cannot send")
 def described(label):
     return lambda n: n.get("content-desc")==label and n.get("enabled")=="true"
 def launch():
     call("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",
          "-f","0x10200000","-n",package+"/com.goreecloud.ai.preview.MainActivity")
-def open_menu():
-    tap(wait(lambda n: tagged(n,"connected-menu") and n.get("enabled")=="true", "menu button"))
-    wait(lambda n: tagged(n,"connected-new-chat"), "chat list")
-    time.sleep(0.6)
+def go_home():
+    for _ in range(6):
+        try:
+            if any(home(n) for n in nodes()): break
+        except (subprocess.SubprocessError, ET.ParseError): pass
+        back(); time.sleep(1)
+    else: failure("home")
+    for _ in range(8):
+        if any(tagged(n,"home-new-project") for n in nodes()): return
+        scroll(False); time.sleep(0.4)
+    failure("top of home")
+def row(title): return lambda n: tagged(n,"connected-chat-row") and any(c.get("text")==title for c in n.iter("node"))
+def open_row(title): go_home(); tap(find_visible(row(title), title))
+def hold(n):
+    x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.get("bounds","")))
+    x,y = str((x1+x2)//2),str((y1+y2)//2)
+    call("shell","input","swipe",x,y,x,y,"900"); time.sleep(0.6)
 def chat_option(title, action):
-    tap(find_visible(described("Options for " + title), "options for " + title))
-    tap(wait(lambda n: dialog_action(n,action), action + " option"))
+    go_home(); hold(find_visible(row(title), "options for " + title))
+    tap(wait(button(action), action + " option"))
 def leave_app():
-    call("shell","input","keyevent","KEYCODE_BACK")
+    back()
     for _ in range(10):
         try:
             if not nodes(): return
         except (subprocess.SubprocessError, ET.ParseError): pass
         time.sleep(1)
     failure("back leaves the app")
-# Back leaves the app, not to another screen. The key must survive that; nothing else needs setup.
-leave_app()
-launch()
-wait(lambda n: tagged(n,"connected-welcome"), "launch opens the chat")
+def settings():
+    go_home(); tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings button"))
+    wait(lambda n: tagged(n,"connected-key-ready"), "settings page")
+def clear_field(n):
+    tap(n); time.sleep(1)
+    call("shell","input","keycombination","113","29"); call("shell","input","keyevent","KEYCODE_DEL"); time.sleep(0.5)
+prompt = lambda n: tagged(n,"connected-prompt")
+# Back leaves the app from Home. The key must survive that; nothing else needs setup.
+leave_app(); launch()
+wait(home, "launch opens home")
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "saved key reopened")
-# A starter only fills the composer. Nothing is sent.
-tap(find_visible(lambda n: tagged(n,"connected-starter"), "starter"))
-wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").strip()=="Explain", "starter fills the composer")
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "starter can be completed")
-wait(lambda n: tagged(n,"connected-welcome"), "starter sends nothing")
-call("shell","input","text","tides")
-wait(lambda n: n.get("text")=="Explain tides", "typing continues after the starter")
-hide_ime()
-leave_app()
-launch()
-wait(lambda n: tagged(n,"connected-welcome"), "chat after leaving")
-# Saved chats: open, rename, delete, and survive leaving. Text is synthetic and nothing is sent.
-open_menu()
-find_visible(lambda n: n.get("text")=="Legacy synthetic question", "older saved chat moved in")
-tap(find_visible(lambda n: dialog_action(n,"Alpha plan"), "saved chat row"))
+tap(wait(prompt, "message box")); time.sleep(1)
+call("shell","input","text","tides"); time.sleep(1)
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "typing allows sending")
+clear_field(wait(prompt, "message box again")); hide_ime()
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "cleared, nothing sent")
+# Saved chats: open, rename, pin, delete, and survive leaving. Text is synthetic and nothing is sent.
+go_home(); find_visible(row("Legacy synthetic question"), "older saved chat moved in")
+open_row("Alpha plan")
 wait(lambda n: n.get("text")=="Alpha synthetic answer", "saved chat opened")
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "opening a chat sends nothing")
-# Leaving with Home and tapping the app icon again returns to the same open chat.
-call("shell","input","keyevent","KEYCODE_HOME")
-time.sleep(2)
-launch()
+call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(2); launch()
 wait(lambda n: n.get("text")=="Alpha synthetic answer", "same chat after Home")
-open_menu()
 chat_option("Beta notes","Rename")
 wait(lambda n: n.get("text")=="Rename chat", "rename dialog")
 tap(wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text")=="Beta notes", "rename field"))
 wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("focused")=="true", "rename field focused")
-call("shell","input","keyevent","KEYCODE_MOVE_END")
-call("shell","input","text","%stwo")
+call("shell","input","keyevent","KEYCODE_MOVE_END"); call("shell","input","text","%stwo")
 wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text")=="Beta notes two", "new name entered")
-hide_ime()
-tap(wait(lambda n: dialog_action(n,"Save name"), "save name"))
-wait(lambda n: tagged(n,"connected-new-chat"), "rename closed")
-find_visible(lambda n: n.get("text")=="Beta notes two", "renamed chat")
+hide_ime(); tap(wait(button("Save name"), "save name"))
+go_home(); find_visible(row("Beta notes two"), "renamed chat")
+chat_option("Alpha plan","Pin"); time.sleep(1); go_home()
+find_visible(lambda n: row("Alpha plan")(n) and any(c.get("content-desc")=="Pinned" for c in n.iter("node")), "pinned chat")
 chat_option("Legacy synthetic question","Delete")
 wait(lambda n: n.get("text")=="Delete this chat?", "delete review")
-tap(wait(lambda n: dialog_action(n,"Delete chat"), "confirm delete"))
-wait(lambda n: tagged(n,"connected-new-chat"), "delete closed")
-time.sleep(1)
-tap(wait(lambda n: tagged(n,"connected-new-chat") and n.get("enabled")=="true", "new chat"))
-wait(lambda n: tagged(n,"connected-welcome"), "new empty chat")
-leave_app()
-launch()
-open_menu()
-find_visible(lambda n: n.get("text")=="Beta notes two", "rename survived leaving")
-find_visible(lambda n: n.get("text")=="Alpha plan", "chat survived leaving")
-assert not any(n.get("text")=="Legacy synthetic question" for n in nodes())
+tap(wait(button("Delete chat"), "confirm delete")); time.sleep(1)
+go_home(); leave_app(); launch(); go_home()
+find_visible(lambda n: row("Alpha plan")(n) and any(c.get("content-desc")=="Pinned" for c in n.iter("node")), "pin survived leaving")
+find_visible(row("Beta notes two"), "rename survived leaving")
+assert not any(row("Legacy synthetic question")(n) for n in nodes())
 # A formatted reply keeps its exact original and shows what it took.
-tap(find_visible(lambda n: dialog_action(n,"Compare battery types"), "formatted chat"))
-tap(find_visible(lambda n: tagged(n,"connected-run"), "run line"))
-find_visible(lambda n: n.get("text")=="synthetic/example-model", "exact model in run details")
+open_row("Compare battery types")
+tap(find_visible(lambda n: tagged(n,"connected-run"), "details button"))
+find_visible(lambda n: n.get("text")=="synthetic/example-model", "exact model in details")
 tap(find_visible(lambda n: tagged(n,"connected-response-source"), "original text"))
 find_visible(lambda n: "| Type | Cycles |" in n.get("text",""), "exact original text", down=False)
 tap(find_visible(lambda n: tagged(n,"connected-response-source"), "formatted again"))
@@ -243,30 +249,26 @@ def shot(name):
     Path(os.environ["QA_OUT"],name+".png").write_bytes(data)
 call("shell","wm","size","1080x2280"); call("shell","wm","density","420")
 width,height = 1080,2280
+project_row = lambda name: lambda n: tagged(n,"home-project") and any(c.get("text")==name for c in n.iter("node"))
+def project(name): go_home(); tap(wait(project_row(name), name)); wait(lambda n: tagged(n,"project-name"), name + " page")
+def tab(name): tap(wait(lambda n: tagged(n,"project-tab-"+name), name + " tab")); time.sleep(0.6)
 for theme in ("light","dark"):
-    call("shell","cmd","uimode","night","yes" if theme=="dark" else "no")
-    time.sleep(2)
+    call("shell","cmd","uimode","night","yes" if theme=="dark" else "no"); time.sleep(2)
+    go_home(); shot(theme+"-home")
+    open_row("Compare battery types"); wait(lambda n: tagged(n,"connected-run"), "reply for capture")
     for _ in range(4): scroll(True)
     shot(theme+"-reply-end")
-    scroll(False); shot(theme+"-reply-middle")
-    for _ in range(4): scroll(False)
+    for _ in range(5): scroll(False)
     shot(theme+"-reply")
-    open_menu(); shot(theme+"-menu")
-    tap(wait(lambda n: tagged(n,"connected-new-chat"), "new chat for capture"))
-    wait(lambda n: tagged(n,"connected-welcome"), "welcome for capture"); shot(theme+"-welcome")
-    tap(wait(lambda n: tagged(n,"connected-starter"), "starter for capture"))
-    wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").strip()=="Explain", "starter text for capture"); shot(theme+"-composing")
-    hide_ime()
-    tap(wait(lambda n: tagged(n,"connected-model-choice"), "model choice"))
-    wait(lambda n: tagged(n,"connected-automatic"), "model page"); shot(theme+"-model")
-    call("shell","input","keyevent","KEYCODE_BACK")
-    open_menu()
-    tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings for capture"))
-    wait(lambda n: tagged(n,"connected-key-ready"), "settings page"); shot(theme+"-settings")
-    call("shell","input","keyevent","KEYCODE_BACK")
-    open_menu()
-    tap(wait(lambda n: dialog_action(n,"Compare battery types"), "formatted chat for capture"))
-    wait(lambda n: tagged(n,"connected-run"), "reply for capture")
+    project("Kitchen remodel"); shot(theme+"-project")
+    tap(find_visible(row("Counter height"), "project chat")); wait(lambda n: n.get("text")=="Synthetic height answer", "project chat"); shot(theme+"-project-chat")
+    back(); wait(lambda n: tagged(n,"project-name"), "back to its project")
+    tab("files"); wait(lambda n: tagged(n,"project-file"), "files listed"); shot(theme+"-project-files")
+    tab("instructions"); wait(lambda n: tagged(n,"project-instructions"), "instructions"); shot(theme+"-project-instructions")
+    go_home(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project")); wait(lambda n: tagged(n,"project-editor"), "editor"); shot(theme+"-new-project")
+    settings(); shot(theme+"-settings")
+    tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings")); wait(lambda n: tagged(n,"connected-automatic"), "model page"); shot(theme+"-model")
+project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
 # Back up, lose a chat, refuse a wrong passphrase, restore. Real system file picker, synthetic text and passphrase.
 def anywhere(predicate, label):
     for _ in range(12):
@@ -277,15 +279,10 @@ def anywhere(predicate, label):
         except (subprocess.SubprocessError, ET.ParseError): pass
         time.sleep(1)
     failure(label)
-def settings():
-    open_menu()
-    tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings for backup"))
-    wait(lambda n: tagged(n,"connected-save-chats"), "settings page for backup")
 def phrase(tag, value):
     tap(wait(lambda n: tagged(n,tag), tag)); time.sleep(1)
     call("shell","input","text",value); time.sleep(1)
-def starts(text): return lambda n: n.get("text","").startswith(text)
-def holds(text): return lambda n: text in n.get("text","")
+picker = lambda predicate: lambda n: predicate(n) and "documentsui" in n.get("package","")
 settings()
 tap(find_visible(lambda n: tagged(n,"connected-backup"), "back up"))
 wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="false", "empty passphrase refused")
@@ -294,112 +291,91 @@ wait(lambda n: n.get("text")=="These do not match yet.", "mismatch explained")
 wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="false", "mismatch refused")
 phrase("connected-phrase-again","-1"); shot("backup-dialog")
 tap(wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="true", "create backup"))
-tap(anywhere(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true" and "documentsui" in n.get("package",""), "system save button"))
+tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true"), "system save button"))
 find_visible(holds("The saved file was read back and matches."), "verified backup"); shot("backup-done")
-call("shell","input","keyevent","KEYCODE_BACK")
-open_menu(); chat_option("Beta notes two","Delete")
-tap(wait(lambda n: dialog_action(n,"Delete chat"), "delete before restore"))
-wait(lambda n: tagged(n,"connected-new-chat"), "deleted before restore"); time.sleep(1)
-assert not any(n.get("text")=="Beta notes two" for n in nodes())
-call("shell","input","keyevent","KEYCODE_BACK"); time.sleep(1)
+chat_option("Beta notes two","Delete"); tap(wait(button("Delete chat"), "delete before restore")); time.sleep(1)
+go_home(); assert not any(row("Beta notes two")(n) for n in nodes())
 settings()
 for value, result in (("not-the-passphrase","That passphrase did not open the backup."),("synthetic-words-1","1 chat restored.")):
     tap(find_visible(lambda n: tagged(n,"connected-restore"), "restore"))
-    tap(anywhere(lambda n: starts("GoreeCloud-AI-chats")(n) and "documentsui" in n.get("package",""), "backup in system picker"))
+    tap(anywhere(picker(starts("GoreeCloud-AI-chats")), "backup in system picker"))
     phrase("connected-phrase",value)
     tap(wait(lambda n: tagged(n,"connected-restore-start") and n.get("enabled")=="true", "start restore"))
     find_visible(starts(result), result)
-shot("restore-done")
-call("shell","input","keyevent","KEYCODE_BACK")
-open_menu()
-tap(find_visible(lambda n: dialog_action(n,"Beta notes two"), "restored chat"))
-wait(lambda n: n.get("text")=="Beta synthetic answer", "restored text")
-open_menu(); chat_option("Beta notes two","Save as text file")
-tap(anywhere(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true" and "documentsui" in n.get("package",""), "save text button"))
+open_row("Beta notes two"); wait(lambda n: n.get("text")=="Beta synthetic answer", "restored text")
+tap(wait(lambda n: tagged(n,"connected-chat-options"), "chat menu")); tap(wait(button("Save as text file"), "save as text"))
+tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true"), "save text button"))
 wait(starts("Saved as a text file."), "text file saved")
 exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
 assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
 sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-chats-*.gcai")
 assert sealed[:8]==b"GCAICHT1" and b"synthetic" not in sealed
-# Projects and tools: matching page, a real project, and a draft that only fills the composer.
-def hub():
-    open_menu()
-    tap(wait(lambda n: tagged(n,"connected-open-workspace"), "projects entry"))
-    wait(lambda n: tagged(n,"hub-screen"), "projects page")
-back = lambda: call("shell","input","keyevent","KEYCODE_BACK")
-hub()
-assert not any("not connected" in n.get("text","") for n in nodes())
-tap(wait(lambda n: tagged(n,"hub-new-project"), "new project"))
-tap(wait(lambda n: tagged(n,"hub-project-name"), "project name")); time.sleep(1)
-call("shell","input","text","Garden%splans"); time.sleep(1)
-tap(wait(lambda n: tagged(n,"hub-create-project") and n.get("enabled")=="true", "create project"))
-wait(lambda n: n.get("text")=="Garden plans", "project opened"); shot("dark-project")
-back(); wait(lambda n: tagged(n,"hub-screen"), "back to projects"); shot("dark-hub")
+# A project from nothing: name, color, a searched icon, instructions, a file, a moved chat, then deletion.
+go_home(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
+wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
+tap(wait(lambda n: tagged(n,"project-name-field"), "name field")); time.sleep(1)
+call("shell","input","text","Book%sclub"); time.sleep(1); hide_ime()
+tap(find_visible(lambda n: tagged(n,"project-color-rose"), "rose"))
+tap(find_visible(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1)
+call("shell","input","text","coffee"); time.sleep(1); hide_ime()
+tap(find_visible(lambda n: tagged(n,"project-icon-coffee"), "coffee icon")); shot("light-project-edit")
+tap(wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="true", "create project"))
+wait(lambda n: tagged(n,"project-name") and n.get("text")=="Book club", "project created"); shot("light-project-empty")
+tab("instructions"); wait(lambda n: tagged(n,"project-save-instructions") and n.get("enabled")=="false", "nothing to save yet")
+tap(wait(lambda n: tagged(n,"project-instructions"), "write instructions")); time.sleep(1)
+call("shell","input","text","Use%splain%swords."); time.sleep(1); hide_ime()
+back(); wait(lambda n: n.get("text")=="Save your changes?", "unsaved instructions are not lost"); tap(wait(button("Save"), "save on leaving"))
+wait(home, "home after saving"); project("Book club"); tab("instructions")
+wait(lambda n: n.get("text")=="Use plain words.", "instructions kept")
+tab("files"); local = Path(os.environ["QA_OUT"],"Reading-list.txt"); local.write_text("Synthetic chapter one\nSynthetic chapter two\n")
+subprocess.check_call(adb+["push",str(local),"/sdcard/Download/Reading-list.txt"])
+tap(find_visible(lambda n: tagged(n,"project-add-files"), "add files"))
+tap(anywhere(picker(lambda n: n.get("text")=="Reading-list.txt"), "file in system picker"))
+item = wait(lambda n: tagged(n,"project-file"), "file added"); wait(lambda n: tagged(n,"project-file-switch") and n.get("checked")=="true", "file switched on")
+wait(starts("About 1 of 24 pages"), "size shown"); tap(item)
+wait(lambda n: n.get("text")=="Synthetic chapter one\nSynthetic chapter two\n", "exact words shown"); shot("light-file-words")
+tap(wait(button("Done"), "close file")); tap(wait(lambda n: tagged(n,"project-file-switch"), "switch"))
+wait(lambda n: tagged(n,"project-file-switch") and n.get("checked")=="false", "file switched off"); wait(starts("About 0 of 24 pages"), "nothing sent when off")
+chat_option("Beta notes two","Move to a project"); tap(wait(button("Book club"), "move to project")); time.sleep(1)
+project("Book club"); wait(row("Beta notes two"), "moved chat is in its project")
+tap(wait(lambda n: tagged(n,"project-options"), "project menu")); shot("light-project-menu"); tap(wait(button("Delete project"), "delete project"))
+wait(holds("Its 1 chat will be kept on Home."), "deletion explained"); shot("light-project-delete")
+tap(wait(button("Delete project"), "confirm project deletion")); wait(home, "home after deletion"); go_home()
+assert not any(project_row("Book club")(n) for n in nodes()); find_visible(row("Beta notes two"), "its chat was kept")
+tap(wait(lambda n: tagged(n,"connected-search"), "search")); tap(wait(lambda n: tagged(n,"connected-search-field"), "search field")); time.sleep(1)
+call("shell","input","text","kitchen"); wait(lambda n: n.get("text")=="Kitchen remodel", "project found by name"); hide_ime(); shot("light-search")
+# Drafts only fill the message box.
+settings(); tap(find_visible(lambda n: tagged(n,"connected-open-workspace"), "drafts and tool servers"))
+wait(lambda n: tagged(n,"hub-screen"), "drafts page"); assert not any("not connected" in n.get("text","") for n in nodes()); shot("light-tools-hub")
 tap(find_visible(lambda n: tagged(n,"open-personal-drafts"), "drafts"))
 tap(wait(lambda n: tagged(n,"personal-draft-editor"), "draft editor")); time.sleep(1)
 call("shell","input","text","Synthetic%sdraft%stext"); time.sleep(1); hide_ime()
 tap(find_visible(lambda n: tagged(n,"personal-save-draft") and n.get("enabled")=="true", "save draft"))
-tap(wait(lambda n: dialog_action(n,"Confirm"), "confirm draft"))
-find_visible(lambda n: tagged(n,"draft-use-in-chat"), "saved draft"); shot("dark-drafts")
-call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-drafts")
-back(); wait(lambda n: tagged(n,"hub-screen"), "projects again"); shot("light-hub")
-tap(find_visible(lambda n: tagged(n,"open-connections"), "tool servers capture")); wait(lambda n: tagged(n,"connections-screen"), "servers capture"); shot("light-tools")
-back(); wait(lambda n: tagged(n,"hub-screen"), "projects after tools")
-tap(find_visible(lambda n: tagged(n,"open-personal-drafts"), "drafts again"))
-tap(find_visible(lambda n: tagged(n,"draft-use-in-chat"), "use draft in chat"))
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "draft ready to send")
-wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").endswith("Synthetic draft text"), "draft in composer")
-tap(wait(lambda n: tagged(n,"connected-prompt"), "composer")); time.sleep(1)
-call("shell","input","keycombination","113","29"); call("shell","input","keyevent","KEYCODE_DEL"); hide_ime()
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "composer cleared, nothing sent")
-# A project's instructions are visible before use, follow only its own chats, and can be removed. Nothing is sent.
-KITCHEN = "Answer in short steps. Use metric units."
-def kitchen():
-    hub(); tap(find_visible(lambda n: dialog_action(n,"Kitchen remodel"), "seeded project"))
-    wait(lambda n: tagged(n,"project-new-chat"), "project page")
-chip = lambda n: tagged(n,"connected-project")
-kitchen(); wait(lambda n: n.get("text")==KITCHEN, "instructions in plain view"); shot("light-project")
-tap(find_visible(lambda n: tagged(n,"project-chat"), "project chat"))
-wait(lambda n: n.get("text")=="Synthetic height answer", "project chat opened"); wait(chip, "project named in its chat"); shot("light-project-chat")
-tap(wait(chip, "project chip"))
-wait(lambda n: tagged(n,"connected-project-instructions") and any(c.get("text")==KITCHEN for c in n.iter("node")), "exact instructions shown"); shot("light-project-sends")
-tap(wait(lambda n: dialog_action(n,"Done"), "close project details"))
-kitchen(); tap(wait(lambda n: tagged(n,"project-new-chat"), "new project chat"))
-wait(lambda n: tagged(n,"connected-welcome") and n.get("text")=="Kitchen remodel", "new chat names its project"); wait(chip, "chip in new chat"); shot("light-project-new")
-tap(wait(chip, "chip again")); tap(wait(lambda n: tagged(n,"connected-leave-project"), "remove project"))
-wait(lambda n: tagged(n,"connected-welcome") and n.get("text")=="What are we working on?", "project removed")
-assert not any(chip(n) for n in nodes())
-tap(find_visible(lambda n: tagged(n,"connected-pick-project"), "work in a project"))
-tap(wait(lambda n: dialog_action(n,"Kitchen remodel"), "pick project")); wait(chip, "picked project")
-open_menu(); tap(wait(lambda n: tagged(n,"connected-new-chat"), "ordinary new chat"))
-wait(lambda n: tagged(n,"connected-welcome") and n.get("text")=="What are we working on?", "ordinary chat has no project")
-assert not any(chip(n) for n in nodes())
-kitchen(); tap(find_visible(lambda n: tagged(n,"project-edit-instructions"), "edit instructions"))
-wait(lambda n: tagged(n,"project-instructions"), "instructions editor"); shot("light-project-settings")
-back(); wait(lambda n: tagged(n,"project-new-chat"), "project after settings"); back(); wait(lambda n: tagged(n,"hub-screen"), "hub after project"); back()
-wait(lambda n: tagged(n,"connected-welcome"), "chat after projects")
-call("shell","cmd","uimode","night","no")
+tap(wait(button("Confirm"), "confirm draft"))
+use = find_visible(lambda n: tagged(n,"draft-use-in-chat"), "saved draft"); shot("light-drafts"); tap(use)
+wait(home, "draft returns to home"); wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "draft ready to send")
+wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").endswith("Synthetic draft text"), "draft in message box")
+clear_field(wait(prompt, "message box")); hide_ime()
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "cleared, nothing sent")
 call("shell","wm","size","reset"); call("shell","wm","density","reset")
 size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 time.sleep(2)
-open_menu()
-tap(wait(lambda n: tagged(n,"connected-settings-toggle") and n.get("clickable")=="true", "settings"))
-wait(lambda n: tagged(n,"connected-key-ready"), "saved key status")
+settings()
 tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings"))
 tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="true", "automatic is on"))
 find_visible(lambda n: tagged(n,"connected-model"), "optional model field")
 find_visible(lambda n: tagged(n,"connected-provider"), "optional provider field")
 tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="false", "automatic is off", down=False))
-call("shell","input","keyevent","KEYCODE_BACK")
+back()
 tap(find_visible(lambda n: tagged(n,"connected-remove-key") and n.get("enabled")=="true", "remove key", down=False))
 wait(lambda n: n.get("text")=="Remove key?", "removal review")
-tap(wait(lambda n: dialog_action(n,"Remove key"), "confirm removal"))
+tap(wait(button("Remove key"), "confirm removal"))
 wait(lambda n: tagged(n,"connected-key-setup"), "key removed")
-# The workspace is reachable from the chat menu, with or without a key.
-open_menu()
-tap(wait(lambda n: tagged(n,"connected-open-workspace"), "workspace entry"))
-wait(lambda n: tagged(n,"hub-screen"), "projects and tools")
+# Drafts and tool servers stay reachable without a key.
+tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings without a key"))
+tap(find_visible(lambda n: tagged(n,"connected-open-workspace"), "workspace entry"))
+wait(lambda n: tagged(n,"hub-screen"), "drafts and tool servers")
 # Exercise the real MCP definition -> review path using a reserved invalid domain.
 # Cancel the confirmation; do not dispatch any MCP or provider network request.
 tap(find_visible(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "tool servers"))
@@ -448,7 +424,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, starters, screenshots in both themes, run details, original text, encrypted backup, wrong passphrase refusal, restore, text export, projects page, draft into composer, project instructions shown, followed and removed, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -461,7 +437,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='12' versionName='0.1.11-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='13' versionName='0.1.12-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -478,7 +454,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build12 \
+      -e gcUpgradeFixture disposable-build5-to-build13 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -491,7 +467,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild12
+  verify_upgrade_test verifyBuild13
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -585,6 +561,9 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/m
   echo 'MCP inventory fixture reported a failure'; exit 1
 fi
 # Encrypted saved chats: real Keystore, damage handling, largest chat and older-format import.
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ProjectFilesRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/project-files-instrumentation.txt"
+grep -F 'OK (2 tests)' "$out/project-files-instrumentation.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/project-files-instrumentation.txt"; then exit 1; fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ChatLibraryRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/chat-library-instrumentation.txt"
 grep -F 'OK (3 tests)' "$out/chat-library-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/chat-library-instrumentation.txt"; then

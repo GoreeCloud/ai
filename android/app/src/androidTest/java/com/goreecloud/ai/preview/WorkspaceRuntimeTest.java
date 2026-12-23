@@ -58,6 +58,16 @@ public final class WorkspaceRuntimeTest {
             assertEquals("Edited Alpha draft", reopened.drafts(alpha).get(0).text);
             reopened.removeDraft(alpha, draft);
             assertTrue(reopened.drafts(alpha).isEmpty());
+            // Removing a project takes its drafts with it and leaves the others alone. A removed ID is never reused.
+            long gone = reopened.create("QA Removed");
+            reopened.saveDraft(gone, "Synthetic removed draft");
+            reopened.remove(gone);
+            assertThrows(IllegalArgumentException.class, () -> reopened.read(gone));
+            assertThrows(IllegalArgumentException.class, () -> reopened.remove(gone));
+            assertEquals("Synthetic Beta draft", reopened.drafts(beta).get(0).text);
+            long later = reopened.create("QA Later");
+            assertTrue(later > gone && reopened.drafts(later).isEmpty());
+            reopened.remove(later);
             assertEquals("Synthetic Beta draft", reopened.drafts(beta).get(0).text);
         }
         assertEncryptedTranscript(context);

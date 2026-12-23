@@ -42,35 +42,47 @@ import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import kotlinx.coroutines.delay
 
 /**
- * Colors taken from the two interlocking paths of the GoreeCloud AI mark.
- * Periwinkle ([action]) is always the person: their messages, selection and buttons.
- * Teal ([model]) is always the model: who answered, and whether it is working.
+ * Navy and aqua come from the GoreeCloud AI icon and belong to the app itself. Inside a project its
+ * own color takes their place, so a person can tell where they are at a glance.
+ * Teal ([model]) is always the model: whether it is working and what it was given.
  */
 @Immutable
 internal class ChatPalette(
     val canvas: Color, val raised: Color, val well: Color, val line: Color,
     val text: Color, val soft: Color, val action: Color, val onAction: Color, val tint: Color,
-    val model: Color, val danger: Color, val number: Color, val comment: Color
-)
+    val model: Color, val danger: Color, val number: Color, val comment: Color,
+    /** The colored area at the top of Home and of a project, and what is written on it. */
+    val field: Color, val onField: Color, val onFieldSoft: Color, val watermark: Color, val fieldAccent: Color
+) {
+    /** The same app inside a project: the project's color takes over everything that is not reading text. */
+    fun inside(room: RoomColors) = ChatPalette(canvas, Color(room.raised), well, line, text, soft,
+        Color(room.action), Color(room.onAction), Color(room.tint), model, danger, number, comment,
+        Color(room.field), Color(room.onField), Color(room.onFieldSoft), Color(room.watermark), Color(room.onField))
+}
 
 private val DarkPalette = ChatPalette(
-    canvas = Color(0xFF0E1426), raised = Color(0xFF182038), well = Color(0xFF0A0F1E), line = Color(0xFF2B3658),
-    text = Color(0xFFE9EEFB), soft = Color(0xFFA3B0CF), action = Color(0xFFB0C5FF), onAction = Color(0xFF0E1B45),
-    tint = Color(0xFF24315C), model = Color(0xFF75E8DD), danger = Color(0xFFFFB4AB),
-    number = Color(0xFFF3C98B), comment = Color(0xFF8491B3))
+    canvas = Color(0xFF0F1626), raised = Color(0xFF1B2438), well = Color(0xFF0A101D), line = Color(0xFF2A354E),
+    text = Color(0xFFEEF2F9), soft = Color(0xFFA6B1C6), action = Color(0xFF75E8DD), onAction = Color(0xFF172033),
+    tint = Color(0xFF263456), model = Color(0xFF75E8DD), danger = Color(0xFFFFB4AB),
+    number = Color(0xFFF3C98B), comment = Color(0xFF8491B3),
+    field = Color(0xFF172033), onField = Color.White, onFieldSoft = Color(0xFFC3CCDD), watermark = Color(0xFF222D45), fieldAccent = Color(0xFF75E8DD))
 private val LightPalette = ChatPalette(
-    canvas = Color(0xFFFAFBFF), raised = Color(0xFFEBF0FB), well = Color(0xFFF1F4FC), line = Color(0xFFD3DBEE),
-    text = Color(0xFF141B30), soft = Color(0xFF52607E), action = Color(0xFF2F54D6), onAction = Color(0xFFFFFFFF),
-    tint = Color(0xFFDCE5FF), model = Color(0xFF00736A), danger = Color(0xFFB3261E),
-    number = Color(0xFF8A4B00), comment = Color(0xFF5F6B87))
+    canvas = Color(0xFFFFFFFF), raised = Color(0xFFEEF1F6), well = Color(0xFFF5F7FA), line = Color(0xFFE1E6ED),
+    text = Color(0xFF172033), soft = Color(0xFF566179), action = Color(0xFF172033), onAction = Color(0xFF75E8DD),
+    tint = Color(0xFFE3E8F1), model = Color(0xFF00736A), danger = Color(0xFFB3261E),
+    number = Color(0xFF8A4B00), comment = Color(0xFF5F6B87),
+    field = Color(0xFF172033), onField = Color.White, onFieldSoft = Color(0xFFC3CCDD), watermark = Color(0xFF222D45), fieldAccent = Color(0xFF75E8DD))
 
 private val LocalChatPalette = staticCompositionLocalOf { LightPalette }
 internal val palette: ChatPalette @Composable get() = LocalChatPalette.current
 
 /** GoreeCloud UI type, shape and components, with this product's own palette in every Material role. */
 @Composable
-internal fun ChatTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val p = if (dark) DarkPalette else LightPalette
+internal fun ChatTheme(dark: Boolean, room: String? = null, content: @Composable () -> Unit) {
+    val p = remember(dark, room) {
+        val base = if (dark) DarkPalette else LightPalette
+        if (room == null) base else base.inside(RoomColors(RoomColors.parse(room), dark))
+    }
     GoreeCloudExpressiveTheme(customAccent = p.action, darkTheme = dark, reduceMotion = true) {
         val scheme = MaterialTheme.colorScheme.copy(
             primary = p.action, onPrimary = p.onAction, primaryContainer = p.tint, onPrimaryContainer = p.text,
@@ -93,10 +105,14 @@ internal fun ChatTheme(dark: Boolean, content: @Composable () -> Unit) {
     }
 }
 
+/** Large names and headings. Same system typeface, drawn tighter as it grows. */
+internal fun titleLine(size: Int) = TextStyle(fontSize = size.sp, lineHeight = (size * 1.18f).sp, fontWeight = FontWeight.Bold,
+    letterSpacing = if (size >= 24) (-0.02 * size).sp else (-0.2).sp)
+
 /** Disabled buttons stay in the product palette instead of turning gray. */
 @Composable
 internal fun quietButton() = ButtonDefaults.buttonColors(containerColor = palette.action, contentColor = palette.onAction,
-    disabledContainerColor = palette.line, disabledContentColor = palette.soft)
+    disabledContainerColor = palette.raised, disabledContentColor = palette.soft)
 
 @Composable
 internal fun Glyph(@DrawableRes id: Int, tint: Color, modifier: Modifier = Modifier, size: Int = 22) =
@@ -104,22 +120,25 @@ internal fun Glyph(@DrawableRes id: Int, tint: Color, modifier: Modifier = Modif
 
 /** The app mark. On light backgrounds its spark and paths take the readable palette instead. */
 @Composable
-internal fun Mark(size: Int, modifier: Modifier = Modifier) {
+internal fun Mark(size: Int, modifier: Modifier = Modifier, onField: Boolean = false) {
     val p = palette
-    val path = remember(p) { p }
+    val one = if (onField) Color(0xFF75E8DD) else p.model
+    val two = if (onField) Color(0xFFB0C5FF) else markBlue(p)
+    val spark = if (onField) Color(0xFFF5FAFF) else p.text
     androidx.compose.foundation.Canvas(modifier.size(size.dp)) {
         // Same geometry as ic_ai_mark, cropped to its visible area.
         val unit = this.size.minDimension / 64f
         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 5.5f,
             cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
         withTransform({ scale(unit, unit, androidx.compose.ui.geometry.Offset.Zero); translate(-22f, -22f) }) {
-            drawPath(markOne, path.model, style = stroke)
-            drawPath(markTwo, path.action, style = stroke)
-            drawPath(markSpark, path.text)
+            drawPath(markOne, one, style = stroke)
+            drawPath(markTwo, two, style = stroke)
+            drawPath(markSpark, spark)
         }
     }
 }
 
+private fun markBlue(p: ChatPalette) = if (p.canvas == Color.White) Color(0xFF2F54D6) else Color(0xFFB0C5FF)
 private fun svg(data: String) = androidx.compose.ui.graphics.vector.PathParser().parsePathString(data).toPath()
 private val markOne by lazy { svg("M42,72 L31,61 Q24,54 31,47 L46,32 Q54,24 62,32 L68,38") }
 private val markTwo by lazy { svg("M66,36 L77,47 Q84,54 77,61 L62,76 Q54,84 46,76 L40,70") }
@@ -178,7 +197,7 @@ private fun inline(text: String): AnnotatedString {
 /** A formatted reply on the open canvas. The exact original stays available through [raw]. */
 @Composable
 internal fun ReplyBody(message: String, streaming: Boolean, raw: Boolean, modifier: Modifier = Modifier) {
-    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
+    val body = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp)
     if (raw) {
         SelectionContainer(modifier) {
             Text(message, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
@@ -213,7 +232,7 @@ private fun ReplyBlock(block: ResponseBlocks.Block, body: TextStyle) {
             style = if (block.level <= 2) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp)
                 else MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp))
         ResponseBlocks.Kind.LIST -> Row(Modifier.padding(start = (block.level * 20).dp)) {
-            if (block.language.isEmpty()) Box(Modifier.width(22.dp).height(25.dp), contentAlignment = Alignment.CenterStart) {
+            if (block.language.isEmpty()) Box(Modifier.width(22.dp).height(27.dp), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.padding(start = 4.dp).size(5.dp).background(p.model, RoundedCornerShape(50)))
             } else Text(block.language, style = body, color = p.model, fontWeight = FontWeight.Medium,
                 modifier = Modifier.widthIn(min = 28.dp).padding(end = 6.dp))
@@ -299,9 +318,9 @@ private fun TableBlock(block: ResponseBlocks.Block) {
 internal fun UserMessage(message: String) {
     Box(Modifier.fillMaxWidth().padding(start = 48.dp), contentAlignment = Alignment.CenterEnd) {
         SelectionContainer {
-            Text(message, style = MaterialTheme.typography.bodyLarge, color = palette.text,
-                modifier = Modifier.background(palette.tint, RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
-                    .padding(horizontal = 16.dp, vertical = 11.dp))
+            Text(message, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 25.sp), color = palette.text,
+                modifier = Modifier.background(palette.tint, RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp))
+                    .padding(horizontal = 18.dp, vertical = 12.dp))
         }
     }
 }
@@ -319,7 +338,7 @@ internal fun ModelLine(name: String, modifier: Modifier = Modifier, status: Stri
     }
 }
 
-/** Copy, ask again, and what this reply took. Tapping the measurements opens the full run. */
+/** Copy, ask again, details, and quietly who answered and how long it took. */
 @Composable
 internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, canRetry: Boolean, raw: Boolean,
     onRaw: () -> Unit, onRetry: () -> Unit) {
@@ -328,17 +347,16 @@ internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, 
     val p = palette
     val details = remember { BringIntoViewRequester() }
     LaunchedEffect(open) { if (open) { withFrameNanos {}; details.bringIntoView() } }
-    Row(Modifier.fillMaxWidth().offset(x = (-14).dp), verticalAlignment = Alignment.CenterVertically) {
-        CopyButton("Copy reply", exchange.reply, "connected-copy-reply")
-        if (latest) GlyphButton(R.drawable.gcai_glyph_retry, "Ask again", "connected-retry", enabled = canRetry, onClick = onRetry)
-        Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = if (open) "Hide run details" else "Show run details") { open = !open }
-            .heightIn(min = 48.dp).padding(horizontal = 10.dp).testTag("connected-run"),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val facts = listOfNotNull(run?.time(), run?.price()).filter { it.isNotEmpty() }
-            if (facts.isEmpty()) Text("Details", style = MaterialTheme.typography.labelMedium, color = p.soft)
-            facts.forEach { Text(it, style = MaterialTheme.typography.labelMedium, color = p.soft) }
-            Glyph(if (open) R.drawable.gcai_glyph_close else R.drawable.gcai_glyph_expand, p.soft, size = 14)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.offset(x = (-14).dp)) {
+            CopyButton("Copy reply", exchange.reply, "connected-copy-reply")
+            if (latest) GlyphButton(R.drawable.gcai_glyph_retry, "Ask again", "connected-retry", enabled = canRetry, onClick = onRetry)
+            GlyphButton(if (open) R.drawable.gcai_glyph_close else R.drawable.gcai_glyph_details,
+                if (open) "Hide reply details" else "Show reply details", "connected-run") { open = !open }
         }
+        val facts = listOfNotNull(run?.shortModel(), run?.time()).filter { it.isNotEmpty() }.joinToString(", ")
+        Text(facts, style = MaterialTheme.typography.bodyMedium, color = p.soft, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("connected-answered-by"))
     }
     if (open) Column(Modifier.fillMaxWidth().padding(top = 2.dp).bringIntoViewRequester(details).testTag("connected-run-details"),
         verticalArrangement = Arrangement.spacedBy(7.dp)) {

@@ -43,8 +43,21 @@ public final class ConnectedChatSeedTest {
                 ChatLibraryRuntimeTest.history("Plan a garden weekend", "Synthetic plan"));
         try (WorkspaceStore projects = new WorkspaceStore(context)) {
             long id = projects.create("Kitchen remodel");
-            projects.update(id, 0, "Kitchen remodel", "Synthetic project", "Answer in short steps. Use metric units.",
-                    "", "house", "#2F54D6", "system");
+            projects.update(id, 0, "Kitchen remodel", "Plans, measurements and what to buy next.", "Answer in short steps. Use metric units.",
+                    "", "hammer", "#0B5C7A", "system");
+            ProjectFiles files = new ProjectFiles(context);
+            files.add(id, "Measurements.csv", "csv", "wall,length\nnorth,3.4 m\nsouth,2.9 m\n", true);
+            files.add(id, "Cabinet manual.pdf", "pdf", "Synthetic manual page. ".repeat(4_000), false);
+            library.save(ChatLibrary.newId(), "What to buy this week", now - 3_600_000L, id, true,
+                    ChatLibraryRuntimeTest.history("What should I buy this week?", "Synthetic shopping answer"));
+            String[][] others = {{"Recipes", "cookingpot", "#B23A2B"}, {"Garden", "plant", "#1E6B4A"},
+                    {"Spring trip", "airplanetilt", "#F2AE2E"}, {"Music", "guitar", "#5B3A9B"}};
+            for (String[] each : others) {
+                long other = projects.create(each[0]);
+                projects.update(other, 0, each[0], "", "", "", each[1], each[2], "system");
+                if (each[0].equals("Garden")) library.save(ChatLibrary.newId(), "What to plant in January", now - 200_000_000L, other,
+                        ChatLibraryRuntimeTest.history("What can I plant in January?", "Synthetic planting answer"));
+            }
             library.save(ChatLibrary.newId(), "Counter height", now - 100_000_000L, id,
                     ChatLibraryRuntimeTest.history("How high should the counter be?", "Synthetic height answer"));
         }

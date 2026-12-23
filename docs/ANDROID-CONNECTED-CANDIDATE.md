@@ -13,7 +13,7 @@ has the new connected UI route. Neither package permits cleartext or app backup.
 Founder direction, 2026-12-22: the OpenRouter key is the only thing a user should have
 to enter. Where older sections below conflict with this one, this section applies.
 
-- A normal launch opens the chat. With no saved key it shows one key field.
+- A normal launch opens Home. With no saved key it shows one key field.
 - The key is stored as AES-256-GCM ciphertext under a non-exportable Android Keystore
   key in app-private, no-backup storage. It is never synced, logged or shown. If secure
   storage fails, the key stays in memory only. Remove key deletes both ciphertext and
@@ -24,7 +24,7 @@ to enter. Where older sections below conflict with this one, this section applie
 - The key screen states the destination, who pays, the price ceiling and that recent
   messages are resent. Send then needs no per-message approval. Up to 32 KiB of recent
   complete exchanges are resent. Failed and stopped replies are never resent.
-- The answering model reported by OpenRouter is shown above the reply.
+- The answering model reported by OpenRouter is shown under the reply.
 - Manual model, provider and token selection remains in Settings and keeps its review
   and charge acknowledgment for every message.
 
@@ -66,26 +66,51 @@ reply can finish after the person leaves.
 - Removing the app from the recent list stops the reply. If Android refuses the service, the reply
   stops instead of continuing without its notification.
 
-## Projects and tools
+## Home, projects and color
 
-The connected app has one page for projects, tool servers and drafts in the chat's design. The older
-local composer is not shown there. A saved draft can fill the chat composer; nothing is sent. Chat
-does not use tool servers yet, and the page says so.
+Founder direction, 2026-12-23: projects must work more like ChatGPT and Claude projects, with many more
+icons, and the app must not look like a prototype. The founder approved the design before it was built.
 
-## Project instructions in chat
+- Home is the first page. It lists projects, then recent chats, over a message box. There is no side menu.
+- A project has a name, a purpose line, one color and one of 272 icons. Its badge uses the rounded diamond
+  of the GoreeCloud AI icon. Inside a project the app takes on that color.
+- `RoomColors` works out every shade from the one color and keeps text and controls at 4.5:1 or better in
+  light and dark. A unit test checks the offered colors and 40,000 random ones.
+- Icons are Phosphor Icons (MIT), stored as path data in `assets/project_icons.tsv`. No network or font.
+- A project page has Chats, Files and Instructions, and its message box starts a new chat there.
+- Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
+- Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
+- Drafts and tool servers have one page, opened from Settings. Chat does not use tool servers yet.
 
-- A chat follows a project only when it is started in that project, from its page or from "Work in a
-  project" on an empty chat. An ordinary new chat follows none.
-- The project's instructions are sent word for word as the first (system) message with every message
-  in that chat, to OpenRouter and the model it picks. Edits apply from the next message.
-- The project name stays beside the message box. Tapping it shows exactly what is sent and offers
-  "Remove from this chat". A manual model's review shows the instructions too.
-- If the project cannot be read, the message is held and the reason is shown. It is never sent
-  without the instructions, and instructions over 16 KiB are refused, never cut short.
-- The link is stored inside the encrypted chat header as a local ID. Backups leave it out, because the
-  ID means nothing on another phone. Restoring keeps a link this phone already has.
-- An older build cannot list a chat that has a project link. Other chats are unaffected.
-- A project's drafts, description and other chats are never added to a message.
+## What a project adds to a message
+
+- A chat follows a project only when it was started there or moved there. Other chats follow none.
+- Instructions are sent word for word as the start of the first (system) message with every message in
+  that chat, to OpenRouter and the model it picks. Over 16 KiB they are refused, never cut short.
+- Files follow the instructions, each in full, marked as reference material and not as instructions.
+  Only files switched on are sent. Together they may hold 72,000 bytes of text, shown as 24 pages.
+  A file that does not fit is added switched off. Nothing is cut short to fit.
+- Instructions and files are read from storage at the moment of sending, so an edit always counts. If
+  any part cannot be read, the message is held and the reason is shown.
+- A reply says how many project files went with it while the chat stays open. That count is not saved.
+- Descriptions, drafts and other chats in a project are never added to a message.
+
+## Project files
+
+- Text, Markdown, CSV, code and Word files work on every supported Android version. PDF text needs
+  Android 15 or newer. Scans, pictures, macros and embedded objects are not read, and nothing is run.
+- Files are chosen with the system picker. No storage permission is requested. The original is not
+  kept or changed. Limits: 20 MB to read, 1 MiB of text per file, 40 files per project.
+- The text is sealed with AES-256-GCM under its own Android Keystore key in no-backup storage. The name
+  and switch are sealed apart from the text and bound to the project, so files cannot be swapped.
+- PDF reading happens in memory with Android's own reader. No unencrypted copy is written.
+- Project names, descriptions, instructions and drafts stay in the app's private database, which is not
+  separately encrypted.
+- Backups hold chats only. Projects and their files are not in them yet, and Settings says so.
+
+A chat's project link and pin are stored inside its encrypted header. Backups leave the link out, because
+a project ID means nothing on another phone. Restoring keeps a link and pin this phone already has. An
+older build cannot list a chat that has a pin; build 12 and newer can list one that has only a link.
 
 ## Backup, restore and text export
 
@@ -109,19 +134,18 @@ AI app. This section replaces the screen, layout and presentation notes further 
 
 - Screenshots and screen recording are allowed on every screen. The key and token fields hide
   what is typed. On Android 13 or later the chat's recent-apps preview stays blank.
-- A normal launch opens the chat, and Back leaves the app. The menu holds new chat, chats grouped
-  by age, title search once there are more than seven, Projects and tools, and Settings.
-- Color has one meaning each: periwinkle is the person, teal is the model. Both come from the
-  existing app mark. Text and control colors measure at least 4.5:1 in light and dark.
-- The model is named above each reply. The line below it shows time and cost; tapping it shows
-  the full model name, tokens and the exact original text. Time is measured on the phone. Tokens
-  and cost are what OpenRouter reported, never an invoice. Older replies say they have no record.
+- A normal launch opens Home, and Back from Home leaves the app.
+- Navy and aqua come from the approved app icon and belong to the app. Inside a project its color takes
+  their place. Teal is the model. Text and control colors measure at least 4.5:1 in light and dark.
+- The model and time are shown under each reply. The details button beside them shows the full model name,
+  tokens, cost and the exact original text. Time is measured on the phone. Tokens and cost are what
+  OpenRouter reported, never an invoice. Older replies say they have no record.
 - Replies show headings, bold, italic, inline code, nested lists, quotes, rules, tables and
   colored code with exact copying. Nothing in a reply runs, loads or opens. A link shows its
   label with its real host beside it. Unrecognized or oversized text stays literal.
 - Ask again repeats the newest question as a new paid request. The earlier reply is replaced only
   if the new one finishes.
-- Starters only put an opening in the composer. Nothing is sent until Send is tapped.
+- Before the first chat, Home offers starters. They only put an opening in the message box.
 - Chat files use archive version 2, which adds the run record. Version 1 chats still open. An
   older build cannot open a chat after this build has saved it.
 
