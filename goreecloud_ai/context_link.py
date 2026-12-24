@@ -35,6 +35,10 @@ WAS_SENT = (SENT, "unanswered", "answered")
 _HEADER = re.compile(r"^\[(file|rule): (.+)\]$(?:\n\(lines (\d+) to (\d+) of (\d+)\)$)?", re.M)
 
 
+class NothingFound(HistoryError):
+    """Context answered, and no approved file matches the question."""
+
+
 def visible(text):
     """Spell out everything that a terminal would hide or obey."""
     return "".join(c if c.isprintable() else "\\u%04x" % ord(c) for c in text)
@@ -247,7 +251,7 @@ class Request:
         unmatched = _unmatched(result) if search else 0
         if unmatched and result.structured.get("entries") == []:
             self.close("refused")
-            raise HistoryError("None of your approved files matches this question. Try other words. The model was not asked.")
+            raise NothingFound("None of your approved files matches this question. Try other words. The model was not asked.")
         try:
             self.items = _items(result)
         except HistoryError:
@@ -280,6 +284,16 @@ class Question:
     @property
     def items(self):
         return self._request.items
+
+    @property
+    def sent(self):
+        """Whether the model may have the files already."""
+        return self._request._sent
+
+    @property
+    def text(self):
+        """What Context sent, without the question."""
+        return self._request.text
 
     @property
     def number(self):

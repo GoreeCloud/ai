@@ -1,6 +1,6 @@
 # Using GoreeCloud Context
 
-Internal document revision: rev.3. Last edited: 2026-12-24T04:31:55+00:00.
+Internal document revision: rev.4. Last edited: 2026-12-24T14:15:22+00:00.
 
 A profile can ask [GoreeCloud Context](https://github.com/GoreeCloud/context) for
 files you approved, and give them to the local model with your question. This is
@@ -12,12 +12,25 @@ for development, on Linux, with made-up files only.
 python3 -m goreecloud_ai accounts --state-dir $HOME/.gcai-accounts context-window --id personal
 ```
 
-The window connects a profile, turns Context on and off, asks a question and shows
-the record. Before the model gets anything, you see the name, use and size of each
-file, and all the text that would be sent. "Don't send" is selected first, and
-"Send this once" works only after a short moment, so an early click or key press
-cannot allow anything. Add `--theme dark` for dark colors. It needs Python's Tk
-support and a desktop. The commands below do the same.
+The window connects a profile, turns Context on and off, asks a question and shows the
+record. Before the model gets anything, you see each part of a file as a page, with its
+line numbers and the words of your question marked. "Exact text" shows everything that
+would be sent, word for word. "Don't send" is selected first, and "Send once" works only
+after a short moment, so an early click or key press cannot allow anything. Leaving the
+page or closing the window means no.
+
+It follows the colors of the computer; its settings and `--theme` can change that.
+
+Build it once. It needs the Qt 6.12.0 SDK, CMake, Ninja and a C++ compiler:
+
+```sh
+cmake -S desktop/context -B desktop/context/build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.0/gcc_64
+cmake --build desktop/context/build
+```
+
+The picture is a separate small program. It shows what it is given and reports what you
+choose. The decisions, the record and the connection to Context stay in GoreeCloud AI,
+and that program gets no token. The commands below do the same as the window.
 
 ## Try the commands
 
@@ -126,6 +139,15 @@ commit `ce7a3c2` and the `chat` command. Three questions were answered correctly
 to 27 seconds, from one file each. A question that no file answers sent only the rule,
 and the model said so. The older Context sent four whole files for the first question,
 none of them the right one, and the answer was wrong. Each question was asked once.
+
+On 2026-12-24 the window was rebuilt with Qt Quick after drawings that the founder had
+approved. `desktop/context/check.py` drives every screen of the real program with a
+mouse and a keyboard on a virtual X11 screen: sending, saying no in five ways, turning
+Context off, nothing found, a refusal, closing while the model answers, connecting and
+the record, in light and dark and at the smallest size. With the real
+parts, Context at commit `ce7a3c2` and the same model, a question about the boiler was
+answered correctly from five lines of one file. Not tried yet: a person on a real
+desktop, Wayland, a screen reader, and dragging or resizing by the window's own edges.
 
 So the model can be misled by an approved file. Read files before you approve them
 in Context, and read the text in the window before you send it. Larger models may behave differently.

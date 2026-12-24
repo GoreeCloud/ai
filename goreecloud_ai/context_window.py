@@ -1,25 +1,33 @@
 """A window to ask with GoreeCloud Context: see the files, then allow or refuse.
 
-It uses the same steps as `chat --context`. Work that can wait runs in a thread
-that gets plain data and never touches Tk.
+A small Qt Quick program draws the window (desktop/context). It shows the state
+it is given and reports what the person chose, as one JSON object on each line.
+Every decision stays here, and that program gets no token, key or file path that
+it does not have to show.
 """
 import calendar
-import gc
+import html
+import json
+import os
+import re
+import subprocess
+import threading
 import time
-from queue import Empty, Queue
-from threading import Thread
+from pathlib import Path
 
-from . import icons
 from .accounts import AccountError
-from .context_link import ContextLink, Question, names, place, readable, visible
+from .context_link import (WAS_SENT, ContextLink, NothingFound, Question, fingerprint, names, place, readable, visible)
 from .gateway import GatewayError
 from .history import HistoryError
 
 PROBLEMS = (AccountError, HistoryError, GatewayError)
 # A click or key press meant for the previous screen must not allow anything.
-SETTLE_MS = 700
+SETTLE_SECONDS = 0.7
+MAX_LINE = 1024 * 1024
+LOOKS = ("computer", "light", "dark")
+PROGRAM = Path(__file__).resolve().parent.parent / "desktop" / "context" / "build" / "goreecloud-ai-context"
 RESULTS = {
-    "answered": "Sent, and answered",
+    "answered": "Sent and answered",
     "unanswered": "Sent, but no answer came",
     "sent": "Sent, then interrupted",
     "declined": "Not sent. You said no",
@@ -28,452 +36,343 @@ RESULTS = {
     "failed": "Not sent. Something went wrong",
     "started": "Not sent. It was interrupted",
 }
-# page, field, text, quiet text, line, strong, text on strong, on, off
-COLORS = {
-    "light": ("#F6F7FB", "#FFFFFF", "#172033", "#4B566B", "#C9D1E0", "#2F4FA8", "#FFFFFF", "#1B6B3A", "#8A3B12"),
-    "dark": ("#141A29", "#1F2739", "#F1F5F9", "#B4BFD3", "#3D4A66", "#A9C0FF", "#10182B", "#7FD9A0", "#FFB68A"),
-}
+SURPRISE = "Something unexpected happened. Look at the record to see what was sent."
+_FILE = re.compile(r"^\[file: (.+)\]\n(?:\(lines (\d+) to (\d+) of (\d+)\)\n)?((?:>.*(?:\n|\Z))*)", re.M)
+_WORD = re.compile(r"\w+")
+# Too common to say why a part was found.
+_PLAIN = frozenset("about does from have into that their them then there they this what when where which will with your".split())
 
 
 def size(count):
     return f"{count} bytes" if count < 1000 else f"{count / 1000:.1f} KB"
 
 
-def when(stamp):
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))))
+def when(stamp, now=None):
+    at = time.localtime(calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")))
+    today = time.localtime(now)
+    days = (calendar.timegm((*today[:3], 0, 0, 0)) - calendar.timegm((*at[:3], 0, 0, 0))) // 86400
+    clock = f"{at.tm_hour % 12 or 12}:{at.tm_min:02d} {'AM' if at.tm_hour < 12 else 'PM'}"
+    if days in (0, 1):
+        return ("Today, " if days == 0 else "Yesterday, ") + clock
+    return f"{time.strftime('%B', at)} {at.tm_mday}{'' if at.tm_year == today.tm_year else ', ' + str(at.tm_year)}, {clock}"
 
 
-def files(count):
-    return "1 file" if count == 1 else f"{count} files"
+def _root(word):
+    """Roughly the same word: "tents" and "tent"."""
+    word = word.lower()
+    for end in ("ing", "ed", "s"):
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            return word[:-len(end)].rstrip("e")
+    return word.rstrip("e")
 
 
-def _work(job, results):
-    try:
-        results.put((job(), None))
-    except PROBLEMS as problem:
-        results.put((None, str(problem)))
-    except Exception:
-        results.put((None, "Something unexpected happened. Look at the record to see what was sent."))
+def _marked(line, roots):
+    """One line as safe rich text, with the words of the question marked."""
+    out, at = [], 0
+    for m in _WORD.finditer(line):
+        if _root(m[0]) in roots:
+            out += [html.escape(line[at:m.start()]), "\x01", html.escape(m[0]), "\x02"]
+            at = m.end()
+    return "".join(out) + html.escape(line[at:])
 
 
-class ContextWindow:
-    def __init__(self, root, accounts, account, env, theme="light"):
-        import tkinter as tk
-        from tkinter import font, ttk
-        self.tk, self.ttk, self.root = tk, ttk, root
-        self.accounts, self.account, self.env = accounts, account, env
+def pages(items, text, question):
+    """Every part of a file as it stands in the text that would be sent.
+
+    It is read back from that text and not from Context's list, so the page
+    cannot show something else than what goes out.
+    """
+    roots = {_root(w) for w in _WORD.findall(question) if len(w) > 3 and w.lower() not in _PLAIN}
+    found = {}
+    for m in _FILE.finditer(text):
+        lines = [int(n) for n in m.groups()[1:4]] if m[2] else None
+        found.setdefault((m[1], tuple(lines or ())), []).append([row[2:] for row in m[5].splitlines()])
+    out, shown = [], {}
+    for item in items:
+        lines = item.get("lines")
+        part = {"name": visible(item["id"]), "rule": item["kind"] == "instruction", "size": size(item["bytes"]),
+                "place": "A rule to follow" if item["kind"] == "instruction" else "Lines {} to {} of {}".format(*lines) if lines else "The whole file"}
+        if lines and lines[0] == lines[1]:
+            part["place"] = f"Line {lines[0]} of {lines[2]}"
+        if not part["rule"]:
+            rows = found[item["id"], tuple(lines or ())].pop(0)
+            # Numbers are shown only where they are certain.
+            sure = lines and len(rows) == lines[1] - lines[0] + 1
+            part["rows"] = [{"n": lines[0] + n if sure else 0, "head": len(h[1]) if (h := re.match(r"(#{1,6}) ", row)) else 0,
+                             "html": _marked(visible(row[h.end():] if h else row).replace("\\u0009", "\t"), roots)} for n, row in enumerate(rows) if row.strip()]
+            if lines:
+                before = shown.get(item["id"])
+                left = (before[1] if before else lines[2]) - (lines[1] - lines[0] + 1)
+                if before:
+                    before[0]["rest"] = 0  # Said once, after the last part of a file.
+                shown[item["id"]] = part, left
+                part["rest"] = max(0, left)
+        out.append(part)
+    return out
+
+
+def _thread(job):
+    threading.Thread(target=job, daemon=True).start()
+
+
+class Desk:
+    """What the window shows, and what each choice does."""
+
+    def __init__(self, accounts, account, env, emit, look=None, start=_thread, clock=time.monotonic):
+        self.accounts, self.account, self.env, self.emit, self.start, self.clock = accounts, account, env, emit, start, clock
         self.link, self.profile = ContextLink(accounts), accounts.get(account)
-        self.question, self.busy, self.results, self.since, self.settle = None, "", Queue(), 0, None
-        self.colors = dict(zip(("page", "field", "text", "quiet", "line", "strong", "onstrong", "on", "off"), COLORS[theme]))
-        self.fonts = {}
-        base = font.nametofont("TkDefaultFont")
-        for name, step, weight in (("body", 1, "normal"), ("bold", 1, "bold"), ("head", 4, "bold"), ("title", 8, "bold")):
-            self.fonts[name] = base.copy()
-            self.fonts[name].configure(size=abs(base.actual("size")) + step, weight=weight)
-        self._styles()
-        root.title("Ask with Context")
-        root.configure(background=self.colors["page"])
-        root.minsize(640, 620)
-        root.geometry("800x760")
-        root.columnconfigure(0, weight=1)
-        root.rowconfigure(1, weight=1)
-        self._header()
-        self.body = self._frame(root)
-        self.body.grid(row=1, column=0, sticky="nsew", padx=28, pady=(0, 24))
-        self.status = tk.StringVar()
-        self.draft = ""
-        root.protocol("WM_DELETE_WINDOW", self.close)
-        root.bind("<FocusIn>", lambda event: self.refresh_switch() if event.widget is root else None)
-        self.home()
+        self.lock = threading.RLock()
+        self.question, self.asked, self.reply, self.since = None, "", "", 0
+        self.screen, self.message, self.fresh = "ask", "", False
+        self.closed, self.look = False, look or self._choice("look", LOOKS)
 
-    # Looks
+    # Choices that stay
 
-    def _styles(self):
-        c, style = self.colors, self.ttk.Style(self.root)
-        style.theme_use("clam")
-        style.configure(".", background=c["page"], foreground=c["text"], font=self.fonts["body"], bordercolor=c["line"],
-                        lightcolor=c["page"], darkcolor=c["page"], troughcolor=c["page"], focuscolor=c["strong"])
-        style.configure("Quiet.TLabel", foreground=c["quiet"])
-        style.configure("Head.TLabel", font=self.fonts["head"])
-        style.configure("Title.TLabel", font=self.fonts["title"])
-        style.configure("On.TLabel", foreground=c["on"], font=self.fonts["bold"])
-        style.configure("Off.TLabel", foreground=c["off"], font=self.fonts["bold"])
-        for name, back, front, edge in (("TButton", c["field"], c["text"], c["line"]), ("Strong.TButton", c["strong"], c["onstrong"], c["strong"])):
-            style.configure(name, background=back, foreground=front, bordercolor=edge, lightcolor=back, darkcolor=back, padding=(16, 9), relief="raised", borderwidth=1)
-            style.map(name, background=[("disabled", c["page"]), ("active", back)], foreground=[("disabled", c["quiet"])],
-                      bordercolor=[("disabled", c["line"]), ("focus", c["text"]), ("active", c["text"])],
-                      lightcolor=[("disabled", c["page"]), ("focus", c["text"])], darkcolor=[("disabled", c["page"]), ("focus", c["text"])])
-        style.configure("TEntry", fieldbackground=c["field"], foreground=c["text"], insertcolor=c["text"], padding=7)
-        style.map("TEntry", bordercolor=[("focus", c["strong"])], lightcolor=[("focus", c["strong"])])
-        style.configure("Treeview", background=c["field"], fieldbackground=c["field"], foreground=c["text"], borderwidth=0,
-                        rowheight=self.fonts["body"].metrics("linespace") + 14)
-        style.map("Treeview", background=[("selected", c["line"])], foreground=[("selected", c["text"])])
-        style.configure("Treeview.Heading", background=c["page"], foreground=c["quiet"], relief="flat", padding=(3, 6), font=self.fonts["body"])
-        style.map("Treeview.Heading", background=[("active", c["page"])])
-        style.configure("TScrollbar", background=c["line"], arrowcolor=c["quiet"], bordercolor=c["page"], lightcolor=c["line"], darkcolor=c["line"])
-        style.map("TScrollbar", background=[("disabled", c["page"])], arrowcolor=[("disabled", c["page"])], lightcolor=[("disabled", c["page"])], darkcolor=[("disabled", c["page"])])
-        style.configure("TProgressbar", background=c["strong"], troughcolor=c["line"], bordercolor=c["line"], lightcolor=c["strong"], darkcolor=c["strong"], thickness=6)
+    def _choice(self, name, allowed):
+        with self.link.history._db() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS ai_window_choices (name TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)")
+            row = db.execute("SELECT value FROM ai_window_choices WHERE name=?", (name,)).fetchone()
+        return row[0] if row and row[0] in allowed else allowed[0]
 
-    def _frame(self, parent):
-        frame = self.ttk.Frame(parent)
-        frame.columnconfigure(0, weight=1)
-        return frame
+    def _choose(self, name, value):
+        with self.link.history._db() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS ai_window_choices (name TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)")
+            db.execute("INSERT INTO ai_window_choices VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (name, value))
 
-    def _label(self, parent, text, row, style="TLabel", above=0, **more):
-        label = self.ttk.Label(parent, text=text, style=style, justify="left", **more)
-        label.grid(row=row, column=0, sticky="ew", pady=(above, 0))
-        # Long lines wrap to the window, whatever its size and font.
-        label.bind("<Configure>", lambda event: label.configure(wraplength=max(200, event.width)))
-        return label
+    # What is shown
 
-    def _button(self, parent, text, command, strong=False):
-        button = self.ttk.Button(parent, text=text, command=command, style="Strong.TButton" if strong else "TButton")
-        button.pack(side="left", padx=(0, 10))
-        button.bind("<Return>", lambda event: button.invoke())
-        return button
+    def _rows(self, limit):
+        out = []
+        for r in self.link.records(self.account, limit):
+            different = names(r["items"])
+            parts = {n: [i for i in r["items"] if i["id"] == n] for n in different}
+            files = [place(p[0]) if len(p) == 1 else f"{visible(n)}, {len(p)} parts" for n, p in parts.items()]
+            # A rule says little beside a file.
+            if len(files) > 1:
+                rules = {visible(i["id"]) for i in r["items"] if i["kind"] == "instruction"}
+                files = [f for f in files if f not in rules] or files
+            out.append({"done": r["state"] == "answered", "sent": r["state"] in WAS_SENT, "files": ", ".join(files), "result": RESULTS.get(r["state"], visible(r["state"])),
+                        "when": when(r["at"]), "size": size(r["bytes"]) if r["bytes"] else ""})
+        return out
 
-    def _row(self, parent, row, above=16):
-        frame = self.ttk.Frame(parent)
-        frame.grid(row=row, column=0, sticky="ew", pady=(above, 0))
-        return frame
-
-    @staticmethod
-    def _scrolled(bar, first, last):
-        """Show the bar only when there is more to see."""
-        if float(first) <= 0 and float(last) >= 1:
-            bar.grid_remove()
-        else:
-            bar.grid(row=0, column=1, sticky="ns")
-        bar.set(first, last)
-
-    def _text(self, parent, row, height, value=None, above=8):
-        c = self.colors
-        frame = self._frame(parent)
-        frame.grid(row=row, column=0, sticky="nsew", pady=(above, 0))
-        frame.rowconfigure(0, weight=1)
-        text = self.tk.Text(frame, height=height, wrap="word", font=self.fonts["body"], background=c["field"], foreground=c["text"],
-                            insertbackground=c["text"], selectbackground=c["strong"], selectforeground=c["onstrong"], relief="flat",
-                            highlightthickness=1, highlightbackground=c["line"], highlightcolor=c["strong"], padx=12, pady=10, undo=value is None)
-        text.grid(row=0, column=0, sticky="nsew")
-        bar = self.ttk.Scrollbar(frame, orient="vertical", command=text.yview)
-        text.configure(yscrollcommand=lambda first, last: self._scrolled(bar, first, last))
-        # Tab moves on, as everywhere else in the window.
-        text.bind("<Tab>", lambda event: (event.widget.tk_focusNext().focus_set(), "break")[1])
-        text.bind("<Shift-Tab>", lambda event: (event.widget.tk_focusPrev().focus_set(), "break")[1])
-        text.bind("<ISO_Left_Tab>", lambda event: (event.widget.tk_focusPrev().focus_set(), "break")[1])
-        if value is not None:
-            text.insert("1.0", readable(value))
-            text.configure(state="disabled")
-        return text
-
-    def _table(self, parent, row, columns, rows, height, above=10):
-        frame = self._frame(parent)
-        frame.grid(row=row, column=0, sticky="nsew", pady=(above, 0))
-        frame.rowconfigure(0, weight=1)
-        table = self.ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", height=height, selectmode="browse")
-        for name, width, side in columns:
-            table.heading(name, text=name, anchor=side)
-            table.column(name, width=width, minwidth=60, anchor=side, stretch=side == "w")
-        for values in rows:
-            table.insert("", "end", values=values)
-        table.grid(row=0, column=0, sticky="nsew")
-        bar = self.ttk.Scrollbar(frame, orient="vertical", command=table.yview)
-        table.configure(yscrollcommand=lambda first, last: self._scrolled(bar, first, last))
-        return table
-
-    # The top of the window, always there
-
-    def _header(self):
-        top = self._frame(self.root)
-        top.grid(row=0, column=0, sticky="ew", padx=28, pady=(24, 20))
-        top.columnconfigure(0, weight=0)
-        top.columnconfigure(1, weight=1)
-        self.pictures = icons.show(self.root)
-        if self.pictures:
-            self.ttk.Label(top, image=self.pictures[48]).grid(row=0, column=0, rowspan=2, padx=(0, 14))
-        self.ttk.Label(top, text="Ask with Context", style="Title.TLabel").grid(row=0, column=1, sticky="w")
-        self.ttk.Label(top, text=f"{visible(self.profile.name)}  ·  {visible(self.profile.model)}  ·  on this computer", style="Quiet.TLabel").grid(row=1, column=1, sticky="w", pady=(2, 0))
-        self.switch_label = self.ttk.Label(top)
-        self.switch_label.grid(row=0, column=2, sticky="e", padx=(12, 14), rowspan=2)
-        self.switch_button = self.ttk.Button(top, command=self.toggle)
-        self.switch_button.grid(row=0, column=3, sticky="e", rowspan=2)
-        self.switch_button.bind("<Return>", lambda event: self.switch_button.invoke())
-
-    def refresh_switch(self):
+    def state(self):
+        s = {"screen": self.screen, "message": self.message, "fresh": self.fresh, "look": self.look,
+             "profile": {"name": visible(self.profile.name), "model": visible(self.profile.model), "endpoint": visible(self.profile.endpoint)}}
         try:
-            state = self.link.status(self.account)
-        except PROBLEMS:
-            state = {"connected": False, "on": False}
-        self.on = state["on"]
-        self.switch_label.configure(text="Context is on" if self.on else "Context is off" if state["connected"] else "Not connected",
-                                    style="On.TLabel" if self.on else "Off.TLabel")
-        self.switch_button.configure(text="Turn off" if self.on else "Turn on")
-        self.switch_button.grid() if state["connected"] else self.switch_button.grid_remove()
-        return state
-
-    def toggle(self):
-        try:
-            self.link.switch(self.account, not self.on)
+            link = self.link.status(self.account)
+            s["rows"] = self._rows(500 if self.screen == "record" else 3) if self.screen in ("ask", "record") else []
         except PROBLEMS as problem:
-            self.status.set(str(problem))
-            self.refresh_switch()
+            link, s["rows"], s["message"] = {"connected": False, "on": False}, [], self.message or str(problem)
+        s["context"] = {"connected": link["connected"], "on": link["on"], "program": visible(link.get("program", "")), "folder": visible(link.get("agent_folder", ""))}
+        if self.screen == "ask" and not link["connected"]:
+            s["screen"] = "connect"
+        q = self.question
+        if self.screen in ("review", "nothing", "answering", "answer") and q is not None:
+            files = len(names([i for i in q.items if i["kind"] != "instruction"]))
+            s["review"] = {"number": q.number, "question": readable(self.asked), "exact": readable(q.prompt), "can_send": bool(q.items), "files": files,
+                           "rules": len(q.items) - sum(i["kind"] != "instruction" for i in q.items), "parts": pages(q.items, q.text, self.asked)}
+        elif self.screen == "nothing":
+            s["review"] = {"number": 0, "question": readable(self.asked), "exact": "", "can_send": False, "files": 0, "rules": 0, "parts": []}
+        if self.screen == "answer":
+            s["answer"] = readable(self.reply)
+        return s
+
+    def show(self, screen, message="", fresh=False):
+        with self.lock:
+            self.screen, self.message, self.fresh = screen, message, fresh
+            if screen == "ask":
+                self.question = None
+            if screen in ("review", "nothing"):
+                self.since = self.clock()
+            if not self.closed:
+                self.emit(self.state())
+            self.fresh = False
+
+    # What a person does
+
+    def handle(self, m):
+        """One choice from the window. Anything unknown or out of place does nothing."""
+        with self.lock:
+            act = self.ACTIONS.get(m.get("do")) if isinstance(m, dict) and isinstance(m.get("do"), str) else None
+            if act is None or self.closed:
+                return
+            fields, act = act
+            values = [m.get(name) for name in fields]
+            if any(type(v) is not kind for v, kind in zip(values, fields.values())):
+                return
+            act(self, *values)
+
+    def _ready(self):
+        self.show(self.screen, self.message)
+
+    def _go(self, screen):
+        if screen not in ("ask", "record", "connection", "settings") or self.screen in ("finding", "answering"):
             return
-        self.refresh_switch()
-        if not self.on and self.busy == "review":
-            # Send would refuse too. This closes the record and says so now.
-            self.question._request.close("stopped")
-            self.home("Context is off. Nothing was sent.")
-        elif not self.on and self.busy == "answer":
-            self.status.set("Context is off for the next question. The model already has the files for this one.")
-        elif not self.busy:
-            self.home("" if self.on else "Context is off. Nothing will be sent.")
-
-    # Screens
-
-    def _screen(self, busy=""):
-        if self.settle is not None:
-            self.root.after_cancel(self.settle)
-            self.settle = None
-        for child in self.body.winfo_children():
-            child.destroy()
-        for row in range(12):
-            self.body.rowconfigure(row, weight=0)
-        self.root.unbind("<Escape>")
-        self.busy = busy
-        return self.body
-
-    def home(self, message=""):
-        state = self.refresh_switch()
-        if not state["connected"]:
-            return self.setup(message)
-        body = self._screen()
+        message = ""
+        if self.screen in ("review", "nothing") and self.question is not None:
+            # Walking away is a no.
+            message = self._refuse()
         self.question = None
-        self._label(body, "Your question", 0, "Head.TLabel")
-        self.entry = self._text(body, 1, 7)
-        self.entry.insert("1.0", self.draft)
-        row = self._row(body, 2)
-        self.find_button = self._button(row, "Find my files", self.find, strong=True)
-        self.record_button = self._button(row, "What was sent before", self.record)
-        self._button(row, "Connection", self.setup)
-        if not self.on:
-            self.find_button.configure(state="disabled")
-        self.status.set(message or ("Context looks in the files you approved. You see them before the model gets anything."
-                                    if self.on else "Turn Context on to ask with your files."))
-        self._label(body, "", 3, "Quiet.TLabel", 16, textvariable=self.status)
-        self.entry.focus_set()
+        self.show(screen, message)
 
-    def find(self):
-        self.draft = self.entry.get("1.0", "end-1c")
+    def _refuse(self, state="declined"):
         try:
-            self.question = Question(self.accounts, self.account, self.env)
+            self.question._request.close(state)
         except PROBLEMS as problem:
-            self.status.set(str(problem))
+            return str(problem)
+        return "Nothing was sent."
+
+    def _find(self, text):
+        if self.screen != "ask":
             return
-        question, draft = self.question, self.draft
-        self._wait("find", "Looking for your files", "Nothing has been sent to the model.", lambda: question.prepare(draft))
-
-    def _wait(self, busy, title, note, job):
-        body = self._screen(busy)
-        self._label(body, title, 0, "Head.TLabel")
-        self.progress = self.ttk.Progressbar(body, mode="indeterminate")
-        self.progress.grid(row=1, column=0, sticky="ew", pady=(14, 0))
-        self.progress.start(14)
-        self.status.set(note)
-        self._label(body, "", 2, "Quiet.TLabel", 12, textvariable=self.status)
-        self.clock = self._label(body, "", 3, "Quiet.TLabel", 4)
-        self.since = time.monotonic()
-        # Old widgets must be collected here, not by the thread.
-        gc.collect()
-        Thread(target=_work, args=(job, self.results), daemon=True).start()
-        self.root.after(50, self._poll)
-
-    def _poll(self):
+        self.asked = text
         try:
-            value, problem = self.results.get_nowait()
-        except Empty:
-            seconds = int(time.monotonic() - self.since)
-            if seconds >= 3:
-                self.clock.configure(text=f"{seconds} seconds")
-            self.root.after(100, self._poll)
-            return
-        done = self.busy
-        self.refresh_switch()
-        if problem is not None:
-            self.home(problem)
-        elif done == "find":
-            self.review()
-        else:
-            self.answer(value)
-
-    def review(self):
-        q, body = self.question, self._screen("review")
-        if q.nothing_found:
-            self._label(body, "No file matches your question", 0, "Head.TLabel")
-            self._label(body, "Only your rules would go to the model. Choose Don't send to try other words.", 1, "Quiet.TLabel", 4)
-        else:
-            self._label(body, f"Send {files(len(names(q.items)))} to the model?", 0, "Head.TLabel")
-            self._label(body, f"{visible(q.model)} at {visible(q.profile.endpoint)} gets them for this one question.", 1, "Quiet.TLabel", 4)
-        self.table = self._table(body, 2, (("Name", 260, "w"), ("Used as", 170, "w"), ("Size", 100, "e")),
-                                 [(place(i), "Rule to follow" if i["kind"] == "instruction" else "Information", size(i["bytes"])) for i in q.items],
-                                 min(5, len(q.items)))
-        self._label(body, "Everything the model would get", 3, above=16)
-        self.exact = self._text(body, 4, 8, q.prompt)
-        body.rowconfigure(4, weight=1)
-        self._label(body, "A hidden order in a file can mislead the model. GoreeCloud AI cannot tell whether that server passes text on.", 5, "Quiet.TLabel", 12)
-        row = self._row(body, 6)
-        self.no_button = self._button(row, "Don't send", self.decline)
-        self.yes_button = self._button(row, "Send this once", self.send, strong=True)
-        self.yes_button.configure(state="disabled")
-        self.settle = self.root.after(SETTLE_MS, self._settled)
-        self.root.bind("<Escape>", lambda event: self.decline())
-        self.no_button.focus_set()
-
-    def _settled(self):
-        self.settle = None
-        self.yes_button.configure(state="normal")
-
-    def decline(self):
-        if self.busy != "review":
-            return
-        try:
-            self.question.decline()
+            question = Question(self.accounts, self.account, self.env)
         except PROBLEMS as problem:
-            return self.home(str(problem))
-        self.home("Nothing was sent.")
+            return self.show("ask", str(problem))
+        self.question = question
+        self.show("finding")
+        self.start(lambda: self._work(lambda: question.prepare(text), self._found))
 
-    def send(self):
-        if self.busy != "review" or self.settle is not None:
+    def _work(self, job, then):
+        value = problem = None
+        try:
+            value = job()
+        except PROBLEMS as found:
+            problem = found
+        except Exception:
+            problem = HistoryError(SURPRISE)
+        with self.lock:
+            if not self.closed:
+                then(value, problem)
+
+    def _found(self, _, problem):
+        if isinstance(problem, NothingFound):
+            self.question = None
+            self.show("nothing")
+        elif problem is not None:
+            self.show("ask", str(problem))
+        else:
+            self.show("nothing" if self.question.nothing_found else "review")
+
+    def _send(self, number):
+        # The number ties a yes to the files that were on the screen.
+        if self.screen not in ("review", "nothing") or self.question is None or number != self.question.number or self.clock() - self.since < SETTLE_SECONDS:
             return
         question = self.question
-        self._wait("answer", "The model is answering", "A slow computer can need several minutes. You can close this window to stop waiting.", question.send)
+        self.show("answering")
+        self.start(lambda: self._work(question.send, self._answered))
 
-    def answer(self, value):
-        q, body = self.question, self._screen()
-        self.draft = ""
-        self._label(body, "Answer", 0, "Head.TLabel")
-        self.reply = self._text(body, 1, 12, value)
-        body.rowconfigure(1, weight=1)
-        self._label(body, f"The model got {files(len(names(q.items)))}. This is number {q.number} in the record. Closing the window discards the answer.", 2, "Quiet.TLabel", 12)
-        row = self._row(body, 3)
-        self._button(row, "Ask something else", self.home, strong=True).focus_set()
-        self._button(row, "Copy answer", lambda: (self.root.clipboard_clear(), self.root.clipboard_append(self.reply.get("1.0", "end-1c"))))
+    def _answered(self, value, problem):
+        if problem is not None:
+            return self.show("ask", str(problem))
+        self.reply = value
+        self.show("answer", fresh=True)
 
-    def record(self):
-        self._keep_draft()
-        body = self._screen()
-        self._label(body, "What was sent before", 0, "Head.TLabel")
+    def _switch(self, on):
         try:
-            rows = self.link.records(self.account, 500)
+            self.link.switch(self.account, on)
         except PROBLEMS as problem:
-            rows, note = [], str(problem)
+            return self.show(self.screen, str(problem))
+        if on:
+            self.show(self.screen, "")
+        elif self.screen in ("review", "nothing") and self.question is not None:
+            # Sending would be refused too. This closes the record and says so now.
+            self._refuse("stopped")
+            self.show("ask", "Context is off. Nothing was sent.")
+        elif self.screen == "answering" and self.question.sent:
+            self.show("answering", "Context is off for the next question. The model already has the files for this one.")
         else:
-            note = "Your questions, the answers and the text of your files are never kept here." if rows else "Nothing yet."
-        self.table = self._table(body, 1, (("When", 135, "w"), ("Result", 225, "w"), ("Files", 120, "w"), ("Total", 90, "e")),
-                                 [(when(r["at"]), RESULTS.get(r["state"], r["state"]), visible(", ".join(names(r["items"]))) or "None", size(r["bytes"]) if r["bytes"] else "") for r in rows], 8)
-        body.rowconfigure(1, weight=1)
-        self.status.set(note)
-        self._label(body, "", 2, "Quiet.TLabel", 12, textvariable=self.status)
-        row = self._row(body, 3)
-        self._button(row, "Back", self.home, strong=True).focus_set()
-        self.clear_button = self._button(row, "Delete this record", self.clear)
-        if not rows:
-            self.clear_button.configure(state="disabled")
+            self.show(self.screen)
 
-    def clear(self):
-        from tkinter import messagebox
-        if messagebox.askyesno("Delete this record?", "You will no longer see what was sent before. This cannot be undone.", parent=self.root, default="no"):
-            try:
-                self.link.clear(self.account)
-            except PROBLEMS as problem:
-                self.status.set(str(problem))
-                return
-            self.record()
-
-    def setup(self, message=""):
-        self._keep_draft()
-        state, body = self.refresh_switch(), self._screen()
-        if state["connected"]:
-            self._label(body, "Connection", 0, "Head.TLabel")
-            self._label(body, f"Program: {visible(state['program'])}\nAgent's folder: {visible(state['agent_folder'])}", 1, above=10)
-            self.status.set(message or "To use another Context, disconnect this one first. The record stays.")
-            self._label(body, "", 2, "Quiet.TLabel", 12, textvariable=self.status)
-            row = self._row(body, 3)
-            self._button(row, "Back", self.home, strong=True).focus_set()
-            self.disconnect_button = self._button(row, "Disconnect", self.disconnect)
-            return
-        self._label(body, "Connect to Context", 0, "Head.TLabel")
-        self._label(body, "Context's setup guide says where these are. Only their places are saved, never the key itself.", 1, "Quiet.TLabel", 4)
-        self.fields = {}
-        for number, (name, text, folder) in enumerate((("program", "Context program", False), ("home", "Agent's folder", True), ("key_file", "Agent's key file", False))):
-            self._label(body, text, 2 + number * 2, above=16)
-            row = self._row(body, 3 + number * 2, 4)
-            row.columnconfigure(0, weight=1)
-            entry = self.fields[name] = self.ttk.Entry(row, font=self.fonts["body"])
-            entry.grid(row=0, column=0, sticky="ew", padx=(0, 10))
-            self.ttk.Button(row, text="Choose", command=lambda e=entry, f=folder, t=text: self._choose(e, f, t)).grid(row=0, column=1)
-        row = self._row(body, 8, 22)
-        self.connect_button = self._button(row, "Connect", self.connect, strong=True)
-        self.record_button = self._button(row, "What was sent before", self.record)
-        self.status.set(message or "Context stays off until you turn it on.")
-        self._label(body, "", 9, "Quiet.TLabel", 16, textvariable=self.status)
-        self.fields["program"].focus_set()
-
-    def _choose(self, entry, folder, title):
-        from tkinter import filedialog
-        chosen = filedialog.askdirectory(parent=self.root, title=title) if folder else filedialog.askopenfilename(parent=self.root, title=title)
-        if chosen:
-            entry.delete(0, "end")
-            entry.insert(0, chosen)
-
-    def connect(self):
+    def _connect(self, program, home, key_file):
         try:
-            self.link.connect(self.account, **{name: entry.get() for name, entry in self.fields.items()})
+            self.link.connect(self.account, program=program, home=home, key_file=key_file)
         except PROBLEMS as problem:
-            self.status.set(str(problem))
-            return
-        self.home("Connected. Turn Context on when you want to use it.")
+            return self.show(self.screen, str(problem))
+        self.show("ask", "Connected. Turn Context on when you want to use it.")
 
-    def disconnect(self):
+    def _disconnect(self):
+        if self.screen != "connection":
+            return
         try:
             self.link.disconnect(self.account)
         except PROBLEMS as problem:
-            self.status.set(str(problem))
-            return
-        self.setup("Disconnected.")
+            return self.show("connection", str(problem))
+        self.show("ask", "Disconnected. The record stays.")
 
-    def _keep_draft(self):
-        entry = getattr(self, "entry", None)
-        if entry is not None and entry.winfo_exists():
-            self.draft = entry.get("1.0", "end-1c")
+    def _clear(self):
+        if self.screen != "record":
+            return
+        try:
+            self.link.clear(self.account)
+        except PROBLEMS as problem:
+            return self.show("record", str(problem))
+        self.show("record")
+
+    def _set_look(self, look):
+        if look in LOOKS:
+            try:
+                self._choose("look", look)
+            except PROBLEMS as problem:
+                return self.show(self.screen, str(problem))
+            self.look = look
+            self.show(self.screen)
 
     def close(self):
-        if self.busy == "answer":
-            from tkinter import messagebox
-            if not messagebox.askyesno("Close now?", "The model already has the files. If you close now, you will not see its answer.", parent=self.root, default="no"):
-                return
-        if self.busy == "review":
+        """The window is gone. A question that waits for a yes gets a no."""
+        with self.lock:
+            if self.screen in ("review", "nothing") and self.question is not None:
+                self._refuse()
+            self.closed = True
+
+    ACTIONS = {
+        "ready": ({}, _ready), "go": ({"to": str}, _go), "find": ({"question": str}, _find), "send": ({"number": int}, _send),
+        "switch": ({"on": bool}, _switch), "connect": ({"program": str, "home": str, "key_file": str}, _connect),
+        "disconnect": ({}, _disconnect), "clear": ({}, _clear), "look": ({"to": str}, _set_look),
+    }
+
+
+def launch(accounts, account, env, theme=None):
+    """Open the window and stay until it closes."""
+    program = env.get("GCAI_CONTEXT_WINDOW") or str(PROGRAM)
+    if not os.path.isfile(program):
+        raise HistoryError("The window program is not built yet. docs/CONTEXT.md says how")
+    fingerprint(program)  # Only a program that nobody else can change.
+    if not any(env.get(name) for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")):
+        raise HistoryError("There is no desktop to open a window on")
+    writing = threading.Lock()
+
+    def emit(state):
+        with writing:
             try:
-                self.question.decline()
-            except PROBLEMS:
-                pass  # The record then says "started", which also means not sent.
-        self.busy = "closed"
-        self.root.destroy()
+                window.stdin.write(json.dumps(state, ensure_ascii=True).encode() + b"\n")
+                window.stdin.flush()
+            except OSError:
+                pass  # The window is gone; the loop below ends.
 
-
-def launch(accounts, account, env, theme="light"):
+    desk = Desk(accounts, account, env, emit, theme)
+    # The window has no use for the tokens of this program.
+    window = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={k: v for k, v in env.items() if not k.startswith("GCAI_")})
+    ready = False
     try:
-        import tkinter as tk
-    except ImportError:
-        raise HistoryError("This window needs Python's Tk support") from None
-    try:
-        root = tk.Tk(className="GoreeCloud AI")
-    except tk.TclError:
-        raise HistoryError("There is no desktop to open a window on") from None
-    try:
-        ContextWindow(root, accounts, account, env, theme)
-        root.mainloop()
+        while line := window.stdout.readline(MAX_LINE):
+            try:
+                message = json.loads(line)
+            except ValueError:
+                break
+            ready = True
+            desk.handle(message)
     finally:
+        desk.close()
+        window.stdin.close()
+        window.stdout.close()
         try:
-            root.destroy()
-        except tk.TclError:
-            pass
+            code = window.wait(5)
+        except subprocess.TimeoutExpired:
+            window.kill()
+            code = window.wait()
+    if not ready:
+        raise HistoryError("There is no desktop to open a window on")
+    if code:
+        raise HistoryError("The window stopped unexpectedly. The record says what was sent")

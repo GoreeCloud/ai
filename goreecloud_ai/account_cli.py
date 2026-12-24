@@ -159,7 +159,7 @@ def main(argv):
             q.add_argument("--home", required=True, help="full path of the agent's Context folder")
             q.add_argument("--agent-key-file", required=True, help="full path of agent.key; only its path is saved")
         if action == "context-window":
-            q.add_argument("--theme", choices=("light", "dark"), default="light")
+            q.add_argument("--theme", choices=("computer", "light", "dark"), help="for this window only; the choice in its settings stays")
         if action == "context-log":
             q.add_argument("--limit", type=int, default=50, help=f"newest records to show, up to {MAX_CONTEXT_RECORDS}")
         if action == "context-log-clear":
