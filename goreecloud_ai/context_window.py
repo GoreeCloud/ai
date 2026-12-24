@@ -11,7 +11,7 @@ from threading import Thread
 
 from . import icons
 from .accounts import AccountError
-from .context_link import ContextLink, Question, readable, visible
+from .context_link import ContextLink, Question, names, place, readable, visible
 from .gateway import GatewayError
 from .history import HistoryError
 
@@ -257,7 +257,7 @@ class ContextWindow:
         self._button(row, "Connection", self.setup)
         if not self.on:
             self.find_button.configure(state="disabled")
-        self.status.set(message or ("Context looks for the files you approved. You see them before the model gets anything."
+        self.status.set(message or ("Context looks in the files you approved. You see them before the model gets anything."
                                     if self.on else "Turn Context on to ask with your files."))
         self._label(body, "", 3, "Quiet.TLabel", 16, textvariable=self.status)
         self.entry.focus_set()
@@ -307,10 +307,14 @@ class ContextWindow:
 
     def review(self):
         q, body = self.question, self._screen("review")
-        self._label(body, f"Send {files(len(q.items))} to the model?", 0, "Head.TLabel")
-        self._label(body, f"{visible(q.model)} at {visible(q.profile.endpoint)} gets them for this one question.", 1, "Quiet.TLabel", 4)
+        if q.nothing_found:
+            self._label(body, "No file matches your question", 0, "Head.TLabel")
+            self._label(body, "Only your rules would go to the model. Choose Don't send to try other words.", 1, "Quiet.TLabel", 4)
+        else:
+            self._label(body, f"Send {files(len(names(q.items)))} to the model?", 0, "Head.TLabel")
+            self._label(body, f"{visible(q.model)} at {visible(q.profile.endpoint)} gets them for this one question.", 1, "Quiet.TLabel", 4)
         self.table = self._table(body, 2, (("Name", 260, "w"), ("Used as", 170, "w"), ("Size", 100, "e")),
-                                 [(visible(i["id"]), "Rule to follow" if i["kind"] == "instruction" else "Information", size(i["bytes"])) for i in q.items],
+                                 [(place(i), "Rule to follow" if i["kind"] == "instruction" else "Information", size(i["bytes"])) for i in q.items],
                                  min(5, len(q.items)))
         self._label(body, "Everything the model would get", 3, above=16)
         self.exact = self._text(body, 4, 8, q.prompt)
@@ -349,7 +353,7 @@ class ContextWindow:
         self._label(body, "Answer", 0, "Head.TLabel")
         self.reply = self._text(body, 1, 12, value)
         body.rowconfigure(1, weight=1)
-        self._label(body, f"The model got {files(len(q.items))}. This is number {q.number} in the record. Closing the window discards the answer.", 2, "Quiet.TLabel", 12)
+        self._label(body, f"The model got {files(len(names(q.items)))}. This is number {q.number} in the record. Closing the window discards the answer.", 2, "Quiet.TLabel", 12)
         row = self._row(body, 3)
         self._button(row, "Ask something else", self.home, strong=True).focus_set()
         self._button(row, "Copy answer", lambda: (self.root.clipboard_clear(), self.root.clipboard_append(self.reply.get("1.0", "end-1c"))))
@@ -365,7 +369,7 @@ class ContextWindow:
         else:
             note = "Your questions, the answers and the text of your files are never kept here." if rows else "Nothing yet."
         self.table = self._table(body, 1, (("When", 135, "w"), ("Result", 225, "w"), ("Files", 120, "w"), ("Total", 90, "e")),
-                                 [(when(r["at"]), RESULTS.get(r["state"], r["state"]), visible(", ".join(i["id"] for i in r["items"])) or "None", size(r["bytes"]) if r["bytes"] else "") for r in rows], 8)
+                                 [(when(r["at"]), RESULTS.get(r["state"], r["state"]), visible(", ".join(names(r["items"]))) or "None", size(r["bytes"]) if r["bytes"] else "") for r in rows], 8)
         body.rowconfigure(1, weight=1)
         self.status.set(note)
         self._label(body, "", 2, "Quiet.TLabel", 12, textvariable=self.status)

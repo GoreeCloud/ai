@@ -1,6 +1,6 @@
 # Using GoreeCloud Context
 
-Internal document revision: rev.2. Last edited: 2026-12-23T10:18:20+00:00.
+Internal document revision: rev.3. Last edited: 2026-12-24T04:31:55+00:00.
 
 A profile can ask [GoreeCloud Context](https://github.com/GoreeCloud/context) for
 files you approved, and give them to the local model with your question. This is
@@ -47,9 +47,11 @@ them. Type `yes` to allow it for that one question.
 ## What happens for each question
 
 1. The switch must be on. A record is written before anything starts.
-2. GoreeCloud AI starts the Context program and asks for files. Context decides
-   what this profile may have.
-3. You see the name, kind and size of each file, and where the model runs.
+2. GoreeCloud AI starts the Context program and gives it your question. Context
+   decides what this profile may have, and returns the parts of those files that
+   match, with your rules.
+3. You see the name, lines, kind and size of each part, and where the model runs.
+   If no file matches, you are told, so you can try other words.
 4. After your `yes`, the switch is checked once more. If it was turned off or the
    connection changed, nothing is sent.
 5. The model gets your question and the text. It has no tools, so an order hidden
@@ -60,8 +62,8 @@ request, so add it only where a person has decided that.
 
 ## The record
 
-Each entry has a number, time, model, state, and the name, kind, revision and size
-of each file. It never has your question, the answer or the text of a file. The
+Each entry has a number, time, model, state, and the name, kind, revision, size
+and lines of each file. It never has your question, the answer or the text of a file. The
 newest 500 are kept for each profile.
 
 | State | Did the model get the files? |
@@ -76,6 +78,10 @@ newest 500 are kept for each profile.
 
 ## Limits
 
+- Context finds words, not meanings. Asking about a "dog" does not find a file that
+  only says "spaniel". It searches the first 2,048 bytes of a long question.
+- A Context from before 2026-12-23 cannot search. It sends whole files, in the order
+  of their names, until its size limit is reached.
 - `context-off` stops everything that has not been sent. It cannot take back what
   the model already has.
 - These chats are not saved, and cannot be combined with web search, memory,
@@ -114,6 +120,12 @@ approval, after a changed file, after "Don't send" and after turning the switch 
 nothing was sent. After "Send this once" the answer was correct. It took 4 minutes on
 a busy machine, close to the limit of 5. A planted order could be read in the window
 before sending.
+
+With search, the same day: 24 made-up files, 15 KB together, the same model, Context at
+commit `ce7a3c2` and the `chat` command. Three questions were answered correctly in 17
+to 27 seconds, from one file each. A question that no file answers sent only the rule,
+and the model said so. The older Context sent four whole files for the first question,
+none of them the right one, and the answer was wrong. Each question was asked once.
 
 So the model can be misled by an approved file. Read files before you approve them
 in Context, and read the text in the window before you send it. Larger models may behave differently.

@@ -18,6 +18,7 @@ from .mcp_stdio import McpError, McpSession
 
 TOOL = "get_context"
 MAX_CONTENT_BYTES = 16384
+MAX_SEARCH_BYTES = 2048  # Context accepts no longer question.
 MAX_ITEMS = 64
 MAX_RECORDS = 500
 MAX_PROGRAM_BYTES = 256 * 1024 * 1024
@@ -29,7 +30,9 @@ KINDS = ("instruction", "knowledge", "memory", "checkpoint", "decision")
 OPEN, SENT = "started", "sent"
 NOT_SENT = (OPEN, "refused", "failed", "declined", "stopped")
 WAS_SENT = (SENT, "unanswered", "answered")
-_HEADER = re.compile(r"^\[(file|rule): (.+)\]$", re.M)
+# A part of a file has its lines under its name. Text from files is quoted, so it
+# cannot look like either.
+_HEADER = re.compile(r"^\[(file|rule): (.+)\]$(?:\n\(lines (\d+) to (\d+) of (\d+)\)$)?", re.M)
 
 
 def visible(text):
@@ -40,6 +43,23 @@ def visible(text):
 def readable(text):
     """The same for longer text, where line ends and tabs are ordinary."""
     return "".join(c if c in "\n\t" else visible(c) for c in text)
+
+
+def search_text(question):
+    """The question as Context takes it: plain characters, and not too long."""
+    text = "".join(c if c.isprintable() or c in "\n\t" else " " for c in question).strip()
+    return text.encode("utf-8")[:MAX_SEARCH_BYTES].decode("utf-8", "ignore") or "?"
+
+
+def place(item):
+    """The name of a file, and which part of it."""
+    name = visible(item["id"])
+    return name + ", lines {} to {} of {}".format(*item["lines"]) if "lines" in item else name
+
+
+def names(items):
+    """Each file once, however many of its parts there are."""
+    return list(dict.fromkeys(i["id"] for i in items))
 
 
 def _path(value, what):
@@ -171,7 +191,7 @@ class Request:
 
     def __init__(self, link, account, number, connection):
         self._store, self._account, self.number, self._connection = link, account, number, connection
-        self.items, self.text, self._sent = [], "", False
+        self.items, self.text, self._sent, self.nothing_found = [], "", False, False
 
     def _state(self, state, *, only_if_on=False):
         with self._store.history._db() as db:
@@ -193,8 +213,12 @@ class Request:
             raise HistoryError("Invalid Context state")
         self._state(state)
 
-    def fetch(self):
-        """Get the approved files. Nothing has reached the model yet."""
+    def fetch(self, question=""):
+        """Get the approved files. Nothing has reached the model yet.
+
+        With a question, Context returns the parts that match it. An older
+        Context cannot search and returns whole files.
+        """
         c = self._connection
         try:
             if fingerprint(c["program"]) != c["sha256"]:
@@ -204,9 +228,13 @@ class Request:
             with McpSession([c["program"], "lab", "mcp", "-home", c["home"], "-agent-key-file", c["key_file"], "-destination", "local"],
                             timeout=TIMEOUT_SECONDS) as server:
                 server.discover()
-                if [t.name for t in server.tools()] != [TOOL]:
+                tools = server.tools()
+                if [t.name for t in tools] != [TOOL]:
                     raise HistoryError("The Context program does not offer what was expected")
-                result = server.call(TOOL, {})  # Context applies its own size limit.
+                accepts = tools[0].input_schema.get("properties")
+                search = question and isinstance(accepts, dict) and "question" in accepts
+                # Context applies its own size limit.
+                result = server.call(TOOL, {"question": search_text(question)} if search else {})
         except HistoryError:
             self.close("failed")
             raise
@@ -216,12 +244,17 @@ class Request:
         if result.is_error:
             self.close("refused")
             raise HistoryError("Context gave nothing. " + visible(result.text)[:200])
+        unmatched = _unmatched(result) if search else 0
+        if unmatched and result.structured.get("entries") == []:
+            self.close("refused")
+            raise HistoryError("None of your approved files matches this question. Try other words. The model was not asked.")
         try:
             self.items = _items(result)
         except HistoryError:
             self.close("failed")
             raise
         self.text = result.text
+        self.nothing_found = unmatched > 0 and all(i["kind"] == "instruction" for i in self.items)
         return self
 
     def allow_sending(self):
@@ -252,12 +285,17 @@ class Question:
     def number(self):
         return self._request.number
 
+    @property
+    def nothing_found(self):
+        """No file matches, so only the owner's rules would be sent."""
+        return self._request.nothing_found
+
     def prepare(self, question):
         if self._request is not None:
             raise HistoryError("Start again for another question")
         compose(question, "")  # A bad question must not start anything.
         self._request = ContextLink(self._accounts).begin(self.profile.id, self.model)
-        self._request.fetch()
+        self._request.fetch(question)
         try:
             self.prompt = compose(question, self._request.text)
         except HistoryError:
@@ -265,7 +303,7 @@ class Question:
             raise
 
     def describe(self):
-        return describe(self.items, self.model, self.profile.endpoint)
+        return describe(self.items, self.model, self.profile.endpoint, self.nothing_found)
 
     def decline(self):
         self._request.close("declined")
@@ -291,6 +329,12 @@ class Question:
         return answer
 
 
+def _unmatched(result):
+    """How many approved files do not match the question."""
+    count = result.structured.get("no_match", 0) if isinstance(result.structured, dict) else 0
+    return count if type(count) is int and count > 0 else 0
+
+
 def _items(result):
     """Check that the list a person sees is the list the text really holds."""
     bad = HistoryError("Context sent something unexpected; nothing was sent to the model")
@@ -305,9 +349,19 @@ def _items(result):
             raise bad
         size = len(e["content"].encode("utf-8"))
         total += size
-        items.append({"id": e["id"], "kind": e["kind"], "revision": e["revision"], "bytes": size})
-    shown = sorted(("rule" if i["kind"] == "instruction" else "file", i["id"]) for i in items)
-    if total > MAX_CONTENT_BYTES or len(result.text) > MAX_PROMPT_BYTES or sorted(_HEADER.findall(result.text)) != shown:
+        item = {"id": e["id"], "kind": e["kind"], "revision": e["revision"], "bytes": size}
+        if e.get("lines") is not None:
+            lines = e["lines"]
+            if not isinstance(lines, dict):
+                raise bad
+            item["lines"] = [lines.get(k) for k in ("first", "last", "of")]
+            if any(type(n) is not int for n in item["lines"]) or not 1 <= item["lines"][0] <= item["lines"][1] <= item["lines"][2]:
+                raise bad
+        items.append(item)
+    listed = sorted(("rule" if i["kind"] == "instruction" else "file", i["id"], *map(str, i.get("lines", ("", "", "")))) for i in items)
+    # A rule is never cut, and its text is not quoted, so what follows its name means nothing.
+    shown = sorted((kind, name, *(lines if kind == "file" else ("", "", ""))) for kind, name, *lines in _HEADER.findall(result.text))
+    if total > MAX_CONTENT_BYTES or len(result.text) > MAX_PROMPT_BYTES or shown != listed:
         raise bad
     return items
 
@@ -322,12 +376,14 @@ def compose(question, text):
     return prompt
 
 
-def describe(items, model, endpoint):
+def describe(items, model, endpoint, nothing_found=False):
     """What a person reads before saying yes."""
     lines = ["Context would send this to the model " + visible(model) + " at " + visible(endpoint) + ":"]
     for i in items:
         what = "rule to follow" if i["kind"] == "instruction" else "information"
-        lines.append(f"  {visible(i['id'])} ({what}, {i['bytes']} bytes)")
+        lines.append(f"  {place(i)} ({what}, {i['bytes']} bytes)")
+    if nothing_found:
+        lines.append("None of your files matches the question. You can say no and try other words.")
     lines += ["GoreeCloud AI cannot tell whether that server passes text on.",
               "The answer may repeat what is in these files. A hidden order in a file can mislead the model."]
     return "\n".join(lines) + "\n"
