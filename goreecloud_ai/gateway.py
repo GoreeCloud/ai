@@ -1,19 +1,28 @@
-"""Bounded, operator-configured local chat transport; no cloud fallback."""
+"""Bounded, operator-configured local chat transport; no cloud fallback.
+
+Limits on the length, time and cost of an answer are for paid models. A model on this
+computer costs nothing per word, so it may think and write as long as it needs. A person
+ends it with Stop. What stays bounded is memory, and a server that sends nothing useful.
+"""
 from dataclasses import dataclass
 import http.client
 import ipaddress
 import json
 import math
 import socket
+from threading import Lock
 import time
 from urllib.parse import urlsplit
 
 MAX_PROMPT_BYTES = 32768
+# Memory for one answer: about 250,000 tokens, more than local models write.
 MAX_RESPONSE_BYTES = 1048576
 MAX_CONTEXT_TURNS = 8
 MAX_STREAM_LINE_BYTES = 65536
-MAX_STREAM_EVENTS = 8192
+# Lines in a row without a word of the answer. Every word starts the count again.
+MAX_QUIET_LINES = 8192
 MAX_TRANSPORT_SECONDS = 300
+# Only for connecting and sending. A slow computer can read a question for minutes in silence.
 SOCKET_IDLE_SECONDS = 30
 
 class GatewayError(RuntimeError):
@@ -23,46 +32,44 @@ class TransportDeadlineExceeded(GatewayError):
     """The local completion transport exhausted its absolute time budget."""
 
 
-def _remaining(deadline, idle=SOCKET_IDLE_SECONDS):
+def _remaining(deadline, idle=None):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TransportDeadlineExceeded("Local model transport deadline exceeded")
-    return min(idle, remaining)
+    return remaining if idle is None else min(idle, remaining)
 
 
 class _DeadlineSocket(socket.socket):
     """Recompute remaining time on every raw I/O, including buffered reads."""
 
-    def __init__(self, family, deadline, idle=SOCKET_IDLE_SECONDS):
+    def __init__(self, family, deadline):
         super().__init__(family, socket.SOCK_STREAM)
         self.deadline = deadline
-        self.idle = idle
 
     def connect(self, address):
-        self.settimeout(_remaining(self.deadline))
+        self.settimeout(_remaining(self.deadline, SOCKET_IDLE_SECONDS))
         return super().connect(address)
 
     def sendall(self, data, flags=0):
-        self.settimeout(_remaining(self.deadline))
+        self.settimeout(_remaining(self.deadline, SOCKET_IDLE_SECONDS))
         return super().sendall(data, flags)
 
     def recv_into(self, buffer, nbytes=0, flags=0):
-        self.settimeout(_remaining(self.deadline, self.idle))
+        self.settimeout(_remaining(self.deadline))
         return super().recv_into(buffer, nbytes, flags)
 
 
 class _DeadlineConnection(http.client.HTTPConnection):
     """Use the standard HTTP parser over an explicitly numeric local socket."""
 
-    def __init__(self, host, port, deadline, idle=SOCKET_IDLE_SECONDS):
+    def __init__(self, host, port, deadline):
         super().__init__(host, port, timeout=SOCKET_IDLE_SECONDS)
         self.deadline = deadline
-        self.idle = idle
 
     def connect(self):
         # LocalEndpoint has already validated the address and port.
         family = socket.AF_INET6 if ipaddress.ip_address(self.host).version == 6 else socket.AF_INET
-        sock = _DeadlineSocket(family, self.deadline, self.idle)
+        sock = _DeadlineSocket(family, self.deadline)
         try:
             sock.connect((self.host, self.port))
         except BaseException:
@@ -96,6 +103,35 @@ class ModelGateway:
         if not isinstance(token, str) or not token or len(token) > 4096 or not token.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in token):
             raise GatewayError("A valid operator-configured local token is required")
         self._token = token
+        self._lock = Lock()
+        self._socket = None
+        self._stopped = False
+
+    def stop(self):
+        """End the current request now, from any thread, and refuse further ones.
+
+        This only closes the connection. Whether the model stops working is up to its server.
+        """
+        with self._lock:
+            self._stopped = True
+            if self._socket is not None:
+                try:
+                    self._socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass  # The server was faster.
+
+    def _sent(self, connection, *, patient):
+        """The question is out. From here on only the person decides how long to wait."""
+        with self._lock:
+            if self._stopped:
+                raise GatewayError("Local model request stopped")
+            self._socket = connection.sock
+            if patient:
+                self._socket.settimeout(None)
+
+    def _ended(self):
+        with self._lock:
+            self._socket = None
 
     def chat(self, model: str, prompt: str) -> str:
         return self.chat_with_history(model, prompt, ())
@@ -111,16 +147,7 @@ class ModelGateway:
             raise GatewayError("Invalid local transport deadline")
         return self.chat_until(model, prompt, deadline=time.monotonic() + seconds)
 
-    def chat_patiently(self, model: str, prompt: str) -> str:
-        """Wait up to the transport limit for a server that is silent while it works.
-
-        Without streaming, a slow machine sends nothing until the whole answer is
-        ready. Only waiting for the answer is longer; connecting and sending are not.
-        """
-        return self.chat_until(model, prompt, deadline=time.monotonic() + MAX_TRANSPORT_SECONDS,
-                               idle=MAX_TRANSPORT_SECONDS)
-
-    def chat_until(self, model: str, prompt: str, *, deadline, idle=SOCKET_IDLE_SECONDS) -> str:
+    def chat_until(self, model: str, prompt: str, *, deadline) -> str:
         """Use a trusted caller's absolute monotonic deadline, never reset it."""
         now = time.monotonic()
         if (type(deadline) not in (int, float)
@@ -130,7 +157,7 @@ class ModelGateway:
         if deadline <= now:
             raise TransportDeadlineExceeded("Local model transport deadline exceeded")
         payload = self._payload(model, prompt, (), stream=False)
-        return self._complete(payload, deadline=deadline, idle=idle)
+        return self._complete(payload, deadline=deadline)
 
     def chat_with_history(self, model: str, prompt: str, turns) -> str:
         """Replay a bounded contiguous suffix of complete user/assistant turns."""
@@ -171,16 +198,17 @@ class ModelGateway:
             return json.dumps({"model": model, "messages": messages, "stream": stream}).encode("utf-8")
         except UnicodeError:
             raise GatewayError("Prompt encoding is invalid") from None
-    def _complete(self, payload, *, deadline=None, idle=SOCKET_IDLE_SECONDS):
-        c = (http.client.HTTPConnection(self._endpoint.host, self._endpoint.port, timeout=30)
+    def _complete(self, payload, *, deadline=None):
+        c = (http.client.HTTPConnection(self._endpoint.host, self._endpoint.port, timeout=SOCKET_IDLE_SECONDS)
              if deadline is None else
-             _DeadlineConnection(self._endpoint.host, self._endpoint.port, deadline, idle))
+             _DeadlineConnection(self._endpoint.host, self._endpoint.port, deadline))
         r = None
         try:
             if deadline is not None:
                 _remaining(deadline)
             c.request("POST", "/v1/chat/completions", body=payload,
                       headers={"Content-Type": "application/json", "Authorization": "Bearer " + self._token})
+            self._sent(c, patient=deadline is None)
             r = c.getresponse()
             if r.status != 200:
                 raise GatewayError(f"Local model returned HTTP {r.status}")
@@ -203,6 +231,7 @@ class ModelGateway:
                 raise TransportDeadlineExceeded("Local model transport deadline exceeded") from None
             raise GatewayError("Local model request or response failed") from None
         finally:
+            self._ended()
             try:
                 if r is not None:
                     r.close()
@@ -238,7 +267,7 @@ class ModelGateway:
         yield from self._stream(payload)
 
     def _stream(self, payload, *, deadline=None):
-        c = (http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=30)
+        c = (http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=SOCKET_IDLE_SECONDS)
              if deadline is None else
              _DeadlineConnection(self._endpoint.host,self._endpoint.port,deadline))
         r = None
@@ -248,12 +277,13 @@ class ModelGateway:
             c.request("POST","/v1/chat/completions",body=payload,
                       headers={"Content-Type":"application/json","Authorization":"Bearer "+self._token,
                                "Accept":"text/event-stream"})
+            self._sent(c, patient=deadline is None)
             r = c.getresponse()
             if r.status != 200:
                 raise GatewayError(f"Local model returned HTTP {r.status}")
             if (r.getheader("Content-Type") or "").split(";",1)[0].strip().lower() != "text/event-stream":
                 raise GatewayError("Invalid model stream content type")
-            total=events=0
+            total=quiet=0
             data=[]
             finished=False
             while True:
@@ -264,8 +294,10 @@ class ModelGateway:
                     _remaining(deadline)
                 if not line:
                     raise GatewayError("Local model stream ended without completion")
-                total+=len(line)
-                if len(line)>MAX_STREAM_LINE_BYTES or total>MAX_RESPONSE_BYTES:
+                quiet+=1
+                if quiet>MAX_QUIET_LINES:
+                    raise GatewayError("Local model stream sends no text")
+                if len(line)>MAX_STREAM_LINE_BYTES:
                     raise GatewayError("Local model stream exceeds size limit")
                 if not line.endswith(b"\n"):
                     raise GatewayError("Incomplete model stream line")
@@ -280,9 +312,6 @@ class ModelGateway:
                     raise GatewayError("Unsupported model stream field")
                 if not data:
                     continue
-                events+=1
-                if events>MAX_STREAM_EVENTS:
-                    raise GatewayError("Local model stream exceeds event limit")
                 event=b"\n".join(data)
                 data=[]
                 if event==b"[DONE]":
@@ -310,7 +339,11 @@ class ModelGateway:
                 if reason is not None and reason not in ("stop","length"):
                     raise GatewayError("Unsupported model stream finish reason")
                 if content:
-                    content.encode("utf-8")
+                    # Only the text itself counts, not the many bytes that wrap each word.
+                    total+=len(content.encode("utf-8"))
+                    if total>MAX_RESPONSE_BYTES:
+                        raise GatewayError("Local model stream exceeds size limit")
+                    quiet=0
                     if deadline is not None:
                         _remaining(deadline)
                     yield content
@@ -323,6 +356,7 @@ class ModelGateway:
                 raise TransportDeadlineExceeded("Local model transport deadline exceeded") from None
             raise GatewayError("Local model stream failed") from None
         finally:
+            self._ended()
             try:
                 if r is not None:
                     r.close()

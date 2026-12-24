@@ -345,7 +345,7 @@ class ContextWindow:
         if self.busy != "review" or self.settle is not None:
             return
         question = self.question
-        self._wait("answer", "The model is answering", "A slow computer can need up to 5 minutes.", question.send)
+        self._wait("answer", "The model is answering", "A slow computer can need several minutes. You can close this window to stop waiting.", question.send)
 
     def answer(self, value):
         q, body = self.question, self._screen()

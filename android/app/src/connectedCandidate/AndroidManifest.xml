@@ -3,12 +3,25 @@
     <!-- Only while one reply is written after leaving the app, with its notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Scheduled tasks: sets their alarm again after a restart, and waits for a connection before one starts. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <application android:label="@string/connected_app_name" tools:replace="android:label">
         <activity android:name="com.goreecloud.ai.preview.ConnectedChatActivity"
             android:exported="false" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
         <service android:name="com.goreecloud.ai.preview.ReplyService" android:exported="false"
             android:foregroundServiceType="shortService"/>
+        <service android:name="com.goreecloud.ai.preview.TaskJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <receiver android:name="com.goreecloud.ai.preview.TaskAlarm" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+            </intent-filter>
+        </receiver>
         <!-- Lets the camera app write one photo into this app's cache. Only for the single address handed to it. -->
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.photos"
             android:exported="false" android:grantUriPermissions="true">

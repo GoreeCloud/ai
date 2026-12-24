@@ -158,7 +158,7 @@ def test_response_and_connection_closed_on_consumer_close(bounded):
         connection.close.assert_called_once()
 
 
-@pytest.mark.parametrize("limit", ["MAX_RESPONSE_BYTES", "MAX_STREAM_EVENTS"])
+@pytest.mark.parametrize("limit", ["MAX_RESPONSE_BYTES", "MAX_QUIET_LINES"])
 def test_existing_stream_limits_retained(limit, monkeypatch):
     monkeypatch.setattr("goreecloud_ai.gateway." + limit, 1)
     with fixture("normal") as (gateway, seen):

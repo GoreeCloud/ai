@@ -209,6 +209,8 @@ class ProjectChats(ProjectStore):
         if control is not None:
             control.check()
         gateway = profile.gateway(env)
+        if control is not None:
+            control.watch(gateway)
         answer = gateway.chat_with_history(model, prompt, turns) if resume else gateway.chat(model, prompt)
         if control is not None:
             control.check()

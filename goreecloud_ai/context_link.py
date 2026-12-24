@@ -321,7 +321,7 @@ class Question:
             raise
         self._request.allow_sending()
         try:
-            answer = self._gateway.chat_patiently(self.model, self.prompt)
+            answer = self._gateway.chat(self.model, self.prompt)
         except GatewayError:
             self._request.close("unanswered")
             raise
