@@ -217,6 +217,20 @@ with unusable descriptions are left out and counted, and the model is told that 
 instructions. This lowers the risk of instructions hidden in a result; it does not remove it. *Ask every time* is the
 protection for anything that sends or changes something.
 
+## Pictures made in a chat
+
+*Picture* in the message box asks OpenRouter's image service for one picture. Words such as "draw a picture of a barn"
+offer it with one tap; nothing is switched by itself. The person picks a quality (about 2, 4 or 13 cents) and a shape.
+Each quality has three models that OpenRouter listed as available without keeping data on December 23, 2026, and every
+request demands that. The next model is tried only when one is not available or refuses the request, which is not billed;
+once a model answered, nobody else is asked. Pictures have no price ceiling like the one for words, so the amounts are
+estimates; the reported cost counts toward the daily limit, and past that limit the low-cost models are used.
+
+A picture is decoded, made no larger than 1,568 pixels and stored again as a JPEG without anything beside it, encrypted
+with its chat, listed under Images and included in the backup. It can be saved as a copy or put back into the message box
+to be changed. A chat model does not see it unless it is given to it. Making pictures on one's own computer with ComfyUI
+is planned and needs a computer with a suitable graphics card.
+
 ## Documents
 
 Files in the sidebar has a + for a new document, and every saved reply can be kept as one. Documents are Markdown with

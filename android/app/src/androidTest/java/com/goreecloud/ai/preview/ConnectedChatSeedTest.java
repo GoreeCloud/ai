@@ -145,6 +145,13 @@ public final class ConnectedChatSeedTest {
                 new OpenRouterRun("synthetic/example-model", 900, 60, 0.003, 5200), java.util.Collections.<Attachment>emptyList(), java.util.Arrays.asList(
                 new ToolUse("Family calendar", "Look up events", ToolUse.Outcome.ALWAYS, "Start: 2026-12-28\nEnd: 2027-01-03", "Monday 9 AM dentist. Tuesday nothing.", false, now - 52_000),
                 new ToolUse("Family calendar", "Add an event", ToolUse.Outcome.ONCE, "Title: Tile delivery\nStart: 2026-12-29T08:00\nEnd: 2026-12-29T12:00", "Added.", false, now - 51_000))));
+        // A picture that was "made", drawn here instead.
+        byte[] drawn = tiles(1_000, 750);
+        Attachment picture = Attachment.picture("Picture.jpg", drawn, 1_000, 750);
+        String gallery = ChatLibrary.newId();
+        new ChatFiles(context).put(gallery, picture, drawn);
+        library.save(gallery, "Tile pattern", now - 55_000, OpenRouterHistory.empty().append(new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Draw a blue tile pattern", ImageCall.SAID, null),
+                new OpenRouterRun("synthetic/picture-model", -1, -1, 0.015, 8_200), java.util.Collections.<Attachment>emptyList(), java.util.Collections.<ToolUse>emptyList(), java.util.Collections.singletonList(picture)));
         // Left in the older format so the app itself must move it.
         new OpenRouterArchiveStore(context).save(
                 ChatLibraryRuntimeTest.history("Legacy synthetic question", "Legacy synthetic answer"), null);

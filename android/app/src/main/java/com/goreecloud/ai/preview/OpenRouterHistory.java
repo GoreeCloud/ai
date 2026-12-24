@@ -26,9 +26,13 @@ final class OpenRouterHistory {
         final List<Attachment> given;
         /** What tools were used for this reply, in order. */
         final List<ToolUse> used;
-        private Exchange(long id, String prompt, String reply, OpenRouterRun run, List<Attachment> given, List<ToolUse> used) {
-            this.id = id; this.prompt = prompt; this.reply = reply; this.run = run; this.given = given; this.used = used;
+        /** Pictures made for this reply. A model does not see them again unless they are given to it. */
+        final List<Attachment> drawn;
+        private Exchange(long id, String prompt, String reply, OpenRouterRun run, List<Attachment> given, List<ToolUse> used, List<Attachment> drawn) {
+            this.id = id; this.prompt = prompt; this.reply = reply; this.run = run; this.given = given; this.used = used; this.drawn = drawn;
         }
+        /** Everything stored beside this exchange. */
+        List<Attachment> stored() { List<Attachment> all = new ArrayList<>(given); all.addAll(drawn); return all; }
         private int usedBytes() { int total = 0; for (ToolUse one : used) total += one.size(); return total; }
     }
 
@@ -53,7 +57,11 @@ final class OpenRouterHistory {
 
     OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given) { return append(turn, run, given, Collections.<ToolUse>emptyList()); }
 
-    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> uses) {
+    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> uses) { return append(turn, run, given, uses, Collections.<Attachment>emptyList()); }
+
+    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> uses, List<Attachment> drawn) {
+        if (drawn.size() > Attachment.MAX) throw new IllegalArgumentException("Too many pictures");
+        for (Attachment one : drawn) if (!one.isPicture()) throw new IllegalArgumentException("Not a picture");
         List<ToolUse> used = Collections.unmodifiableList(ToolUse.fit(uses, MAX_USED_BYTES));
         if (given.size() > Attachment.MAX) throw new IllegalArgumentException("Too many attachments");
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
@@ -65,7 +73,7 @@ final class OpenRouterHistory {
         WorkspaceRules.text(turn.prompt, OpenRouterRequest.MAX_PROMPT_BYTES, true);
         WorkspaceRules.text(turn.reply, MAX_CONTEXT_BYTES, true);
         int combined = bytes + size(turn.prompt) + size(turn.reply);
-        Exchange added = new Exchange(turn.id, turn.prompt, turn.reply, run, Collections.unmodifiableList(new ArrayList<>(given)), used);
+        Exchange added = new Exchange(turn.id, turn.prompt, turn.reply, run, Collections.unmodifiableList(new ArrayList<>(given)), used, Collections.unmodifiableList(new ArrayList<>(drawn)));
         if (combined + usedBytes + added.usedBytes() > MAX_STORED_BYTES)
             throw new IllegalArgumentException("Conversation storage limit reached");
         List<Exchange> next = new ArrayList<>(exchanges);
@@ -80,11 +88,13 @@ final class OpenRouterHistory {
 
     OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given) { return appendNext(turn, run, given, Collections.<ToolUse>emptyList()); }
 
-    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> used) {
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> used) { return appendNext(turn, run, given, used, Collections.<Attachment>emptyList()); }
+
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> used, List<Attachment> drawn) {
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
             throw new IllegalArgumentException("Only completed exchanges may be included");
         long next = exchanges.isEmpty() ? 1 : exchanges.get(exchanges.size() - 1).id + 1;
-        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null), run, given, used);
+        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null), run, given, used, drawn);
     }
 
     /** Line endings become newlines and other control characters are dropped; visible text is unchanged. */

@@ -193,6 +193,15 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var viewingFrom by mutableStateOf<Kept?>(null)
     /** The person asked for the next answer as something to use. */
     internal var wantInteractive by mutableStateOf(false)
+    /** The person asked for a picture, and how it should be made. */
+    internal var wantImage by mutableStateOf(false)
+    internal var imageQuality by mutableStateOf(ImageRequest.Quality.LOW)
+    internal var imageShape by mutableStateOf(ImageRequest.Shape.SQUARE)
+    private var imageCall: ImageCall? = null
+    @Volatile private var imageMade: Pair<Attachment, ByteArray>? = null
+    /** What the message being answered costs and which model answers it, for words and pictures alike. */
+    private fun turnRun() = imageCall?.run() ?: turnCall?.run()
+    private val savePicture = registerForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { finishPicture(it) }
     private var glass by mutableStateOf(true)
     internal var collected by mutableStateOf<Collected?>(null)
     private val gathered = HashMap<String, Gathered>()
@@ -283,6 +292,8 @@ class ConnectedChatActivity : ComponentActivity() {
         strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
         dayLimit = preferences().getInt("router_day_limit", 50)
         glass = preferences().getBoolean("glass", true)
+        imageQuality = ImageRequest.Quality.entries.firstOrNull { it.name == preferences().getString("image_quality", null) } ?: ImageRequest.Quality.LOW
+        imageShape = ImageRequest.Shape.entries.firstOrNull { it.name == preferences().getString("image_shape", null) } ?: ImageRequest.Shape.SQUARE
         lastBackup = preferences().getLong("backup_at", 0L)
         if (savedInstanceState == null) {
             onDisk { cameraFile.delete() }
@@ -580,7 +591,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val snapshot = history
         val project = chatProject
         val pinned = chats.firstOrNull { it.id == id }?.pinned == true
-        val given = snapshot.exchanges().flatMap { it.given }.mapNotNull { one -> carried[one.id]?.let { one to it } }
+        val given = snapshot.exchanges().flatMap { it.stored() }.mapNotNull { one -> carried[one.id]?.let { one to it } }
         onDisk {
             var saved: ChatLibrary.Summary? = null
             var problem: String? = null
@@ -905,7 +916,71 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     /** One tap sends when the model is automatic. An exact model is always reviewed first. */
-    internal fun submit() { if (automatic) sendAutomatic() else prepareReview() }
+    internal fun submit() { if (wantImage && automatic) sendImage() else if (automatic) sendAutomatic() else prepareReview() }
+
+    internal fun chooseQuality(one: ImageRequest.Quality) { imageQuality = one; preferences().edit().putString("image_quality", one.name).apply() }
+    internal fun chooseShape(one: ImageRequest.Shape) { imageShape = one; preferences().edit().putString("image_shape", one.name).apply() }
+
+    private fun sendImage() {
+        if (!foreground || diskBusy || catalogLoading || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        refreshTurn()
+        failure = null
+        if (attached.any { !it.isPicture }) { failure = "A picture can be made from words and other pictures, not from files."; return }
+        if (attached.size > ImageRequest.MAX_REFERENCES) { failure = "Up to ${ImageRequest.MAX_REFERENCES} pictures can be used to make a new one."; return }
+        if (prompt.isBlank()) { failure = "Say what the picture should show."; return }
+        makeImage(prompt.trim(), attached, clear = true)
+    }
+
+    /** One picture, made by the first model of the chosen level that is available. It is not tried again by itself. */
+    private fun makeImage(text: String, given: List<Attachment>, clear: Boolean, begin: () -> Unit = {}) {
+        try {
+            val quality = if (overDayLimit()) ImageRequest.Quality.LOW else imageQuality
+            val request = ImageRequest(text, quality, imageShape, given.map { carried.getValue(it.id) })
+            requestKey().close()
+            val call = ImageCall(request, ::nextLease, worker, stopper) { bytes ->
+                try { imageMade = Pictures.made(bytes, "Picture.jpg"); true } catch (_: Exception) { false } }
+            begin()
+            attempt = null; toolTurn = null; turnCall = null; shelf.forgetUses()
+            imageMade = null; imageCall = call
+            sending = 0; givenNow = given
+            turnStartedAt = android.os.SystemClock.elapsedRealtime(); elapsed = 0
+            session.start(text, call)
+            refreshTurn()
+            if (shown.phase == LocalTurnController.Phase.RUNNING) {
+                if (clear) { prompt = ""; attached = emptyList(); wantImage = false }
+                failure = null; page = Page.CHAT; askOnce()
+            }
+        } catch (_: RuntimeException) {
+            replaced?.let { history = it; historyFull = it.full(); replaced = null }
+            failure = "That picture could not be asked for. Shorten the words, or check your key in Settings."
+        }
+    }
+
+    /** Puts a picture back into the message box so that the next message can change it. */
+    internal fun changePicture(what: Attachment) {
+        viewing = null; viewingFrom = null
+        if (session.snapshot().phase == LocalTurnController.Phase.RUNNING || attached.size >= Attachment.MAX) return
+        val next = { if (attached.none { it.id == what.id }) attached = attached + what; wantImage = true; wantInteractive = false; page = Page.CHAT }
+        if (what.id in carried) next() else carryAgain(listOf(what)) { next() }
+    }
+
+    internal fun makingPicture() = imageCall != null
+
+    private var pictureCopy: Pair<String?, Attachment>? = null
+    internal fun exportPicture(chat: String?, what: Attachment) { pictureCopy = chat to what; picker { savePicture.launch("GoreeCloud-AI-picture.jpg") } }
+    private fun finishPicture(uri: android.net.Uri?) {
+        val (chat, what) = pictureCopy ?: return
+        pictureCopy = null
+        if (uri == null) return
+        val held = carried[what.id]
+        fileTask("Saving the picture…") {
+            try {
+                val bytes = held ?: chatFiles.get(chat ?: throw IOException("Not saved"), what)
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
+                "Picture saved." to false
+            } catch (_: Exception) { discard(uri); "The picture could not be saved. Try again." to true }
+        }
+    }
 
     internal fun project() = projects?.firstOrNull { it.id == chatProject }
     internal fun viewedProject() = projects?.firstOrNull { it.id == viewed }
@@ -1099,7 +1174,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     private fun refreshTurn() {
         shown = session.snapshot()
-        answeredBy = turnCall?.answeredModel()
+        answeredBy = imageCall?.model() ?: turnCall?.answeredModel()
         if (shown.phase == LocalTurnController.Phase.RUNNING)
             elapsed = ((android.os.SystemClock.elapsedRealtime() - turnStartedAt) / 1000).toInt()
         if (shown.phase == LocalTurnController.Phase.FAILED &&
@@ -1111,7 +1186,11 @@ class ConnectedChatActivity : ComponentActivity() {
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
-                history = history.appendNext(shown, turnCall?.run(), givenNow, toolTurn?.uses?.toList().orEmpty())
+                val drawn = imageMade.takeIf { imageCall != null }
+                drawn?.let { (one, content) -> carried[one.id] = content }
+                history = history.appendNext(shown, turnRun(), givenNow, toolTurn?.uses?.toList().orEmpty(), listOfNotNull(drawn?.first))
+                if (imageCall != null) addSpent(turnRun()?.cost ?: 0.0)
+                imageMade = null
                 remember(history.exchanges().last().id, SmartRouter.Outcome.KEPT)
                 if (sending > 0) history.exchanges().lastOrNull()?.let { filesSent[it.id] = sending }
                 replaced = null
@@ -1129,6 +1208,8 @@ class ConnectedChatActivity : ComponentActivity() {
                 shown.failure == LocalTurnController.Failure.INCOMPLETE_REPLY) remember(null, SmartRouter.Outcome.BROKEN) else attempt = null
         }
         if (shown.phase == LocalTurnController.Phase.CANCELLED) attempt = null
+        // Paid for even when the picture could not be used.
+        if (shown.phase == LocalTurnController.Phase.FAILED && imageCall != null && shown.id != countedImage) { countedImage = shown.id; addSpent(imageCall?.run()?.cost ?: 0.0) }
         if (keepUnfinishedTools()) return
         val earlier = replaced
         if (earlier != null && shown.phase != LocalTurnController.Phase.RUNNING && shown.phase != LocalTurnController.Phase.IDLE) {
@@ -1144,6 +1225,8 @@ class ConnectedChatActivity : ComponentActivity() {
             historyFull = earlier.full()
         }
     }
+
+    private var countedImage = 0L
 
     /** When a tool may have done something, the chat keeps that even if the reply itself did not finish. */
     private fun keepUnfinishedTools(): Boolean {
@@ -1184,6 +1267,10 @@ class ConnectedChatActivity : ComponentActivity() {
         // What was given is read again from storage when this chat was opened from the list.
         if (given.any { it.id !in carried }) { carryAgain(given) { askAgain(stronger) }; return }
         val base = if (unfinished) history else history.withoutLatest()
+        if (if (unfinished) imageCall != null else latest?.drawn?.isNotEmpty() == true) {
+            makeImage(text, given, clear = false) { if (!unfinished) { replaced = history; history = base; historyFull = false } }
+            return
+        }
         if (!unfinished && latest != null) {
             val said = routed[latest.id]?.entry?.outcome
             if (said == SmartRouter.Outcome.KEPT) rate(latest.id, SmartRouter.Outcome.REPLACED)
@@ -1222,6 +1309,8 @@ class ConnectedChatActivity : ComponentActivity() {
         filesSent.clear()
         savedCount = 0
         turnCall = null
+        imageCall = null
+        imageMade = null
         answeredBy = null
         recordedId = shown.id
         replaced = null
@@ -1233,6 +1322,7 @@ class ConnectedChatActivity : ComponentActivity() {
         attached = emptyList()
         givenNow = emptyList()
         wantInteractive = false
+        wantImage = false
         carried.keys.forEach { pictures.remove(it); pictures.remove("$it+"); missing.remove(it) }
         carried.clear()
         answers.clear()
@@ -1247,7 +1337,9 @@ class ConnectedChatActivity : ComponentActivity() {
         val waiting = attached
         val contents = waiting.mapNotNull { one -> carried[one.id]?.let { one.id to it } }
         val want = wantInteractive
+        val picture = wantImage
         resetConversation()
+        wantImage = picture
         draft = words
         attached = waiting
         carried.putAll(contents)
@@ -1274,6 +1366,7 @@ class ConnectedChatActivity : ComponentActivity() {
             shelf.forgetUses()
             toolTurn = if (review.tools.isEmpty()) null else shelf.Turn(review.tools).also { turn.withTools(it, ::nextLease) }
             turnCall = turn
+            imageCall = null
             sending = review.sources.size
             givenNow = review.given
             turnStartedAt = android.os.SystemClock.elapsedRealtime()
@@ -1420,7 +1513,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 if (gathered[chat.id]?.at != chat.updatedAt) try {
                     val exchanges = library.load(chat.id).exchanges()
                     gathered[chat.id] = Gathered(chat.updatedAt, exchanges.flatMap { one ->
-                        one.given.map { Triple(one.id, it, null as Made?) } + Made.find(one.reply).map { Triple(one.id, null as Attachment?, it) } }, Made.gist(exchanges.last().reply))
+                        one.stored().map { Triple(one.id, it, null as Made?) } + Made.find(one.reply).map { Triple(one.id, null as Attachment?, it) } }, Made.gist(exchanges.last().reply))
                 } catch (_: Exception) { gathered.remove(chat.id) }
             }
             gathered.keys.retainAll(seen)
@@ -1499,7 +1592,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 var attachments = 0
                 val talks = readable.flatMap { chat ->
                     // Each picture or file is opened once here, so one that is damaged cannot stop the whole backup.
-                    val given = library.load(chat.id).exchanges().flatMap { it.given }.distinctBy { it.id }.filter { one ->
+                    val given = library.load(chat.id).exchanges().flatMap { it.stored() }.distinctBy { it.id }.filter { one ->
                         val fits = attachments < ChatBackup.MAX_GIVEN && try { chatFiles.get(chat.id, one); true } catch (_: IOException) { false }
                         if (fits) attachments++ else missed++
                         fits

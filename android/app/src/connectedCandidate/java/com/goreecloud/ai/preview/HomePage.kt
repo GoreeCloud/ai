@@ -188,6 +188,8 @@ internal fun ConnectedChatActivity.Viewer() {
             Row(Modifier.fillMaxWidth().background(Color(0x99000000)).safeDrawingPadding().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(R.drawable.gcai_glyph_close, "Close picture", "viewer-close", tint = Color.White, size = 24, onClick = ::close)
                 Text(picture.name, style = rowTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                GlyphButton(R.drawable.gcai_glyph_download, "Save picture", "viewer-save", tint = Color.White, size = 24) { exportPicture(chat, picture) }
+                if (from == null || from.chat.id == chatId) GlyphButton(R.drawable.gcai_glyph_paint, "Change this picture", "viewer-change", tint = Color.White, size = 24) { changePicture(picture) }
                 if (from != null) TextButton(onClick = { close(); menuOpen = false; openAtMessage(from) }, modifier = Modifier.testTag("viewer-open-chat")) { Text("Open chat", color = Color.White) }
             }
         }

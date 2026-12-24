@@ -256,6 +256,7 @@ final class ChatBackup {
             text.append(exchange.prompt).append("\n\n**").append(model).append("**\n\n");
             for (ToolUse one : exchange.used) text.append("- ").append(one.tool).append(", ").append(one.server).append(" (").append(one.outcome.said).append(")\n");
             if (!exchange.used.isEmpty()) text.append('\n');
+            for (Attachment one : exchange.drawn) text.append("Picture: ").append(one.name).append("\n\n");
             text.append(exchange.reply).append('\n');
         }
         return text.toString();

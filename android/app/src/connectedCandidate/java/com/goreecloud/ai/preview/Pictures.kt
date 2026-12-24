@@ -22,7 +22,22 @@ import java.io.IOException
  */
 internal object Pictures {
     fun read(context: Context, uri: Uri, name: String): Pair<Attachment, ByteArray> {
-        var picture = if (Build.VERSION.SDK_INT >= 28) modern(context, uri) else older(context, uri)
+        return smaller(if (Build.VERSION.SDK_INT >= 28) modern(ImageDecoder.createSource(context.contentResolver, uri)) else older(context, uri), name)
+    }
+
+    /** One that a model made. It is treated like any other picture from outside. */
+    fun made(bytes: ByteArray, name: String): Pair<Attachment, ByteArray> {
+        if (Build.VERSION.SDK_INT >= 28) return smaller(modern(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))), name)
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        if (size.outWidth < 1) throw IOException("Not a picture")
+        val whole = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample(maxOf(size.outWidth, size.outHeight), Attachment.LONG_SIDE) }) ?: throw IOException("Not a picture")
+        val (width, height) = fitted(whole.width, whole.height)
+        return smaller(Bitmap.createScaledBitmap(whole, width, height, true), name)
+    }
+
+    private fun smaller(from: Bitmap, name: String): Pair<Attachment, ByteArray> {
+        var picture = from
         // JPEG has no see-through parts, so they become white instead of black.
         if (picture.hasAlpha()) picture = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888).also {
             Canvas(it).apply { drawColor(Color.WHITE); drawBitmap(picture, 0f, 0f, null) } }
@@ -50,7 +65,7 @@ internal object Pictures {
     }
 
     @androidx.annotation.RequiresApi(28)
-    private fun modern(context: Context, uri: Uri) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+    private fun modern(source: ImageDecoder.Source) = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         val (width, height) = fitted(info.size.width, info.size.height)
         decoder.setTargetSize(width, height)
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
