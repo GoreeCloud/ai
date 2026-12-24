@@ -119,6 +119,10 @@ class ConnectedChatActivity : ComponentActivity() {
     private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishText(it) }
     // A reply may finish after the person leaves. Each notification stays free of chat content.
     private var finishAway by mutableStateOf(true)
+    // Off until the person turns it on, because it adds to the cost of every message.
+    private var interactive by mutableStateOf(false)
+    private val answers = Answers()
+    internal fun tools(): Answers? = if (interactive) answers else null
     private var canNotify by mutableStateOf(true)
     private var away = false
     private var wantedChat: String? = null
@@ -217,6 +221,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         saveChats = preferences().getBoolean("save_chats", true)
         finishAway = preferences().getBoolean("finish_away", true)
+        interactive = preferences().getBoolean("interactive_answers", false)
         strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
         dayLimit = preferences().getInt("router_day_limit", 50)
         lastBackup = preferences().getLong("backup_at", 0L)
@@ -541,7 +546,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     chatProject = chat.project
                     savedCount = loaded.exchanges().size
                     libraryStatus = null
-                    openedChats++
+                    openedChats++; answers.clear()
                     chatFrom = from
                     page = Page.CHAT
                 }
@@ -737,11 +742,13 @@ class ConnectedChatActivity : ComponentActivity() {
         return kind
     }
 
+    private fun guide(): String = tools()?.guide().orEmpty()
+
     private fun routedRequest(one: Attempt): OpenRouterRequest {
         val working = one.choice.kind == SmartRouter.Kind.BUILD || one.choice.kind == SmartRouter.Kind.CODE
         val limit = if (working) OpenRouterHistory.MAX_CONTEXT_BYTES else OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources,
-            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind), true)
+            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind), guide(), true)
     }
 
     /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
@@ -1338,7 +1345,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 runOnUiThread {
                     if (current != null && chatId == open) {
                         history = current.second; historyFull = history.full(); savedCount = history.exchanges().size
-                        chatProject = current.first.project; openedChats++
+                        chatProject = current.first.project; openedChats++; answers.clear()
                     }
                     refreshChats()
                     refreshPrompts()
@@ -1473,7 +1480,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 refreshTurn()
                 check(!historyFull)
                 val request = OpenRouterRequest.approvedWithHistory(model, provider, tokens.toIntOrNull() ?: 0, prompt,
-                    if (includeHistory) history.recentFor(prompt) else OpenRouterHistory.empty(), added.instructions, added.sources, true)
+                    if (includeHistory) history.recentFor(prompt) else OpenRouterHistory.empty(), added.instructions, added.sources, guide(), true)
                 reviewedPrompt = prompt
                 pending = request
             } catch (_: RuntimeException) {
@@ -1654,6 +1661,12 @@ class ConnectedChatActivity : ComponentActivity() {
             if (!keyReady) Setting("Tool servers and drafts", "Save an MCP server, or write a message for later. Chats cannot use tool servers yet.",
                 R.drawable.gcai_glyph_tools, Modifier.clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
+            }
+            Setting("Interactive answers", if (interactive) "Replies can include small tools, such as a calculator. They run on this phone and cannot send or change anything. Every message costs slightly more."
+                else "Off. Turn on to let replies include small tools, such as a calculator. Every message then costs slightly more.", R.drawable.gcai_glyph_tools) {
+                Switch(checked = interactive, enabled = !running, onCheckedChange = {
+                    interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
+                    modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
             }
             Group("Chats on this phone")
             Setting("Save chats", "Encrypted on this phone only. Turning this off keeps chats already saved.",
@@ -1851,6 +1864,10 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text("Provider: " + review.provider)
                         Text("Output limit: " + review.maxTokens)
                         Text("Zero-retention routing requested; upstream policy is not independently verified. No fallback.")
+                        if (review.guide.isNotEmpty()) {
+                            Text("How to write interactive answers, sent first", style = MaterialTheme.typography.titleSmall)
+                            Text(review.guide)
+                        }
                         if (review.instructions.isNotEmpty()) {
                             Text("Project instructions to send", style = MaterialTheme.typography.titleSmall)
                             Text(review.instructions)

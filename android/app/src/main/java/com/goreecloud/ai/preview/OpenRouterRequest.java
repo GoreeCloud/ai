@@ -11,6 +11,7 @@ final class OpenRouterRequest {
     /** Enough for a whole small web page. At the price limit, with the most to read, about 30 cents. */
     static final int MAX_BUILD_TOKENS = 12_000;
     static final int MAX_INSTRUCTION_BYTES = 16_384;
+    static final int MAX_GUIDE_BYTES = 8_192;
     // About 24 pages in every message. Beyond this a file has to be switched off first.
     static final int MAX_SOURCE_BYTES = 24 * ProjectFiles.PAGE_BYTES;
     static final String AUTOMATIC_MODEL = "openrouter/auto";
@@ -22,6 +23,8 @@ final class OpenRouterRequest {
     final OpenRouterHistory history;
     // Exactly what the person wrote in the project, or empty. Shown to them before use.
     final String instructions;
+    /** Written by this app, not by the person: how a model can write an interactive answer. Or empty. */
+    final String guide;
     /** The project files whose words go with this message, in the order sent. */
     final java.util.List<Source> sources;
     static final class Source {
@@ -32,7 +35,8 @@ final class OpenRouterRequest {
     private final byte[] body;
 
     private OpenRouterRequest(String model, String provider, int maxTokens, String prompt, byte[] body,
-            OpenRouterHistory history, String instructions, java.util.List<Source> sources) {
+            OpenRouterHistory history, String instructions, java.util.List<Source> sources, String guide) {
+        this.guide = guide;
         this.sources = sources;
         this.instructions = instructions;
         this.model = model;
@@ -60,6 +64,11 @@ final class OpenRouterRequest {
 
     static OpenRouterRequest approvedWithHistory(String model, String provider, int maxTokens, String prompt,
             OpenRouterHistory history, String instructions, java.util.List<Source> sources, boolean approvedExternalTransfer) {
+        return approvedWithHistory(model, provider, maxTokens, prompt, history, instructions, sources, "", approvedExternalTransfer);
+    }
+
+    static OpenRouterRequest approvedWithHistory(String model, String provider, int maxTokens, String prompt, OpenRouterHistory history,
+            String instructions, java.util.List<Source> sources, String guide, boolean approvedExternalTransfer) {
         if (history == null) throw new IllegalArgumentException("Missing reviewed history");
         if (!approvedExternalTransfer)
             throw new IllegalArgumentException("Approve this external transfer before sending");
@@ -75,11 +84,11 @@ final class OpenRouterRequest {
         checkPrompt(prompt, history);
         String system = checkedInstructions(instructions);
         java.util.List<Source> files = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(sources));
-        String body = messages(model, context(system, files), prompt, history, maxTokens)
+        String body = messages(model, context(guide, system, files), prompt, history, maxTokens)
                 + ",\"provider\":{\"only\":[" + quote(provider)
                 + "],\"allow_fallbacks\":false,\"data_collection\":\"deny\",\"zdr\":true,\"require_parameters\":true}}";
         return new OpenRouterRequest(model, provider, maxTokens, prompt,
-                body.getBytes(StandardCharsets.UTF_8), history, system, files);
+                body.getBytes(StandardCharsets.UTF_8), history, system, files, guide);
     }
 
     /** The user approved automatic routing once, when saving the key. Limits and privacy stay fixed. */
@@ -101,6 +110,11 @@ final class OpenRouterRequest {
     /** The level and the models to leave out come from the Smart Router. The price and privacy limits never move. */
     static OpenRouterRequest automatic(String prompt, OpenRouterHistory history, String instructions, java.util.List<Source> sources,
             SmartRouter.Level level, java.util.List<String> avoid, int maxTokens, boolean approvedAutomaticRouting) {
+        return automatic(prompt, history, instructions, sources, level, avoid, maxTokens, "", approvedAutomaticRouting);
+    }
+
+    static OpenRouterRequest automatic(String prompt, OpenRouterHistory history, String instructions, java.util.List<Source> sources,
+            SmartRouter.Level level, java.util.List<String> avoid, int maxTokens, String guide, boolean approvedAutomaticRouting) {
         if (maxTokens != MAX_OUTPUT_TOKENS && maxTokens != MAX_BUILD_TOKENS) throw new IllegalArgumentException("Unknown reply limit");
         if (avoid.size() > SmartRouter.MAX_AVOID) throw new IllegalArgumentException("Too many models left out");
         StringBuilder excluded = new StringBuilder();
@@ -115,12 +129,12 @@ final class OpenRouterRequest {
         checkPrompt(prompt, history);
         String system = checkedInstructions(instructions);
         java.util.List<Source> files = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(sources));
-        String body = messages(AUTOMATIC_MODEL, context(system, files), prompt, history, maxTokens)
+        String body = messages(AUTOMATIC_MODEL, context(guide, system, files), prompt, history, maxTokens)
                 + ",\"plugins\":[{\"id\":\"auto-router\",\"cost_tier\":\"" + level.tier + "\"" + excluded + "}]"
                 + ",\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":" + MAX_INPUT_PRICE
                 + ",\"completion\":" + MAX_OUTPUT_PRICE + "}}}";
         return new OpenRouterRequest(AUTOMATIC_MODEL, "automatic", maxTokens, prompt,
-                body.getBytes(StandardCharsets.UTF_8), history, system, files);
+                body.getBytes(StandardCharsets.UTF_8), history, system, files, guide);
     }
 
     boolean isAutomatic() { return AUTOMATIC_MODEL.equals(model); }
@@ -137,6 +151,14 @@ final class OpenRouterRequest {
         if (value == null) throw new IllegalArgumentException("Missing instructions");
         if (value.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c))) return "";
         return WorkspaceRules.text(value, MAX_INSTRUCTION_BYTES, true);
+    }
+
+    /** The guide first, then the person's own instructions, word for word, so that theirs come last. */
+    private static String context(String guide, String instructions, java.util.List<Source> sources) {
+        if (guide.isEmpty()) return context(instructions, sources);
+        WorkspaceRules.text(guide, MAX_GUIDE_BYTES, true);
+        String own = context(instructions, sources);
+        return own.isEmpty() ? guide : guide + (guide.endsWith("\n") ? "\n" : "\n\n") + "# This project\n\n" + own;
     }
 
     /** Instructions first, word for word, then each file marked as reference and not as instructions. */
