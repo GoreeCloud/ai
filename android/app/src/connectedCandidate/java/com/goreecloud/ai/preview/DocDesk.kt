@@ -148,7 +148,8 @@ internal class DocDesk(context: Context) {
         val old = pieces.map { it.block() }.toHashSet()
         before = Doc.Draft(last.title, last.body)
         show(draft.title.ifBlank { last.title }, draft.body)
-        fresh = pieces.filter { it.block() !in old }.map { it.key }.toSet()
+        // A first draft is all new, so marking it would say nothing.
+        fresh = if (last.body.isBlank()) emptySet() else pieces.filter { it.block() !in old }.map { it.key }.toSet()
     }
     fun accept() { before = null; fresh = emptySet(); keep() }
     fun reject() { val back = before ?: return; before = null; fresh = emptySet(); show(back.title, back.body) }

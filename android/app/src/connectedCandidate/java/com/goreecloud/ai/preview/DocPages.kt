@@ -90,7 +90,7 @@ internal fun ConnectedChatActivity.DocumentPage(back: () -> Unit, rest: () -> Un
     Docked(top = { glass ->
         Row(Modifier.fillMaxWidth().frosted(glass, RectangleShape, p.canvas.copy(alpha = 0.82f), p.canvas).statusBarsPadding().then(pageSides).heightIn(min = 60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             GlyphButton(R.drawable.gcai_glyph_back, "Back", "connected-back", tint = p.text, size = 24) { rest(); back() }
-            Text(if (docs.problem != null) "Not saved" else if (docs.saved) "Saved on this phone" else "Saving", style = rowDetail, color = if (docs.problem != null) p.danger else p.soft,
+            Text(if (docs.problem != null) "Not saved" else if (reviewing) "Not saved yet" else if (docs.saved) "Saved on this phone" else "Saving", style = rowDetail, color = if (docs.problem != null) p.danger else p.soft,
                 modifier = Modifier.weight(1f).padding(start = 8.dp).testTag("doc-state"))
             GlyphButton(R.drawable.gcai_glyph_undo, "Undo", "doc-undo", enabled = docs.canUndo && !reviewing && !docBusy, tint = p.text, size = 24) { docs.undo() }
             Box {
@@ -141,7 +141,7 @@ private fun ConnectedChatActivity.PieceRow(piece: Piece, locked: Boolean) {
             when (piece.kind) {
                 Doc.Kind.BULLET -> Text("•", fontSize = 18.sp, lineHeight = 27.sp, color = p.soft, modifier = Modifier.width(26.dp).padding(vertical = 5.dp))
                 Doc.Kind.NUMBER -> Text("${docs.number(piece)}.", fontSize = 17.sp, lineHeight = 27.sp, color = p.soft, modifier = Modifier.widthIn(min = 26.dp).padding(vertical = 5.dp).padding(end = 6.dp))
-                Doc.Kind.TODO, Doc.Kind.DONE -> Box(Modifier.offset(x = (-13).dp).size(width = 48.dp, height = 37.dp).clickable(enabled = !locked, role = Role.Checkbox) { docs.tick(piece) }
+                Doc.Kind.TODO, Doc.Kind.DONE -> Box(Modifier.offset(x = (-13).dp, y = (-2).dp).size(width = 46.dp, height = 37.dp).clickable(enabled = !locked, role = Role.Checkbox) { docs.tick(piece) }
                     .semantics { toggleableState = if (piece.kind == Doc.Kind.DONE) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off; contentDescription = piece.text }.testTag("doc-tick"), contentAlignment = Alignment.Center) {
                     val done = piece.kind == Doc.Kind.DONE
                     Box(Modifier.size(21.dp).background(if (done) p.action else Color.Transparent, RoundedCornerShape(5.dp)).border(2.dp, if (done) p.action else p.soft, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
@@ -211,7 +211,7 @@ private fun ConnectedChatActivity.DocumentDock(backdrop: Backdrop, rest: () -> U
             docProblem?.let { Notice(it, Modifier.padding(horizontal = 24.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("doc-problem")) }
             if (reviewing) Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp).testTag("doc-review").semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text("Keep this change?", style = titleLine(20), color = p.text, modifier = Modifier.semantics { heading() })
-                Text(if (docs.fresh.isEmpty()) "Only the order or the removed parts differ. Nothing is saved yet." else "New and changed parts are marked. Nothing is saved yet.", style = MaterialTheme.typography.bodyMedium, color = soft, modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
+                Text(if (docs.before?.body?.isBlank() == true) "This is a first draft. Nothing is saved yet." else if (docs.fresh.isEmpty()) "Parts were removed or moved. Nothing is saved yet." else "New and changed parts are marked. Nothing is saved yet.", style = MaterialTheme.typography.bodyMedium, color = soft, modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { docs.accept() }, colors = quietButton(), modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("doc-accept")) { Text("Keep") }
                     Button(onClick = { docs.reject() }, colors = ButtonDefaults.buttonColors(containerColor = p.text.copy(alpha = 0.09f), contentColor = p.text), modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("doc-reject")) { Text("Go back") }

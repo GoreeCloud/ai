@@ -5,8 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -225,9 +223,7 @@ internal fun ConnectedChatActivity.AskBand(question: ToolShelf.Question) {
     val p = palette
     val item = question.item
     var exact by remember(question) { mutableStateOf(false) }
-    val view = remember(question) { BringIntoViewRequester() }
-    LaunchedEffect(question) { withFrameNanos { }; view.bringIntoView() }
-    Column(Modifier.edgeToEdge(24.dp).background(p.glass.band).padding(horizontal = 24.dp, vertical = 20.dp).bringIntoViewRequester(view).testTag("tool-ask").semantics { liveRegion = LiveRegionMode.Assertive }) {
+    Column(Modifier.edgeToEdge(24.dp).background(p.glass.band).padding(horizontal = 24.dp, vertical = 20.dp).testTag("tool-ask").semantics { liveRegion = LiveRegionMode.Assertive }) {
         Text("Let " + item.serverLabel + " do this?", style = titleLine(21), color = p.text, modifier = Modifier.semantics { heading() })
         Text(item.tool.title, style = rowTitle.copy(fontWeight = FontWeight.SemiBold), color = p.text, modifier = Modifier.padding(top = 8.dp).testTag("tool-ask-title"))
         if (question.changed) Text("The server changed this tool since you last decided.", style = MaterialTheme.typography.bodyMedium, color = p.text, modifier = Modifier.padding(top = 4.dp))

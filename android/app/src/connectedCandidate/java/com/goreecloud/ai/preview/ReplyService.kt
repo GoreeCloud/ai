@@ -112,7 +112,7 @@ class ReplyService : Service() {
             manager(context).createNotificationChannels(listOf(
                 NotificationChannel("working", "Reply in progress", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel("ready", "Reply finished", NotificationManager.IMPORTANCE_DEFAULT)))
-            return Notification.Builder(context, channel).setSmallIcon(R.drawable.gcai_notification).setColor(0xFF2F54D6.toInt())
+            return Notification.Builder(context, channel).setSmallIcon(R.drawable.gcai_notification).setColor(0xFF0E5C40.toInt())
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
         }
 
