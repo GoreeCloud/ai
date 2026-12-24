@@ -199,16 +199,14 @@ def test_no_terminal_means_no(ctx, monkeypatch):
 
 
 def test_a_slow_model_is_given_time(ctx, monkeypatch):
-    # The usual limit on silence, made short. Only a Context chat may exceed it.
-    monkeypatch.setattr(gateway, "_remaining", lambda deadline, idle=30: min(0.3 if idle == 30 else idle, max(0.01, deadline - time.monotonic())))
+    # The limit for connecting, made short. It does not apply while the model works.
+    monkeypatch.setattr(gateway, "SOCKET_IDLE_SECONDS", 0.3)
     ctx.server.delay = 1
     ctx.connect()
     assert ctx.chat("--allow-context")[0] == 0 and ctx.states() == ["answered"]
-    with pytest.raises(gateway.GatewayError):
-        ctx.store.get("home").gateway({"GCAI_ACCOUNT_TOKEN_HOME": "token"}).chat_with_deadline("m", "x", seconds=20)
-    # Silence still ends.
-    monkeypatch.setattr(gateway, "MAX_TRANSPORT_SECONDS", 0.5)
-    assert ctx.chat("--allow-context")[0] == 1 and ctx.states() == ["unanswered", "answered"]
+    # A deadline that someone chose still ends it.
+    with pytest.raises(gateway.TransportDeadlineExceeded):
+        ctx.store.get("home").gateway({"GCAI_ACCOUNT_TOKEN_HOME": "token"}).chat_with_deadline("m", "x", seconds=0.5)
 
 
 def test_the_record_says_sent_when_the_model_fails(ctx):
