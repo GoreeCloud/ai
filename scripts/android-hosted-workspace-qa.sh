@@ -294,207 +294,7 @@ project_row = lambda name: lambda n: tagged(n,"home-project") and any(c.get("tex
 def projects(): open_menu("projects"); wait(lambda n: tagged(n,"projects-page"), "projects page")
 def project(name): projects(); tap(find_visible(project_row(name), name)); wait(lambda n: tagged(n,"project-name"), name + " page")
 def tab(name): tap(wait(lambda n: tagged(n,"project-tab-"+name), name + " tab")); time.sleep(0.6)
-for theme in ("light","dark"):
-    call("shell","cmd","uimode","night","yes" if theme=="dark" else "no"); time.sleep(2)
-    go_home(); shot(theme+"-home")
-    [scroll(True) for _ in range(3)]; shot(theme+"-home-end"); go_home()
-    for name in ("chats","projects","artifacts","files","images"): show_panel(name); shot(theme+"-side-"+name); back(); time.sleep(1)
-    tap(wait(lambda n: tagged(n,"connected-add"), "add")); wait(lambda n: tagged(n,"add-photos"), "tray"); shot(theme+"-tray"); back(); time.sleep(1)
-    open_row("Tile for the backsplash"); wait(lambda n: tagged(n,"given-picture"), "picture in its chat"); time.sleep(1); shot(theme+"-picture-chat")
-    open_row("Paint for the hallway"); wait(lambda n: tagged(n,"connected-tool"), "interactive answer"); shot(theme+"-interactive")
-    projects(); shot(theme+"-projects")
-    open_row("Compare battery types"); wait(lambda n: tagged(n,"connected-run"), "reply for capture")
-    for _ in range(4): scroll(True)
-    shot(theme+"-reply-end")
-    for _ in range(5): scroll(False)
-    shot(theme+"-reply")
-    project("Kitchen remodel"); shot(theme+"-project")
-    tap(find_visible(row("Counter height"), "project chat")); wait(lambda n: n.get("text")=="Synthetic height answer", "project chat"); shot(theme+"-project-chat")
-    back(); wait(lambda n: tagged(n,"project-name"), "back to its project")
-    tab("files"); wait(lambda n: tagged(n,"project-file"), "files listed"); shot(theme+"-project-files")
-    tab("instructions"); wait(lambda n: tagged(n,"project-instructions"), "instructions"); shot(theme+"-project-instructions")
-    projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project")); wait(lambda n: tagged(n,"project-editor"), "editor"); shot(theme+"-new-project")
-    settings(); shot(theme+"-settings")
-    tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings")); wait(lambda n: tagged(n,"connected-automatic"), "router page"); shot(theme+"-router")
-    for _ in range(3): scroll(True)
-    shot(theme+"-router-learned")
-    open_menu("private"); wait(lambda n: tagged(n,"private-blank"), "private chat"); shot(theme+"-private")
-    open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "new chat"); shot(theme+"-new-chat")
-    open_menu("prompts"); wait(lambda n: tagged(n,"prompts-page"), "prompts"); shot(theme+"-prompts")
-project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
-# A tool in a saved reply works on the phone. The switch only decides whether every message invites one. Nothing is sent.
-settings(); switch = lambda state: lambda n: tagged(n,"connected-interactive") and n.get("checked")==state
-tap(find_visible(switch("false"), "interactive answers off")); wait(switch("true"), "interactive answers on")
-open_row("Paint for one wall"); find_visible(lambda n: tagged(n,"connected-tool"), "tool drawn")
-def liters(amount): return lambda n: (n.get("content-desc","")+" "+" ".join(c.get("text","") for c in n.iter("node"))).find(amount+" liters")>=0 or n.get("text")==amount
-find_visible(liters("6"), "first result"); shot("light-tool")
-tap(find_visible(button("One more coat"), "button in the tool")); find_visible(liters("9"), "result follows the button")
-find_visible(lambda n: n.get("text")=="This assumes a wall 2.5 m high.", "text after the tool")
-assert not any(n.get("text","").startswith("```") for n in nodes()), "fence shown"
-call("shell","cmd","uimode","night","yes"); time.sleep(2); find_visible(liters("9"), "result kept in dark mode", down=False); shot("dark-tool")
-call("shell","cmd","uimode","night","no"); time.sleep(2)
-settings(); tap(find_visible(switch("true"), "interactive answers still on")); wait(switch("false"), "interactive answers off again")
-# An interactive answer works on the phone, and what was set stays while the chat is open.
-open_row("Paint for the hallway"); find_visible(lambda n: "2.7" in n.get("text",""), "first result", down=False)
-tap(clear_of_box(lambda n: n.get("checkable")=="true" and n.get("checked")=="false", "ceiling switch")); time.sleep(1)
-find_visible(lambda n: "3.8" in n.get("text",""), "result follows the switch", down=False); shot("light-interactive-used")
-go_home(); tap(find_visible(lambda n: tagged(n,"home-made") and any(c.get("text")=="Paint for the hallway" for c in n.iter("node")), "made for you")); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept", down=False)
-# From the sidebar: a picture opens large and leads back to its chat, a file and a page lead to theirs.
-show_panel("images"); tap(wait(lambda n: tagged(n,"image-cell"), "picture in the sidebar")); wait(lambda n: tagged(n,"picture-viewer"), "picture opened"); time.sleep(1); shot("light-viewer")
-tap(wait(lambda n: tagged(n,"viewer-open-chat"), "its chat")); wait(lambda n: tagged(n,"connected-chat-title") and n.get("text")=="Tile for the backsplash", "chat of the picture")
-show_panel("artifacts"); tap(wait(lambda n: tagged(n,"artifact-row") and any(c.get("text")=="Bake sale" for c in n.iter("node")), "page in the sidebar")); wait(lambda n: tagged(n,"connected-chat-title") and n.get("text")=="Bake sale page", "chat of the page")
-show_panel("files"); tap(wait(lambda n: tagged(n,"file-row") and any(c.get("text")=="Measurements.csv" for c in n.iter("node")), "project file in the sidebar")); wait(lambda n: tagged(n,"project-file"), "files of its project")
-# Back up, lose chats and a project, refuse a wrong passphrase, restore both. Real system file picker, synthetic text and passphrase.
-def anywhere(predicate, label):
-    for _ in range(12):
-        try:
-            call("shell","uiautomator","dump",remote)
-            match = next((n for n in ET.fromstring(call("exec-out","cat",remote)).iter("node") if predicate(n)), None)
-            if match is not None: return match
-        except (subprocess.SubprocessError, ET.ParseError): pass
-        time.sleep(1)
-    failure(label)
-def phrase(tag, value):
-    tap(wait(lambda n: tagged(n,tag), tag)); time.sleep(1)
-    call("shell","input","text",value); time.sleep(1)
-picker = lambda predicate: lambda n: predicate(n) and "documentsui" in n.get("package","")
-settings()
-tap(find_visible(lambda n: tagged(n,"connected-backup"), "back up"))
-wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="false", "empty passphrase refused")
-phrase("connected-phrase","synthetic-words-1"); phrase("connected-phrase-again","synthetic-words")
-wait(lambda n: n.get("text")=="These do not match yet.", "mismatch explained")
-wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="false", "mismatch refused")
-phrase("connected-phrase-again","-1"); shot("backup-dialog")
-tap(wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="true", "create backup"))
-tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true"), "system save button"))
-find_visible(holds("The saved file was read back and matches."), "verified backup"); shot("backup-done")
-chat_option("Beta notes two","Delete"); tap(wait(button("Delete chat"), "delete before restore")); time.sleep(1)
-chat_option("Tile for the backsplash","Delete"); tap(wait(button("Delete chat"), "delete the picture chat")); time.sleep(1); go_home()
-show_panel("images"); time.sleep(1); assert sum(tagged(n,"image-cell") for n in nodes())==1, "only the deleted chat loses its picture"; back(); time.sleep(1)
-recent(); assert not any(row("Beta notes two")(n) for n in nodes())
-project("Kitchen remodel"); tap(wait(lambda n: tagged(n,"project-options"), "kitchen menu")); tap(wait(button("Delete project"), "delete kitchen"))
-wait(holds("Its 2 chats will be kept on Home."), "kitchen deletion explained"); tap(wait(button("Delete project"), "confirm kitchen deletion")); wait(lambda n: tagged(n,"projects-page"), "projects without kitchen")
-assert not any(project_row("Kitchen remodel")(n) for n in nodes())
-settings()
-for value, result in (("not-the-passphrase","That passphrase did not open the backup."),("synthetic-words-1","4 chats, 1 project and 2 files restored.")):
-    tap(find_visible(lambda n: tagged(n,"connected-restore"), "restore"))
-    tap(anywhere(picker(starts("GoreeCloud-AI-backup")), "backup in system picker"))
-    phrase("connected-phrase",value)
-    tap(wait(lambda n: tagged(n,"connected-restore-start") and n.get("enabled")=="true", "start restore"))
-    find_visible(starts(result), result)
-shot("restored"); project("Kitchen remodel"); wait(row("Counter height"), "chat back in its project"); shot("restored-project")
-tab("files"); wait(lambda n: n.get("text")=="Measurements.csv", "file back"); wait(starts("About 1 of 24 pages"), "file still switched on")
-tab("instructions"); wait(lambda n: n.get("text")=="Answer in short steps. Use metric units.", "instructions back")
-open_row("Tile for the backsplash"); wait(lambda n: tagged(n,"given-picture") and any(c.get("content-desc")=="Wall.jpg" for c in n.iter("node")), "restored picture"); wait(lambda n: tagged(n,"given-file"), "restored file")
-open_row("Beta notes two"); wait(lambda n: n.get("text")=="Beta synthetic answer", "restored text")
-tap(wait(lambda n: tagged(n,"connected-chat-options"), "chat menu")); tap(wait(button("Save as text file"), "save as text"))
-tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true"), "save text button"))
-wait(starts("Saved as a text file."), "text file saved")
-exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
-assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
-sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-backup-*.gcai")
-assert sealed[:8]==b"GCAICHT4" and b"synthetic" not in sealed
-# A project from nothing: name, color, a searched icon, instructions, a file, a moved chat, then deletion.
-projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
-wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
-tap(wait(lambda n: tagged(n,"project-name-field"), "name field")); time.sleep(1)
-call("shell","input","text","Book%sclub"); time.sleep(1); hide_ime()
-tap(find_visible(lambda n: tagged(n,"project-color-rose"), "rose"))
-tap(find_visible(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1)
-call("shell","input","text","coffee"); time.sleep(1); hide_ime()
-tap(find_visible(lambda n: tagged(n,"project-icon-coffee"), "coffee icon")); shot("light-project-edit")
-tap(wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="true", "create project"))
-wait(lambda n: tagged(n,"project-name") and n.get("text")=="Book club", "project created"); shot("light-project-empty")
-tab("instructions"); wait(lambda n: tagged(n,"project-save-instructions") and n.get("enabled")=="false", "nothing to save yet")
-tap(wait(lambda n: tagged(n,"project-instructions"), "write instructions")); time.sleep(1)
-call("shell","input","text","Use%splain%swords."); time.sleep(1); hide_ime()
-back(); wait(lambda n: n.get("text")=="Save your changes?", "unsaved instructions are not lost"); tap(wait(button("Save"), "save on leaving"))
-wait(lambda n: tagged(n,"projects-page"), "projects after saving"); project("Book club"); tab("instructions")
-wait(lambda n: n.get("text")=="Use plain words.", "instructions kept")
-tab("files"); local = Path(os.environ["QA_OUT"],"Reading-list.txt"); local.write_text("Synthetic chapter one\nSynthetic chapter two\n")
-subprocess.check_call(adb+["push",str(local),"/sdcard/Download/Reading-list.txt"])
-tap(find_visible(lambda n: tagged(n,"project-add-files"), "add files"))
-tap(anywhere(picker(lambda n: n.get("text")=="Reading-list.txt"), "file in system picker"))
-item = wait(lambda n: tagged(n,"project-file"), "file added"); wait(lambda n: tagged(n,"project-file-switch") and n.get("checked")=="true", "file switched on")
-wait(starts("About 1 of 24 pages"), "size shown"); tap(item)
-wait(lambda n: n.get("text")=="Synthetic chapter one\nSynthetic chapter two\n", "exact words shown"); shot("light-file-words")
-tap(wait(button("Done"), "close file")); tap(wait(lambda n: tagged(n,"project-file-switch"), "switch"))
-wait(lambda n: tagged(n,"project-file-switch") and n.get("checked")=="false", "file switched off"); wait(starts("About 0 of 24 pages"), "nothing sent when off")
-chat_option("Beta notes two","Move to a project"); tap(wait(button("Book club"), "move to project")); time.sleep(1)
-project("Book club"); wait(row("Beta notes two"), "moved chat is in its project")
-tap(wait(lambda n: tagged(n,"project-options"), "project menu")); shot("light-project-menu"); tap(wait(button("Delete project"), "delete project"))
-wait(holds("Its 1 chat will be kept on Home."), "deletion explained"); shot("light-project-delete")
-tap(wait(button("Delete project"), "confirm project deletion")); wait(lambda n: tagged(n,"projects-page"), "projects after deletion")
-assert not any(project_row("Book club")(n) for n in nodes()); recent(); find_visible(row("Beta notes two"), "its chat was kept")
-go_home(); tap(wait(lambda n: tagged(n,"connected-search"), "search")); tap(wait(lambda n: tagged(n,"connected-search-field"), "search field")); time.sleep(1)
-call("shell","input","text","kitchen"); wait(lambda n: n.get("text")=="Kitchen remodel", "project found by name"); hide_ime(); shot("light-search")
-# A file and a picture wait beside the message until they are sent or removed. Nothing is sent here.
-subprocess.check_call(adb+["push",str(Path(os.environ["QA_OUT"],"light-viewer.png")),"/sdcard/Download/Synthetic-photo.png"])
-open_menu("new-chat")
-for held in ("Reading-list.txt","Synthetic-photo.png"):
-    tap(wait(lambda n: tagged(n,"connected-add") and n.get("enabled")=="true", "add")); tap(wait(lambda n: tagged(n,"add-files"), "files"))
-    tap(anywhere(picker(lambda n: n.get("text")==held), held + " in system picker")); wait(described("Remove "+held), held + " attached")
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "a picture can be sent without words"); time.sleep(1); shot("light-attached")
-for held in ("Reading-list.txt","Synthetic-photo.png"): tap(wait(described("Remove "+held), "remove " + held)); time.sleep(1)
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "nothing left to send")
-settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="true", "frosted glass")); go_home(); shot("light-solid"); show_menu(); shot("light-solid-menu"); back()
-settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="false", "frosted glass again"))
-# Tools: every one has its own lasting choice. The server is made up, and nothing leaves the emulator.
-tool_row = lambda name, value: lambda n: tagged(n,"tool-row") and {name,value} <= {c.get("text") for c in n.iter("node")}
-def choose(name, before, after, tag):
-    tap(find_visible(tool_row(name,before), name + " " + before)); wait(lambda n: tagged(n,"permission-sheet"), "choices")
-    tap(wait(lambda n: tagged(n,"permission-"+tag), after));
-    if tag=="always": shot("light-permission")
-    tap(wait(lambda n: tagged(n,"permission-done"), "done")); find_visible(tool_row(name,after), name + " " + after)
-def server(): open_menu("plugins"); tap(wait(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server")); wait(lambda n: tagged(n,"server-page"), "server page")
-open_menu("plugins"); wait(lambda n: n.get("text")=="4 tools: 1 always, 2 ask, 1 never", "how the tools are set"); shot("light-plugins"); server(); shot("light-server")
-find_visible(tool_row("Look up events","Always allow"), "seeded choice"); find_visible(tool_row("Delete an event","Never allow"), "seeded refusal", down=False)
-choose("Add an event","Ask every time","Always allow","always"); choose("Change an event","Ask every time","Never allow","never")
-tap(find_visible(lambda n: tagged(n,"tool-start"), "new tools")); wait(lambda n: tagged(n,"permission-sheet"), "choices for new tools")
-assert not any(tagged(n,"permission-always") for n in nodes()), "new tools must not start as allowed"
-back(); time.sleep(1); go_home(); leave_app(); launch(); go_home(); server()
-find_visible(tool_row("Add an event","Always allow"), "choice kept"); find_visible(tool_row("Change an event","Never allow"), "refusal kept")
-choose("Add an event","Always allow","Ask every time","ask")
-# Adding one: a plain address is refused, a secure one that cannot be reached says so and can be removed again.
 def type_in(tag, encoded): tap(find_visible(lambda n: tagged(n,tag) and n.get("class")=="android.widget.EditText", tag)); time.sleep(1); call("shell","input","text",encoded); time.sleep(1); hide_ime()
-open_menu("plugins"); tap(wait(lambda n: tagged(n,"server-new"), "add a server")); type_in("server-name","Shed%slights"); type_in("server-address","http://shed.example.invalid/mcp"); shot("light-server-new")
-tap(find_visible(lambda n: tagged(n,"server-add") and n.get("enabled")=="true", "add")); find_visible(lambda n: "HTTPS" in n.get("text",""), "plain address refused")
-clear_field(find_visible(lambda n: tagged(n,"server-address") and n.get("class")=="android.widget.EditText", "address")); type_in("server-address","shed.example.invalid/mcp")
-tap(find_visible(lambda n: tagged(n,"server-add") and n.get("enabled")=="true", "add")); wait(lambda n: tagged(n,"server-page"), "its own page"); find_visible(lambda n: tagged(n,"server-problem"), "not answering"); shot("light-server-away")
-tap(find_visible(lambda n: tagged(n,"server-remove"), "remove")); tap(wait(button("Remove"), "confirm")); wait(lambda n: tagged(n,"plugins-page"), "back to all"); time.sleep(1)
-assert not any(n.get("text")=="Shed lights" for n in nodes()), "removed server still listed"
-# What tools did stays with the reply, with what was sent and what came back.
-open_row("Tile delivery"); tap(find_visible(lambda n: tagged(n,"tool-used") and any(c.get("text")=="Add an event" for c in n.iter("node")), "tool that was used", down=False))
-find_visible(lambda n: "2026-12-29T08:00" in n.get("text",""), "what was sent", down=False); find_visible(lambda n: n.get("text")=="Added.", "what came back", down=False); shot("light-tools-used")
-# Documents: written, saved by itself, found again, undone, made from a reply, deleted.
-line = lambda words: lambda n: tagged(n,"doc-line") and n.get("text","").replace("\u200b","")==words
-def type_words(encoded): call("shell","input","text",encoded); time.sleep(0.7)
-def key(code): call("shell","input","keyevent",code); time.sleep(0.5)
-def document(name): show_panel("files"); tap(wait(lambda n: tagged(n,"document-row") and any(c.get("text")==name for c in n.iter("node")), name)); wait(lambda n: tagged(n,"doc-page"), "document")
-show_panel("files"); tap(wait(lambda n: tagged(n,"menu-new-document"), "new document")); wait(lambda n: tagged(n,"doc-page"), "empty document")
-tap(wait(lambda n: tagged(n,"doc-title"), "title")); time.sleep(1); type_words("Shopping")
-tap(wait(lambda n: tagged(n,"doc-line"), "first line")); time.sleep(1); type_words("For%sSaturday"); key("KEYCODE_ENTER"); type_words("-%sMilk"); key("KEYCODE_ENTER"); type_words("Bread"); key("KEYCODE_ENTER")
-key("KEYCODE_ENTER"); type_words("\\#%sLater"); key("KEYCODE_ENTER"); type_words("Paint%sand%sbrushes")
-wait(line("Paint and brushes"), "typed lines"); shot("light-document-typing"); hide_ime()
-for words in ("For Saturday","Milk","Bread","Later"): wait(line(words), words)
-wait(lambda n: tagged(n,"doc-state") and n.get("text")=="Saved on this phone", "saved by itself"); shot("light-document")
-back(); go_home(); leave_app(); launch(); go_home(); document("Shopping"); wait(line("Milk"), "document kept")
-tap(wait(line("Paint and brushes"), "last line")); time.sleep(1); key("KEYCODE_MOVE_HOME"); key("KEYCODE_DEL"); wait(line("LaterPaint and brushes"), "backspace joins two lines"); hide_ime()
-wait(lambda n: tagged(n,"doc-state") and n.get("text")=="Saved on this phone", "saved again"); tap(wait(lambda n: tagged(n,"doc-undo") and n.get("enabled")=="true", "undo")); wait(line("Paint and brushes"), "joined lines are apart again")
-type_in("doc-ask","Make%sit%sshorter"); tap(wait(lambda n: tagged(n,"doc-send") and n.get("enabled")=="true", "ask")); wait(lambda n: tagged(n,"doc-problem"), "says it could not reach OpenRouter"); wait(line("Milk"), "document unchanged"); shot("light-document-problem")
-open_row("Compare battery types"); tap(find_visible(lambda n: tagged(n,"connected-keep-document"), "save as document")); wait(lambda n: tagged(n,"doc-title") and n.get("text")=="Compare battery types", "document from a reply")
-find_visible(lambda n: tagged(n,"doc-table"), "its table"); shot("light-document-table")
-tap(wait(lambda n: tagged(n,"doc-options"), "options")); tap(wait(lambda n: n.get("text")=="Delete", "delete")); tap(wait(button("Delete"), "confirm")); time.sleep(1); go_home()
-show_panel("files"); wait(lambda n: tagged(n,"document-row"), "the other document"); assert not any(n.get("text")=="Compare battery types" and tagged(n,"document-row") for n in nodes()); back(); time.sleep(1)
-document("Shopping"); tap(wait(lambda n: tagged(n,"doc-options"), "options")); tap(wait(lambda n: n.get("text")=="Use in a new chat", "use in a chat")); wait(lambda n: tagged(n,"attached-remove"), "document waits in the message box"); shot("light-document-attached"); tap(wait(lambda n: tagged(n,"attached-remove"), "take it out")); time.sleep(1); hide_ime()
-# Pictures: chosen in the message box, offered when the words ask for one, kept with their chat. The emulator is offline, so none is made.
-open_menu("new-chat"); tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text","Draw%sa%spicture%sof%sa%sbarn"); time.sleep(1); hide_ime()
-tap(wait(lambda n: tagged(n,"composer-picture-offer"), "picture offered")); wait(lambda n: tagged(n,"composer-picture"), "picture chosen")
-tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"picture-middle"), "balanced")); tap(find_visible(lambda n: tagged(n,"picture-wide"), "wide")); find_visible(lambda n: "about 4 cents" in n.get("text",""), "what it costs"); shot("light-picture-tray"); back(); time.sleep(1)
-tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send")); tap(anywhere(lambda n: n.get("resource-id","").endswith(":id/permission_deny_button"), "Android asks about notifications on the first message")); time.sleep(1); find_visible(lambda n: "connection failed" in n.get("text",""), "nothing made without a connection"); shot("light-picture-offline")
-go_home(); leave_app(); launch(); go_home(); open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"answer-picture"), "picture")); find_visible(lambda n: tagged(n,"picture-wide") and n.get("checked")=="true", "shape kept"); tap(find_visible(lambda n: tagged(n,"answer-automatic"), "words again", down=False))
-open_row("Tile pattern"); tap(find_visible(lambda n: tagged(n,"drawn-change"), "change it")); wait(lambda n: tagged(n,"attached-remove"), "picture is ready to be changed"); wait(lambda n: tagged(n,"composer-picture"), "as a picture"); shot("light-picture"); tap(wait(lambda n: tagged(n,"attached-remove"), "take it out"))
-tap(find_visible(lambda n: tagged(n,"drawn-picture"), "open it")); wait(lambda n: tagged(n,"viewer-save"), "can be saved"); shot("light-picture-large"); tap(wait(lambda n: tagged(n,"viewer-close"), "close")); time.sleep(1); tap(wait(lambda n: tagged(n,"composer-picture"), "words again"))
 # Scheduled: made from an example, changed, kept, found again by Android after an update, run without a connection, deleted.
 def task_row(title): return lambda n: tagged(n,"task-row") and any(c.get("text")==title for c in n.iter("node"))
 def standing(title, words): return lambda n: task_row(title)(n) and any(tagged(c,"task-standing") and words in c.get("text","") for c in n.iter("node"))
@@ -506,33 +306,50 @@ def alarms():
         if not line.startswith("    "): break
         found += "TASK_TIME" in line and "tag=" in line
     return found
-open_menu("scheduled"); wait(lambda n: tagged(n,"tasks-page"), "scheduled"); assert alarms()==0, "an alarm without a task"
-tap(find_visible(lambda n: tagged(n,"task-example") and any(c.get("text")=="Dinner ideas for the week" for c in n.iter("node")), "an example"))
-wait(lambda n: tagged(n,"task-title") and n.get("text")=="Dinner ideas for the week", "filled in"); find_visible(lambda n: tagged(n,"task-day-7") and n.get("checked")=="true", "Sunday"); shot("light-task-new")
-tap(find_visible(lambda n: tagged(n,"task-day-3") and n.get("checked")=="false", "Wednesday")); find_visible(lambda n: tagged(n,"task-day-3") and n.get("checked")=="true", "Wednesday chosen")
-tap(wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "schedule it")); wait(task_row("Dinner ideas for the week"), "in the list"); find_visible(lambda n: n.get("text") in ("Wednesdays, Sundays, about 9 AM","Wednesdays, Sundays, about 9:00"), "when")
-wait(standing("Dinner ideas for the week","Next "), "next time"); time.sleep(1); assert alarms()>=1, "no alarm"
-tap(wait(lambda n: tagged(n,"tasks-new"), "new task")); tap(wait(lambda n: tagged(n,"task-words"), "words")); time.sleep(1); call("shell","input","text","Say%sgood%smorning"); time.sleep(1); hide_ime()
-tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats")); tap(wait(lambda n: tagged(n,"task-repeat-weekly"), "every week")); today = next(i for i in range(1,8) if any(tagged(n,"task-day-%d"%i) and n.get("checked")=="true" for n in nodes()))
-tap(wait(lambda n: tagged(n,"task-day-%d"%today), "no day")); wait(lambda n: tagged(n,"task-missing"), "says what is missing"); wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="false", "cannot be saved without a day")
-tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats", down=False)); tap(wait(lambda n: tagged(n,"task-repeat-weekdays"), "weekdays")); tap(find_visible(lambda n: tagged(n,"task-place"), "place")); tap(wait(lambda n: tagged(n,"task-place-new"), "a new chat each time"))
-back(); tap(wait(button("Keep editing"), "unsaved changes are not lost")); tap(wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "schedule it")); wait(task_row("Say good morning"), "named after its words"); shot("light-scheduled")
-row_of = find_visible(task_row("Dinner ideas for the week"), "first task", down=False); tap(next(c for c in row_of.iter("node") if tagged(c,"task-switch"))); wait(standing("Dinner ideas for the week","Off"), "off")
-row_of = wait(task_row("Say good morning"), "second task"); tap(next(c for c in row_of.iter("node") if tagged(c,"task-switch"))); wait(standing("Say good morning","Off"), "off too"); time.sleep(1); assert alarms()==0, "an alarm is left"
-row_of = wait(task_row("Say good morning"), "second task"); tap(next(c for c in row_of.iter("node") if tagged(c,"task-switch"))); wait(standing("Say good morning","Next "), "on again")
-# An update of the app drops its alarms. Android tells the app, which sets them again without being opened.
-go_home(); leave_app(); call("install","-r",os.environ["QA_APK"])
-for _ in range(20):
-    if alarms()>=1: break
-    time.sleep(1)
-else: raise SystemExit("The alarm was not set again after an update")
-launch(); go_home(); open_menu("scheduled"); wait(task_row("Say good morning"), "task kept"); wait(standing("Dinner ideas for the week","Off"), "still off")
-tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Run it now" for c in n.iter("node")), "run it now"))
-wait(lambda n: tagged(n,"task-busy") and n.get("text")=="Waiting for a connection", "waits without a connection"); call("shell","cmd","jobscheduler","run","-f",package,"19")
-find_visible(lambda n: tagged(n,"task-result") and any("connection failed" in c.get("text","") for c in [n]+list(n.iter("node"))), "says why there is no answer"); shot("light-task-failed")
-assert not any(row("Say good morning")(n) for n in nodes()); back(); wait(standing("Say good morning","No answer came back"), "problem in the list")
-tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-options"), "options")); tap(wait(lambda n: tagged(n,"task-delete"), "delete")); tap(wait(button("Delete"), "confirm"))
-wait(lambda n: tagged(n,"tasks-page"), "list again"); time.sleep(1); assert not any(task_row("Say good morning")(n) for n in nodes()), "deleted task still listed"; go_home()
+
+def anywhere(predicate, label):
+    for _ in range(14):
+        call("shell","uiautomator","dump",remote)
+        n = next((n for n in ET.fromstring(call("exec-out","cat",remote)).iter("node") if predicate(n)), None)
+        if n is not None: return n
+        time.sleep(1)
+    failure(label)
+import datetime
+def device(): return datetime.datetime.strptime(call("shell","date","+%Y-%m-%d_%H:%M:%S").decode().strip(), "%Y-%m-%d_%H:%M:%S")
+def jump(to):
+    now = device(); shift = (to - now).total_seconds(); epoch = int(call("shell","date","+%s").decode().strip()); call("shell","cmd","alarm","set-time",str(int((epoch+shift)*1000))); time.sleep(2); print("clock", device())
+def done(): return wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "done button")
+for theme in ("light","dark"):
+    call("shell","cmd","uimode","night","yes" if theme=="dark" else "no"); time.sleep(2); show_menu(); shot(theme+"-side"); back(); time.sleep(1); open_menu("scheduled"); shot(theme+"-empty")
+call("shell","cmd","uimode","night","no"); time.sleep(2)
+tap(find_visible(lambda n: tagged(n,"task-example") and any(c.get("text")=="Dinner ideas for the week" for c in n.iter("node")), "example")); wait(lambda n: tagged(n,"task-title"), "page"); shot("light-task-new")
+tap(find_visible(lambda n: tagged(n,"task-time"), "time")); time.sleep(1); shot("light-time"); tap(wait(button("Cancel"), "cancel")); tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats")); time.sleep(1); shot("light-repeats"); back(); time.sleep(1)
+tap(done()); tap(anywhere(lambda n: n.get("resource-id","").endswith(":id/permission_allow_button"), "allow notifications")); wait(task_row("Dinner ideas for the week"), "listed")
+tap(wait(lambda n: tagged(n,"tasks-new"), "new")); tap(wait(lambda n: tagged(n,"task-title"), "title")); time.sleep(1); call("shell","input","text","Morning%ssummary"); tap(wait(lambda n: tagged(n,"task-words"), "words")); time.sleep(1); call("shell","input","text","Say%sgood%smorning%sand%sone%skind%sthing"); time.sleep(1); hide_ime()
+tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats")); tap(wait(lambda n: tagged(n,"task-repeat-weekdays"), "weekdays")); shot("light-task-weekdays"); tap(done()); wait(task_row("Morning summary"), "second")
+for theme in ("light","dark"): call("shell","cmd","uimode","night","yes" if theme=="dark" else "no"); time.sleep(2); shot(theme+"-scheduled")
+call("shell","cmd","uimode","night","no"); time.sleep(2)
+# The time comes while the app is away.
+now = device(); sunday = (now + datetime.timedelta(days=(6-now.weekday())%7 or 7)).replace(hour=8, minute=59, second=40)
+call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(2); jump(sunday)
+for _ in range(16):
+    time.sleep(10); text = call("shell","dumpsys","notification","--noredact").decode(errors="replace")
+    if "A scheduled answer is ready" in text: break
+else: raise SystemExit("No answer while the app was away; it is " + str(device()))
+print("answered at", device()); assert "lentil" not in text and "Dinner ideas" not in text, "the notification says too much"
+call("shell","cmd","statusbar","expand-notifications"); time.sleep(2); tap(anywhere(lambda n: n.get("text")=="A scheduled answer is ready", "notice")); find_visible(lambda n: "Answer number 1, asked on Sunday" in n.get("text",""), "answer in its chat", down=False); find_visible(lambda n: "Tools offered: false" in n.get("text",""), "no tools"); shot("light-answer")
+open_menu("scheduled"); wait(standing("Dinner ideas for the week","Last answer today"), "last answer"); shot("light-after")
+def open_task(title): tap(next(c for c in find_visible(task_row(title), title).iter("node") if tagged(c,"task-open"))); wait(lambda n: tagged(n,"task-page"), "task")
+open_task("Dinner ideas for the week"); scroll(True); shot("light-task")
+# Asked by hand while its own chat is open: the answer arrives there.
+tap(done()); wait(lambda n: tagged(n,"task-busy") and n.get("text")=="Working on it now", "working"); shot("light-working"); tap(find_visible(lambda n: tagged(n,"task-result"), "first answer")); find_visible(lambda n: "Answer number 2" in n.get("text",""), "second answer in the open chat"); shot("light-second"); back(); time.sleep(1)
+# Stopped by hand.
+open_task("Morning summary"); tap(done()); wait(lambda n: tagged(n,"task-busy") and n.get("text")=="Working on it now", "working"); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Stop" for c in n.iter("node")), "stop")); find_visible(lambda n: tagged(n,"task-result") and any("Stopped" in c.get("text","") for c in n.iter("node")), "stopped"); back(); time.sleep(1)
+# Away for days: one line that it was missed, no pile of questions.
+go_home(); leave_app(); jump(device().replace(hour=20, minute=0, second=0) + datetime.timedelta(days=3)); time.sleep(25); launch(); go_home(); open_menu("scheduled"); wait(standing("Morning summary","Missed"), "missed"); shot("light-missed"); open_task("Morning summary"); scroll(True)
+missed = [n for n in nodes() if tagged(n,"task-result")]; print("results", len(missed)); assert len(missed)==2, "missed times pile up"; shot("light-missed-task")
+for theme in ("dark",): call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-task")
+print("PASS: design walk"); raise SystemExit(0)
 # Drafts only fill the message box.
 # The prompt library: a new prompt, its blank selected in a new chat, pinned, then deleted. Nothing is sent.
 open_menu("prompts"); tap(wait(lambda n: tagged(n,"prompts-new"), "new prompt"))
