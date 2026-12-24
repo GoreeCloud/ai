@@ -172,6 +172,14 @@ final class SmartRouter {
     /** Longer room only where something is being made. Everything else keeps the usual limit. */
     static int replyLimit(Kind kind) { return kind == Kind.BUILD ? OpenRouterRequest.MAX_BUILD_TOKENS : OpenRouterRequest.MAX_OUTPUT_TOKENS; }
 
+    /**
+     * With interactive answers on, any message can lead to a tool. Many models think before they write, and that
+     * counts too: in the first live trial small tools took up to 4,000 tokens and a third of the replies were cut off.
+     */
+    static int replyLimit(Kind kind, boolean interactive) {
+        return interactive ? OpenRouterRequest.MAX_BUILD_TOKENS : replyLimit(kind);
+    }
+
     /** Reported cost since a moment, in dollars. Replies without a reported cost are not guessed. */
     static double spent(List<Entry> log, long since) {
         double sum = 0;

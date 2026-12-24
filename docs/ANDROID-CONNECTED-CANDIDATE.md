@@ -51,7 +51,14 @@ works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interacti
   `INTERACTIVE_UI_SOURCE` to a clean checkout of it and run `node scripts/build-android.mjs arm64-v8a x86_64`
   there first.
 
-How often real models write a correct tool has not been measured. The hosted test uses a prepared reply.
+While it is on, a reply may be up to 12,000 tokens long, the limit that building a page already has, instead of
+4,096. At the price limit that is at most 18 US cents for one reply; the daily limit still applies.
+
+First live trial, 2026-12-23, build 15, approved by the founder: 15 everyday questions in private chats. Ten
+replies were complete: six had a tool, all usable, and four rightly had only text. Five were cut off at 4,096
+tokens, because the models think before they write, so the limit was raised. The ten complete replies cost less
+than half a cent together. Most came from one model, so this is a first impression and not a measurement of models.
+The hosted test uses a prepared reply.
 
 ## Saved chats (current default)
 
