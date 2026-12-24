@@ -52,7 +52,7 @@ works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interacti
   `INTERACTIVE_UI_SOURCE` to a clean checkout of it and run `node scripts/build-android.mjs arm64-v8a x86_64`
   there first.
 
-While it is on, a reply may be up to 12,000 tokens long, the limit that building a page already has, instead of
+When the guide goes along, a reply may be up to 12,000 tokens long, the limit that building a page already has, instead of
 4,096. At the price limit that is at most 18 US cents for one reply; the daily limit still applies.
 
 First live trial, 2026-12-23, build 15, approved by the founder: 15 everyday questions in private chats. Ten
@@ -231,7 +231,7 @@ builds before 13 cannot list one that has a pin.
   extended only when the backup purely continues it; otherwise the phone keeps its own.
 - One chat can be saved as a Markdown text file. That file is not encrypted, and the app says so.
 
-Backups made by builds 10 to 13 hold chats only, and those by builds 14 and 15 have no pictures. All still open. Older
+Backups made by builds 10 to 13 hold chats only, and those by builds 14 to 16 have no pictures. All still open. Older
 builds cannot open a newer backup.
 Backups are made by hand. There is no schedule, sync or cross-device check yet.
 
@@ -254,7 +254,7 @@ AI app. This section replaces the screen, layout and presentation notes further 
 - Ask again repeats the newest question as a new paid request. The earlier reply is replaced only
   if the new one finishes.
 - Chat files use archive version 2, or version 3 when something was given with a message. Older versions still
-  open. Builds before 16 cannot open a chat that holds pictures or files.
+  open. Builds before 17 cannot open a chat that holds pictures or files.
 
 Hosted checks capture these screens with synthetic chats in light and dark. Physical-device,
 TalkBack and large-text acceptance remain outstanding.

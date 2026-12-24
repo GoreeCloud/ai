@@ -794,7 +794,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val working = one.choice.kind == SmartRouter.Kind.BUILD || one.choice.kind == SmartRouter.Kind.CODE
         val limit = if (working) OpenRouterHistory.MAX_CONTEXT_BYTES else OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
-            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind), one.guide, true)
+            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), one.guide, true)
     }
 
     /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
