@@ -131,6 +131,15 @@ def scroll(down):
     x=str((left+right)//2)
     upper,lower=str(top+(bottom-top)*2//10),str(top+(bottom-top)*8//10)
     call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300")
+def clear_of_box(predicate, label):
+    # A page continues under the message box. A tap there would reach the box, so bring the control above it first.
+    for _ in range(8):
+        n = find_visible(predicate, label); seen = nodes()
+        box = next((b for b in seen if tagged(b,"connected-prompt")), None)
+        x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.get("bounds","")))
+        if box is None or y2 < int(re.findall(r"\d+",box.get("bounds",""))[1]) - 40: return n
+        call("shell","input","swipe",str(width//2),str(height//2),str(width//2),str(height//2 - height//8),"600"); time.sleep(1)
+    failure("Control stays under the message box: " + label)
 def find_visible(predicate, label, down=True):
     for _ in range(12):
         match = next((n for n in nodes() if predicate(n)), None)
@@ -327,7 +336,7 @@ call("shell","cmd","uimode","night","no"); time.sleep(2)
 settings(); tap(find_visible(switch("true"), "interactive answers still on")); wait(switch("false"), "interactive answers off again")
 # An interactive answer works on the phone, and what was set stays while the chat is open.
 open_row("Paint for the hallway"); find_visible(lambda n: "2.7" in n.get("text",""), "first result", down=False)
-tap(find_visible(lambda n: n.get("checkable")=="true" and n.get("checked")=="false", "ceiling switch")); time.sleep(1)
+tap(clear_of_box(lambda n: n.get("checkable")=="true" and n.get("checked")=="false", "ceiling switch")); time.sleep(1)
 find_visible(lambda n: "3.8" in n.get("text",""), "result follows the switch", down=False); shot("light-interactive-used")
 go_home(); tap(find_visible(lambda n: tagged(n,"home-made") and any(c.get("text")=="Paint for the hallway" for c in n.iter("node")), "made for you")); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept", down=False)
 # From the sidebar: a picture opens large and leads back to its chat, a file and a page lead to theirs.
