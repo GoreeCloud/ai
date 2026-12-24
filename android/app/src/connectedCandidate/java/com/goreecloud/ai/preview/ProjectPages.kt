@@ -77,6 +77,7 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
             Box {
                 GlyphButton(R.drawable.gcai_glyph_more, "Project options", "project-options", enabled = !diskBusy, tint = p.onField, size = 24) { rest(); menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = p.raised, shape = RoundedCornerShape(20.dp)) {
+                    MenuLine(if (isPinned(project)) "Unpin project" else "Pin project", if (isPinned(project)) R.drawable.gcai_glyph_unpin else R.drawable.gcai_glyph_pinned) { menu = false; turnPin(project) }
                     MenuLine("Edit project", R.drawable.gcai_glyph_edit) { menu = false; afterInstructions { startEditor(project) } }
                     MenuLine("Drafts and tool servers", R.drawable.gcai_glyph_tools) { menu = false; afterInstructions { openWorkspace(project.id) } }
                     MenuLine("Delete project", R.drawable.gcai_glyph_trash, p.danger) { menu = false; deletingProject = project }
@@ -224,6 +225,8 @@ internal fun ConnectedChatActivity.EditPage(edit: ProjectEdit, back: () -> Unit)
     val icons = remember { ProjectIcons.all(context).toList() }
     val groups = remember { listOf("All") + icons.map { it.category }.distinct() }
     var group by remember { mutableStateOf("All") }
+    var mixing by remember { mutableStateOf(false) }
+    if (mixing) OwnColorSheet(edit) { mixing = false }
     var query by remember { mutableStateOf("") }
     val wanted = query.trim()
     val list = rememberLazyListState()
@@ -258,6 +261,14 @@ internal fun ConnectedChatActivity.EditPage(edit: ProjectEdit, back: () -> Unit)
                             colors.forEachIndexed { i, color -> ColorDot(color, RoomColors.NAMES[line * 6 + i], edit.color.equals(color, true)) { edit.color = color } }
                         }
                     }
+                }
+            }
+            item(key = "own") {
+                val own = RoomColors.VALUES.none { it.equals(edit.color, true) }
+                Row(pageSides.fillMaxWidth().clickable(role = Role.Button) { mixing = true }.heightIn(min = 52.dp).padding(horizontal = 24.dp).testTag("project-own-color"), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(R.drawable.gcai_glyph_eyedropper, p.soft, size = 22)
+                    Text("Your own color", style = rowTitle, color = p.text, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    if (own) ColorDot(edit.color, "Your own color, chosen", true) { mixing = true } else Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 16)
                 }
             }
             item(key = "find") {

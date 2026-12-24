@@ -104,7 +104,7 @@ private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
                 .padding(horizontal = 20.dp).testTag("menu-router"), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(R.drawable.gcai_glyph_router, palette.quiet, size = 22)
                 Column(Modifier.padding(start = 14.dp)) {
-                    Text(if (automatic) "Smart Router is on" else "Using one exact model", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                    Text(if (!automatic) "Using one exact model" else (if (routerMode == RouterMode.PICK) "Smart Router" else routerMode.label) + " is on", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
                     if (automatic) Text(spentLine(), fontSize = 14.sp, lineHeight = 19.sp, color = g.soft)
                 }
             }
@@ -144,6 +144,10 @@ private fun PanelTitle(text: String, action: @Composable () -> Unit = {}) {
 
 @Composable
 private fun PanelSaid(text: String) = Text(text, fontSize = 15.sp, lineHeight = 22.sp, color = palette.glass.soft, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+
+@Composable
+private fun PanelLabel(text: String, modifier: Modifier = Modifier) = Text(text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.glass.soft,
+    modifier = modifier.padding(horizontal = 20.dp, vertical = 5.dp).semantics { heading() })
 
 /** One line in a panel. [lead] is a badge or an icon in the same width, so names line up. */
 @Composable
@@ -194,12 +198,15 @@ private fun ConnectedChatActivity.ChatsPanel() = LazyColumn(Modifier.fillMaxSize
 @Composable
 private fun ConnectedChatActivity.ProjectsPanel() = Column {
     PanelTitle("Projects") { GlyphButton(R.drawable.gcai_glyph_plus, "New project", "menu-new-project", tint = palette.text, size = 24) { menuOpen = false; leaving { startEditor(null) } } }
-    val rooms = remember(projects) { projects.orEmpty().sortedByDescending { lastOpened(it.id) } }
+    val (top, others) = remember(projects, pins, pinLimit) { sortedProjects() }
+    val rooms = top + others
     LazyColumn(Modifier.fillMaxSize().testTag("projects-panel")) {
         items(rooms, key = { it.id }) { project ->
+            if (top.isNotEmpty() && project === top.first()) PanelLabel("Pinned")
+            if (top.isNotEmpty() && others.isNotEmpty() && project === others.first()) PanelLabel("Recent", Modifier.padding(top = 12.dp))
             val inside = chats.count { it.project == project.id }
             PanelRow(project.name, if (inside == 0) "No chats yet" else chatsLabel(inside), "menu-project", here = page == ConnectedChatActivity.Page.PROJECT && viewed == project.id,
-                lead = { Emblem(project.glyph, project.color, 44.dp, Modifier.requiredSize(44.dp)) }) { menuOpen = false; leaving { afterInstructions { openProject(project.id) } } }
+                end = if (project in top) R.drawable.gcai_glyph_pin else null, lead = { Emblem(project.glyph, project.color, 44.dp, Modifier.requiredSize(44.dp)) }) { menuOpen = false; leaving { afterInstructions { openProject(project.id) } } }
         }
         if (rooms.isEmpty()) item { PanelSaid("Give a topic its own chats, files and instructions.") }
         else item(key = "all") { PanelHead("All projects", "menu-projects") { menuOpen = false; go(ConnectedChatActivity.Page.PROJECTS) } }
@@ -333,10 +340,13 @@ internal fun ConnectedChatActivity.RecentPage(rest: () -> Unit) = ListPage("Rece
 
 @Composable
 internal fun ConnectedChatActivity.ProjectsPage(rest: () -> Unit) {
-    val rooms = remember(projects) { projects.orEmpty().sortedByDescending { lastOpened(it.id) } }
+    val (top, others) = remember(projects, pins, pinLimit) { sortedProjects() }
+    val rooms = top + others
     ListPage("Projects", "projects-page", { NewButton("New", "home-new-project") { rest(); startEditor(null) } }) {
         if (rooms.isEmpty()) item { Said("Give a topic its own color, chats, files and instructions.") }
         items(rooms, key = { it.id }) { project ->
+            if (top.isNotEmpty() && project === top.first()) PageTitle("Pinned", Modifier.padding(bottom = 4.dp), 22)
+            if (top.isNotEmpty() && others.isNotEmpty() && project === others.first()) PageTitle("Recent", Modifier.padding(top = 14.dp, bottom = 4.dp), 22)
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { rest(); openProject(project.id) }.testTag("home-project").padding(horizontal = 24.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Emblem(project.glyph, project.color, 60.dp)
@@ -345,6 +355,7 @@ internal fun ConnectedChatActivity.ProjectsPage(rest: () -> Unit) {
                     val inside = chats.count { it.project == project.id }
                     Text(if (inside == 0) "No chats yet" else chatsLabel(inside), style = MaterialTheme.typography.bodyMedium, color = palette.soft)
                 }
+                if (project in top) Glyph(R.drawable.gcai_glyph_pin, palette.soft, Modifier.padding(start = 8.dp), size = 18)
             }
         }
     }

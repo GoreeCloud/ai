@@ -6,11 +6,19 @@ package com.goreecloud.ai.preview;
  */
 final class RoomColors {
     static final int INK = 0xFF0F241B, WHITE = 0xFFFFFFFF, NIGHT = 0xFF0A1711, NIGHT_INK = 0xFFECF5F0;
-    /** Names and values offered when a project is made. Order is the order shown. */
-    static final String[] NAMES = {"Evergreen", "Brick", "Leaf", "Marigold", "Blue", "Rose",
-            "Lime", "Sky", "Clay", "Lilac", "Pine", "Stone"};
-    static final String[] VALUES = {"#0E5C40", "#D5502E", "#4C8C2B", "#F5B82E", "#3C5FB0", "#C23A6B",
-            "#CDF56A", "#8CC4F5", "#8A5A3C", "#C6B4F7", "#09281C", "#5F7469"};
+    /** Names and values offered when a project is made, six to a line, neighbors side by side. Any other color can be mixed too. */
+    static final String[] NAMES = {"Pine", "Evergreen", "Leaf", "Olive", "Mint", "Lime",
+            "Teal", "Navy", "Blue", "Azure", "Sky", "Ice",
+            "Indigo", "Violet", "Lilac", "Plum", "Rose", "Blush",
+            "Cherry", "Brick", "Tangerine", "Marigold", "Butter", "Peach",
+            "Clay", "Sand", "Stone", "Slate", "Silver", "Graphite"};
+    static final String[] VALUES = {"#09281C", "#0E5C40", "#4C8C2B", "#6B7A1E", "#8FE0BC", "#CDF56A",
+            "#0F7C7C", "#1B2F5E", "#3C5FB0", "#1F78D1", "#8CC4F5", "#CFE8F2",
+            "#4B3FB5", "#7A4FD0", "#C6B4F7", "#6B2A5B", "#C23A6B", "#F4A9C0",
+            "#B3202E", "#D5502E", "#F0832A", "#F5B82E", "#F8E08A", "#F7B792",
+            "#8A5A3C", "#D9C3A0", "#5F7469", "#475569", "#C3CDD1", "#24292E"};
+    /** The order new projects get them in, far apart from each other. */
+    private static final int[] SUGGESTED = {1, 19, 2, 21, 8, 16, 5, 10, 24, 14, 6, 12, 20, 15, 4, 7, 18, 23, 9, 3, 13, 22, 27, 17, 25, 29, 11, 26, 28, 0};
     /** The large colored area, what is written on it, and the oversized icon behind that. */
     final int field, onField, onFieldSoft, watermark;
     /** Buttons and selected words, what is written on them, the composer, and the person's messages. */
@@ -39,8 +47,26 @@ final class RoomColors {
 
     /** The first offered color no project uses yet, so new projects start out easy to tell apart. */
     static String next(java.util.Collection<String> used) {
-        for (String value : VALUES) if (!used.contains(value)) return value;
-        return VALUES[used.size() % VALUES.length];
+        for (int one : SUGGESTED) if (!used.contains(VALUES[one])) return VALUES[one];
+        return VALUES[SUGGESTED[used.size() % SUGGESTED.length]];
+    }
+
+    /** A color from the two sliders: around the color wheel, and from dark to light. Both run from 0 to 1. */
+    static String mixed(double hue, double light) {
+        double h = (Math.max(0, Math.min(1, hue)) * 6) % 6, l = 0.10 + 0.80 * Math.max(0, Math.min(1, light)), strength = 0.62;
+        double c = (1 - Math.abs(2 * l - 1)) * strength, x = c * (1 - Math.abs(h % 2 - 1)), m = l - c / 2;
+        double[] part = h < 1 ? new double[]{c, x, 0} : h < 2 ? new double[]{x, c, 0} : h < 3 ? new double[]{0, c, x}
+                : h < 4 ? new double[]{0, x, c} : h < 5 ? new double[]{x, 0, c} : new double[]{c, 0, x};
+        return String.format(java.util.Locale.ROOT, "#%02X%02X%02X", byteOf(part[0] + m), byteOf(part[1] + m), byteOf(part[2] + m));
+    }
+
+    /** Where the sliders stand for a color, close enough to start from. */
+    static double[] sliders(String color) {
+        int value = parse(color);
+        double r = ((value >> 16) & 255) / 255.0, g = ((value >> 8) & 255) / 255.0, b = (value & 255) / 255.0;
+        double high = Math.max(r, Math.max(g, b)), low = Math.min(r, Math.min(g, b)), span = high - low, hue = 0;
+        if (span > 0) hue = high == r ? ((g - b) / span + 6) % 6 : high == g ? (b - r) / span + 2 : (r - g) / span + 4;
+        return new double[]{hue / 6, Math.max(0, Math.min(1, ((high + low) / 2 - 0.10) / 0.80))};
     }
 
     static int mix(int over, int under, double weight) {

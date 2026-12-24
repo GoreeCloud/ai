@@ -78,6 +78,8 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
     val soft = p.glass.soft
     val running = shown.phase == LocalTurnController.Phase.RUNNING
     val inChat = target == null
+    val adding = inChat && running && canAdd()
+    val offer = !running && remember(draft.text, attached, wantImage, wantInteractive, routerMode, automatic, dayLimit) { offersPicture() }
     val configured = automatic || (model.isNotBlank() && provider.isNotBlank())
     val ready = foreground && !diskBusy && !catalogLoading && !running && configured && (prompt.isNotBlank() || attached.isNotEmpty()) && !(inChat && historyFull)
     var tray by remember { mutableStateOf(Tray.CLOSED) }
@@ -89,7 +91,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
             StatusLines(Modifier.padding(horizontal = 24.dp))
             AnimatedVisibility(tray != Tray.CLOSED, enter = if (moves) expandVertically(tween(190)) else EnterTransition.None,
                 exit = if (moves) shrinkVertically(tween(150)) else ExitTransition.None) {
-                Column(Modifier.heightIn(max = if (wantImage && tray == Tray.ADD) 500.dp else 380.dp).verticalScroll(rememberScrollState()).testTag("composer-tray")) {
+                Column(Modifier.heightIn(max = if (makesPicture() && tray == Tray.ADD) 500.dp else 380.dp).verticalScroll(rememberScrollState()).testTag("composer-tray")) {
                     if (tray == Tray.PROMPTS) PromptTray { tray = Tray.CLOSED } else AddTray({ tray = Tray.CLOSED }) { tray = Tray.PROMPTS }
                     HorizontalDivider(Modifier.padding(horizontal = 12.dp).padding(top = 14.dp, bottom = 6.dp), color = soft.copy(alpha = 0.18f))
                 }
@@ -101,7 +103,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                 Text("Include ${history.recentFor(prompt).exchanges().size} earlier messages and replies", style = MaterialTheme.typography.bodyMedium, color = p.text)
             }
             val writing = TextStyle(fontSize = 18.sp, lineHeight = 26.sp, color = p.text)
-            BasicTextField(draft, { if (it.text.length <= OpenRouterRequest.MAX_PROMPT_BYTES) draft = it }, enabled = !diskBusy, maxLines = 6,
+            BasicTextField(draft, { if (it.text.length <= OpenRouterRequest.MAX_PROMPT_BYTES) { draft = it; if (it.text.isBlank()) wordsInstead = false } }, enabled = !diskBusy, maxLines = 6,
                 textStyle = writing, cursorBrush = SolidColor(p.action),
                 modifier = Modifier.fillMaxWidth().focusRequester(composerFocus).onFocusChanged { if (it.isFocused) tray = Tray.CLOSED }.testTag("connected-prompt"),
                 decorationBox = { field ->
@@ -111,17 +113,23 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                     }
                 })
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton(if (tray == Tray.CLOSED) R.drawable.gcai_glyph_plus else R.drawable.gcai_glyph_close, if (tray == Tray.CLOSED) "Add" else "Close", "connected-add",
+                // While an answer is being written, the box takes more for the same answer, and Stop moves to the left.
+                if (adding) { Choice(R.drawable.gcai_glyph_stop, "Stop", "Stop writing", "connected-stop", p.text, true) { stopTurn() }; Spacer(Modifier.weight(1f)) }
+                else GlyphButton(if (tray == Tray.CLOSED) R.drawable.gcai_glyph_plus else R.drawable.gcai_glyph_close, if (tray == Tray.CLOSED) "Add" else "Close", "connected-add",
                     enabled = !running && !diskBusy, tint = p.text, size = 26) { rest(); tray = if (tray == Tray.CLOSED) Tray.ADD else Tray.CLOSED }
-                if (wantImage && canInteract()) Choice(R.drawable.gcai_glyph_paint, "Picture", "Answer in words instead", "composer-picture", p.action, !running) { wantImage = false }
+                if (adding) Unit
+                else if (routerMode == RouterMode.IMAGE && automatic) Unit
+                else if (wantImage && canInteract()) Choice(R.drawable.gcai_glyph_paint, "Picture", "Answer in words instead", "composer-picture", p.action, !running) { wantImage = false }
+                else if (offer && !wordsInstead) Choice(R.drawable.gcai_glyph_paint, "Picture", "Answer in words instead", "composer-picture-picked", p.action, !running) { wordsInstead = true }
                 else if (canInteract() && !running && !wantInteractive && remember(draft.text) { ImageRequest.wanted(draft.text) })
-                    Choice(R.drawable.gcai_glyph_paint, "Make a picture", "Answer with a picture", "composer-picture-offer", p.action, true) { wantImage = true }
+                    Choice(R.drawable.gcai_glyph_paint, "Make a picture", "Answer with a picture", "composer-picture-offer", p.action, true) { if (offer) wordsInstead = false else wantImage = true }
                 if (wantInteractive && canInteract()) Choice(R.drawable.gcai_glyph_interactive, "Interactive", "Answer in the usual way", "composer-interactive", p.action, !running) { wantInteractive = false }
-                Box(Modifier.weight(1f)) {
-                    if (!running && !(wantImage && automatic)) Choice(R.drawable.gcai_glyph_router, if (automatic) "Smart" else model.substringAfter('/').ifBlank { "Choose" }, "Change model", "connected-model-choice", soft, true) {
-                        rest(); openPage(ConnectedChatActivity.Page.MODEL) }
+                if (!adding) Box(Modifier.weight(1f)) {
+                    if (!running && !(wantImage && automatic) && !(offer && !wordsInstead)) Choice(if (automatic) routerMode.icon else R.drawable.gcai_glyph_router, if (automatic) routerMode.short else model.substringAfter('/').ifBlank { "Choose" }, "Change Router Mode", "connected-model-choice", soft, true) {
+                        rest(); choosingMode = true }
                 }
-                if (running && inChat) SendDiamond(R.drawable.gcai_glyph_stop, "Stop", "connected-stop", true) { stopTurn() }
+                if (adding) SendDiamond(R.drawable.gcai_glyph_send, "Add to this answer", "connected-add-now", prompt.isNotBlank() && !diskBusy) { rest(); addNow() }
+                else if (running && inChat) SendDiamond(R.drawable.gcai_glyph_stop, "Stop", "connected-stop", true) { stopTurn() }
                 else SendDiamond(R.drawable.gcai_glyph_send, if (automatic) "Send" else "Review before sending", "connected-send", ready) {
                     rest(); tray = Tray.CLOSED; if (target == null) submit() else startIn(target) }
             }
@@ -165,12 +173,12 @@ private fun ConnectedChatActivity.AddTray(close: () -> Unit, prompts: () -> Unit
     if (canInteract()) {
         TrayTitle("Get back")
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-            TrayItem(R.drawable.gcai_glyph_sparkle, "Automatic", "answer-automatic", on = !wantInteractive && !wantImage) { wantInteractive = false; wantImage = false; close() }
+            TrayItem(R.drawable.gcai_glyph_sparkle, "Automatic", "answer-automatic", on = !wantInteractive && !makesPicture()) { wordsInstead = offersPicture() || wantImage && ImageRequest.wanted(prompt); wantInteractive = false; wantImage = false; if (routerMode == RouterMode.IMAGE) chooseMode(RouterMode.PICK); close() }
             TrayItem(R.drawable.gcai_glyph_interactive, "Interactive", "answer-interactive", on = wantInteractive) { wantInteractive = true; wantImage = false; close() }
-            TrayItem(R.drawable.gcai_glyph_paint, "Picture", "answer-picture", on = wantImage) { wantImage = true; wantInteractive = false }
+            TrayItem(R.drawable.gcai_glyph_paint, "Picture", "answer-picture", on = makesPicture()) { wantImage = true; wantInteractive = false }
             Spacer(Modifier.weight(1f))
         }
-        if (wantImage) PictureTray()
+        if (makesPicture()) PictureTray()
     }
 }
 

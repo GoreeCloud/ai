@@ -141,8 +141,9 @@ internal object Tasks {
         if (!kept.getBoolean("save_chats", true)) return not(TaskStore.State.NOT_SAVING)
         val vault = OpenRouterKeyVault.live(context)
         if (!try { vault.configured(0) } catch (_: RuntimeException) { false }) return not(TaskStore.State.NO_KEY)
-        // Nobody is there to decide, so nothing is spent past the limit. Asked by hand it works like a message: low-cost models only.
-        if (day.over() && !task.asked) return not(TaskStore.State.LIMIT)
+        // Nobody is there to decide, so nothing is spent past the limit. Free models may still answer when the choice is left to the app. Asked by hand it works like a message: low-cost models only.
+        val chosen = RouterMode.named(kept.getString("router_mode", null))
+        if (day.over() && !task.asked && chosen != RouterMode.FREE && chosen != RouterMode.PICK) return not(TaskStore.State.LIMIT)
 
         val library = ChatLibrary(context)
         val before = if (task.fresh || task.chat.isEmpty()) null else try { library.list().chats.firstOrNull { it.id == task.chat } } catch (_: IOException) { null }
@@ -161,6 +162,7 @@ internal object Tasks {
 
         val log = RouterLog(context)
         var choice = SmartRouter.choose(task.words, sources.sumOf { it.text.toByteArray().size }, workBefore(base), log.read(), day.ceiling(), day.over(), false, null)
+        var mode = chosen.forMessage(choice.kind, false, day.over()).let { if (it.slug == null) RouterMode.SMART else it }
         val worker = Executors.newSingleThreadExecutor()
         val stopper = Executors.newSingleThreadScheduledExecutor()
         val session = LocalTurnSession()
@@ -169,6 +171,7 @@ internal object Tasks {
             for (go in 0..2) {
                 val request = OpenRouterRequest.automatic(task.words, base.recentFor(task.words, maxOf(CONTEXT, task.words.toByteArray().size)), instructions, sources, OpenRouterRequest.Extras.NONE,
                     choice.level, choice.avoid, SmartRouter.replyLimit(choice.kind), guide(), true)
+                    .routedBy(mode, "", kept.getBoolean("free_keeps_data", false))
                 val call = OpenRouterTurnCall(request, EphemeralOpenRouterCredential(vault.open(0)), worker, stopper)
                 val id = session.start(task.words, call)
                 turn = session to id
@@ -180,12 +183,21 @@ internal object Tasks {
                 if (run.cost > 0) { cost += run.cost; day.add(run.cost) }
                 if (said.phase == LocalTurnController.Phase.COMPLETE) {
                     val made = base.appendNext(said, run)
-                    learn(context, SmartRouter.Entry(System.currentTimeMillis(), choice.kind, choice.level, run.model.orEmpty(), run.cost, SmartRouter.Outcome.KEPT))
+                    if (mode != RouterMode.FREE) learn(context, SmartRouter.Entry(System.currentTimeMillis(), choice.kind, choice.level, run.model.orEmpty(), run.cost, SmartRouter.Outcome.KEPT))
                     val where = try { keep(library, task, chat, base, made, said, run) } catch (_: ChatLibrary.FullException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FULL, "", cost, null) }
                         catch (_: IOException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, null) }
                     return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.ANSWERED, where, cost, null)
                 }
                 if (said.phase == LocalTurnController.Phase.CANCELLED) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.STOPPED, "", cost, null)
+                if (mode == RouterMode.FREE) {
+                    // Past the limit only free models were allowed. A person who asked by hand gets a low-cost one instead.
+                    if (chosen != RouterMode.PICK) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
+                    if (!task.asked) return not(TaskStore.State.LIMIT)
+                    if (go == 2 || said.reply.isNotEmpty()) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
+                    mode = RouterMode.SMART
+                    session.clear()
+                    continue
+                }
                 val next = if (go < 2 && said.reply.isEmpty()) nextTry(choice, said.failure, day) else null
                 if (next == null) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
                 choice = next

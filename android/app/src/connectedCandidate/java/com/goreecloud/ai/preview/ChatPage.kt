@@ -60,7 +60,7 @@ internal fun ConnectedChatActivity.ChatPage(back: () -> Unit, rest: () -> Unit) 
                 ChatMenu(saved, menu) { menu = false }
             }
         }
-    }, dock = { Composer(if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else "Reply", null, it, rest) }) { room ->
+    }, dock = { Composer(if (canAdd()) "Add something while it writes" else if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else "Reply", null, it, rest) }) { room ->
         Box(Modifier.fillMaxSize().then(pageSides), contentAlignment = Alignment.TopCenter) {
             val wide = Modifier.fillMaxSize().widthIn(max = 720.dp)
             if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) Blank(wide, room, rest) else Transcript(wide, room)
@@ -134,37 +134,44 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().testTag("connected-transcript"),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = room.calculateTopPadding() + 12.dp, bottom = room.calculateBottomPadding())) {
             itemsIndexed(exchanges, key = { _, it -> it.id }) { index, exchange ->
+                val before = exchanges.getOrNull(index - 1)?.takeIf { it.cut }?.reply
+                val onward = exchange.cut && (index < exchanges.lastIndex || live)
                 Column(Modifier.padding(bottom = 22.dp)) {
                     GivenWith(chatId, exchange.given)
                     UserMessage(exchange.prompt)
+                    if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
                     filesSent[exchange.id]?.let { Given(it) }
                     UsedTools(exchange.used)
-                    if (exchange.drawn.isEmpty()) AnswerBody(exchange.reply, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
-                    Spacer(Modifier.height(4.dp))
-                    ReplyFooter(exchange, index == exchanges.lastIndex && !live, onWhy = if (routed.containsKey(exchange.id)) ({ why = exchange.id }) else null,
+                    if (exchange.drawn.isEmpty()) AnswerBody(if (before == null) exchange.reply else remember(exchange.id) { AddedWords.fresh(before, exchange.reply) }, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
+                    if (!onward) Spacer(Modifier.height(4.dp))
+                    // The answer goes on below, so its buttons come at its end.
+                    if (!onward) ReplyFooter(exchange, index == exchanges.lastIndex && !live, if (before == null) exchange.reply else history.whole(index), onWhy = if (routed.containsKey(exchange.id)) ({ why = exchange.id }) else null,
                         canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
-                        onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(exchange.reply) }))
+                        onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(history.whole(index)) }))
                 }
             }
             if (live) item(key = "live") {
                 Column(Modifier.padding(bottom = 22.dp)) {
                     GivenWith(chatId, givenNow)
                     UserMessage(shown.prompt)
+                    val before = exchanges.lastOrNull()?.takeIf { it.cut }?.reply
+                    if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
                     val waiting = shown.reply.isEmpty()
-                    if (running) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting && !makingPicture()) "Smart Router" else "GoreeCloud AI",
+                    if (running && (before == null || shelf.using != null || shelf.question != null)) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting) modeNow.label else "GoreeCloud AI",
                         status = if (shelf.question != null) "Needs your answer" else (shelf.using?.let { "Using " + it.tool.title } ?: if (makingPicture()) "Making the picture" else if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
                     UsedTools(shelf.used)
                     if (running && waiting && shelf.question == null) Waiting()
-                    if (!waiting) AnswerBody(shown.reply, tools(), when {
+                    if (!waiting) AnswerBody(if (before == null) shown.reply else AddedWords.fresh(before, shown.reply), tools(), when {
                         running -> AnswerPhase.WRITING
                         shown.phase == LocalTurnController.Phase.COMPLETE -> AnswerPhase.COMPLETE
                         else -> AnswerPhase.STOPPED
                     }, raw = false, modifier = Modifier.testTag("connected-reply"))
+                    held?.let { UserMessage(it); AddedNote("Goes in when this step is done") }
                     if (running) shelf.question?.let { Box(Modifier.padding(top = if (waiting) 0.dp else 16.dp).onSizeChanged { size -> asked = size.height }) { AskBand(it) } }
                     if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
-                        if (shown.phase == LocalTurnController.Phase.CANCELLED) "Stopped. This reply is not saved." else explain(shown.failure),
+                        if (shown.phase == LocalTurnController.Phase.CANCELLED) (if (before == null) "Stopped. This reply is not saved." else "Stopped. The part after your last message is not saved.") else explain(shown.failure, modeNow),
                         Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
                         problem = shown.phase == LocalTurnController.Phase.FAILED) {
                         if (automatic) TextButton(enabled = !diskBusy && !catalogLoading, onClick = { askAgain() },

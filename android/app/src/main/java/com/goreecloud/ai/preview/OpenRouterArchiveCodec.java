@@ -12,24 +12,25 @@ import java.util.Arrays;
 import java.util.List;
 
 /** Versioned, bounded archive. Version 2 adds the reported run, version 3 what was given with a message, version 4
- * the tools that were used and version 5 the pictures that were made. Every version is still read, and a chat is written as the oldest one that holds it. No credentials or draft. */
+ * the tools that were used, version 5 the pictures that were made and version 6 answers carried on by an added message. Every version is still read, and a chat is written as the oldest one that holds it. No credentials or draft. */
 final class OpenRouterArchiveCodec {
-    private static final int VERSION = 5, USED = 4, GIVEN = 3, WORDS_ONLY = 2;
+    private static final int VERSION = 6, DREW = 5, USED = 4, GIVEN = 3, WORDS_ONLY = 2;
     private static final int MAX_RUN = 1 + 2 + 160 + 8 * 4;
     private static final int MAX_GIVEN = 1 + Attachment.MAX * (2 + 32 + 2 + ProjectFiles.MAX_NAME_BYTES + 2 + 8 + 4 + 2 + 2);
     private static final int MAX_USED = 1 + ToolUse.MAX * (4 * 2 + 1 + 1 + 8);
-    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * (8 + MAX_RUN + 2 * MAX_GIVEN + MAX_USED);
+    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * (8 + MAX_RUN + 2 * MAX_GIVEN + MAX_USED + 1);
 
     static byte[] encode(OpenRouterHistory history) throws IOException {
         int count = history.exchanges().size();
         if (count < 1 || count > OpenRouterHistory.MAX_EXCHANGES) throw new IOException("Invalid archive");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
-            boolean gave = false, used = false, drew = false;
-            for (OpenRouterHistory.Exchange exchange : history.exchanges()) { gave |= !exchange.given.isEmpty(); used |= !exchange.used.isEmpty(); drew |= !exchange.drawn.isEmpty(); }
+            boolean gave = false, used = false, drew = false, cut = false;
+            for (OpenRouterHistory.Exchange exchange : history.exchanges()) { gave |= !exchange.given.isEmpty(); used |= !exchange.used.isEmpty(); drew |= !exchange.drawn.isEmpty(); cut |= exchange.cut; }
+            drew |= cut;
             used |= drew;
             gave |= used;
-            out.writeInt(drew ? VERSION : used ? USED : gave ? GIVEN : WORDS_ONLY);
+            out.writeInt(cut ? VERSION : drew ? DREW : used ? USED : gave ? GIVEN : WORDS_ONLY);
             out.writeInt(count);
             for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
                 write(out, exchange.prompt);
@@ -40,6 +41,7 @@ final class OpenRouterArchiveCodec {
                     out.writeLong(exchange.run.inputTokens); out.writeLong(exchange.run.outputTokens);
                     out.writeDouble(exchange.run.cost); out.writeLong(exchange.run.millis);
                 }
+                if (cut) out.writeBoolean(exchange.cut);
                 if (gave) write(out, exchange.given);
                 if (drew) write(out, exchange.drawn);
                 if (used) {
@@ -101,8 +103,10 @@ final class OpenRouterArchiveCodec {
                         run = new OpenRouterRun(model, in.readLong(), in.readLong(), in.readDouble(), in.readLong());
                     }
                 }
+                int cut = version >= VERSION ? in.readUnsignedByte() : 0;
+                if (cut > 1) throw new IOException("Invalid archive part");
                 List<Attachment> given = version >= GIVEN ? attachments(in) : new ArrayList<Attachment>();
-                List<Attachment> drawn = version >= VERSION ? attachments(in) : new ArrayList<Attachment>();
+                List<Attachment> drawn = version >= DREW ? attachments(in) : new ArrayList<Attachment>();
                 List<ToolUse> used = new ArrayList<>();
                 if (version >= USED) {
                     int left = in.readUnsignedByte();
@@ -118,6 +122,7 @@ final class OpenRouterArchiveCodec {
                 }
                 result = result.append(new LocalTurnController.Snapshot(i,
                         LocalTurnController.Phase.COMPLETE, prompt, reply, null), run, given, used, drawn);
+                if (cut == 1) result = result.cut();
             }
             if (in.read() != -1) throw new IOException("Trailing archive data");
             return result;
