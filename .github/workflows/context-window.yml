@@ -1,0 +1,43 @@
+name: Context window
+on:
+  pull_request:
+    paths: ["desktop/context/**", "goreecloud_ai/context_*.py", "goreecloud_ai/icons/**", "tests/test_context_link.py", ".github/workflows/context-window.yml"]
+  push:
+    branches: [main]
+    paths: ["desktop/context/**", "goreecloud_ai/context_*.py", "goreecloud_ai/icons/**", "tests/test_context_link.py", ".github/workflows/context-window.yml"]
+permissions:
+  contents: read
+jobs:
+  window:
+    name: Context window
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned test dependencies
+        run: python -m pip install --only-binary=:all: --require-hashes -r requirements-test.txt
+      - name: Install build libraries on the temporary runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ninja-build xvfb fonts-roboto-unhinted libgl-dev libegl-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libdbus-1-3 libfontconfig1
+      - name: Get the exact Qt SDK with a hash-locked installer
+        run: |
+          python -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/bin/pip" install --disable-pip-version-check --require-hashes --only-binary=:all: -r desktop/context/requirements-aqt.txt
+          "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux desktop 6.12.0 linux_gcc_64 --outputdir "$RUNNER_TEMP/Qt"
+      - name: The copies from GoreeCloud UI are unchanged
+        working-directory: desktop/context/gc-ui
+        run: sha256sum --strict -c SHA256SUMS
+      - name: Build
+        run: |
+          cmake -S desktop/context -B desktop/context/build -G Ninja -DWINDOW_TESTS=ON -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.12.0/gcc_64"
+          cmake --build desktop/context/build
+      - name: Drive every screen
+        run: |
+          mkdir "$RUNNER_TEMP/pictures"
+          xvfb-run -a -s '-screen 0 1400x900x24' python desktop/context/check.py desktop/context/build/tests/robot "$RUNNER_TEMP/pictures"
