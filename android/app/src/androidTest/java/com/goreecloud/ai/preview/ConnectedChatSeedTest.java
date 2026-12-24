@@ -18,6 +18,14 @@ public final class ConnectedChatSeedTest {
             + "    return daily_kwh * days / (1 - reserve)\n\nprint(\"Buy at least\", battery_kwh(2.4), \"kWh\")\n```\n\n"
             + "> These are typical ranges. Check the maker's data sheet before you buy.";
 
+    // A reply with a small tool in it, as a model writes one when interactive answers are on.
+    private static final String TOOL = "Try your own numbers:\n\n```iui\ninterface Paint version \"1\" {\n"
+            + "  state { width: number = 12; coats: integer = 2 }\n  computed { liters = ceil(width * 2.5 * coats / 10) }\n"
+            + "  view {\n    Heading(\"Paint for a wall\")\n    NumberInput(\"Width\", bind: width, min: 0, max: 50, unit: \"m\")\n"
+            + "    Slider(\"Coats\", bind: coats, min: 1, max: 4)\n    Metric(\"Paint to buy\", liters, unit: \"liters\")\n"
+            + "    Button(\"One more coat\", action: more)\n  }\n  action more { coats = min(coats + 1, 4) }\n}\n```\n\n"
+            + "This assumes a wall 2.5 m high.";
+
     @Test public void seed() throws Exception {
         assertEquals("disposable-connected-chats",
                 InstrumentationRegistry.getArguments().getString("gcConnectedFixture"));
@@ -39,6 +47,8 @@ public final class ConnectedChatSeedTest {
                         "Compare the types and show me how to size it in Python", FORMATTED, null),
                         new OpenRouterRun("synthetic/example-model", 1412, 388, 0.00031, 6240));
         library.save(ChatLibrary.newId(), "Compare battery types", now - 30_000, formatted);
+        library.save(ChatLibrary.newId(), "Paint for one wall", now - 80_000_000L,
+                ChatLibraryRuntimeTest.history("How much paint do I need?", TOOL));
         library.save(ChatLibrary.newId(), "Weekend garden plan", now - 90_000_000L,
                 ChatLibraryRuntimeTest.history("Plan a garden weekend", "Synthetic plan"));
         try (WorkspaceStore projects = new WorkspaceStore(context)) {

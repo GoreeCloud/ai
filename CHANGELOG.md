@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.38. Last edited: 2026-12-23T21:25:00+00:00.
+Internal document revision: rev.39. Last edited: 2026-12-24T01:17:09+00:00.
 
 ## Unreleased
+- Let replies in the connected Android app contain small working tools, such as a calculator, drawn by InteractiveUI. Off by default, because the instructions for the model add to the cost of every message.
 - Stop the Smart Router from treating everyday words such as "private school" or "return policy" as code, which would have used a stronger and dearer model than needed.
 - Add a sidebar, a Home dashboard, private chats, a prompt library and a Smart Router to the connected Android app. The router sorts each message on the phone, picks a low-cost, balanced or strong level on OpenRouter, switches when a model is not available and learns from results without keeping any words.
 - Back up and restore whole projects in the connected Android app: color, icon, instructions, drafts, files, pins and which chats belong to them. Give each project a lasting ID.

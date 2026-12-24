@@ -123,4 +123,25 @@ public final class OpenRouterHistoryTest {
         assertEquals(1,large.exchanges().size());
         assertThrows(IllegalArgumentException.class, () -> OpenRouterHistory.empty().append(complete(1,"q","x".repeat(65_537))));
     }
+
+    @Test public void theGuideForInteractiveAnswersComesBeforeTheProjectAndOnlyWhenOn() {
+        java.util.List<OpenRouterRequest.Source> none = java.util.Collections.emptyList();
+        java.util.List<String> all = java.util.Collections.emptyList();
+        OpenRouterRequest off = OpenRouterRequest.automatic("Hi", OpenRouterHistory.empty(), "Be brief.", none,
+            SmartRouter.Level.LOW, all, OpenRouterRequest.MAX_OUTPUT_TOKENS, true);
+        String plain = new String(off.body(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(plain, plain.contains("{\"role\":\"system\",\"content\":\"Be brief.\"}") && off.guide.isEmpty());
+        OpenRouterRequest on = OpenRouterRequest.automatic("Hi", OpenRouterHistory.empty(), "Be brief.", none,
+            SmartRouter.Level.LOW, all, OpenRouterRequest.MAX_OUTPUT_TOKENS, "GUIDE\n", true);
+        String body = new String(on.body(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(body, body.contains("\"content\":\"GUIDE\\n\\n# This project\\n\\nBe brief.\"}"));
+        assertEquals("GUIDE\n", on.guide);
+        assertEquals("Be brief.", on.instructions);
+        OpenRouterRequest reviewed = OpenRouterRequest.approvedWithHistory("maker/model", "maker", 100, "Hi",
+            OpenRouterHistory.empty(), "", none, "GUIDE", true);
+        assertTrue(new String(reviewed.body(), java.nio.charset.StandardCharsets.UTF_8).contains("\"content\":\"GUIDE\"}"));
+        String big = new String(new char[OpenRouterRequest.MAX_GUIDE_BYTES + 1]).replace('\0', 'x');
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterRequest.automatic("Hi", OpenRouterHistory.empty(), "", none,
+            SmartRouter.Level.LOW, all, OpenRouterRequest.MAX_OUTPUT_TOKENS, big, true));
+    }
 }

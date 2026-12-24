@@ -32,6 +32,27 @@ The offline package still accepts synthetic fixtures only and has no Internet pe
 Retention, pricing and routing are provider commitments, not independently verified here.
 Live replies, physical devices and key recovery after a device change remain unqualified.
 
+## Interactive answers (off by default)
+
+With **Interactive answers** on in Settings, a reply can contain a small tool, such as a calculator, that
+works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interactive-ui) reads and draws it.
+
+- While it is on, a guide of about 4 KB (about 1,000 tokens) goes to the model before the project's own
+  instructions, with every message. That adds at most about a third of a US cent per message at the price
+  limit, which is why it starts off. The manual review shows the guide.
+- A tool is data, not code. It cannot run scripts, reach the network, open links or read anything on the
+  phone. No outside action is registered, so nothing it asks for can happen. Only its text can mislead.
+- A frame shows where a tool begins and ends. Broken or unknown parts become readable text.
+- What a person enters is kept while the chat is open, and is not saved. The reply itself is saved as the
+  model wrote it. With the setting off, the same reply shows the tool as code.
+- InteractiveUI has a native part for 64-bit phones (Arm64 and x86-64), so the connected package cannot be installed
+  on a 32-bit phone. The ordinary offline package is unchanged.
+- The library is built from source at the exact revision in `android/settings.gradle`. Set
+  `INTERACTIVE_UI_SOURCE` to a clean checkout of it and run `node scripts/build-android.mjs arm64-v8a x86_64`
+  there first.
+
+How often real models write a correct tool has not been measured. The hosted test uses a prepared reply.
+
 ## Saved chats (current default)
 
 Finished replies are saved automatically to a chat library in the connected package.

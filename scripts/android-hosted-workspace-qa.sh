@@ -293,6 +293,20 @@ for theme in ("light","dark"):
     open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "new chat"); shot(theme+"-new-chat")
     open_menu("prompts"); wait(lambda n: tagged(n,"prompts-page"), "prompts"); shot(theme+"-prompts")
 project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
+# Interactive answers are off at first, so the same saved reply is only text. Turned on, its tool works on the phone. Nothing is sent.
+open_row("Paint for one wall"); find_visible(lambda n: n.get("text")=="iui", "tool shown as code while off")
+assert not any(tagged(n,"connected-tool") for n in nodes())
+settings(); switch = lambda state: lambda n: tagged(n,"connected-interactive") and n.get("checked")==state
+tap(find_visible(switch("false"), "interactive answers off")); wait(switch("true"), "interactive answers on")
+open_row("Paint for one wall"); find_visible(lambda n: tagged(n,"connected-tool"), "tool drawn")
+def liters(amount): return lambda n: (n.get("content-desc","")+" "+" ".join(c.get("text","") for c in n.iter("node"))).find(amount+" liters")>=0 or n.get("text")==amount
+find_visible(liters("6"), "first result"); shot("light-interactive")
+tap(find_visible(button("One more coat"), "button in the tool")); find_visible(liters("9"), "result follows the button")
+find_visible(lambda n: n.get("text")=="This assumes a wall 2.5 m high.", "text after the tool")
+assert not any(n.get("text","").startswith("```") for n in nodes()), "fence shown"
+call("shell","cmd","uimode","night","yes"); time.sleep(2); find_visible(liters("9"), "result kept in dark mode", down=False); shot("dark-interactive")
+call("shell","cmd","uimode","night","no"); time.sleep(2)
+settings(); tap(find_visible(switch("true"), "interactive answers still on")); wait(switch("false"), "interactive answers off again")
 # Back up, lose a chat and a project, refuse a wrong passphrase, restore both. Real system file picker, synthetic text and passphrase.
 def anywhere(predicate, label):
     for _ in range(12):
@@ -487,7 +501,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='14' versionName='0.1.13-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='15' versionName='0.1.14-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -504,7 +518,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build14 \
+      -e gcUpgradeFixture disposable-build5-to-build15 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -517,7 +531,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild14
+  verify_upgrade_test verifyBuild15
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

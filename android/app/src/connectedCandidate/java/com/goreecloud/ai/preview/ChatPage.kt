@@ -118,7 +118,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier) {
                     UserMessage(exchange.prompt)
                     Spacer(Modifier.height(22.dp))
                     filesSent[exchange.id]?.let { Given(it) }
-                    ReplyBody(exchange.reply, streaming = false, raw = original == exchange.id)
+                    AnswerBody(exchange.reply, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id)
                     Spacer(Modifier.height(4.dp))
                     ReplyFooter(exchange, index == exchanges.lastIndex && !live, onWhy = if (routed.containsKey(exchange.id)) ({ why = exchange.id }) else null,
                         canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
@@ -133,7 +133,11 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier) {
                     if (running) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting) "Smart Router" else "GoreeCloud AI",
                         status = (if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
                     if (running && waiting) Waiting()
-                    if (!waiting) ReplyBody(shown.reply, streaming = shown.phase != LocalTurnController.Phase.COMPLETE, raw = false, modifier = Modifier.testTag("connected-reply"))
+                    if (!waiting) AnswerBody(shown.reply, tools(), when {
+                        running -> AnswerPhase.WRITING
+                        shown.phase == LocalTurnController.Phase.COMPLETE -> AnswerPhase.COMPLETE
+                        else -> AnswerPhase.STOPPED
+                    }, raw = false, modifier = Modifier.testTag("connected-reply"))
                     if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
                         if (shown.phase == LocalTurnController.Phase.CANCELLED) "Stopped. This reply is not saved." else explain(shown.failure),
                         Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
