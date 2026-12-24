@@ -358,7 +358,7 @@ tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enable
 find_visible(holds("The saved file was read back and matches."), "verified backup"); shot("backup-done")
 chat_option("Beta notes two","Delete"); tap(wait(button("Delete chat"), "delete before restore")); time.sleep(1)
 chat_option("Tile for the backsplash","Delete"); tap(wait(button("Delete chat"), "delete the picture chat")); time.sleep(1); go_home()
-show_panel("images"); time.sleep(1); assert not any(tagged(n,"image-cell") for n in nodes()), "picture left with its chat"; back(); time.sleep(1)
+show_panel("images"); time.sleep(1); assert sum(tagged(n,"image-cell") for n in nodes())==1, "only the deleted chat loses its picture"; back(); time.sleep(1)
 recent(); assert not any(row("Beta notes two")(n) for n in nodes())
 project("Kitchen remodel"); tap(wait(lambda n: tagged(n,"project-options"), "kitchen menu")); tap(wait(button("Delete project"), "delete kitchen"))
 wait(holds("Its 2 chats will be kept on Home."), "kitchen deletion explained"); tap(wait(button("Delete project"), "confirm kitchen deletion")); wait(lambda n: tagged(n,"projects-page"), "projects without kitchen")
@@ -381,7 +381,7 @@ wait(starts("Saved as a text file."), "text file saved")
 exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
 assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
 sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-backup-*.gcai")
-assert sealed[:8]==b"GCAICHT3" and b"synthetic" not in sealed
+assert sealed[:8]==b"GCAICHT4" and b"synthetic" not in sealed
 # A project from nothing: name, color, a searched icon, instructions, a file, a moved chat, then deletion.
 projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
 wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
