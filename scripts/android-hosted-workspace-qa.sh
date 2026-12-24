@@ -130,7 +130,8 @@ def scroll(down):
         failure("scrollable viewport too small")
     x=str((left+right)//2)
     upper,lower=str(top+(bottom-top)*2//10),str(top+(bottom-top)*8//10)
-    call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300")
+    # Settings is long and has no list of its own. A quick swipe there would fly past a whole group.
+    call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300" if viewport is not None else "1100")
 def clear_of_box(predicate, label):
     # A page continues under the message box. A tap there would reach the box, so bring the control above it first.
     for _ in range(8):
