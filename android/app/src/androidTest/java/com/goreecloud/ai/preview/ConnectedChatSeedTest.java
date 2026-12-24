@@ -18,6 +18,14 @@ public final class ConnectedChatSeedTest {
             + "    return daily_kwh * days / (1 - reserve)\n\nprint(\"Buy at least\", battery_kwh(2.4), \"kWh\")\n```\n\n"
             + "> These are typical ranges. Check the maker's data sheet before you buy.";
 
+    // A reply with a small tool in it, as a model writes one when interactive answers are on.
+    private static final String TOOL = "Try your own numbers:\n\n```iui\ninterface Paint version \"1\" {\n"
+            + "  state { width: number = 12; coats: integer = 2 }\n  computed { liters = ceil(width * 2.5 * coats / 10) }\n"
+            + "  view {\n    Heading(\"Paint for a wall\")\n    NumberInput(\"Width\", bind: width, min: 0, max: 50, unit: \"m\")\n"
+            + "    Slider(\"Coats\", bind: coats, min: 1, max: 4)\n    Metric(\"Paint to buy\", liters, unit: \"liters\")\n"
+            + "    Button(\"One more coat\", action: more)\n  }\n  action more { coats = min(coats + 1, 4) }\n}\n```\n\n"
+            + "This assumes a wall 2.5 m high.";
+
     @Test public void seed() throws Exception {
         assertEquals("disposable-connected-chats",
                 InstrumentationRegistry.getArguments().getString("gcConnectedFixture"));
@@ -39,15 +47,40 @@ public final class ConnectedChatSeedTest {
                         "Compare the types and show me how to size it in Python", FORMATTED, null),
                         new OpenRouterRun("synthetic/example-model", 1412, 388, 0.00031, 6240));
         library.save(ChatLibrary.newId(), "Compare battery types", now - 30_000, formatted);
+        library.save(ChatLibrary.newId(), "Paint for one wall", now - 80_000_000L,
+                ChatLibraryRuntimeTest.history("How much paint do I need?", TOOL));
         library.save(ChatLibrary.newId(), "Weekend garden plan", now - 90_000_000L,
                 ChatLibraryRuntimeTest.history("Plan a garden weekend", "Synthetic plan"));
         try (WorkspaceStore projects = new WorkspaceStore(context)) {
             long id = projects.create("Kitchen remodel");
-            projects.update(id, 0, "Kitchen remodel", "Synthetic project", "Answer in short steps. Use metric units.",
-                    "", "house", "#2F54D6", "system");
+            projects.update(id, 0, "Kitchen remodel", "Plans, measurements and what to buy next.", "Answer in short steps. Use metric units.",
+                    "", "hammer", "#0B5C7A", "system");
+            ProjectFiles files = new ProjectFiles(context);
+            files.add(id, "Measurements.csv", "csv", "wall,length\nnorth,3.4 m\nsouth,2.9 m\n", true);
+            files.add(id, "Cabinet manual.pdf", "pdf", "Synthetic manual page. ".repeat(4_000), false);
+            library.save(ChatLibrary.newId(), "What to buy this week", now - 3_600_000L, id, true,
+                    ChatLibraryRuntimeTest.history("What should I buy this week?", "Synthetic shopping answer"));
+            String[][] others = {{"Recipes", "cookingpot", "#B23A2B"}, {"Garden", "plant", "#1E6B4A"},
+                    {"Spring trip", "airplanetilt", "#F2AE2E"}, {"Music", "guitar", "#5B3A9B"}};
+            for (String[] each : others) {
+                long other = projects.create(each[0]);
+                projects.update(other, 0, each[0], "", "", "", each[1], each[2], "system");
+                if (each[0].equals("Garden")) library.save(ChatLibrary.newId(), "What to plant in January", now - 200_000_000L, other,
+                        ChatLibraryRuntimeTest.history("What can I plant in January?", "Synthetic planting answer"));
+            }
             library.save(ChatLibrary.newId(), "Counter height", now - 100_000_000L, id,
                     ChatLibraryRuntimeTest.history("How high should the counter be?", "Synthetic height answer"));
         }
+        // A week of made-up results, so the router page and the week on Home have something to show.
+        java.util.List<SmartRouter.Entry> log = new java.util.ArrayList<>();
+        SmartRouter.Kind[] kinds = {SmartRouter.Kind.QUICK, SmartRouter.Kind.QUICK, SmartRouter.Kind.WRITING, SmartRouter.Kind.CODE, SmartRouter.Kind.QUICK, SmartRouter.Kind.BUILD};
+        for (int i = 0; i < 42; i++) {
+            SmartRouter.Kind kind = kinds[i % kinds.length];
+            boolean poor = kind == SmartRouter.Kind.WRITING && i < 14;
+            log.add(new SmartRouter.Entry(now - (43L - i) * 7_200_000L, kind, kind.start, "synthetic/example-model",
+                    kind == SmartRouter.Kind.BUILD ? 0.03 : 0.0004, poor ? SmartRouter.Outcome.REPLACED : SmartRouter.Outcome.KEPT));
+        }
+        new RouterLog(context).write(log);
         // Left in the older format so the app itself must move it.
         new OpenRouterArchiveStore(context).save(
                 ChatLibraryRuntimeTest.history("Legacy synthetic question", "Legacy synthetic answer"), null);

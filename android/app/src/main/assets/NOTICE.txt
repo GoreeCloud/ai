@@ -5,3 +5,5 @@ Original GoreeCloud code is licensed Apache-2.0.
 Selected pgvector-python files are licensed MIT by Andrew Kane; see engines/pgvector_python/LICENSE.txt and IMPORTS.md.
 
 GoreeCloud UI Material 3 Expressive source adapter: MIT, Copyright (c) 2026 GoreeCloud. See GC-UI-LICENSE.txt. Source: https://github.com/GoreeCloud/gc-ui/tree/2733f0eaa16f0c43b745a9042550d68c1ab07ef6/android/material3-expressive
+
+Project and interface icons: Phosphor Icons, MIT, Copyright (c) 2023 Phosphor Icons. See PHOSPHOR-LICENSE.txt. Source: https://github.com/phosphor-icons/core

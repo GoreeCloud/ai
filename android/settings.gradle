@@ -34,3 +34,29 @@ includeBuild(new File(uiRoot, 'android/material3-expressive')) {
         substitute(module('com.goreecloud.ui:android-expressive')).using(project(':gc-ui-compose'))
     }
 }
+
+// InteractiveUI draws the small tools a reply can contain. It is shared as source too, and its
+// native part has to be built first: node scripts/build-android.mjs arm64-v8a x86_64
+def toolsSource = providers.environmentVariable('INTERACTIVE_UI_SOURCE').orNull
+if (toolsSource == null) throw new GradleException('Set INTERACTIVE_UI_SOURCE to the verified InteractiveUI checkout')
+def toolsRoot = new File(toolsSource)
+def expectedTools = '0f7309b2c7034a7f2cefefec6cc9b92278d197ab'
+def toolsGit = { String... arguments ->
+    providers.exec {
+        workingDir toolsRoot
+        commandLine(['git'] + arguments.toList())
+    }.standardOutput.asText.get().trim()
+}
+if (toolsGit('rev-parse', 'HEAD') != expectedTools || toolsGit('status', '--porcelain', '--untracked-files=no')
+        || toolsGit('ls-files', '--others', '--exclude-standard', '--', 'native/android/interactive-ui/src', 'native/android/interactive-ui-compose/src')) {
+    throw new GradleException('InteractiveUI source does not match the clean reviewed revision')
+}
+for (abi in ['arm64-v8a', 'x86_64']) {
+    if (!new File(toolsRoot, "native/android/interactive-ui/src/main/jniLibs/$abi/libinteractiveui.so").file)
+        throw new GradleException("Build InteractiveUI's native part for $abi first")
+}
+includeBuild(new File(toolsRoot, 'native/android')) {
+    dependencySubstitution {
+        substitute(module('com.goreecloud.interactiveui:compose')).using(project(':interactive-ui-compose'))
+    }
+}

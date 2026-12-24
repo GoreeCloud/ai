@@ -5,7 +5,7 @@ Internal document revision: rev.21. Last edited: 2026-12-18T21:18:38+00:00.
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.11-dev (code 12), min API 26, target API 36, compile SDK 37.1.
+production package. Version 0.1.15-dev (code 16), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 
@@ -23,7 +23,7 @@ legacy state or production installation.
 ## Build and validation
 
 Use JDK 21, Gradle 9.4.1, AGP 9.2.0, Kotlin Compose plugin 2.4.21, SDK 37.1, and the source-linked GC UI expressive adapter. Pin Compose 1.13.0, Material 3 1.5.0 and Activity Compose 1.13.0 following the existing GC UI interop fixture; JUnit 4.13.2 for host tests. AGP warns that SDK 37.1 is beyond its tested 37.0 range; do not suppress or treat that warning as release qualification. Dependency integrity, license notices and vulnerability review remain open.
-Before building, obtain a clean checkout of GoreeCloud/gc-ui at 2733f0eaa16f0c43b745a9042550d68c1ab07ef6 and set GC_UI_SOURCE to its absolute path. CI checks the revision and generated tokens. From the Android directory:
+Before building, obtain a clean checkout of GoreeCloud/gc-ui at 2733f0eaa16f0c43b745a9042550d68c1ab07ef6 and set GC_UI_SOURCE to its absolute path. CI checks the revision and generated tokens. Do the same with GoreeCloud/interactive-ui at the revision in android/settings.gradle and INTERACTIVE_UI_SOURCE, and run node scripts/build-android.mjs arm64-v8a x86_64 there. From the Android directory:
 
 ```sh
 gradle --offline --max-workers=2 --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug

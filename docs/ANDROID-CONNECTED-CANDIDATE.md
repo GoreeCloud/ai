@@ -13,24 +13,52 @@ has the new connected UI route. Neither package permits cleartext or app backup.
 Founder direction, 2026-12-22: the OpenRouter key is the only thing a user should have
 to enter. Where older sections below conflict with this one, this section applies.
 
-- A normal launch opens the chat. With no saved key it shows one key field.
+- A normal launch opens Home. With no saved key it shows one key field.
 - The key is stored as AES-256-GCM ciphertext under a non-exportable Android Keystore
   key in app-private, no-backup storage. It is never synced, logged or shown. If secure
   storage fails, the key stays in memory only. Remove key deletes both ciphertext and
   storage key; it does not revoke the key at OpenRouter.
-- Each send uses `openrouter/auto` with the low cost tier, 4,096 output tokens, denied
-  data collection, required zero data retention, and maximum prices of $3 input and $15
-  output per million tokens. OpenRouter refuses a request that cannot meet the limits.
+- Each send uses `openrouter/auto` with denied data collection, required zero data retention,
+  and maximum prices of $3 input and $15 output per million tokens. OpenRouter refuses a request
+  that cannot meet the limits. The Smart Router below sets the cost tier for each message.
 - The key screen states the destination, who pays, the price ceiling and that recent
   messages are resent. Send then needs no per-message approval. Up to 32 KiB of recent
-  complete exchanges are resent. Failed and stopped replies are never resent.
-- The answering model reported by OpenRouter is shown above the reply.
-- Manual model, provider and token selection remains in Settings and keeps its review
+  complete exchanges are resent, or 64 KiB while code or a page is being worked on. Failed and stopped replies are never resent.
+- The answering model reported by OpenRouter is shown under the reply.
+- Manual model, provider and token selection remains on the Smart Router page and keeps its review
   and charge acknowledgment for every message.
 
 The offline package still accepts synthetic fixtures only and has no Internet permission.
 Retention, pricing and routing are provider commitments, not independently verified here.
 Live replies, physical devices and key recovery after a device change remain unqualified.
+
+## Interactive answers (off by default)
+
+With **Interactive answers** on in Settings, a reply can contain a small tool, such as a calculator, that
+works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interactive-ui) reads and draws it.
+
+- While it is on, a guide of about 4 KB (about 1,000 tokens) goes to the model before the project's own
+  instructions, with every message. That adds at most about a third of a US cent per message at the price
+  limit, which is why it starts off. The manual review shows the guide.
+- A tool is data, not code. It cannot run scripts, reach the network, open links or read anything on the
+  phone. No outside action is registered, so nothing it asks for can happen. Only its text can mislead.
+- A frame shows where a tool begins and ends. Broken or unknown parts become readable text.
+- What a person enters is kept while the chat is open, and is not saved. The reply itself is saved as the
+  model wrote it. With the setting off, the same reply shows the tool as code.
+- InteractiveUI has a native part for 64-bit phones (Arm64 and x86-64), so the connected package cannot be installed
+  on a 32-bit phone. The ordinary offline package is unchanged.
+- The library is built from source at the exact revision in `android/settings.gradle`. Set
+  `INTERACTIVE_UI_SOURCE` to a clean checkout of it and run `node scripts/build-android.mjs arm64-v8a x86_64`
+  there first.
+
+While it is on, a reply may be up to 12,000 tokens long, the limit that building a page already has, instead of
+4,096. At the price limit that is at most 18 US cents for one reply; the daily limit still applies.
+
+First live trial, 2026-12-23, build 15, approved by the founder: 15 everyday questions in private chats. Ten
+replies were complete: six had a tool, all usable, and four rightly had only text. Five were cut off at 4,096
+tokens, because the models think before they write, so the limit was raised. The ten complete replies cost less
+than half a cent together. Most came from one model, so this is a first impression and not a measurement of models.
+The hosted test uses a prepared reply.
 
 ## Saved chats (current default)
 
@@ -44,7 +72,7 @@ that keeps chats already saved. This replaces the single manual slot described b
 - Each save is atomic and read back. A damaged chat is reported, left unchanged, and does not
   hide the others. Limits: 200 chats, 512 exchanges and 512 KiB of text per chat. At a limit
   the app says so and never removes older chats or messages.
-- Only recent messages (32 KiB) are resent, whatever the size of the saved chat.
+- Only recent messages (32 KiB, or 64 KiB for code and pages) are resent, whatever the size of the saved chat.
 - A chat saved by an earlier build is moved in once, and the original is removed only after a
   verified copy.
 - Uninstalling, clearing app data or losing the Keystore key loses the chats unless there is a
@@ -66,40 +94,116 @@ reply can finish after the person leaves.
 - Removing the app from the recent list stops the reply. If Android refuses the service, the reply
   stops instead of continuing without its notification.
 
-## Projects and tools
+## Sidebar, Home and private chat
 
-The connected app has one page for projects, tool servers and drafts in the chat's design. The older
-local composer is not shown there. A saved draft can fill the chat composer; nothing is sent. Chat
-does not use tool servers yet, and the page says so.
+Founder direction, 2026-12-23: a menu button at the top left opens a sidebar, and Home is a dashboard rather
+than a list of projects. The founder approved the drawn screens before they were built.
 
-## Project instructions in chat
+- The sidebar has Home, Private chat, New chat, Pinned, Projects, Agents, Recent chats, Plugins, Prompt
+  library and Settings, with the Smart Router's state at the foot. It opens from the button or an edge swipe.
+- Home shows the day, recent chats to pick up, what the Smart Router did this week, pinned prompts and, when it
+  matters, that there is no recent backup or that the day's limit is reached. It shows nothing it does not know.
+- A private chat is dark in both themes, joins no project, and is never saved, pinned, backed up or used for
+  learning. It is still sent to OpenRouter under the same limits. Leaving it asks first, then forgets it.
+  If the phone ends the app, the private chat is gone. Only its cost is added to the day's total.
+- Agents and Plugins are described as not working yet. The Plugins page opens the existing drafts and tool
+  servers. No agent, tool or local model runs in this build.
 
-- A chat follows a project only when it is started in that project, from its page or from "Work in a
-  project" on an empty chat. An ordinary new chat follows none.
-- The project's instructions are sent word for word as the first (system) message with every message
-  in that chat, to OpenRouter and the model it picks. Edits apply from the next message.
-- The project name stays beside the message box. Tapping it shows exactly what is sent and offers
-  "Remove from this chat". A manual model's review shows the instructions too.
-- If the project cannot be read, the message is held and the reason is shown. It is never sent
-  without the instructions, and instructions over 16 KiB are refused, never cut short.
-- The link is stored inside the encrypted chat header as a local ID. Backups leave it out, because the
-  ID means nothing on another phone. Restoring keeps a link this phone already has.
-- An older build cannot list a chat that has a project link. Other chats are unaffected.
-- A project's drafts, description and other chats are never added to a message.
+## Smart Router
+
+Founder direction, 2026-12-23: the app should choose the best model for each task, switch on its own and keep
+learning, and later choose between OpenRouter and the owner's own models. This build routes over OpenRouter only.
+
+- `SmartRouter` runs on the phone with fixed rules. It sorts each message as a quick question, writing, a long
+  document, a harder problem, code, or something to build, then picks a level: low-cost, balanced or strong. These
+  are OpenRouter's `low`, `medium` and `high` cost tiers. OpenRouter picks the exact model. Sorting costs nothing
+  and sends nothing. The rules read English words, so other languages are sorted by length and code only.
+- A short follow-up keeps the level of the work it changes. Something to build may take 12,000 output tokens
+  and seven minutes; everything else keeps 4,096 tokens and three minutes.
+- Two limits are the person's own: the strongest level it may use, and a spending limit for a day ($0.50 at
+  first). Past the limit only the low-cost level is used. It is not a hard stop. Spending is what OpenRouter
+  reported; a reply without a reported cost is not counted.
+- When no model fits, or one is down before any words arrive, the message is tried again up to twice: first with
+  no models left out, then one level lower. Privacy and price limits never loosen. A reply that already
+  started is never repeated.
+- It learns from what happens next: kept, marked good or poor, asked again, or failed. Two replies asked again,
+  or one marked poor, move that kind of message up a level. Twenty good ones in a row try a cheaper level, and a failed try waits twice as long
+  before the next. A model marked poor twice for a kind of work is left out of it.
+- The learning record holds time, kind, level, model name, cost and result for at most 500 messages, in app-private
+  no-backup storage. It holds no words from any chat, is never sent, and one button clears it.
+- Tapping the model under a reply shows why it was used and offers a stronger try, which is a new paid request.
+
+## Prompt library
+
+- Prompts have a name, words and one of five shelves. The library starts with eleven examples that can be changed
+  or deleted. Square brackets mark a blank to fill in; using a prompt opens a new chat with the first blank selected.
+- Using a prompt sends nothing. Prompts are stored in the app's private database, which is not separately
+  encrypted, and travel in the encrypted backup. Limits: 200 prompts, 8 KiB each.
+
+## Projects and color
+
+Founder direction, 2026-12-23: projects must work more like ChatGPT and Claude projects, with many more
+icons, and the app must not look like a prototype. The founder approved the design before it was built.
+
+- A project has a name, a purpose line, one color and one of 272 icons. Its badge uses the rounded diamond
+  of the GoreeCloud AI icon. Inside a project the app takes on that color.
+- `RoomColors` works out every shade from the one color and keeps text and controls at 4.5:1 or better in
+  light and dark. A unit test checks the offered colors and 40,000 random ones.
+- Icons are Phosphor Icons (MIT), stored as path data in `assets/project_icons.tsv`. No network or font.
+- A project page has Chats, Files and Instructions, and its message box starts a new chat there.
+- Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
+- Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
+- Drafts and tool servers have one page, opened from Plugins. Chat does not use tool servers yet.
+
+## What a project adds to a message
+
+- A chat follows a project only when it was started there or moved there. Other chats follow none.
+- Instructions are sent word for word as the start of the first (system) message with every message in
+  that chat, to OpenRouter and the model it picks. Over 16 KiB they are refused, never cut short.
+- Files follow the instructions, each in full, marked as reference material and not as instructions.
+  Only files switched on are sent. Together they may hold 72,000 bytes of text, shown as 24 pages.
+  A file that does not fit is added switched off. Nothing is cut short to fit.
+- Instructions and files are read from storage at the moment of sending, so an edit always counts. If
+  any part cannot be read, the message is held and the reason is shown.
+- A reply says how many project files went with it while the chat stays open. That count is not saved.
+- Descriptions, drafts and other chats in a project are never added to a message.
+
+## Project files
+
+- Text, Markdown, CSV, code and Word files work on every supported Android version. PDF text needs
+  Android 15 or newer. Scans, pictures, macros and embedded objects are not read, and nothing is run.
+- Files are chosen with the system picker. No storage permission is requested. The original is not
+  kept or changed. Limits: 20 MB to read, 1 MiB of text per file, 40 files per project.
+- The text is sealed with AES-256-GCM under its own Android Keystore key in no-backup storage. The name
+  and switch are sealed apart from the text and bound to the project, so files cannot be swapped.
+- PDF reading happens in memory with Android's own reader. No unencrypted copy is written.
+- Project names, descriptions, instructions and drafts stay in the app's private database, which is not
+  separately encrypted.
+- Each project also has a random lasting ID, added to older projects by the upgrade to build 14. It is
+  the same on every phone that restores the project. Open Sync will need such an ID; it is not connected yet.
+
+A chat's project link and pin are stored inside its encrypted header. The link is this phone's own project
+number, so backups use the lasting ID instead. Builds before 12 cannot list a chat that has a link, and
+builds before 13 cannot list one that has a pin.
 
 ## Backup, restore and text export
 
-- Settings can save every readable chat to one file in a place chosen with the system file picker.
-  No storage permission is requested. The OpenRouter key is never included.
+- Settings can save every readable chat, project and prompt to one file in a place chosen with the system file picker.
+  No storage permission is requested. Projects travel with their color, icon, instructions, drafts and
+  files, and chats with their pin and project. The OpenRouter key, tool servers, settings, what the Smart Router
+  learned and drafts outside a project are never included.
 - The file is sealed with AES-256-GCM under a key derived from a passphrase of at least 12
-  characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each chat is bound to
+  characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each record is bound to
   the file header, the count and its position, so records cannot be removed, reordered or mixed.
 - The passphrase is not stored and cannot be reset. Without it the backup cannot be opened.
 - The saved file is read back and compared before success is reported.
-- Restore opens and checks the whole file before changing anything. Missing chats are added. A chat
-  on the phone is extended only when the backup purely continues it; otherwise the phone keeps its own.
+- Restore opens and checks the whole file before changing anything. Missing projects, files and chats are
+  added. A project or file already on the phone is left exactly as it is. A chat that was kept when its
+  project was deleted goes back into that project when the project returns. A chat on the phone is
+  extended only when the backup purely continues it; otherwise the phone keeps its own.
 - One chat can be saved as a Markdown text file. That file is not encrypted, and the app says so.
 
+Backups made by builds 10 to 13 hold chats only and still open. Those builds cannot open a newer backup.
 Backups are made by hand. There is no schedule, sync or cross-device check yet.
 
 ## Chat screen and screenshots (current default)
@@ -109,19 +213,17 @@ AI app. This section replaces the screen, layout and presentation notes further 
 
 - Screenshots and screen recording are allowed on every screen. The key and token fields hide
   what is typed. On Android 13 or later the chat's recent-apps preview stays blank.
-- A normal launch opens the chat, and Back leaves the app. The menu holds new chat, chats grouped
-  by age, title search once there are more than seven, Projects and tools, and Settings.
-- Color has one meaning each: periwinkle is the person, teal is the model. Both come from the
-  existing app mark. Text and control colors measure at least 4.5:1 in light and dark.
-- The model is named above each reply. The line below it shows time and cost; tapping it shows
-  the full model name, tokens and the exact original text. Time is measured on the phone. Tokens
-  and cost are what OpenRouter reported, never an invoice. Older replies say they have no record.
+- A normal launch opens Home, and Back from Home leaves the app.
+- Navy and aqua come from the approved app icon and belong to the app. Inside a project its color takes
+  their place. Teal is the model. Text and control colors measure at least 4.5:1 in light and dark.
+- The model and time are shown under each reply. The details button beside them shows the full model name,
+  tokens, cost and the exact original text. Time is measured on the phone. Tokens and cost are what
+  OpenRouter reported, never an invoice. Older replies say they have no record.
 - Replies show headings, bold, italic, inline code, nested lists, quotes, rules, tables and
   colored code with exact copying. Nothing in a reply runs, loads or opens. A link shows its
   label with its real host beside it. Unrecognized or oversized text stays literal.
 - Ask again repeats the newest question as a new paid request. The earlier reply is replaced only
   if the new one finishes.
-- Starters only put an opening in the composer. Nothing is sent until Send is tapped.
 - Chat files use archive version 2, which adds the run record. Version 1 chats still open. An
   older build cannot open a chat after this build has saved it.
 
