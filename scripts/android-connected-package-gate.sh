@@ -29,7 +29,7 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     assert manifest.get("package") == package
     requested = [n.get(a+"name") for n in manifest if n.tag.startswith("uses-permission")]
     assert sorted(requested) == sorted([guard]+(["android.permission." + n for n in
-        ("INTERNET","FOREGROUND_SERVICE","POST_NOTIFICATIONS")] if connected else [])), requested
+        ("INTERNET","FOREGROUND_SERVICE","POST_NOTIFICATIONS","RECEIVE_BOOT_COMPLETED","ACCESS_NETWORK_STATE")] if connected else [])), requested
     declared = manifest.findall("permission")
     assert len(declared)==1 and declared[0].get(a+"name")==guard
     assert declared[0].get(a+"protectionLevel") in ("signature","0x2","0x00000002","2")
@@ -38,10 +38,16 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     assert app.get(a+"usesCleartextTraffic")=="false"
     services = app.findall("service")
     if connected:
-        # One private service, limited by Android to short work.
-        assert len(services)==1 and services[0].get(a+"name")=="com.goreecloud.ai.preview.ReplyService"
-        assert services[0].get(a+"exported")=="false" and not services[0].findall("intent-filter")
-        assert services[0].get(a+"foregroundServiceType") in ("shortService","0x800","2048"), services[0].attrib
+        # One private service limited by Android to short work, and one only Android itself may start for scheduled tasks.
+        named = {n.get(a+"name").rsplit(".",1)[1]:n for n in services}
+        assert sorted(named)==["ReplyService","TaskJob"] and len(services)==2, list(named)
+        assert all(n.get(a+"exported")=="false" and not n.findall("intent-filter") for n in services)
+        assert named["ReplyService"].get(a+"foregroundServiceType") in ("shortService","0x800","2048"), named["ReplyService"].attrib
+        assert named["TaskJob"].get(a+"permission")=="android.permission.BIND_JOB_SERVICE" and named["TaskJob"].get(a+"foregroundServiceType") is None
+        # Hears only from Android: a restart, an update of this app, and changes to the clock.
+        alarm = [n for n in app.findall("receiver") if n.get(a+"name")=="com.goreecloud.ai.preview.TaskAlarm"]
+        assert len(alarm)==1 and alarm[0].get(a+"exported")=="false"
+        assert sorted(n.get(a+"name") for n in alarm[0].iter("action"))==["android.intent.action."+n for n in ("BOOT_COMPLETED","MY_PACKAGE_REPLACED","TIMEZONE_CHANGED","TIME_SET")]
     else:
         assert not services
     providers = {n.get(a+"name"):n for n in app.findall("provider")}
