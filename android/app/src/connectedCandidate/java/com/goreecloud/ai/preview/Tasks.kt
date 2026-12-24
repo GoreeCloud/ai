@@ -46,7 +46,8 @@ class TaskJob : JobService() {
             finally {
                 Tasks.busy = false
                 jobFinished(params, false)
-                // Something may have become due, or asked for, while the last one ran.
+                // Something may have become due, or asked for, while the last one ran. Android first has to see that this job ended.
+                Thread.sleep(2000)
                 Tasks.look(applicationContext)
             }
         }.start()
@@ -119,7 +120,7 @@ internal object Tasks {
             main.post { running.value = task.uid; changes.intValue++ }
             val result = if (missed) TaskStore.Result(now.toEpochMilli(), TaskStore.State.MISSED, "", 0.0, null)
                 else try { ask(context, task) } catch (_: RuntimeException) { TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", 0.0, null) }
-            try { TaskStore(context).use { it.record(task.uid, result) } } catch (_: RuntimeException) { }
+            try { TaskStore(context).use { it.record(task.uid, now.toEpochMilli(), result) } } catch (_: RuntimeException) { }
             main.post { running.value = null; changes.intValue++ }
             if (task.tell && result.state != TaskStore.State.STOPPED) main.post {
                 // Nothing to say when the person is looking at the answer.

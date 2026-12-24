@@ -828,7 +828,8 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    internal fun tasksAreSilent() = !canNotify
+    /** Only after the person was asked. Before that, saving a task asks. */
+    internal fun tasksAreSilent() = !canNotify && (android.os.Build.VERSION.SDK_INT < 33 || preferences().getBoolean("asked_notify", false))
     private fun askForTasks() {
         if (android.os.Build.VERSION.SDK_INT < 33 || canNotify || preferences().getBoolean("asked_notify", false)) return
         preferences().edit().putBoolean("asked_notify", true).apply()

@@ -29,6 +29,10 @@ public final class TaskStoreRuntimeTest {
             assertEquals("Dinner ideas", seen.title); assertEquals(daily(), seen.schedule); assertEquals(7, seen.project); assertTrue(seen.on && seen.tell && !seen.fresh && !seen.asked);
             assertEquals(Instant.ofEpochMilli(at("2026-12-24T09:00")), TaskStore.next(store.list(), Instant.ofEpochMilli(at("2026-12-23T10:00")), HOME));
             assertTrue(store.take(seen, at("2026-12-24T09:01"), HOME));
+            // Cut off in the middle it stays listed as stopped. Its real result takes that place.
+            assertEquals(1, store.find(FIRST).results.size()); assertEquals(TaskStore.State.STOPPED, store.find(FIRST).results.get(0).state);
+            store.record(FIRST, at("2026-12-24T09:01"), new TaskStore.Result(at("2026-12-24T09:02"), TaskStore.State.ANSWERED, CHAT, 0.01, null));
+            assertEquals(1, store.find(FIRST).results.size()); assertEquals(TaskStore.State.ANSWERED, store.find(FIRST).results.get(0).state);
             // The same view of the task cannot be used twice, so the same time is not paid for twice.
             assertFalse(store.take(seen, at("2026-12-24T09:01"), HOME));
             assertEquals(Schedule.Now.NOTHING, Schedule.check(daily(), Instant.ofEpochMilli(store.find(FIRST).looked), Instant.ofEpochMilli(at("2026-12-24T09:02")), HOME, java.time.Duration.ofHours(6)));
@@ -54,12 +58,12 @@ public final class TaskStoreRuntimeTest {
             Schedule once = new Schedule(Schedule.Repeat.ONCE, 0, 0, LocalDate.parse("2026-12-24"), LocalTime.of(9, 0));
             store.save(FIRST, "One time", "Say hello", once, 3, true, false, true, at("2026-12-24T08:00"));
             assertTrue(store.take(store.find(FIRST), at("2026-12-24T09:00"), HOME)); assertFalse(store.find(FIRST).on);
-            for (int i = 0; i < 25; i++) store.record(FIRST, new TaskStore.Result(i, i == 24 ? TaskStore.State.ANSWERED : TaskStore.State.FAILED, i == 24 ? CHAT : "", 0.004, i == 24 ? null : LocalTurnController.Failure.TIMEOUT));
+            for (int i = 0; i < 25; i++) store.record(FIRST, 0, new TaskStore.Result(i, i == 24 ? TaskStore.State.ANSWERED : TaskStore.State.FAILED, i == 24 ? CHAT : "", 0.004, i == 24 ? null : LocalTurnController.Failure.TIMEOUT));
             TaskStore.Task done = store.find(FIRST);
             assertEquals(TaskStore.KEPT, done.results.size()); assertEquals(24, done.results.get(0).at); assertEquals(CHAT, done.chat); assertEquals(0.004, done.results.get(0).cost, 0);
             assertNull(done.results.get(0).why); assertEquals(LocalTurnController.Failure.TIMEOUT, done.results.get(1).why);
             store.leave(3); assertEquals(0, store.find(FIRST).project);
-            store.remove(FIRST); store.record(FIRST, new TaskStore.Result(99, TaskStore.State.FAILED, "", 0, null));
+            store.remove(FIRST); store.record(FIRST, 0, new TaskStore.Result(99, TaskStore.State.FAILED, "", 0, null));
             assertTrue(store.list().isEmpty());
             store.save(FIRST, "One time", "Say hello", daily(), 0, true, false, true, 1); assertTrue("old results came back", store.find(FIRST).results.isEmpty());
         }

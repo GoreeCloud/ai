@@ -229,9 +229,11 @@ internal fun ConnectedChatActivity.TaskPage(edit: TaskEdit, back: () -> Unit, re
                 Switch(checked = edit.tell, onCheckedChange = { edit.tell = it }, modifier = Modifier.testTag("task-tell").semantics { contentDescription = "Tell me when it is ready" })
             }
             if (edit.tell && tasksAreSilent()) Text("Notifications are off for this app, so it cannot tell you.", style = rowDetail, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp))
-            if (now != null && now.results.isNotEmpty()) {
+            // The time being worked on is listed as stopped until it is through.
+            val results = now?.results.orEmpty().let { if (working && it.firstOrNull()?.state == TaskStore.State.STOPPED) it.drop(1) else it }
+            if (results.isNotEmpty()) {
                 PageTitle("Answers", Modifier.padding(top = 18.dp, bottom = 2.dp), 22)
-                now.results.forEach { ResultLine(it, rest) }
+                results.forEach { ResultLine(it, rest) }
             }
             Spacer(Modifier.height(20.dp))
         }

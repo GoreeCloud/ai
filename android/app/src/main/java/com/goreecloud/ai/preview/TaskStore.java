@@ -122,24 +122,38 @@ final class TaskStore extends SQLiteOpenHelper {
 
     /**
      * Takes one time before anything is sent, so the same time is never paid for twice, whatever happens next. False when it
-     * was taken, changed or turned off in the meantime. A task for one time only is turned off here.
+     * was taken, changed or turned off in the meantime. A task for one time only is turned off here. Until its result
+     * is known it is listed as stopped, so a phone that dies in the middle leaves a trace.
      */
     boolean take(Task task, long now, ZoneId zone) {
         ContentValues v = new ContentValues();
         v.put("asked", 0); v.put("looked", now);
         if (task.schedule.after(Instant.ofEpochMilli(now), zone) == null) v.put("running", 0);
-        return getWritableDatabase().update("tasks", v, "uid=? AND looked=? AND (running=1 OR asked=1)", new String[]{task.uid, Long.toString(task.looked)}) == 1;
-    }
-
-    void record(String uid, Result result) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            if (db.update("tasks", v, "uid=? AND looked=? AND (running=1 OR asked=1)", new String[]{task.uid, Long.toString(task.looked)}) != 1) return false;
+            insert(db, task.uid, new Result(now, State.STOPPED, "", 0, null));
+            db.setTransactionSuccessful();
+            return true;
+        } finally { db.endTransaction(); }
+    }
+
+    private static void insert(SQLiteDatabase db, String uid, Result result) {
+        ContentValues v = new ContentValues();
+        v.put("task", uid); v.put("at", result.at); v.put("state", result.state.name()); v.put("chat", result.chat); v.put("cost", result.cost); v.put("why", result.why == null ? "" : result.why.name());
+        db.insertOrThrow("results", null, v);
+    }
+
+    /** How the time taken at that moment went. */
+    void record(String uid, long taken, Result result) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("results", "task=? AND at=? AND state=?", new String[]{uid, Long.toString(taken), State.STOPPED.name()});
             // Nothing is left behind for a task that was deleted while it ran.
             if (DatabaseUtils.longForQuery(db, "SELECT count(*) FROM tasks WHERE uid=?", new String[]{uid}) == 1) {
-                ContentValues v = new ContentValues();
-                v.put("task", uid); v.put("at", result.at); v.put("state", result.state.name()); v.put("chat", result.chat); v.put("cost", result.cost); v.put("why", result.why == null ? "" : result.why.name());
-                db.insertOrThrow("results", null, v);
+                insert(db, uid, result);
                 db.execSQL("DELETE FROM results WHERE task=? AND id NOT IN (SELECT id FROM results WHERE task=? ORDER BY id DESC LIMIT " + KEPT + ")", new Object[]{uid, uid});
                 if (!result.chat.isEmpty()) { ContentValues chat = new ContentValues(); chat.put("chat", result.chat); db.update("tasks", chat, "uid=?", new String[]{uid}); }
             }

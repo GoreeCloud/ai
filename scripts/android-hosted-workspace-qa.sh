@@ -513,9 +513,9 @@ tap(find_visible(lambda n: tagged(n,"task-day-3") and n.get("checked")=="false",
 tap(wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "schedule it")); wait(task_row("Dinner ideas for the week"), "in the list"); find_visible(lambda n: n.get("text") in ("Wednesdays, Sundays, about 9 AM","Wednesdays, Sundays, about 9:00"), "when")
 wait(standing("Dinner ideas for the week","Next "), "next time"); time.sleep(1); assert alarms()>=1, "no alarm"
 tap(wait(lambda n: tagged(n,"tasks-new"), "new task")); tap(wait(lambda n: tagged(n,"task-words"), "words")); time.sleep(1); call("shell","input","text","Say%sgood%smorning"); time.sleep(1); hide_ime()
-tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats")); tap(wait(lambda n: tagged(n,"task-repeat-weekly"), "every week")); today = next(i for i in range(1,8) if any(tagged(n,"task-day-%d"%i) and n.get("checked")=="true" for n in nodes()))
+tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats")); tap(wait(lambda n: n.get("text")=="Every week", "every week")); today = next(i for i in range(1,8) if any(tagged(n,"task-day-%d"%i) and n.get("checked")=="true" for n in nodes()))
 tap(wait(lambda n: tagged(n,"task-day-%d"%today), "no day")); wait(lambda n: tagged(n,"task-missing"), "says what is missing"); wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="false", "cannot be saved without a day")
-tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats", down=False)); tap(wait(lambda n: tagged(n,"task-repeat-weekdays"), "weekdays")); tap(find_visible(lambda n: tagged(n,"task-place"), "place")); tap(wait(lambda n: tagged(n,"task-place-new"), "a new chat each time"))
+tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats", down=False)); tap(wait(lambda n: n.get("text")=="Weekdays", "weekdays")); tap(find_visible(lambda n: tagged(n,"task-place"), "place")); tap(wait(lambda n: n.get("text")=="A new chat each time", "a new chat each time"))
 back(); tap(wait(button("Keep editing"), "unsaved changes are not lost")); tap(wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "schedule it")); wait(task_row("Say good morning"), "named after its words"); shot("light-scheduled")
 row_of = find_visible(task_row("Dinner ideas for the week"), "first task", down=False); tap(next(c for c in row_of.iter("node") if tagged(c,"task-switch"))); wait(standing("Dinner ideas for the week","Off"), "off")
 row_of = wait(task_row("Say good morning"), "second task"); tap(next(c for c in row_of.iter("node") if tagged(c,"task-switch"))); wait(standing("Say good morning","Off"), "off too"); time.sleep(1); assert alarms()==0, "an alarm is left"
@@ -531,7 +531,7 @@ tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("
 wait(lambda n: tagged(n,"task-busy") and n.get("text")=="Waiting for a connection", "waits without a connection"); call("shell","cmd","jobscheduler","run","-f",package,"19")
 find_visible(lambda n: tagged(n,"task-result") and any("connection failed" in c.get("text","") for c in [n]+list(n.iter("node"))), "says why there is no answer"); shot("light-task-failed")
 assert not any(row("Say good morning")(n) for n in nodes()); back(); wait(standing("Say good morning","No answer came back"), "problem in the list")
-tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-options"), "options")); tap(wait(lambda n: tagged(n,"task-delete"), "delete")); tap(wait(button("Delete"), "confirm"))
+tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-options"), "options")); tap(wait(lambda n: n.get("text")=="Delete task", "delete")); tap(wait(button("Delete"), "confirm"))
 wait(lambda n: tagged(n,"tasks-page"), "list again"); time.sleep(1); assert not any(task_row("Say good morning")(n) for n in nodes()), "deleted task still listed"; go_home()
 # Drafts only fill the message box.
 # The prompt library: a new prompt, its blank selected in a new chat, pinned, then deleted. Nothing is sent.
