@@ -97,7 +97,7 @@ internal object Tasks {
         val jobs = context.getSystemService(JobScheduler::class.java)
         // Asking for the same job again would stop the one that is working.
         if (busy || jobs.getPendingJob(JOB) != null) return
-        fun job(soon: Boolean) = JobInfo.Builder(JOB, ComponentName(context, TaskJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+        fun job(soon: Boolean) = JobInfo.Builder(JOB, ComponentName(context, TaskJob::class.java))
             .apply { if (soon && Build.VERSION.SDK_INT >= 31) setExpedited(true) }.build()
         if (jobs.schedule(job(true)) != JobScheduler.RESULT_SUCCESS) jobs.schedule(job(false))
     }
@@ -165,7 +165,7 @@ internal object Tasks {
                 val request = OpenRouterRequest.automatic(task.words, base.recentFor(task.words, maxOf(CONTEXT, task.words.toByteArray().size)), instructions, sources, OpenRouterRequest.Extras.NONE,
                     choice.level, choice.avoid, SmartRouter.replyLimit(choice.kind), guide(), true)
                 val call = OpenRouterTurnCall(request, EphemeralOpenRouterCredential(vault.open(0)), worker, stopper)
-                val id = session.start(task.words, call)
+                val id = session.start(task.words, DesignTaskCall(String(request.body(), Charsets.UTF_8)))
                 turn = session to id
                 if (stopped) session.cancel(id)
                 while (session.snapshot().phase == LocalTurnController.Phase.RUNNING) Thread.sleep(150)
