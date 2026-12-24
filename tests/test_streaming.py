@@ -135,7 +135,7 @@ def test_first_fragment_precedes_provider_completion():
             s.shutdown()
             worker.join()
 
-@pytest.mark.parametrize("limit",["MAX_RESPONSE_BYTES","MAX_STREAM_EVENTS"])
+@pytest.mark.parametrize("limit",["MAX_RESPONSE_BYTES","MAX_QUIET_LINES"])
 def test_stream_budget(limit,monkeypatch):
     monkeypatch.setattr("goreecloud_ai.gateway."+limit,1)
     with server(event({"content":"first"})+FINISH+DONE) as (url,observed):

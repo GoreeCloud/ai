@@ -27,9 +27,9 @@ The development Python gateway offers a separate direct-completion method:
 The caller must use its already configured, authenticated numeric-loopback
 gateway. A finite positive number of seconds, at most 300, sets one monotonic
 deadline across payload construction, connect, request write, HTTP headers,
-body read and final result acceptance. Every raw socket I/O receives the
-smaller of the remaining budget and the existing 30-second inactivity
-timeout. The standard HTTP parser, original request and response byte
+body read and final result acceptance. Every read may wait for the
+whole remaining budget; connecting and sending also have a 30-second
+limit. The standard HTTP parser, original request and response byte
 ceilings, authentication and no-redirect/no-fallback behavior remain in use.
 Incomplete declared bodies fail closed. No partial answer or retry is returned.
 Response and connection resources are closed on exit.
@@ -53,9 +53,9 @@ The development Python gateway provides
 for authenticated numeric-loopback direct SSE completion. The finite
 positive budget (maximum 300 seconds) starts at iterator creation and
 covers payload validation, connection, request transmission, response
-headers, stream reads, parsing and completion acceptance. Each raw socket
-operation uses the smaller of the remaining budget and the existing
-30-second inactivity ceiling. Paused consumer time counts toward the
+headers, stream reads, parsing and completion acceptance. Each read may
+wait for the whole remaining budget; connecting and sending also have a
+30-second limit. Paused consumer time counts toward the
 budget; expiry is checked on iteration/resumption, including buffered data.
 An abandoned iterator must be explicitly closed by its owner.
 
