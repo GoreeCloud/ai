@@ -20,7 +20,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install pinned test dependencies
-        run: python -m pip install --only-binary=:all: --require-hashes -r requirements-test.txt
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r requirements-test.txt
       - name: Install build libraries on the temporary runner
         run: |
           sudo apt-get update -qq
