@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.42. Last edited: 2026-12-24T05:46:07+00:00
+Internal document revision: rev.43. Last edited: 2026-12-24T12:08:36+00:00
 
 ## Unreleased
+- Give every reply through the Smart Router up to 12,000 tokens instead of 4,096, so that long answers are not cut off. One reply can cost up to 18 cents at the price limit instead of 6.
 - Let chats in the connected Android app use tools from MCP servers, with a lasting choice for every tool (ask every time, always allow, never allow) and allow once when one asks. Each use is kept with its reply. Add documents that are written, changed with a model and kept encrypted on the phone. Make pictures in a chat through OpenRouter, only with providers that keep no data.
 - Redesign the connected Android app in evergreen with frosted glass: a new sidebar with panels for chats, projects, artifacts, files and images, a new message box and a new Home. Messages can carry photos and files, which are read and made smaller on the phone and kept encrypted with their chat. Replies can include interactive answers drawn by InteractiveUI.
 - Give interactive answers room to finish. A third of them were cut off in the first live trial, because many models think before they write.
