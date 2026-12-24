@@ -7,8 +7,10 @@ import java.nio.charset.StandardCharsets;
 final class OpenRouterRequest {
     static final URI ENDPOINT = URI.create("https://openrouter.ai/api/v1/chat/completions");
     static final int MAX_PROMPT_BYTES = 16_384;
+    /** The most a person can set for a model they chose themselves. */
     static final int MAX_OUTPUT_TOKENS = 4_096;
-    /** Enough for a whole small web page. At the price limit, with the most to read, about 30 cents. */
+    /** Every reply through the Smart Router: enough to think first and then write a whole small web page.
+     * At the price limit, with the most to read, about 30 cents. */
     static final int MAX_BUILD_TOKENS = 12_000;
     static final int MAX_INSTRUCTION_BYTES = 16_384;
     static final int MAX_GUIDE_BYTES = 8_192;

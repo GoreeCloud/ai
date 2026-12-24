@@ -139,10 +139,11 @@ public final class SmartRouterTest {
         assertThrows(IllegalArgumentException.class, () -> new PromptStore.Prompt(uid, "Name", " ", "Code", false));
     }
 
-    @Test public void interactiveAnswersLeaveRoomToThinkAndWrite() {
+    @Test public void everyReplyHasRoomToThinkAndWrite() {
         for (SmartRouter.Kind kind : SmartRouter.Kind.values()) {
-            assertEquals(OpenRouterRequest.MAX_BUILD_TOKENS, SmartRouter.replyLimit(kind, true));
-            assertEquals(SmartRouter.replyLimit(kind), SmartRouter.replyLimit(kind, false));
+            assertEquals(12_000, SmartRouter.replyLimit(kind));
+            assertEquals(12_000, SmartRouter.replyLimit(kind, true));
+            assertEquals(12_000, SmartRouter.replyLimit(kind, false));
         }
     }
 }

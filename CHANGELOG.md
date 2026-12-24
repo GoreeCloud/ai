@@ -1,9 +1,11 @@
 # Changelog
 
-Internal document revision: rev.43. Last edited: 2026-12-24T14:17:09+00:00
+Internal document revision: rev.45. Last edited: 2026-12-24T14:25:12+00:00
 
 ## Unreleased
 - Let local models answer as long as they need: no limit on words, silence or time, because they cost nothing. Stop now ends a silent request at once. Limits on length, time and cost stay for paid models.
+- Give every reply through the Smart Router up to 12,000 tokens instead of 4,096, so that long answers are not cut off. One reply can cost up to 18 cents at the price limit instead of 6.
+- Add Scheduled to the connected Android app: questions asked at a set time, once or repeating, answered into a saved chat. They follow the daily limit and the same privacy and price limits, use no tools, and run each time at most once. Adds the Android permissions to start again after a restart and to see whether there is a connection.
 - Let chats in the connected Android app use tools from MCP servers, with a lasting choice for every tool (ask every time, always allow, never allow) and allow once when one asks. Each use is kept with its reply. Add documents that are written, changed with a model and kept encrypted on the phone. Make pictures in a chat through OpenRouter, only with providers that keep no data.
 - Redesign the connected Android app in evergreen with frosted glass: a new sidebar with panels for chats, projects, artifacts, files and images, a new message box and a new Home. Messages can carry photos and files, which are read and made smaller on the phone and kept encrypted with their chat. Replies can include interactive answers drawn by InteractiveUI.
 - Give interactive answers room to finish. A third of them were cut off in the first live trial, because many models think before they write.
