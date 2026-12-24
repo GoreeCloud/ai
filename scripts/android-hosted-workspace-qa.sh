@@ -63,7 +63,7 @@ if [[ "$mode" == connected ]]; then
   "$adb" -s "$serial" uninstall "$pkg.test"
   "$adb" -s "$serial" shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/com.goreecloud.ai.preview.MainActivity" | tee "$out/launch.txt"
   grep -F 'Status: ok' "$out/launch.txt"
-  export QA_ADB="$adb" QA_SERIAL="$serial" QA_PACKAGE="$pkg" QA_OUT="$out"
+  export QA_ADB="$adb" QA_SERIAL="$serial" QA_PACKAGE="$pkg" QA_OUT="$out" QA_APK="$apk"
   python3 - <<'PY_CONNECTED'
 import os, re, subprocess, time
 from pathlib import Path
@@ -116,7 +116,7 @@ width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
     seen = nodes()
-    viewport = next((n for n in seen if tagged(n,"composer-tray")), None) or next((n for n in seen if any(tagged(n,name) for name in ("connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page","plugins-page","server-page","doc-page"))), None)
+    viewport = next((n for n in seen if tagged(n,"composer-tray")), None) or next((n for n in seen if any(tagged(n,name) for name in ("connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page","plugins-page","server-page","doc-page","tasks-page","task-page"))), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:
@@ -495,6 +495,44 @@ tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "sen
 go_home(); leave_app(); launch(); go_home(); open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"answer-picture"), "picture")); find_visible(lambda n: tagged(n,"picture-wide") and n.get("checked")=="true", "shape kept"); tap(find_visible(lambda n: tagged(n,"answer-automatic"), "words again", down=False))
 open_row("Tile pattern"); tap(find_visible(lambda n: tagged(n,"drawn-change"), "change it")); wait(lambda n: tagged(n,"attached-remove"), "picture is ready to be changed"); wait(lambda n: tagged(n,"composer-picture"), "as a picture"); shot("light-picture"); tap(wait(lambda n: tagged(n,"attached-remove"), "take it out"))
 tap(find_visible(lambda n: tagged(n,"drawn-picture"), "open it")); wait(lambda n: tagged(n,"viewer-save"), "can be saved"); shot("light-picture-large"); tap(wait(lambda n: tagged(n,"viewer-close"), "close")); time.sleep(1); tap(wait(lambda n: tagged(n,"composer-picture"), "words again"))
+# Scheduled: made from an example, changed, kept, found again by Android after an update, run without a connection, deleted.
+def task_row(title): return lambda n: tagged(n,"task-row") and any(c.get("text")==title for c in n.iter("node"))
+def standing(title, words): return lambda n: task_row(title)(n) and any(tagged(c,"task-standing") and words in c.get("text","") for c in n.iter("node"))
+def alarms():
+    # Only what is waiting now. Android also keeps a history of alarms that are gone.
+    text = call("shell","dumpsys","alarm").decode(errors="replace"); Path(os.environ["QA_OUT"],"alarms.txt").write_text(text)
+    lines = text.splitlines(); start = next(i for i,l in enumerate(lines) if re.search(r"\d+ pending alarms", l)); found = 0
+    for line in lines[start+1:]:
+        if not line.startswith("    "): break
+        found += "TASK_TIME" in line and "tag=" in line
+    return found
+open_menu("scheduled"); wait(lambda n: tagged(n,"tasks-page"), "scheduled"); assert alarms()==0, "an alarm without a task"
+tap(find_visible(lambda n: tagged(n,"task-example") and any(c.get("text")=="Dinner ideas for the week" for c in n.iter("node")), "an example"))
+wait(lambda n: tagged(n,"task-title") and n.get("text")=="Dinner ideas for the week", "filled in"); find_visible(lambda n: tagged(n,"task-day-7") and n.get("checked")=="true", "Sunday"); shot("light-task-new")
+tap(find_visible(lambda n: tagged(n,"task-day-3") and n.get("checked")=="false", "Wednesday")); find_visible(lambda n: tagged(n,"task-day-3") and n.get("checked")=="true", "Wednesday chosen")
+tap(wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "schedule it")); wait(task_row("Dinner ideas for the week"), "in the list"); find_visible(lambda n: n.get("text") in ("Wednesdays, Sundays, about 9 AM","Wednesdays, Sundays, about 9:00"), "when")
+wait(standing("Dinner ideas for the week","Next "), "next time"); time.sleep(1); assert alarms()>=1, "no alarm"
+tap(wait(lambda n: tagged(n,"tasks-new"), "new task")); tap(wait(lambda n: tagged(n,"task-words"), "words")); time.sleep(1); call("shell","input","text","Say%sgood%smorning"); time.sleep(1); hide_ime()
+tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats")); tap(wait(lambda n: n.get("text")=="Every week", "every week")); today = next(i for i in range(1,8) if any(tagged(n,"task-day-%d"%i) and n.get("checked")=="true" for n in nodes()))
+tap(wait(lambda n: tagged(n,"task-day-%d"%today), "no day")); wait(lambda n: tagged(n,"task-missing"), "says what is missing"); wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="false", "cannot be saved without a day")
+tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats", down=False)); tap(wait(lambda n: n.get("text")=="Weekdays", "weekdays")); tap(find_visible(lambda n: tagged(n,"task-place"), "place")); tap(wait(lambda n: n.get("text")=="A new chat each time", "a new chat each time")); time.sleep(1)
+back(); tap(wait(button("Keep editing"), "unsaved changes are not lost")); tap(wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "schedule it")); wait(task_row("Say good morning"), "named after its words"); shot("light-scheduled")
+row_of = find_visible(task_row("Dinner ideas for the week"), "first task", down=False); tap(next(c for c in row_of.iter("node") if tagged(c,"task-switch"))); wait(standing("Dinner ideas for the week","Off"), "off")
+row_of = wait(task_row("Say good morning"), "second task"); tap(next(c for c in row_of.iter("node") if tagged(c,"task-switch"))); wait(standing("Say good morning","Off"), "off too"); time.sleep(1); assert alarms()==0, "an alarm is left"
+row_of = wait(task_row("Say good morning"), "second task"); tap(next(c for c in row_of.iter("node") if tagged(c,"task-switch"))); wait(standing("Say good morning","Next "), "on again")
+# An update of the app drops its alarms. Android tells the app, which sets them again without being opened.
+go_home(); leave_app(); call("install","-r",os.environ["QA_APK"])
+for _ in range(20):
+    if alarms()>=1: break
+    time.sleep(1)
+else: raise SystemExit("The alarm was not set again after an update")
+launch(); go_home(); open_menu("scheduled"); wait(task_row("Say good morning"), "task kept"); wait(standing("Dinner ideas for the week","Off"), "still off")
+tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Run it now" for c in n.iter("node")), "run it now"))
+wait(lambda n: tagged(n,"task-busy") and n.get("text")=="Waiting for a connection", "waits without a connection"); call("shell","cmd","jobscheduler","run","-f",package,"19")
+find_visible(lambda n: tagged(n,"task-result") and any("connection failed" in c.get("text","") for c in [n]+list(n.iter("node"))), "says why there is no answer"); shot("light-task-failed")
+assert not any(row("Say good morning")(n) for n in nodes()); back(); wait(standing("Say good morning","No answer came back"), "problem in the list")
+tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-options"), "options")); tap(wait(lambda n: n.get("text")=="Delete task", "delete")); tap(wait(button("Delete"), "confirm"))
+wait(lambda n: tagged(n,"tasks-page"), "list again"); time.sleep(1); assert not any(task_row("Say good morning")(n) for n in nodes()), "deleted task still listed"; go_home()
 # Drafts only fill the message box.
 # The prompt library: a new prompt, its blank selected in a new chat, pinned, then deleted. Nothing is sent.
 open_menu("prompts"); tap(wait(lambda n: tagged(n,"prompts-new"), "new prompt"))
@@ -603,7 +641,7 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   exit 0
@@ -616,7 +654,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='18' versionName='0.1.17-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='19' versionName='0.1.18-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -633,7 +671,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build18 \
+      -e gcUpgradeFixture disposable-build5-to-build19 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -646,7 +684,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild18
+  verify_upgrade_test verifyBuild19
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -731,9 +769,9 @@ grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
   echo 'Instrumentation reported a failure'; exit 1
 fi
-# Permissions, access keys and documents on real Android storage, and one message that takes several tool steps. No network.
-"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ToolStorageRuntimeTest,$pkg.ToolTurnRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/tools-instrumentation.txt"
-grep -F 'OK (7 tests)' "$out/tools-instrumentation.txt"
+# Permissions, access keys, documents and scheduled tasks on real Android storage, and one message that takes several tool steps. No network.
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ToolStorageRuntimeTest,$pkg.ToolTurnRuntimeTest,$pkg.TaskStoreRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/tools-instrumentation.txt"
+grep -F 'OK (11 tests)' "$out/tools-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/tools-instrumentation.txt"; then exit 1; fi
 # OpenRouter wire-format fixture only; no Internet permission, real key or provider request.
 # Read-only catalog fixtures; no credentials, HTTP requests or actual catalog data.

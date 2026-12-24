@@ -80,6 +80,7 @@ private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 RailItem("Home", R.drawable.gcai_glyph_house, "home") { menuOpen = false; go(ConnectedChatActivity.Page.HOME) }
                 Panel.entries.forEach { RailItem(it.label, it.icon, "panel-" + it.name.lowercase(), panel == it) { panel = it } }
+                RailItem("Scheduled", R.drawable.gcai_glyph_clock, "scheduled") { menuOpen = false; go(ConnectedChatActivity.Page.SCHEDULED) }
                 RailItem("Agents", R.drawable.gcai_glyph_agents, "agents") { menuOpen = false; go(ConnectedChatActivity.Page.AGENTS) }
                 RailItem("Plugins", R.drawable.gcai_glyph_plugins, "plugins") { menuOpen = false; go(ConnectedChatActivity.Page.PLUGINS) }
                 RailItem("Prompts", R.drawable.gcai_glyph_prompts, "prompts") { menuOpen = false; go(ConnectedChatActivity.Page.PROMPTS) }

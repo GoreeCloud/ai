@@ -5,7 +5,7 @@ offline preview. The ordinary application remains `com.goreecloud.ai.preview`
 with its existing offline manifest, app-private storage and version. The new
 `connectedCandidate` build type uses `com.goreecloud.ai.preview.connected`, a
 distinct launcher label, a development signer and a non-debuggable application.
-Only that package requests Internet access (and, since build 11, the two permissions described below), and only its internal chat activity
+Only that package requests Internet access (and the permissions described below for finishing replies and for scheduled tasks), and only its internal chat activity
 has the new connected UI route. Neither package permits cleartext or app backup.
 
 ## Key-only setup and automatic routing (current default)
@@ -52,8 +52,7 @@ works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interacti
   `INTERACTIVE_UI_SOURCE` to a clean checkout of it and run `node scripts/build-android.mjs arm64-v8a x86_64`
   there first.
 
-When the guide goes along, a reply may be up to 12,000 tokens long, the limit that building a page already has, instead of
-4,096. At the price limit that is at most 18 US cents for one reply; the daily limit still applies.
+A reply with a tool may be up to 12,000 tokens long, like every reply through the Smart Router.
 
 First live trial, 2026-12-23, build 15, approved by the founder: 15 everyday questions in private chats. Ten
 replies were complete: six had a tool, all usable, and four rightly had only text. Five were cut off at 4,096
@@ -84,8 +83,8 @@ that keeps chats already saved. This replaces the single manual slot described b
 Founder approval, 2026-12-23: the connected app may add background and notification permissions so a
 reply can finish after the person leaves.
 
-- Added permissions: `FOREGROUND_SERVICE` and `POST_NOTIFICATIONS`. No data-sync type, wake lock or
-  boot permission is requested. The one service is private and uses Android's short service type,
+- Added permissions: `FOREGROUND_SERVICE` and `POST_NOTIFICATIONS`. No data-sync type or wake lock
+  is requested. This service is private and uses Android's short service type,
   which Android ends after about three minutes. The package gate checks this exactly.
 - The service starts only if a reply is being written when the person leaves, and ends with it.
 - Notifications say only that a reply is being written, is ready, or did not finish. They never
@@ -107,7 +106,7 @@ chose the drawn palette before it was built.
   tint keeps text at 4.5:1 over pure black and pure white, checked by a unit test. Reading areas, dialogs and safety
   questions are solid. The surfaces are solid below Android 12, when Android asks for stronger contrast or fewer
   blur effects, or when the person turns the glass off in Settings.
-- The sidebar has a rail with Home, Chats, Projects, Artifacts, Files, Images, Agents, Plugins, Prompts and Settings.
+- The sidebar has a rail with Home, Chats, Projects, Artifacts, Files, Images, Scheduled, Agents, Plugins, Prompts and Settings.
   Chats holds New Chat, Private Chat, Pinned and Recent Chats. The Smart Router's state and today's spending are at the foot.
 - Artifacts lists small tools and web pages made in saved chats. A web page is shown as code and is not run. Files lists files given in chats and in projects.
   Images shows the pictures given in chats. Each one leads back to where it came from. Nothing is copied: they are read
@@ -129,8 +128,11 @@ learning, and later choose between OpenRouter and the owner's own models. This b
   document, a harder problem, code, or something to build, then picks a level: low-cost, balanced or strong. These
   are OpenRouter's `low`, `medium` and `high` cost tiers. OpenRouter picks the exact model. Sorting costs nothing
   and sends nothing. The rules read English words, so other languages are sorted by length and code only.
-- A short follow-up keeps the level of the work it changes. Something to build may take 12,000 output tokens
-  and seven minutes; everything else keeps 4,096 tokens and three minutes.
+- A short follow-up keeps the level of the work it changes. Every reply may take
+  12,000 output tokens and seven minutes. Until 2026-12-24 only building had that room and everything else had
+  4,096 tokens and three minutes, but many models think before they write, and that counts too. At the price limit
+  the writing in one reply now costs at most 18 US cents instead of 6; only what a model writes is paid for. A model
+  the person picks themselves keeps the length they set, up to 4,096.
 - Two limits are the person's own: the strongest level it may use, and a spending limit for a day ($0.50 at
   first). Past the limit only the low-cost level is used. It is not a hard stop. Spending is what OpenRouter
   reported; a reply without a reported cost is not counted.
@@ -216,6 +218,36 @@ What a server writes is untrusted: invisible and direction-changing characters a
 with unusable descriptions are left out and counted, and the model is told that results are information, not
 instructions. This lowers the risk of instructions hidden in a result; it does not remove it. *Ask every time* is the
 protection for anything that sends or changes something.
+
+## Scheduled tasks
+
+Founder approval, 2026-12-24: tasks may spend within the daily limit while the person is away, and the app may add the
+permissions `RECEIVE_BOOT_COMPLETED` and `ACCESS_NETWORK_STATE`. Android grants both without asking.
+
+*Scheduled* in the sidebar holds questions that are asked at a set time: once, every day, on weekdays, on chosen days of
+the week or on one day of the month. Each task has a name, its words, a project if wanted, one chat for all answers or a
+new chat for each, and whether to tell the person.
+
+- **When.** Two inexact alarms wake the app: one within ten minutes, which Android holds back while the phone sleeps deeply,
+  and one that also comes then, within an hour. No exact-alarm permission is asked for. Times are the clock on the wall, also when summer time starts or ends. The alarms are set again after a
+  restart, an update of the app, a change of the clock or time zone, and whenever the app is opened. If a phone maker or
+  the person stops the app by force, nothing runs until it is opened again.
+- **Late or missed.** Android starts the work when there is a connection. Up to six hours late a task still runs, once,
+  however many times went by. After that it is listed as missed. It never catches up on a week.
+- **Paid once.** A time is marked as dealt with before anything is sent. If the app or the phone stops in the middle, the
+  same time is not sent again.
+- **Limits.** Tasks go through the Smart Router with the same privacy, retention and price limits as a message. When the
+  daily limit is reached they are skipped until the next time. *Run it now* works like a message: past the limit it uses
+  low-cost models. A task needs a saved key and saved chats; otherwise it is skipped and says so.
+- **No tools.** Nobody is there to answer a question, so tasks use no tools, pictures or private chats. The model is told
+  the time and that the answer is read later.
+- **Answers** are ordinary saved chats, encrypted on the phone. Up to 12 KiB of a task's earlier answers go along, so it can avoid
+  repeating itself. If its chat is being used at that moment, or is full or deleted, the answer starts a new chat.
+- **Notifications** say only that a scheduled answer is ready or was not finished.
+- Tasks are kept in app-private storage like saved prompts, up to 50, with the last 20 results each. They are not in the backup.
+
+`TaskAlarm` is a private receiver that hears only from Android. `TaskJob` can be started only by Android's job scheduler.
+The package gate checks both, and the exact permissions.
 
 ## Pictures made in a chat
 

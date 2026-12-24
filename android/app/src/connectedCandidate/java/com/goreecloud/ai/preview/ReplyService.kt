@@ -49,9 +49,11 @@ class ReplyService : Service() {
         private const val STOP = "com.goreecloud.ai.preview.STOP_REPLY"
         private const val WORKING = 1
         private const val READY = 2
+        private const val TASK = 3
         const val CHAT = "chat"
         const val DRAFT = "draft"
         const val PROJECT = "project"
+        const val TASKS = "tasks"
         private var running: ReplyService? = null
         private var wanted = false
         private var startedAt = 0L
@@ -97,6 +99,14 @@ class ReplyService : Service() {
                 .setContentText("A tool wants to do something. Tap to decide.").setContentIntent(open).setAutoCancel(true).build())
         }
 
+        /** A scheduled question is through. Which one, and what it says, stays inside the app. */
+        fun told(context: Context, task: String, answered: Boolean, chat: String?) {
+            val open = PendingIntent.getActivity(context, TASK, Intent(context, ConnectedChatActivity::class.java).setData(android.net.Uri.fromParts("task", task, null)).putExtra(CHAT, chat).putExtra(TASKS, chat == null)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            manager(context).notify(task, TASK, base(context, "tasks").setContentTitle(if (answered) "A scheduled answer is ready" else "A scheduled task was not finished")
+                .setContentText(if (answered) "Tap to read it." else "Tap to see why.").setContentIntent(open).setAutoCancel(true).build())
+        }
+
         private fun working(context: Context): Notification {
             val open = PendingIntent.getActivity(context, WORKING, Intent(context, ConnectedChatActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
@@ -111,7 +121,8 @@ class ReplyService : Service() {
         private fun base(context: Context, channel: String): Notification.Builder {
             manager(context).createNotificationChannels(listOf(
                 NotificationChannel("working", "Reply in progress", NotificationManager.IMPORTANCE_LOW),
-                NotificationChannel("ready", "Reply finished", NotificationManager.IMPORTANCE_DEFAULT)))
+                NotificationChannel("ready", "Reply finished", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel("tasks", "Scheduled answers", NotificationManager.IMPORTANCE_DEFAULT)))
             return Notification.Builder(context, channel).setSmallIcon(R.drawable.gcai_notification).setColor(0xFF0E5C40.toInt())
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
         }
