@@ -51,6 +51,7 @@ Anything else is refused, so an app never believes that a setting worked when it
 
 - **`finish_reason`** is `stop`, or `length` when the answer reached `max_tokens`.
 - **A stream is complete only when `[DONE]` arrives.** Lines that start with `:` only keep the connection open while the model thinks. After the stream has started, an error arrives as `data: {"error": …}`, without `[DONE]`.
+- **Thinking:** when a model thinks first, only its answer is passed on.
 - **To stop an answer,** close the connection. The model program is then told to stop too.
 
 | Code | Meaning | What the app should do |

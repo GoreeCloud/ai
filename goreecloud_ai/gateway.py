@@ -22,6 +22,9 @@ MAX_STREAM_LINE_BYTES = 65536
 # Lines in a row without a word of the answer. Every word starts the count again.
 MAX_QUIET_LINES = 8192
 MAX_TRANSPORT_SECONDS = 300
+# Where model programs put a model's thinking: llama.cpp and vLLM. It shows that the model
+# is working, but it is not part of the answer, so it is not passed on.
+THINKING = {"reasoning_content", "reasoning"}
 # Only for connecting and sending. A slow computer can read a question for minutes in silence.
 SOCKET_IDLE_SECONDS = 30
 
@@ -340,11 +343,16 @@ class ModelGateway:
                 if type(choice.get("index")) is not int or choice["index"]!=0:
                     raise GatewayError("Invalid model stream choice index")
                 delta=choice["delta"]
-                if not isinstance(delta,dict) or set(delta)-{"content","role"}:
+                if not isinstance(delta,dict) or set(delta)-{"content","role"}-THINKING:
                     raise GatewayError("Unsupported model stream delta")
                 if "role" in delta and delta["role"]!="assistant":
                     raise GatewayError("Invalid model stream role")
                 content=delta.get("content")
+                thoughts=[delta[key] for key in THINKING & set(delta) if delta[key] is not None]
+                if not all(isinstance(thought,str) for thought in thoughts):
+                    raise GatewayError("Invalid model stream text")
+                if any(thoughts):
+                    quiet=0
                 reason=choice.get("finish_reason")
                 if content is not None and not isinstance(content,str):
                     raise GatewayError("Invalid model stream text")

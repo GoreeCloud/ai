@@ -46,7 +46,8 @@ class Engine(BaseHTTPRequestHandler):
                     while not step.wait(0.02):
                         self.wfile.write(b": thinking\n")
                     continue
-                delta, reason = ({}, step[1]) if isinstance(step, tuple) else ({"content": step}, None)
+                delta, reason = (({}, step[1]) if isinstance(step, tuple) else
+                                 (step if isinstance(step, dict) else {"content": step}, None))
                 self.wfile.write(b"data: " + json.dumps(
                     {"choices": [{"index": 0, "delta": delta, "finish_reason": reason}]}).encode() + b"\n\n")
             self.wfile.write(b"data: [DONE]\n\n")
@@ -237,6 +238,19 @@ def test_the_first_model_is_the_default_and_an_answer_cut_short_says_so(make, ac
     status, body, _ = chat(make(), access.add("Phone"))
     assert status == 200 and json.loads(body)["choices"][0]["finish_reason"] == "length"
     assert engine.seen[0][2]["model"] == "small" and "max_tokens" not in engine.seen[0][2]
+
+
+def test_a_model_that_thinks_first_still_answers(make, access, engine, monkeypatch):
+    monkeypatch.setattr("goreecloud_ai.gateway.MAX_QUIET_LINES", 20)
+    engine.script = [{"role": "assistant", "content": None}] + [{"reasoning_content": "A thought."}] * 30 + [
+        {"reasoning": "Another."}, {"reasoning_content": None, "content": "Hello"}, ("end", "stop")]
+    server = make()
+    token = access.add("Phone")
+    status, body, _ = chat(server, token)
+    assert status == 200 and json.loads(body)["choices"][0]["message"]["content"] == "Hello" and b"thought" not in body
+    for unknown in ({"tool_calls": []}, {"reasoning_content": 1}):
+        engine.script = [unknown, "Hello", ("end", "stop")]
+        assert chat(server, token)[0] == 502
 
 
 def events(body):
