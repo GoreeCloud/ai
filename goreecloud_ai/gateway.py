@@ -266,6 +266,18 @@ class ModelGateway:
         payload = self._payload(model,prompt,turns,stream=True)
         yield from self._stream(payload)
 
+    def stream_messages(self, model, messages, *, max_tokens=None):
+        """Stream an answer to messages that the caller has already checked, such as the server.
+
+        The generator returns why the model ended: "stop", or "length" when it reached its limit.
+        """
+        if not isinstance(model, str) or not model.strip():
+            raise GatewayError("A valid model ID is required")
+        question = {"model": model, "messages": messages, "stream": True}
+        if max_tokens is not None:
+            question["max_tokens"] = max_tokens
+        return (yield from self._stream(json.dumps(question).encode("utf-8")))
+
     def _stream(self, payload, *, deadline=None):
         c = (http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=SOCKET_IDLE_SECONDS)
              if deadline is None else
@@ -319,7 +331,7 @@ class ModelGateway:
                         raise GatewayError("Local model stream missing finish reason")
                     if deadline is not None:
                         _remaining(deadline)
-                    return
+                    return finished
                 obj=json.loads(event.decode("utf-8"))
                 choices=obj["choices"]
                 if not isinstance(choices,list) or len(choices)!=1 or finished:
@@ -348,7 +360,7 @@ class ModelGateway:
                         _remaining(deadline)
                     yield content
                 if reason is not None:
-                    finished=True
+                    finished=reason
         except GatewayError:
             raise
         except (OSError,http.client.HTTPException,ValueError,KeyError,IndexError,TypeError,AttributeError,UnicodeError,RecursionError):

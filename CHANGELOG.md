@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.45. Last edited: 2026-12-24T14:25:12+00:00
+Internal document revision: rev.46. Last edited: 2026-12-24T20:24:24+00:00
 
 ## Unreleased
+- Add a server that a person can host for their own apps. Each app gets its own access token, which can end by itself and can be removed at once, even while an answer is being read. Apps can test the connection, see the models and ask questions, whole or streamed. Other devices need an encrypted connection. Questions, answers and tokens are never logged or kept, and nothing is sent anywhere except to the model on the same computer. Tested with a stand-in model only.
 - Let local models answer as long as they need: no limit on words, silence or time, because they cost nothing. Stop now ends a silent request at once. Limits on length, time and cost stay for paid models.
 - Give every reply through the Smart Router up to 12,000 tokens instead of 4,096, so that long answers are not cut off. One reply can cost up to 18 cents at the price limit instead of 6.
 - Add Scheduled to the connected Android app: questions asked at a set time, once or repeating, answered into a saved chat. They follow the daily limit and the same privacy and price limits, use no tools, and run each time at most once. Adds the Android permissions to start again after a restart and to see whether there is a connection.
