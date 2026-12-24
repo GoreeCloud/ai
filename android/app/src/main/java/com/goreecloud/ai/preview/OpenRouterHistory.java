@@ -12,6 +12,8 @@ final class OpenRouterHistory {
     static final int MAX_CONTEXT_BYTES = 65_536;
     // Largest saved chat. Older messages are kept on the device but not resent.
     static final int MAX_STORED_BYTES = 524_288;
+    /** Room for what tools were sent and gave back with one message. It is kept to look at and never resent. */
+    static final int MAX_USED_BYTES = 65_536;
     // Automatic sends resend only recent exchanges, which bounds the cost of long chats.
     static final int AUTOMATIC_CONTEXT_BYTES = 32_768;
 
@@ -22,21 +24,29 @@ final class OpenRouterHistory {
         final OpenRouterRun run;
         /** Pictures and files given with the message. What they hold is kept apart from the words. */
         final List<Attachment> given;
-        private Exchange(long id, String prompt, String reply, OpenRouterRun run, List<Attachment> given) {
-            this.id = id; this.prompt = prompt; this.reply = reply; this.run = run; this.given = given;
+        /** What tools were used for this reply, in order. */
+        final List<ToolUse> used;
+        /** Pictures made for this reply. A model does not see them again unless they are given to it. */
+        final List<Attachment> drawn;
+        private Exchange(long id, String prompt, String reply, OpenRouterRun run, List<Attachment> given, List<ToolUse> used, List<Attachment> drawn) {
+            this.id = id; this.prompt = prompt; this.reply = reply; this.run = run; this.given = given; this.used = used; this.drawn = drawn;
         }
+        /** Everything stored beside this exchange. */
+        List<Attachment> stored() { List<Attachment> all = new ArrayList<>(given); all.addAll(drawn); return all; }
+        private int usedBytes() { int total = 0; for (ToolUse one : used) total += one.size(); return total; }
     }
 
     private final List<Exchange> exchanges;
-    private final int bytes;
+    private final int bytes, usedBytes;
 
-    private OpenRouterHistory(List<Exchange> exchanges, int bytes) {
+    private OpenRouterHistory(List<Exchange> exchanges, int bytes, int usedBytes) {
         this.exchanges = Collections.unmodifiableList(exchanges);
         this.bytes = bytes;
+        this.usedBytes = usedBytes;
     }
 
     static OpenRouterHistory empty() {
-        return new OpenRouterHistory(Collections.emptyList(), 0);
+        return new OpenRouterHistory(Collections.emptyList(), 0, 0);
     }
 
     List<Exchange> exchanges() { return exchanges; }
@@ -45,7 +55,14 @@ final class OpenRouterHistory {
 
     OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run) { return append(turn, run, Collections.<Attachment>emptyList()); }
 
-    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given) {
+    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given) { return append(turn, run, given, Collections.<ToolUse>emptyList()); }
+
+    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> uses) { return append(turn, run, given, uses, Collections.<Attachment>emptyList()); }
+
+    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> uses, List<Attachment> drawn) {
+        if (drawn.size() > Attachment.MAX) throw new IllegalArgumentException("Too many pictures");
+        for (Attachment one : drawn) if (!one.isPicture()) throw new IllegalArgumentException("Not a picture");
+        List<ToolUse> used = Collections.unmodifiableList(ToolUse.fit(uses, MAX_USED_BYTES));
         if (given.size() > Attachment.MAX) throw new IllegalArgumentException("Too many attachments");
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
             throw new IllegalArgumentException("Only completed exchanges may be included");
@@ -56,12 +73,12 @@ final class OpenRouterHistory {
         WorkspaceRules.text(turn.prompt, OpenRouterRequest.MAX_PROMPT_BYTES, true);
         WorkspaceRules.text(turn.reply, MAX_CONTEXT_BYTES, true);
         int combined = bytes + size(turn.prompt) + size(turn.reply);
-        if (combined > MAX_STORED_BYTES)
+        Exchange added = new Exchange(turn.id, turn.prompt, turn.reply, run, Collections.unmodifiableList(new ArrayList<>(given)), used, Collections.unmodifiableList(new ArrayList<>(drawn)));
+        if (combined + usedBytes + added.usedBytes() > MAX_STORED_BYTES)
             throw new IllegalArgumentException("Conversation storage limit reached");
         List<Exchange> next = new ArrayList<>(exchanges);
-        next.add(new Exchange(turn.id, turn.prompt, turn.reply, run,
-                Collections.unmodifiableList(new ArrayList<>(given))));
-        return new OpenRouterHistory(next, combined);
+        next.add(added);
+        return new OpenRouterHistory(next, combined, usedBytes + added.usedBytes());
     }
 
     // Live session IDs restart after process loss; archive order is independent of them.
@@ -69,11 +86,15 @@ final class OpenRouterHistory {
 
     OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run) { return appendNext(turn, run, Collections.<Attachment>emptyList()); }
 
-    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given) {
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given) { return appendNext(turn, run, given, Collections.<ToolUse>emptyList()); }
+
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> used) { return appendNext(turn, run, given, used, Collections.<Attachment>emptyList()); }
+
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given, List<ToolUse> used, List<Attachment> drawn) {
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
             throw new IllegalArgumentException("Only completed exchanges may be included");
         long next = exchanges.isEmpty() ? 1 : exchanges.get(exchanges.size() - 1).id + 1;
-        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null), run, given);
+        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null), run, given, used, drawn);
     }
 
     /** Line endings become newlines and other control characters are dropped; visible text is unchanged. */
@@ -90,7 +111,7 @@ final class OpenRouterHistory {
     /** True when another full-size exchange might not fit, so nothing paid for is ever dropped. */
     boolean full() {
         return exchanges.size() >= MAX_EXCHANGES
-                || bytes > MAX_STORED_BYTES - OpenRouterRequest.MAX_PROMPT_BYTES - MAX_CONTEXT_BYTES;
+                || bytes + usedBytes > MAX_STORED_BYTES - OpenRouterRequest.MAX_PROMPT_BYTES - MAX_CONTEXT_BYTES - MAX_USED_BYTES;
     }
 
     /** The newest complete exchanges that fit the automatic context limit with this prompt. */
@@ -110,13 +131,13 @@ final class OpenRouterHistory {
         if (exchanges.isEmpty()) return this;
         Exchange latest = exchanges.get(exchanges.size() - 1);
         return new OpenRouterHistory(new ArrayList<>(exchanges.subList(0, exchanges.size() - 1)),
-                bytes - size(latest.prompt) - size(latest.reply));
+                bytes - size(latest.prompt) - size(latest.reply), usedBytes - latest.usedBytes());
     }
 
     private OpenRouterHistory withoutOldest() {
         Exchange oldest = exchanges.get(0);
         return new OpenRouterHistory(new ArrayList<>(exchanges.subList(1, exchanges.size())),
-                bytes - size(oldest.prompt) - size(oldest.reply));
+                bytes - size(oldest.prompt) - size(oldest.reply), usedBytes - oldest.usedBytes());
     }
 
     static int size(String text) { return text.getBytes(StandardCharsets.UTF_8).length; }

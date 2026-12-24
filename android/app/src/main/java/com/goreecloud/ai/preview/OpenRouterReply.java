@@ -11,7 +11,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
- * Bounded text-only OpenRouter SSE decoder. Tool calls, refusals and incomplete turns fail closed.
+ * Bounded OpenRouter SSE decoder. Refusals and incomplete turns fail closed, and so do tool calls unless tools were offered.
  * Follows the published chat completion chunk schema, including OpenRouter's accounting chunk,
  * which carries one content-free choice repeating the terminal finish_reason.
  */
@@ -43,12 +43,18 @@ final class OpenRouterReply {
     /** Usage is reported at most once, with its model and without timing. It never affects acceptance. */
     static LocalGatewayReply.Result read(Reader source, String selectedModel, BooleanSupplier cancelled,
             LocalSseReader.EventSink sink, Consumer<String> onModel, Consumer<OpenRouterRun> onUsage) {
+        return read(source, selectedModel, cancelled, sink, onModel, onUsage, null);
+    }
+
+    /** With tools offered, what the model asks for is collected in [calls]. Without them any tool call is refused. */
+    static LocalGatewayReply.Result read(Reader source, String selectedModel, BooleanSupplier cancelled,
+            LocalSseReader.EventSink sink, Consumer<String> onModel, Consumer<OpenRouterRun> onUsage, ToolCalls calls) {
         String[] terminal = {null};
         boolean[] accounted = {false}, invalid = {false};
         LocalSseReader.Result result = LocalSseReader.read(source, cancelled, payload -> {
             Frame frame;
             try {
-                frame = frame(payload, selectedModel);
+                frame = frame(payload, selectedModel, calls);
                 onModel.accept(frame.model);
                 if (frame.usage) onUsage.accept(new OpenRouterRun(frame.model, frame.inputTokens,
                         frame.outputTokens, frame.cost, OpenRouterRun.UNKNOWN));
@@ -71,7 +77,7 @@ final class OpenRouterReply {
         if (invalid[0]) return LocalGatewayReply.Result.INVALID_REPLY;
         switch (result) {
             case COMPLETE:
-                if ("stop".equals(terminal[0])) return LocalGatewayReply.Result.COMPLETE;
+                if ("stop".equals(terminal[0]) || "tool_calls".equals(terminal[0]) && calls != null && calls.any()) return LocalGatewayReply.Result.COMPLETE;
                 // A reply cut at the approved output limit is never recorded as complete.
                 return "length".equals(terminal[0]) ? LocalGatewayReply.Result.LIMIT
                         : LocalGatewayReply.Result.INCOMPLETE;
@@ -83,7 +89,7 @@ final class OpenRouterReply {
         }
     }
 
-    private static Frame frame(String payload, String selectedModel) throws IOException {
+    private static Frame frame(String payload, String selectedModel, ToolCalls calls) throws IOException {
         Frame frame = new Frame();
         boolean choicesSeen = false, modelSeen = false;
         Set<String> seen = new HashSet<>();
@@ -104,7 +110,7 @@ final class OpenRouterReply {
                         choicesSeen = true;
                         json.beginArray();
                         if (!json.hasNext()) frame.emptyChoices = true;
-                        else choice(json, frame);
+                        else choice(json, frame, calls);
                         require(!json.hasNext());
                         json.endArray();
                         break;
@@ -155,7 +161,7 @@ final class OpenRouterReply {
         json.endObject();
     }
 
-    private static void choice(JsonReader json, Frame frame) throws IOException {
+    private static void choice(JsonReader json, Frame frame, ToolCalls calls) throws IOException {
         Set<String> seen = new HashSet<>();
         json.beginObject();
         while (json.hasNext()) {
@@ -166,15 +172,15 @@ final class OpenRouterReply {
                     require(json.peek() == JsonToken.NUMBER && "0".equals(json.nextString()));
                     break;
                 case "delta":
-                    delta(json, frame);
+                    delta(json, frame, calls);
                     break;
                 case "finish_reason":
                     if (json.peek() == JsonToken.NULL) json.nextNull();
                     else {
                         require(json.peek() == JsonToken.STRING);
                         String reason = json.nextString();
-                        // tool_calls, content_filter, error and unknown reasons are not replies.
-                        require("stop".equals(reason) || "length".equals(reason));
+                        // content_filter, error and unknown reasons are not replies. A tool call is one only when tools were offered.
+                        require("stop".equals(reason) || "length".equals(reason) || calls != null && "tool_calls".equals(reason));
                         frame.reason = reason;
                     }
                     break;
@@ -190,7 +196,7 @@ final class OpenRouterReply {
         require(seen.contains("index") && seen.contains("delta") && seen.contains("finish_reason"));
     }
 
-    private static void delta(JsonReader json, Frame frame) throws IOException {
+    private static void delta(JsonReader json, Frame frame, ToolCalls calls) throws IOException {
         Set<String> seen = new HashSet<>();
         json.beginObject();
         while (json.hasNext()) {
@@ -215,9 +221,13 @@ final class OpenRouterReply {
                     break;
                 case "reasoning_details":
                     require(json.peek() == JsonToken.NULL || json.peek() == JsonToken.BEGIN_ARRAY);
-                    json.skipValue();
+                    if (calls == null || json.peek() == JsonToken.NULL) json.skipValue(); else calls.think(tree(json, 0));
                     break;
-                case "refusal": case "tool_calls": case "audio":
+                case "tool_calls":
+                    if (json.peek() == JsonToken.NULL) json.nextNull();
+                    else { require(calls != null); calls.add(tree(json, 0)); }
+                    break;
+                case "refusal": case "audio":
                     // Explicit nulls are ordinary schema fields. Any actual value fails closed.
                     require(json.peek() == JsonToken.NULL);
                     json.nextNull();
@@ -227,6 +237,32 @@ final class OpenRouterReply {
             }
         }
         json.endObject();
+    }
+
+    /** Reads one value whole. Numbers stay as written. */
+    private static Object tree(JsonReader json, int depth) throws IOException {
+        require(depth <= Json.MAX_DEPTH);
+        switch (json.peek()) {
+            case BEGIN_OBJECT: {
+                java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
+                json.beginObject();
+                while (json.hasNext()) { String name = json.nextName(); require(!map.containsKey(name)); map.put(name, tree(json, depth + 1)); }
+                json.endObject();
+                return map;
+            }
+            case BEGIN_ARRAY: {
+                java.util.List<Object> list = new java.util.ArrayList<>();
+                json.beginArray();
+                while (json.hasNext()) list.add(tree(json, depth + 1));
+                json.endArray();
+                return list;
+            }
+            case STRING: return json.nextString();
+            case BOOLEAN: return json.nextBoolean();
+            case NUMBER: return new Json.Num(json.nextString());
+            case NULL: json.nextNull(); return null;
+            default: throw new IOException("Unsupported value");
+        }
     }
 
     static boolean validModel(String id) {

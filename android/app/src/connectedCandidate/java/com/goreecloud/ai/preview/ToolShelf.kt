@@ -1,0 +1,249 @@
+package com.goreecloud.ai.preview
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.*
+import java.io.IOException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+
+/**
+ * Tool servers, what the person allows, and the one question that may be waiting for an answer. Permissions are
+ * checked here, in the app, right before a tool is used. A model can only ask.
+ */
+@Stable
+internal class ToolShelf(context: Context) {
+    private val context = context.applicationContext
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val store = McpToolStore(this.context)
+    private val keys = McpKeys(this.context)
+
+    class Shelved(val place: McpDefinitionStore.Definition, val project: Long, val projectName: String?, val server: McpToolStore.Server, val hasKey: Boolean)
+    enum class Answer { ONCE, ALWAYS, NOT_NOW, NEVER }
+    class Question(val item: ToolOffer.Item, val arguments: Map<String, Any?>, val changed: Boolean) { val answer = CompletableFuture<Answer>() }
+
+    var servers by mutableStateOf<List<Shelved>?>(null)
+        private set
+    var checking by mutableStateOf<Set<Long>>(emptySet())
+        private set
+    /** Waiting for the person. Nothing was sent to the tool yet. */
+    var question by mutableStateOf<Question?>(null)
+        private set
+    var using by mutableStateOf<ToolOffer.Item?>(null)
+        private set
+    /** What happened so far for the message being answered. */
+    var used by mutableStateOf<List<ToolUse>>(emptyList())
+        private set
+    var problem by mutableStateOf<String?>(null)
+
+    fun find(id: Long) = servers?.firstOrNull { it.place.id == id }
+
+    private fun <T> places(task: (WorkspaceStore, McpDefinitionStore) -> T): T =
+        WorkspaceStore(context).use { projects -> McpDefinitionStore(context, projects).use { task(projects, it) } }
+
+    private fun read(): List<Shelved> = places { projects, places ->
+        val scopes = listOf(McpDefinitionStore.PERSONAL to null) + projects.projects().map { it.id to it.name }
+        val all = scopes.flatMap { (scope, name) -> places.list(scope).definitions.map { Shelved(it, scope, name, store.read(it.id), keys.has(it.id)) } }
+        keys.keepOnly(all.map { it.place.id }.toSet())
+        all
+    }
+
+    /** Runs a change and then shows what is really stored. */
+    private fun change(wrong: String, done: () -> Unit = {}, task: () -> Unit) = io.execute {
+        val failed = try { task(); null } catch (known: IllegalArgumentException) { known.message ?: wrong } catch (_: Exception) { wrong }
+        val now = try { read() } catch (_: Exception) { null }
+        main.post { if (now != null) servers = now; problem = failed; if (failed == null) done() }
+    }
+
+    fun load() = change("Tool servers could not be read.") { }
+
+    /** Looks for changes at servers that are on and were not checked lately. */
+    fun freshen(olderThan: Long) = servers.orEmpty().filter { it.server.on && System.currentTimeMillis() - it.server.checkedAt > olderThan && it.place.id !in checking }.forEach { check(it.place.id) }
+
+    fun check(id: Long) {
+        val one = find(id) ?: return
+        if (id in checking) return
+        checking = checking + id
+        io.execute {
+            try {
+                val key = if (one.hasKey) keys.get(id, one.place.endpoint) else null
+                val found = McpClient(one.place.endpoint, key).use { it.list() }
+                store.offered(id, found, System.currentTimeMillis())
+            } catch (why: McpClient.Problem) { store.problem(id, said(why, one.hasKey)) }
+            catch (_: Exception) { store.problem(id, "Its access key could not be used. Enter it again.") }
+            val now = try { read() } catch (_: Exception) { null }
+            main.post { if (now != null) servers = now; checking = checking - id }
+        }
+    }
+
+    private fun said(why: McpClient.Problem, hasKey: Boolean) = when (why.why) {
+        McpClient.Why.KEY -> if (hasKey) "It did not accept the access key." else "It wants an access key."
+        McpClient.Why.NOT_MCP -> "This address did not answer like a tool server."
+        McpClient.Why.SAID_NO -> "It answered with a problem" + if (why.detail.isEmpty()) "." else ": " + why.detail
+        McpClient.Why.NO_ANSWER -> "It took too long to answer."
+        else -> "It is not answering."
+    }
+
+    /** [key] belongs to this function and is cleared. */
+    fun add(name: String, address: String, key: CharArray?, done: (Long) -> Unit) {
+        var made = 0L
+        change("That server could not be added.", { check(made); done(made) }) {
+            try {
+                val endpoint = McpDefinitionStore.endpoint(address.trim().let { if (it.contains("://")) it else "https://$it" })
+                if (key != null) McpInventoryAuthorization.validate(key)
+                made = places { _, places ->
+                    places.add(McpDefinitionStore.PERSONAL, places.list(McpDefinitionStore.PERSONAL).revision, name.trim(), endpoint, "general")
+                    places.list(McpDefinitionStore.PERSONAL).definitions.single { it.label == name.trim() }.id
+                }
+                if (key != null) keys.put(made, endpoint, key)
+                store.turn(made, true)
+            } catch (failed: Exception) {
+                // Half a server is worse than none.
+                if (made > 0) try { forget(McpDefinitionStore.PERSONAL, made) } catch (_: Exception) { }
+                throw failed
+            } finally { key?.fill('\u0000') }
+        }
+    }
+
+    private fun forget(scope: Long, id: Long) {
+        keys.remove(id); store.remove(id)
+        places { _, places -> places.remove(scope, places.list(scope).revision, id) }
+    }
+
+    fun remove(one: Shelved, done: () -> Unit) = change("That server could not be removed.", done) { forget(one.project, one.place.id) }
+    fun turn(id: Long, on: Boolean) = change("That could not be changed.", { if (on && find(id)?.server?.checkedAt == 0L) check(id) }) { store.turn(id, on) }
+    fun start(id: Long, permission: McpTool.Permission) = change("That could not be changed.") { store.start(id, permission) }
+    fun allow(id: Long, tool: McpTool, permission: McpTool.Permission) = change("That could not be changed.") {
+        require(store.allow(id, tool, permission)) { "The server changed this tool. Look at it again." }
+    }
+    fun replaceKey(one: Shelved, key: CharArray?, done: () -> Unit) = change("That access key could not be saved.", { check(one.place.id); done() }) {
+        if (key == null) keys.remove(one.place.id) else keys.put(one.place.id, one.place.endpoint, key)
+    }
+
+    /** What a message in this project may use. Tools set to never allow are not mentioned to the model at all. */
+    fun offer(project: Long): ToolOffer {
+        var number = 0
+        return ToolOffer(servers.orEmpty().filter { it.server.on && (it.project == McpDefinitionStore.PERSONAL || it.project == project) }.flatMap { one ->
+            number++
+            one.server.tools.filter { it.permission != McpTool.Permission.NEVER }.map { ToolOffer.Item(number, one.place.id, one.place.label, it.tool) }
+        })
+    }
+
+    /** The person's answer, only to the question they are looking at. */
+    fun reply(to: Question, answer: Answer) { if (question === to) { question = null; to.answer.complete(answer) } }
+
+    fun forgetUses() { used = emptyList() }
+
+    fun close() { io.shutdown() }
+
+    /** One message. Everything here runs on the network thread and stops with the message. */
+    inner class Turn(private val offer: ToolOffer) : OpenRouterTurnCall.ToolRunner {
+        val uses = CopyOnWriteArrayList<ToolUse>()
+        @Volatile private var stopped = false
+        @Volatile private var asking: Question? = null
+        @Volatile private var active: McpClient? = null
+        private val declined = HashSet<String>()
+
+        init { used = emptyList() }
+
+        override fun run(calls: List<ToolCalls.Call>): List<String> = calls.map { one(it) }
+
+        override fun stop() {
+            stopped = true
+            asking?.answer?.cancel(true)
+            active?.stop()
+        }
+
+        private fun alive() { if (stopped) throw IOException("Stopped") }
+
+        private fun note(item: ToolOffer.Item, outcome: ToolUse.Outcome, sent: String, got: String, problem: Boolean = false) {
+            uses.add(ToolUse(item.serverLabel, item.tool.title, outcome, sent, got, problem, System.currentTimeMillis()))
+            val now = uses.toList()
+            main.post { used = now }
+        }
+
+        private fun one(call: ToolCalls.Call): String {
+            alive()
+            val item = offer.find(call.name) ?: return "There is no tool with that name."
+            if (uses.size >= ToolUse.MAX) return "No more tools can be used for this message."
+            val arguments = ToolCalls.arguments(call.arguments) ?: return "The input was not valid, so nothing was sent. Correct it and try again."
+            val sent = shown(arguments)
+            if (call.name in declined) return "The user already declined this tool for this message. Nothing was sent."
+            // Read again now, because it may have been changed or turned off since the message was sent.
+            val server = store.read(item.server)
+            val saved = server.find(item.tool.name)
+            if (!server.on || saved == null || saved.tool.print != item.tool.print || saved.permission == McpTool.Permission.NEVER) {
+                note(item, ToolUse.Outcome.NEVER, sent, "")
+                return "The user does not allow this tool. Nothing was sent."
+            }
+            var outcome = ToolUse.Outcome.ALWAYS
+            if (saved.permission == McpTool.Permission.ASK) when (ask(item, arguments, saved.changed)) {
+                Answer.ONCE -> outcome = ToolUse.Outcome.ONCE
+                Answer.ALWAYS -> if (!store.allow(item.server, item.tool, McpTool.Permission.ALWAYS)) return "This tool changed, so nothing was sent."
+                Answer.NOT_NOW -> { declined.add(call.name); note(item, ToolUse.Outcome.NOT_NOW, sent, ""); return "The user said not now. Nothing was sent." }
+                Answer.NEVER -> {
+                    declined.add(call.name)
+                    store.allow(item.server, item.tool, McpTool.Permission.NEVER)
+                    note(item, ToolUse.Outcome.NEVER, sent, "")
+                    refresh()
+                    return "The user does not allow this tool. Nothing was sent."
+                }
+            }
+            if (outcome == ToolUse.Outcome.ALWAYS && saved.permission == McpTool.Permission.ASK) refresh()
+            alive()
+            main.post { using = item }
+            try { return use(item, arguments, server.legacy, outcome, sent) } finally { main.post { using = null } }
+        }
+
+        private fun refresh() { val now = try { read() } catch (_: Exception) { return }; main.post { servers = now } }
+
+        private fun ask(item: ToolOffer.Item, arguments: Map<String, Any?>, changed: Boolean): Answer {
+            val one = Question(item, arguments, changed)
+            asking = one
+            if (stopped) throw IOException("Stopped")
+            main.post { if (!stopped) question = one }
+            try { return one.answer.get() }
+            catch (_: java.util.concurrent.CancellationException) { throw IOException("Stopped") }
+            catch (_: InterruptedException) { throw IOException("Stopped") }
+            finally { asking = null; main.post { if (question === one) question = null } }
+        }
+
+        private fun use(item: ToolOffer.Item, arguments: Map<String, Any?>, legacy: Boolean, outcome: ToolUse.Outcome, sent: String): String {
+            val client = try {
+                val place = places { projects, places -> (listOf(McpDefinitionStore.PERSONAL) + projects.projects().map { it.id }).firstNotNullOf { scope -> places.list(scope).definitions.firstOrNull { it.id == item.server } } }
+                McpClient(place.endpoint, if (keys.has(place.id)) keys.get(place.id, place.endpoint) else null)
+            } catch (_: Exception) {
+                note(item, ToolUse.Outcome.REFUSED, sent, "The server or its access key could not be used.", problem = true)
+                return "The tool could not be reached. Nothing was sent."
+            }
+            active = client
+            try {
+                alive()
+                val answer = client.use { it.call(item.tool, arguments, legacy) }
+                note(item, outcome, sent, answer.text, answer.problem)
+                return if (answer.problem) "The tool reported a problem:\n" + answer.text else answer.text
+            } catch (why: McpClient.Problem) {
+                val unsure = why.why == McpClient.Why.NO_ANSWER || why.why == McpClient.Why.STOPPED
+                if (unsure) note(item, ToolUse.Outcome.FAILED, sent, "No answer came back. It may or may not have been done.", problem = true)
+                else if (why.why == McpClient.Why.SAID_NO) note(item, outcome, sent, why.detail, problem = true)
+                else note(item, ToolUse.Outcome.REFUSED, sent, said(why, true), problem = true)
+                if (stopped) throw IOException("Stopped")
+                return when {
+                    unsure -> "No answer came back. It may or may not have been done. Tell the user to check, and do not try it again."
+                    why.why == McpClient.Why.SAID_NO -> "The server refused: " + why.detail
+                    else -> "The tool could not be reached, so nothing was done."
+                }
+            } finally { active = null; client.close() }
+        }
+    }
+
+    companion object {
+        /** What is sent, one line for each value, exactly as it goes. */
+        fun lines(arguments: Map<String, Any?>): List<Pair<String, String>> = arguments.map { (name, value) ->
+            McpTool.spoken(name) to if (value is String) value else Json.write(value) }
+        fun shown(arguments: Map<String, Any?>) = lines(arguments).joinToString("\n") { it.first + ": " + it.second }
+    }
+}

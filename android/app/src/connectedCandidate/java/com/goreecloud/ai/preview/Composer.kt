@@ -89,7 +89,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
             StatusLines(Modifier.padding(horizontal = 24.dp))
             AnimatedVisibility(tray != Tray.CLOSED, enter = if (moves) expandVertically(tween(190)) else EnterTransition.None,
                 exit = if (moves) shrinkVertically(tween(150)) else ExitTransition.None) {
-                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).testTag("composer-tray")) {
+                Column(Modifier.heightIn(max = if (wantImage && tray == Tray.ADD) 500.dp else 380.dp).verticalScroll(rememberScrollState()).testTag("composer-tray")) {
                     if (tray == Tray.PROMPTS) PromptTray { tray = Tray.CLOSED } else AddTray({ tray = Tray.CLOSED }) { tray = Tray.PROMPTS }
                     HorizontalDivider(Modifier.padding(horizontal = 12.dp).padding(top = 14.dp, bottom = 6.dp), color = soft.copy(alpha = 0.18f))
                 }
@@ -113,9 +113,12 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(if (tray == Tray.CLOSED) R.drawable.gcai_glyph_plus else R.drawable.gcai_glyph_close, if (tray == Tray.CLOSED) "Add" else "Close", "connected-add",
                     enabled = !running && !diskBusy, tint = p.text, size = 26) { rest(); tray = if (tray == Tray.CLOSED) Tray.ADD else Tray.CLOSED }
+                if (wantImage && canInteract()) Choice(R.drawable.gcai_glyph_paint, "Picture", "Answer in words instead", "composer-picture", p.action, !running) { wantImage = false }
+                else if (canInteract() && !running && !wantInteractive && remember(draft.text) { ImageRequest.wanted(draft.text) })
+                    Choice(R.drawable.gcai_glyph_paint, "Make a picture", "Answer with a picture", "composer-picture-offer", p.action, true) { wantImage = true }
                 if (wantInteractive && canInteract()) Choice(R.drawable.gcai_glyph_interactive, "Interactive", "Answer in the usual way", "composer-interactive", p.action, !running) { wantInteractive = false }
                 Box(Modifier.weight(1f)) {
-                    if (!running) Choice(R.drawable.gcai_glyph_router, if (automatic) "Smart" else model.substringAfter('/').ifBlank { "Choose" }, "Change model", "connected-model-choice", soft, true) {
+                    if (!running && !(wantImage && automatic)) Choice(R.drawable.gcai_glyph_router, if (automatic) "Smart" else model.substringAfter('/').ifBlank { "Choose" }, "Change model", "connected-model-choice", soft, true) {
                         rest(); openPage(ConnectedChatActivity.Page.MODEL) }
                 }
                 if (running && inChat) SendDiamond(R.drawable.gcai_glyph_stop, "Stop", "connected-stop", true) { stopTurn() }
@@ -162,10 +165,39 @@ private fun ConnectedChatActivity.AddTray(close: () -> Unit, prompts: () -> Unit
     if (canInteract()) {
         TrayTitle("Get back")
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-            TrayItem(R.drawable.gcai_glyph_sparkle, "Automatic", "answer-automatic", on = !wantInteractive) { wantInteractive = false; close() }
-            TrayItem(R.drawable.gcai_glyph_interactive, "Interactive", "answer-interactive", on = wantInteractive) { wantInteractive = true; close() }
-            Spacer(Modifier.weight(2f))
+            TrayItem(R.drawable.gcai_glyph_sparkle, "Automatic", "answer-automatic", on = !wantInteractive && !wantImage) { wantInteractive = false; wantImage = false; close() }
+            TrayItem(R.drawable.gcai_glyph_interactive, "Interactive", "answer-interactive", on = wantInteractive) { wantInteractive = true; wantImage = false; close() }
+            TrayItem(R.drawable.gcai_glyph_paint, "Picture", "answer-picture", on = wantImage) { wantImage = true; wantInteractive = false }
+            Spacer(Modifier.weight(1f))
         }
+        if (wantImage) PictureTray()
+    }
+}
+
+/** How the picture is made. The amounts are what one picture costs, more or less. */
+@Composable
+private fun ConnectedChatActivity.PictureTray() {
+    val p = palette
+    @Composable fun <T> Line(choices: List<T>, now: T, name: (T) -> String, tag: (T) -> String, choose: (T) -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        choices.forEach { one ->
+            val on = one == now
+            Text(name(one), style = MaterialTheme.typography.bodyLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) p.onAction else p.text, maxLines = 1, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) p.action else p.text.copy(alpha = 0.07f)).clickable(role = Role.RadioButton) { choose(one) }.semantics { selected = on }.testTag(tag(one)).heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 11.dp))
+        }
+    }
+    TrayTitle("Quality")
+    Line(ImageRequest.Quality.entries, imageQuality, { it.label }, { "picture-" + it.name.lowercase() }) { chooseQuality(it) }
+    Text("One picture costs " + imageQuality.price + ". Only providers that keep no data are asked.", style = MaterialTheme.typography.bodyMedium, color = p.glass.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 8.dp))
+    TrayTitle("Shape")
+    Line(ImageRequest.Shape.entries, imageShape, { it.label }, { "picture-" + it.name.lowercase() }) { chooseShape(it) }
+}
+
+/** Pictures made for a reply, as large as the page allows. */
+@Composable
+internal fun ConnectedChatActivity.Drawn(chat: String?, drawn: List<Attachment>) = drawn.forEach { one ->
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Picture(chat, one, Modifier.fillMaxWidth().aspectRatio(one.width.toFloat() / one.height).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Open picture") { viewing = chat to one }.testTag("drawn-picture"), large = true)
+        TextButton(onClick = { changePicture(one) }, contentPadding = PaddingValues(horizontal = 0.dp), modifier = Modifier.testTag("drawn-change")) { Text("Change this picture") }
     }
 }
 

@@ -19,6 +19,9 @@ final class OpenRouterRequest {
     static final String AUTOMATIC_MODEL = "openrouter/auto";
     // Hard ceilings in US dollars per million tokens. OpenRouter refuses rather than exceed them.
     static final int MAX_INPUT_PRICE = 3, MAX_OUTPUT_PRICE = 15;
+    /** The price and privacy limits of every automatic request, tool steps included. */
+    private static final String LIMITS = ",\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":" + MAX_INPUT_PRICE
+            + ",\"completion\":" + MAX_OUTPUT_PRICE + "}}";
     final String model;
     final String provider;
     final int maxTokens;
@@ -53,8 +56,20 @@ final class OpenRouterRequest {
     final java.util.List<Attachment> given;
     private final String prompt;
     private final byte[] body;
+    /** The messages alone, and what follows them, so that tool steps can be added in between. */
+    private final String said, limits, routing;
+    /** The tools this message may use, and the steps already taken. */
+    final ToolOffer tools;
+    final java.util.List<ToolCalls.Round> rounds;
 
-    private OpenRouterRequest(String model, String provider, int maxTokens, String prompt, byte[] body,
+    private OpenRouterRequest(OpenRouterRequest from, String answering, String routing, ToolOffer tools, java.util.List<ToolCalls.Round> rounds) {
+        given = from.given; guide = from.guide; sources = from.sources; instructions = from.instructions; model = from.model; provider = from.provider;
+        maxTokens = from.maxTokens; prompt = from.prompt; history = from.history; said = from.said; limits = from.limits;
+        this.routing = routing; this.tools = tools; this.rounds = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(rounds));
+        body = assemble(answering).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private OpenRouterRequest(String model, String provider, int maxTokens, String prompt, String said, String routing,
             OpenRouterHistory history, String instructions, java.util.List<Source> sources, String guide, java.util.List<Attachment> given) {
         this.given = given;
         this.guide = guide;
@@ -64,8 +79,57 @@ final class OpenRouterRequest {
         this.provider = provider;
         this.maxTokens = maxTokens;
         this.prompt = prompt;
-        this.body = body;
         this.history = history;
+        this.said = said;
+        this.limits = ",\"stream\":true,\"max_tokens\":" + maxTokens;
+        this.routing = routing;
+        this.tools = ToolOffer.NONE;
+        this.rounds = java.util.Collections.emptyList();
+        this.body = assemble(model).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String assemble(String answering) {
+        StringBuilder out = new StringBuilder("{\"model\":").append(quote(answering)).append(",\"messages\":[");
+        String system = "{\"role\":\"system\",\"content\":\"";
+        if (tools.isEmpty()) out.append(said);
+        else if (said.startsWith(system)) out.append(system).append(inner(ToolOffer.RULES)).append("\\n\\n").append(said, system.length(), said.length());
+        else out.append(system).append(inner(ToolOffer.RULES)).append("\"},").append(said);
+        for (ToolCalls.Round round : rounds) {
+            out.append(",{\"role\":\"assistant\",\"content\":").append(round.text.isEmpty() ? "null" : Json.quote(round.text)).append(",\"tool_calls\":[");
+            for (int i = 0; i < round.calls.size(); i++) {
+                ToolCalls.Call call = round.calls.get(i);
+                java.util.Map<String, Object> arguments = ToolCalls.arguments(call.arguments);
+                out.append(i == 0 ? "" : ",").append("{\"id\":").append(Json.quote(call.id)).append(",\"type\":\"function\",\"function\":{\"name\":").append(Json.quote(call.name))
+                    .append(",\"arguments\":").append(Json.quote(arguments == null ? "{}" : Json.write(arguments))).append("}}");
+            }
+            out.append(']');
+            if (!round.thinking.isEmpty()) out.append(",\"reasoning_details\":").append(round.thinking);
+            out.append('}');
+            for (int i = 0; i < round.calls.size(); i++) out.append(",{\"role\":\"tool\",\"tool_call_id\":").append(Json.quote(round.calls.get(i).id))
+                .append(",\"content\":").append(Json.quote(round.results.get(i))).append('}');
+        }
+        out.append(']').append(limits);
+        if (!tools.isEmpty()) out.append(",\"tools\":").append(tools.json());
+        // After the last step the model has to answer with what it has.
+        if (rounds.size() >= ToolOffer.MAX_ROUNDS) out.append(",\"tool_choice\":\"none\"");
+        return out.append(routing).toString();
+    }
+
+    private static String inner(String text) { String quoted = quote(text); return quoted.substring(1, quoted.length() - 1); }
+
+    /** The same message with tools the model may ask for. Only for automatic routing, which finds a model that can use them. */
+    OpenRouterRequest offering(ToolOffer offer) {
+        if (!isAutomatic() || !rounds.isEmpty()) throw new IllegalArgumentException("Tools go with a new automatic message only");
+        return offer.isEmpty() ? this : new OpenRouterRequest(this, AUTOMATIC_MODEL, routing, offer, rounds);
+    }
+
+    /** The next step: the same message with what the tools gave back, to the model that asked. The limits stay the same. */
+    OpenRouterRequest after(ToolCalls.Round round, String answered) {
+        if (tools.isEmpty() || rounds.size() >= ToolOffer.MAX_ROUNDS) throw new IllegalArgumentException("No further tool step");
+        java.util.List<ToolCalls.Round> next = new java.util.ArrayList<>(rounds);
+        next.add(round);
+        boolean known = answered != null && OpenRouterReply.validModel(answered);
+        return new OpenRouterRequest(this, known ? answered : AUTOMATIC_MODEL, known ? LIMITS + "}" : routing, tools, next);
     }
 
     static OpenRouterRequest approved(String model, String provider, int maxTokens,
@@ -110,11 +174,10 @@ final class OpenRouterRequest {
         checkPrompt(prompt, history);
         String system = checkedInstructions(instructions);
         java.util.List<Source> files = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(sources));
-        String body = messages(model, context(guide, system, files), prompt, history, extras, bytes(files), maxTokens)
-                + ",\"provider\":{\"only\":[" + quote(provider)
+        String said = messages(context(guide, system, files), prompt, history, extras, bytes(files));
+        String routing = ",\"provider\":{\"only\":[" + quote(provider)
                 + "],\"allow_fallbacks\":false,\"data_collection\":\"deny\",\"zdr\":true,\"require_parameters\":true}}";
-        return new OpenRouterRequest(model, provider, maxTokens, prompt,
-                body.getBytes(StandardCharsets.UTF_8), history, system, files, guide, extras.given);
+        return new OpenRouterRequest(model, provider, maxTokens, prompt, said, routing, history, system, files, guide, extras.given);
     }
 
     /** The user approved automatic routing once, when saving the key. Limits and privacy stay fixed. */
@@ -160,12 +223,9 @@ final class OpenRouterRequest {
         checkPrompt(prompt, history);
         String system = checkedInstructions(instructions);
         java.util.List<Source> files = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(sources));
-        String body = messages(AUTOMATIC_MODEL, context(guide, system, files), prompt, history, extras, bytes(files), maxTokens)
-                + ",\"plugins\":[{\"id\":\"auto-router\",\"cost_tier\":\"" + level.tier + "\"" + excluded + "}]"
-                + ",\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":" + MAX_INPUT_PRICE
-                + ",\"completion\":" + MAX_OUTPUT_PRICE + "}}}";
-        return new OpenRouterRequest(AUTOMATIC_MODEL, "automatic", maxTokens, prompt,
-                body.getBytes(StandardCharsets.UTF_8), history, system, files, guide, extras.given);
+        String said = messages(context(guide, system, files), prompt, history, extras, bytes(files));
+        String routing = ",\"plugins\":[{\"id\":\"auto-router\",\"cost_tier\":\"" + level.tier + "\"" + excluded + "}]" + LIMITS + "}";
+        return new OpenRouterRequest(AUTOMATIC_MODEL, "automatic", maxTokens, prompt, said, routing, history, system, files, guide, extras.given);
     }
 
     boolean isAutomatic() { return AUTOMATIC_MODEL.equals(model); }
@@ -220,11 +280,9 @@ final class OpenRouterRequest {
         out.append("</file>");
     }
 
-    // Leaves the object open so each caller adds its own reviewed routing fields.
-    private static String messages(String model, String instructions, String prompt, OpenRouterHistory history, Extras extras, long projectBytes, int maxTokens) {
+    private static String messages(String instructions, String prompt, OpenRouterHistory history, Extras extras, long projectBytes) {
         java.util.Set<String> sent = chosen(history, extras, projectBytes);
         StringBuilder body = new StringBuilder();
-        body.append("{\"model\":").append(quote(model)).append(",\"messages\":[");
         if (!instructions.isEmpty())
             body.append("{\"role\":\"system\",\"content\":").append(quote(instructions)).append("},");
         for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
@@ -234,7 +292,7 @@ final class OpenRouterRequest {
         }
         body.append("{\"role\":\"user\",\"content\":");
         user(body, prompt, extras.given, extras.contents, sent);
-        return body.append("}],\"stream\":true,\"max_tokens\":").append(maxTokens).toString();
+        return body.append('}').toString();
     }
 
     /** This message's attachments always go. Earlier ones follow, newest first, while they fit. */
