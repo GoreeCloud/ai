@@ -97,7 +97,7 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
                 val again = chats.filter { it.id != latest?.id && (open == null || it.id != chatId) }.take(4)
                 if (again.isNotEmpty()) item(key = "again") { Section("Pick up again") }
                 items(again, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.HOME, showProject = true, rest) } }
-                if (chats.isEmpty() && open == null) item(key = "empty") { FirstSteps() }
+                if (chats.isEmpty() && open == null) item(key = "empty") { Box(Modifier.padding(top = 16.dp)) { FirstSteps() } }
                 val starters = prompts.filter { it.pinned }
                 if (starters.isNotEmpty()) item(key = "prompts") {
                     Section("Start from a prompt")

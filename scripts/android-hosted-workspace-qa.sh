@@ -317,7 +317,7 @@ call("shell","cmd","uimode","night","yes"); time.sleep(2); find_visible(liters("
 call("shell","cmd","uimode","night","no"); time.sleep(2)
 settings(); tap(find_visible(switch("true"), "interactive answers still on")); wait(switch("false"), "interactive answers off again")
 # An interactive answer works on the phone, and what was set stays while the chat is open.
-open_row("Paint for the hallway"); wait(lambda n: n.get("text")=="2.7 gallons" or "2.7" in n.get("text",""), "first result")
+open_row("Paint for the hallway"); find_visible(lambda n: "2.7" in n.get("text",""), "first result", down=False)
 tap(find_visible(lambda n: n.get("checkable")=="true" and n.get("checked")=="false", "ceiling switch")); time.sleep(1)
 find_visible(lambda n: "3.8" in n.get("text",""), "result follows the switch", down=False); shot("light-interactive-used")
 go_home(); tap(find_visible(lambda n: tagged(n,"home-made") and any(c.get("text")=="Paint for the hallway" for c in n.iter("node")), "made for you")); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept", down=False)
