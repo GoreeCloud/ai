@@ -14,6 +14,7 @@ Internal document revision: rev.45. Last edited: 2026-12-24T14:25:12+00:00
 - Add a sidebar, a Home dashboard, private chats, a prompt library and a Smart Router to the connected Android app. The router sorts each message on the phone, picks a low-cost, balanced or strong level on OpenRouter, switches when a model is not available and learns from results without keeping any words.
 - Back up and restore whole projects in the connected Android app: color, icon, instructions, drafts, files, pins and which chats belong to them. Give each project a lasting ID.
 - Redesign the connected Android app around a home page and projects with their own color, icon, files and instructions; add project files, pinned chats, moving chats and project deletion.
+- Rebuild the Context window with Qt Quick after the approved drawings: each part of a file as a page with its lines, the exact text beside it, light and dark, and settings. It has to be built once; see `docs/CONTEXT.md`.
 - Give GoreeCloud Context the question, so a Context chat gets the matching parts of files instead of whole files, and say when nothing matches.
 - Show the official GoreeCloud AI icon in the Context window and the project conversation browser.
 - Add `context-window`: a desktop window to connect to GoreeCloud Context, use the switch, see everything before it is sent, and read the record.
