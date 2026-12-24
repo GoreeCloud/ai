@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -116,6 +117,18 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
     }
     LaunchedEffect(shown.id) { if (running) { follow = true; list.scrollToItem(end) } }
     LaunchedEffect(shown.reply, shown.phase, exchanges.size, room.calculateBottomPadding()) { if (follow && !dragged) list.scrollToItem(end) }
+    // A question is shown down to its answers. One too long for the screen starts at its top, so that nothing in it is missed.
+    var asked by remember { mutableIntStateOf(0) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(shelf.question) {
+        if (shelf.question == null) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        list.scrollToItem(end)
+        withFrameNanos { }
+        val room0 = list.layoutInfo.viewportSize.height - with(density) { (room.calculateTopPadding() + room.calculateBottomPadding()).toPx() }
+        if (asked > room0) list.scroll { scrollBy(room0 - asked) }
+        follow = asked <= room0
+    }
     var original by remember(openedChats) { mutableLongStateOf(0L) }
     Box(modifier) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().testTag("connected-transcript"),
@@ -126,11 +139,12 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     UserMessage(exchange.prompt)
                     Spacer(Modifier.height(22.dp))
                     filesSent[exchange.id]?.let { Given(it) }
-                    AnswerBody(exchange.reply, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id)
+                    UsedTools(exchange.used)
+                    if (exchange.drawn.isEmpty()) AnswerBody(exchange.reply, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
                     Spacer(Modifier.height(4.dp))
                     ReplyFooter(exchange, index == exchanges.lastIndex && !live, onWhy = if (routed.containsKey(exchange.id)) ({ why = exchange.id }) else null,
                         canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
-                        onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() })
+                        onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(exchange.reply) }))
                 }
             }
             if (live) item(key = "live") {
@@ -139,14 +153,16 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     UserMessage(shown.prompt)
                     Spacer(Modifier.height(22.dp))
                     val waiting = shown.reply.isEmpty()
-                    if (running) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting) "Smart Router" else "GoreeCloud AI",
-                        status = (if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
-                    if (running && waiting) Waiting()
+                    if (running) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting && !makingPicture()) "Smart Router" else "GoreeCloud AI",
+                        status = if (shelf.question != null) "Needs your answer" else (shelf.using?.let { "Using " + it.tool.title } ?: if (makingPicture()) "Making the picture" else if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
+                    UsedTools(shelf.used)
+                    if (running && waiting && shelf.question == null) Waiting()
                     if (!waiting) AnswerBody(shown.reply, tools(), when {
                         running -> AnswerPhase.WRITING
                         shown.phase == LocalTurnController.Phase.COMPLETE -> AnswerPhase.COMPLETE
                         else -> AnswerPhase.STOPPED
                     }, raw = false, modifier = Modifier.testTag("connected-reply"))
+                    if (running) shelf.question?.let { Box(Modifier.padding(top = if (waiting) 0.dp else 16.dp).onSizeChanged { size -> asked = size.height }) { AskBand(it) } }
                     if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
                         if (shown.phase == LocalTurnController.Phase.CANCELLED) "Stopped. This reply is not saved." else explain(shown.failure),
                         Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },

@@ -224,9 +224,14 @@ private fun ConnectedChatActivity.ArtifactsPanel() = Column {
 
 @Composable
 private fun ConnectedChatActivity.FilesPanel() = Column {
-    PanelTitle("Files")
+    PanelTitle("Files") { GlyphButton(R.drawable.gcai_glyph_plus, "New document", "menu-new-document", tint = palette.text, size = 24) { menuOpen = false; newDocument() } }
     val held = collected
+    val written = docs.documents.orEmpty()
     LazyColumn(Modifier.fillMaxSize().testTag("files-panel")) {
+        items(written, key = { "d" + it.id }) { one ->
+            PanelRow(one.title, "Document, " + whenSaid(one.updatedAt), "document-row", here = page == ConnectedChatActivity.Page.DOCUMENT && docs.id == one.id, lead = { Glyph(R.drawable.gcai_glyph_kind_doc, palette.quiet, size = 24) }) { menuOpen = false; openDocument(one) }
+        }
+        if (docs.unreadable > 0) item { PanelSaid(if (docs.unreadable == 1) "One document could not be read." else "${docs.unreadable} documents could not be read.") }
         items(held?.files.orEmpty()) { one ->
             val file = one.given ?: return@items
             PanelRow(file.name, "In " + one.chat.title, "file-row", lead = { Glyph(kindIcon(file.kind), palette.quiet, size = 24) }) { openKept(one) }
@@ -235,7 +240,7 @@ private fun ConnectedChatActivity.FilesPanel() = Column {
             PanelRow(file.name, "In " + project.name, "file-row", lead = { Glyph(kindIcon(file.kind), palette.quiet, size = 24) }) {
                 menuOpen = false; leaving { afterInstructions { openProject(project.id, ConnectedChatActivity.Tab.FILES) } } }
         }
-        if (held != null && held.files.isEmpty() && held.papers.isEmpty()) item { PanelSaid("Files you add to a chat or a project are kept here, encrypted on this phone.") }
+        if (held != null && held.files.isEmpty() && held.papers.isEmpty() && written.isEmpty()) item { PanelSaid("Write a document with +. Files you add to a chat or a project are listed here too, encrypted on this phone.") }
     }
 }
 
@@ -351,22 +356,5 @@ internal fun ConnectedChatActivity.AgentsPage() = ListPage("Agents", "agents-pag
         Text("Agents are not here yet.", style = titleLine(22), color = palette.text, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
         Said("Each one will have a name, a job and its own rules, and will keep working while your phone is off. It will ask before it sends, buys or changes anything.")
         Said("That needs a program on your home server, which does not exist yet. Until then, a project with instructions is the closest thing.")
-    }
-}
-
-@Composable
-internal fun ConnectedChatActivity.PluginsPage() = ListPage("Plugins", "plugins-page") {
-    item {
-        Said("What this app can connect to.")
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace").padding(horizontal = 24.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { Glyph(R.drawable.gcai_glyph_tools, palette.action, size = 28) }
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("Tool servers and drafts", style = rowTitle, color = palette.text)
-                Text("Add an MCP server and see which tools it offers. Chats cannot use them yet.", style = rowDetail, color = palette.soft)
-            }
-            Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
-        }
-        Said("Plugins that can act, such as calendar and email, come after agents and their rules.")
     }
 }

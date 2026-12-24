@@ -8,6 +8,7 @@ import java.net.Proxy;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
@@ -15,9 +16,10 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import javax.net.ssl.HttpsURLConnection;
 
-/** Unwired connected-client candidate. One reviewed prompt and one credential lease, no retry. */
+/** One approved message. It may take several steps when tools were offered. One credential lease for each step, no retry. */
 final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     interface CredentialLease {
         // Must return a caller-owned disposable copy for the exact approved workspace.
@@ -25,6 +27,12 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     }
     interface ConnectionFactory {
         HttpsURLConnection open() throws IOException;
+    }
+    /** Runs what a model asked for, after checking what the person allows. It may wait for an answer from them. */
+    interface ToolRunner {
+        List<String> run(List<ToolCalls.Call> calls) throws IOException;
+        /** Called from another thread. Anything waiting must give up. */
+        void stop();
     }
     // Long enough for the largest approved output; inactivity is bounded separately below.
     static final long WINDOW_SECONDS = 180;
@@ -42,6 +50,8 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     private volatile String answeredModel;
     private volatile OpenRouterRun usage;
     private volatile long startedAt, finishedAt;
+    private ToolRunner runner;
+    private Supplier<CredentialLease> renew;
 
     /** Provider-reported metadata for display only; null until a valid reply frame arrives. */
     String answeredModel() { return answeredModel; }
@@ -69,6 +79,13 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
         this.factory = Objects.requireNonNull(factory);
     }
 
+    /** Must be set before starting when the request offers tools. */
+    OpenRouterTurnCall withTools(ToolRunner runner, Supplier<CredentialLease> renew) {
+        if (started.get()) throw new IllegalStateException("Call already used");
+        this.runner = Objects.requireNonNull(runner); this.renew = Objects.requireNonNull(renew);
+        return this;
+    }
+
     @Override public void start(String prompt, LocalTurnSession.Listener listener) {
         Objects.requireNonNull(listener);
         if (!started.compareAndSet(false, true)) throw new IllegalStateException("Call already used");
@@ -77,7 +94,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     }
 
     @Override public void requestStop() {
-        if (stopped.compareAndSet(false, true)) stopWorker.execute(this::disconnect);
+        if (stopped.compareAndSet(false, true)) stopWorker.execute(() -> { if (runner != null) runner.stop(); disconnect(); });
     }
 
     private void disconnect() {
@@ -101,9 +118,46 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
         return "Bearer " + new String(secret);
     }
 
+    /** Several steps count as one reply: tokens and cost are added up. */
+    private void count(OpenRouterRun step) {
+        OpenRouterRun before = usage;
+        usage = before == null ? step : new OpenRouterRun(step.model, sum(before.inputTokens, step.inputTokens), sum(before.outputTokens, step.outputTokens),
+                before.cost < 0 || step.cost < 0 ? Math.max(before.cost, step.cost) : before.cost + step.cost, OpenRouterRun.UNKNOWN);
+    }
+    private static long sum(long a, long b) { return a < 0 || b < 0 ? Math.max(a, b) : a + b; }
+
     private void run(LocalTurnSession.Listener listener) {
         if (cancelled()) return;
         startedAt = System.nanoTime();
+        LocalTurnController.Failure failure;
+        OpenRouterRequest step = request;
+        CredentialLease lease = credential;
+        boolean[] spoke = {false};
+        while (true) {
+            ToolCalls calls = step.tools.isEmpty() || step.rounds.size() >= ToolOffer.MAX_ROUNDS || runner == null ? null : new ToolCalls();
+            StringBuilder text = new StringBuilder();
+            failure = step(step, lease, calls, text, spoke, listener);
+            if (failure != null || cancelled() || calls == null || !calls.any()) break;
+            try {
+                List<ToolCalls.Call> wanted = calls.calls();
+                // No time limit while a person decides. Each tool has its own.
+                step = step.after(new ToolCalls.Round(text.toString(), calls.thinking(), wanted, runner.run(wanted)), answeredModel);
+                if (cancelled()) break;
+                lease = renew.get();
+            } catch (IOException | RuntimeException rejected) {
+                failure = LocalTurnController.Failure.INVALID_REPLY;
+                break;
+            }
+        }
+        finishedAt = System.nanoTime();
+        if (stopped.get()) return;
+        if (expired.get()) failure = LocalTurnController.Failure.TIMEOUT;
+        if (failure == null) listener.onComplete();
+        else listener.onFailure(failure);
+    }
+
+    /** One request and its answer. Null when it arrived whole. */
+    private LocalTurnController.Failure step(OpenRouterRequest request, CredentialLease credential, ToolCalls calls, StringBuilder said, boolean[] spoke, LocalTurnSession.Listener listener) {
         ScheduledFuture<?> deadline = null;
         char[] secret = null;
         LocalTurnController.Failure failure = null;
@@ -153,9 +207,13 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
                             request.isAutomatic() ? null : request.model,
                             this::cancelled, text -> {
                                 if (cancelled()) return false;
+                                // What it says after a tool starts a new paragraph.
+                                if (said.length() == 0 && spoke[0]) listener.onText("\n\n");
+                                said.append(text);
+                                spoke[0] = true;
                                 listener.onText(text);
                                 return !cancelled();
-                            }, model -> answeredModel = model, reported -> usage = reported);
+                            }, model -> answeredModel = model, this::count, calls);
                     if (result != LocalGatewayReply.Result.COMPLETE)
                         failure = LocalGatewayTurnCall.failureFor(result);
                 }
@@ -169,11 +227,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             if (deadline != null) deadline.cancel(false);
             disconnect();
         }
-        finishedAt = System.nanoTime();
-        if (stopped.get()) return;
-        if (expired.get()) failure = LocalTurnController.Failure.TIMEOUT;
-        if (failure == null) listener.onComplete();
-        else listener.onFailure(failure);
+        return failure;
     }
 
     static boolean eventStream(String type, String encoding) {

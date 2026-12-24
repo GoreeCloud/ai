@@ -126,6 +126,32 @@ public final class ConnectedChatSeedTest {
                     kind == SmartRouter.Kind.BUILD ? 0.03 : 0.0004, poor ? SmartRouter.Outcome.REPLACED : SmartRouter.Outcome.KEPT));
         }
         new RouterLog(context).write(log);
+        // A made-up tool server at an address that can never exist, checked "later" so the app does not try to reach it.
+        try (WorkspaceStore projects = new WorkspaceStore(context); McpDefinitionStore places = new McpDefinitionStore(context, projects); McpToolStore tools = new McpToolStore(context)) {
+            places.add(McpDefinitionStore.PERSONAL, 0, "Family calendar", "https://calendar.example.invalid/mcp", "general");
+            long server = places.list(McpDefinitionStore.PERSONAL).definitions.get(0).id;
+            String when = "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"start\":{\"type\":\"string\"},\"end\":{\"type\":\"string\"}}}";
+            tools.turn(server, true);
+            tools.offered(server, new McpClient.Listing(java.util.Arrays.asList(
+                    new McpTool("list_events", "Look up events", "Shows what is planned between two days", when, true),
+                    new McpTool("add_event", "Add an event", "Everyone who shares this calendar will see it", when, false),
+                    new McpTool("change_event", "Change an event", "Moves or renames an event", when, false),
+                    new McpTool("delete_event", "Delete an event", "Removes an event for everyone", when, false)), 1, false), now + 86_400_000L);
+            tools.allow(server, tools.read(server).find("list_events").tool, McpTool.Permission.ALWAYS);
+            tools.allow(server, tools.read(server).find("delete_event").tool, McpTool.Permission.NEVER);
+        }
+        library.save(ChatLibrary.newId(), "Tile delivery", now - 50_000, OpenRouterHistory.empty().append(new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE,
+                "When are we home next week? Put the tile delivery on a free morning.", "Tuesday morning is free, so the tile delivery is on your calendar for **8 to noon**.", null),
+                new OpenRouterRun("synthetic/example-model", 900, 60, 0.003, 5200), java.util.Collections.<Attachment>emptyList(), java.util.Arrays.asList(
+                new ToolUse("Family calendar", "Look up events", ToolUse.Outcome.ALWAYS, "Start: 2026-12-28\nEnd: 2027-01-03", "Monday 9 AM dentist. Tuesday nothing.", false, now - 52_000),
+                new ToolUse("Family calendar", "Add an event", ToolUse.Outcome.ONCE, "Title: Tile delivery\nStart: 2026-12-29T08:00\nEnd: 2026-12-29T12:00", "Added.", false, now - 51_000))));
+        // A picture that was "made", drawn here instead.
+        byte[] drawn = tiles(1_000, 750);
+        Attachment picture = Attachment.picture("Picture.jpg", drawn, 1_000, 750);
+        String gallery = ChatLibrary.newId();
+        new ChatFiles(context).put(gallery, picture, drawn);
+        library.save(gallery, "Tile pattern", now - 55_000, OpenRouterHistory.empty().append(new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Draw a blue tile pattern", ImageCall.SAID, null),
+                new OpenRouterRun("synthetic/picture-model", -1, -1, 0.015, 8_200), java.util.Collections.<Attachment>emptyList(), java.util.Collections.<ToolUse>emptyList(), java.util.Collections.singletonList(picture)));
         // Left in the older format so the app itself must move it.
         new OpenRouterArchiveStore(context).save(
                 ChatLibraryRuntimeTest.history("Legacy synthetic question", "Legacy synthetic answer"), null);
