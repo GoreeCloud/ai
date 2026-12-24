@@ -227,7 +227,10 @@ def settings():
     wait(lambda n: tagged(n,"connected-key-ready"), "settings page")
 def clear_field(n):
     tap(n); time.sleep(1)
-    call("shell","input","keycombination","113","29"); call("shell","input","keyevent","KEYCODE_DEL"); time.sleep(0.5)
+    # A busy emulator can miss "select all" once. Only the emptying is repeated, never the check that follows it.
+    left = len(n.get("text","")); call("shell","input","keycombination","113","29"); time.sleep(0.4)
+    call("shell","input","keyevent","KEYCODE_DEL"); time.sleep(0.5)
+    call("shell","input","keyevent","KEYCODE_MOVE_END",*["KEYCODE_DEL"]*left); time.sleep(0.5)
 prompt = lambda n: tagged(n,"connected-prompt")
 # Back leaves the app from Home. The key must survive that; nothing else needs setup.
 leave_app(); launch()
@@ -479,7 +482,7 @@ document("Shopping"); tap(wait(lambda n: tagged(n,"doc-options"), "options")); t
 open_menu("new-chat"); tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text","Draw%sa%spicture%sof%sa%sbarn"); time.sleep(1); hide_ime()
 tap(wait(lambda n: tagged(n,"composer-picture-offer"), "picture offered")); wait(lambda n: tagged(n,"composer-picture"), "picture chosen")
 tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"picture-middle"), "balanced")); tap(find_visible(lambda n: tagged(n,"picture-wide"), "wide")); find_visible(lambda n: "about 4 cents" in n.get("text",""), "what it costs"); shot("light-picture-tray"); back(); time.sleep(1)
-tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send")); find_visible(lambda n: "connection failed" in n.get("text",""), "nothing made without a connection"); shot("light-picture-offline")
+tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send")); tap(anywhere(lambda n: n.get("resource-id","").endswith(":id/permission_deny_button"), "Android asks about notifications on the first message")); time.sleep(1); find_visible(lambda n: "connection failed" in n.get("text",""), "nothing made without a connection"); shot("light-picture-offline")
 go_home(); leave_app(); launch(); go_home(); open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"answer-picture"), "picture")); find_visible(lambda n: tagged(n,"picture-wide") and n.get("selected")=="true", "shape kept"); tap(find_visible(lambda n: tagged(n,"answer-automatic"), "words again", down=False))
 open_row("Tile pattern"); tap(find_visible(lambda n: tagged(n,"drawn-change"), "change it")); wait(lambda n: tagged(n,"attached-remove"), "picture is ready to be changed"); wait(lambda n: tagged(n,"composer-picture"), "as a picture"); shot("light-picture"); tap(wait(lambda n: tagged(n,"attached-remove"), "take it out"))
 tap(find_visible(lambda n: tagged(n,"drawn-picture"), "open it")); wait(lambda n: tagged(n,"viewer-save"), "can be saved"); shot("light-picture-large"); tap(wait(lambda n: tagged(n,"viewer-close"), "close")); time.sleep(1); tap(wait(lambda n: tagged(n,"composer-picture"), "words again"))
