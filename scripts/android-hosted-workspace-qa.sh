@@ -560,13 +560,20 @@ enter_field("mcp-endpoint","https://example.invalid/mcp","https://example.invali
 tap(find_visible(lambda n: tagged(n,"mcp-save") and n.get("enabled")=="true", "save definition"))
 wait(lambda n: n.get("text")=="Save this server?", "definition review")
 tap(wait(lambda n: dialog_action(n,"Confirm"), "confirm local definition"))
-# Scroll back to the saved definition if the lazy list retained its earlier position.
-for _ in range(8):
-    if any(tagged(n,"mcp-open-discovery") for n in nodes()):
-        break
-    scroll(False)
-    time.sleep(0.5)
-tap(wait(lambda n: tagged(n,"mcp-open-discovery") and n.get("enabled")=="true", "discovery entry"))
+# Another server is saved on this phone too, so take the entry that belongs to this exact definition.
+def its_entry():
+    top = lambda n: int(re.findall(r"\d+",n.get("bounds"))[1])
+    seen = nodes()
+    names = [top(n) for n in seen if n.get("text")=="QA Inventory" and n.get("class")!="android.widget.EditText"]
+    below = [n for n in seen if names and tagged(n,"mcp-open-discovery") and n.get("enabled")=="true" and top(n)>names[0]]
+    return min(below, key=top, default=None)
+for _ in range(8): scroll(False)
+for _ in range(10):
+    entry = its_entry()
+    if entry is not None: break
+    scroll(True); time.sleep(0.5)
+else: failure("discovery entry")
+tap(entry)
 wait(lambda n: n.get("text")=="MCP tool discovery", "inventory screen")
 wait(lambda n: n.get("text")=="QA Inventory", "exact saved definition")
 wait(lambda n: n.get("text")=="https://example.invalid/mcp", "exact reviewed endpoint")
