@@ -23,7 +23,7 @@ android {
             applicationIdSuffix '.connected'
             versionNameSuffix '-connected-candidate'
             matchingFallbacks = ['debug']
-            // InteractiveUI is built for 64-bit phones. Elsewhere Android refuses the app instead of letting it crash.
+            // InteractiveUI is built for 64-bit phones only. Elsewhere Android refuses the app instead of letting it crash.
             ndk { abiFilters 'arm64-v8a', 'x86_64' }
             buildConfigField 'boolean', 'CONNECTED_CANDIDATE', 'true'
         }

@@ -45,7 +45,7 @@ works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interacti
 - A frame shows where a tool begins and ends. Broken or unknown parts become readable text.
 - What a person enters is kept while the chat is open, and is not saved. The reply itself is saved as the
   model wrote it. With the setting off, the same reply shows the tool as code.
-- The connected package now has native code for 64-bit phones (Arm64 and x86-64) and cannot be installed
+- InteractiveUI has a native part for 64-bit phones (Arm64 and x86-64), so the connected package cannot be installed
   on a 32-bit phone. The ordinary offline package is unchanged.
 - The library is built from source at the exact revision in `android/settings.gradle`. Set
   `INTERACTIVE_UI_SOURCE` to a clean checkout of it and run `node scripts/build-android.mjs arm64-v8a x86_64`

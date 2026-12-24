@@ -300,11 +300,11 @@ settings(); switch = lambda state: lambda n: tagged(n,"connected-interactive") a
 tap(find_visible(switch("false"), "interactive answers off")); wait(switch("true"), "interactive answers on")
 open_row("Paint for one wall"); find_visible(lambda n: tagged(n,"connected-tool"), "tool drawn")
 def liters(amount): return lambda n: (n.get("content-desc","")+" "+" ".join(c.get("text","") for c in n.iter("node"))).find(amount+" liters")>=0 or n.get("text")==amount
-find_visible(liters("2"), "first result"); shot("light-interactive")
-tap(find_visible(button("One more coat"), "button in the tool")); find_visible(liters("3"), "result follows the button")
+find_visible(liters("6"), "first result"); shot("light-interactive")
+tap(find_visible(button("One more coat"), "button in the tool")); find_visible(liters("9"), "result follows the button")
 find_visible(lambda n: n.get("text")=="This assumes a wall 2.5 m high.", "text after the tool")
 assert not any(n.get("text","").startswith("```") for n in nodes()), "fence shown"
-call("shell","cmd","uimode","night","yes"); time.sleep(2); find_visible(liters("3"), "result kept in dark mode", down=False); shot("dark-interactive")
+call("shell","cmd","uimode","night","yes"); time.sleep(2); find_visible(liters("9"), "result kept in dark mode", down=False); shot("dark-interactive")
 call("shell","cmd","uimode","night","no"); time.sleep(2)
 settings(); tap(find_visible(switch("true"), "interactive answers still on")); wait(switch("false"), "interactive answers off again")
 # Back up, lose a chat and a project, refuse a wrong passphrase, restore both. Real system file picker, synthetic text and passphrase.
@@ -518,7 +518,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build14 \
+      -e gcUpgradeFixture disposable-build5-to-build15 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -531,7 +531,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild14
+  verify_upgrade_test verifyBuild15
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

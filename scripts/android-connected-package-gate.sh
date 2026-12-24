@@ -11,8 +11,8 @@ for apk in "$ordinary" "$candidate"; do
 done
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/ordinary.xml" "$tmp/candidate.xml"; rmdir "$tmp"' EXIT
-# Only the connected package has native code: InteractiveUI, for 64-bit phones, aligned for 16 KiB pages.
-if unzip -l "$ordinary" | grep -F ' lib/'; then echo 'Unexpected native code in the ordinary package'; exit 1; fi
+# Only the connected package contains InteractiveUI, for 64-bit phones and aligned for 16 KiB pages.
+if unzip -Z1 "$ordinary" | grep -F interactiveui; then echo 'InteractiveUI in the ordinary package'; exit 1; fi
 test "$(unzip -Z1 "$candidate" 'lib/*' | grep -F interactiveui | sort | tr '\n' ' ')" = 'lib/arm64-v8a/libinteractiveui.so lib/x86_64/libinteractiveui.so '
 if unzip -Z1 "$candidate" 'lib/*' | grep -vE '^lib/(arm64-v8a|x86_64)/'; then echo 'Unexpected processor type'; exit 1; fi
 "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$candidate"

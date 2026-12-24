@@ -20,7 +20,7 @@ public final class ConnectedChatSeedTest {
 
     // A reply with a small tool in it, as a model writes one when interactive answers are on.
     private static final String TOOL = "Try your own numbers:\n\n```iui\ninterface Paint version \"1\" {\n"
-            + "  state { width: number = 4; coats: integer = 2 }\n  computed { liters = ceil(width * 2.5 * coats / 10) }\n"
+            + "  state { width: number = 12; coats: integer = 2 }\n  computed { liters = ceil(width * 2.5 * coats / 10) }\n"
             + "  view {\n    Heading(\"Paint for a wall\")\n    NumberInput(\"Width\", bind: width, min: 0, max: 50, unit: \"m\")\n"
             + "    Slider(\"Coats\", bind: coats, min: 1, max: 4)\n    Metric(\"Paint to buy\", liters, unit: \"liters\")\n"
             + "    Button(\"One more coat\", action: more)\n  }\n  action more { coats = min(coats + 1, 4) }\n}\n```\n\n"
