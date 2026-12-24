@@ -40,7 +40,7 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     val list = rememberLazyListState()
     val mark = project?.glyph ?: "chatcircledots"
     val bar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 56.dp.toPx() }
-    val rooms = remember(projects) { projects.orEmpty().sortedByDescending { lastOpened(it.id) } }
+    val rooms = remember(projects, pins, pinLimit) { sortedProjects().let { it.first + it.second } }
     LaunchedEffect(chats, projects) { collect() }
     Docked(dock = { Composer("Ask anything", 0L, it, rest) }) { room ->
         Column(Modifier.fillMaxSize()) {

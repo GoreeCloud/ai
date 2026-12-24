@@ -361,7 +361,7 @@ internal fun ModelLine(name: String, modifier: Modifier = Modifier, status: Stri
 
 /** Copy, ask again, details, and quietly who answered and how long it took. */
 @Composable
-internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, canRetry: Boolean, raw: Boolean, onWhy: (() -> Unit)? = null,
+internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, whole: String = exchange.reply, canRetry: Boolean, raw: Boolean, onWhy: (() -> Unit)? = null,
     onRaw: () -> Unit, onRetry: () -> Unit, onKeep: (() -> Unit)? = null) {
     var open by remember(exchange.id) { mutableStateOf(false) }
     val run = exchange.run
@@ -370,7 +370,7 @@ internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, 
     LaunchedEffect(open) { if (open) { withFrameNanos {}; details.bringIntoView() } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.offset(x = (-14).dp)) {
-            CopyButton("Copy reply", exchange.reply, "connected-copy-reply")
+            CopyButton("Copy reply", whole, "connected-copy-reply")
             if (latest) GlyphButton(R.drawable.gcai_glyph_retry, "Ask again", "connected-retry", enabled = canRetry, onClick = onRetry)
             if (onKeep != null) GlyphButton(R.drawable.gcai_glyph_save, "Save as document", "connected-keep-document", onClick = onKeep)
             GlyphButton(if (open) R.drawable.gcai_glyph_close else R.drawable.gcai_glyph_details,

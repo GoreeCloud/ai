@@ -116,7 +116,7 @@ width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
     seen = nodes()
-    viewport = next((n for n in seen if tagged(n,"composer-tray")), None) or next((n for n in seen if any(tagged(n,name) for name in ("connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page","plugins-page","server-page","doc-page","tasks-page","task-page"))), None)
+    viewport = next((n for n in seen if tagged(n,"composer-tray")), None) or next((n for n in seen if any(tagged(n,name) for name in ("mode-sheet","screens-sheet","connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page","plugins-page","server-page","doc-page","tasks-page","task-page"))), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:
@@ -130,7 +130,8 @@ def scroll(down):
         failure("scrollable viewport too small")
     x=str((left+right)//2)
     upper,lower=str(top+(bottom-top)*2//10),str(top+(bottom-top)*8//10)
-    call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300")
+    # Settings is long and has no list of its own. A quick swipe there would fly past a whole group.
+    call("shell","input","swipe",x,lower if down else upper,x,upper if down else lower,"300" if viewport is not None else "1100")
 def clear_of_box(predicate, label):
     # A page continues under the message box. A tap there would reach the box, so bring the control above it first.
     for _ in range(8):
@@ -315,13 +316,39 @@ for theme in ("light","dark"):
     tab("instructions"); wait(lambda n: tagged(n,"project-instructions"), "instructions"); shot(theme+"-project-instructions")
     projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project")); wait(lambda n: tagged(n,"project-editor"), "editor"); shot(theme+"-new-project")
     settings(); shot(theme+"-settings")
-    tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings")); wait(lambda n: tagged(n,"connected-automatic"), "router page"); shot(theme+"-router")
+    tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "model settings")); wait(lambda n: tagged(n,"router-mode"), "router page"); shot(theme+"-router"); tap(wait(lambda n: tagged(n,"router-mode"), "change")); wait(lambda n: tagged(n,"mode-pick") and n.get("checked")=="true", "picked by the app at first"); shot(theme+"-modes"); back(); time.sleep(1)
     for _ in range(3): scroll(True)
     shot(theme+"-router-learned")
     open_menu("private"); wait(lambda n: tagged(n,"private-blank"), "private chat"); shot(theme+"-private")
     open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "new chat"); shot(theme+"-new-chat")
     open_menu("prompts"); wait(lambda n: tagged(n,"prompts-page"), "prompts"); shot(theme+"-prompts")
 project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
+# Pinned projects come first, in the order they were pinned, within the number the person allows.
+def project_menu(label): tap(wait(lambda n: tagged(n,"project-options"), "project options")); tap(wait(lambda n: n.get("text")==label, label)); time.sleep(1)
+for name in ("Kitchen remodel","Spring trip"): project(name); project_menu("Pin project")
+def order(): return [next(c.get("text") for c in n.iter("node") if c.get("text")) for n in nodes() if tagged(n,"home-project")]
+projects(); wait(lambda n: n.get("text")=="Pinned", "pinned heading"); assert order()[:2]==["Kitchen remodel","Spring trip"], order(); shot("light-pinned"); show_panel("projects"); wait(lambda n: n.get("text")=="Pinned", "pinned in the sidebar"); shot("light-side-pinned"); back(); time.sleep(1)
+settings(); find_visible(lambda n: tagged(n,"settings-pins") and n.get("text")=="6", "six at first")
+time.sleep(1)
+for _ in range(5): tap(wait(lambda n: tagged(n,"settings-pins-less"), "fewer")); time.sleep(0.5)
+find_visible(lambda n: tagged(n,"settings-pins") and n.get("text")=="1", "one"); shot("light-settings-pins"); projects(); assert order()[0]=="Kitchen remodel"; shot("light-pinned-one")
+settings(); find_visible(lambda n: tagged(n,"settings-pins-more"), "the number"); time.sleep(1)
+for _ in range(9): tap(wait(lambda n: tagged(n,"settings-pins-more"), "more")); time.sleep(0.5)
+find_visible(lambda n: tagged(n,"settings-pins") and n.get("text")=="10", "ten is the most"); find_visible(lambda n: tagged(n,"settings-pins-more") and n.get("enabled")=="false", "no more than ten")
+go_home(); leave_app(); launch(); go_home(); projects(); assert order()[:2]==["Kitchen remodel","Spring trip"], order(); project("Spring trip"); project_menu("Unpin project"); projects(); assert order()[0]=="Kitchen remodel"
+# A Router Mode chosen by hand stays, shows in the message box, and can be given back to the app.
+def chip(word): return lambda n: tagged(n,"connected-model-choice") and any(c.get("text")==word for c in n.iter("node"))
+open_menu("new-chat"); tap(wait(chip("Auto"), "chosen by the app")); tap(wait(lambda n: tagged(n,"mode-free"), "free")); wait(chip("Free"), "free in the message box"); shot("light-mode-free")
+go_home(); leave_app(); launch(); go_home(); open_menu("new-chat"); tap(wait(chip("Free"), "kept")); wait(lambda n: tagged(n,"mode-free") and n.get("checked")=="true", "free is chosen"); tap(wait(lambda n: tagged(n,"mode-pick"), "back to the app")); wait(chip("Auto"), "chosen by the app again")
+# Screenshots: the page for a key starts blocked, blocking covers the whole app at once, and both can be allowed.
+def black():
+    data = subprocess.run(adb + ["exec-out","screencap","-p"],capture_output=True).stdout
+    return data[:4]!=b"\x89PNG" or len(data)<20_000
+def screens(tag): settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1); tap(find_visible(lambda n: tagged(n,tag), tag)); time.sleep(1)
+open_menu("plugins"); tap(wait(lambda n: tagged(n,"server-new"), "add a server")); time.sleep(2); assert black(), "a page for a key could be captured"
+screens("screens-block"); assert black(), "blocked, but captured"; back(); go_home(); assert black(), "blocked, but captured on Home"
+screens("screens-visit"); assert not black(), "allowed for this visit"; back(); go_home(); leave_app(); launch(); go_home(); assert black(), "the visit is over"
+screens("screens-always"); assert not black(); shot("light-screens"); tap(find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys")); time.sleep(1); back(); time.sleep(1); go_home()
 # A tool in a saved reply works on the phone. The switch only decides whether every message invites one. Nothing is sent.
 settings(); switch = lambda state: lambda n: tagged(n,"connected-interactive") and n.get("checked")==state
 tap(find_visible(switch("false"), "interactive answers off")); wait(switch("true"), "interactive answers on")
@@ -399,7 +426,10 @@ projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
 wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
 tap(wait(lambda n: tagged(n,"project-name-field"), "name field")); time.sleep(1)
 call("shell","input","text","Book%sclub"); time.sleep(1); hide_ime()
+tap(find_visible(lambda n: tagged(n,"project-own-color"), "own color")); wait(lambda n: tagged(n,"own-color-use"), "any color"); strip = wait(lambda n: tagged(n,"own-color-hue"), "color slider"); left, up, right, low = map(int, re.findall(r"\d+", strip.get("bounds")))
+call("shell","input","tap",str(left+(right-left)*3//4),str((up+low)//2)); time.sleep(1); shot("light-own-color"); tap(wait(lambda n: tagged(n,"own-color-use"), "use it")); time.sleep(1); shot("light-own-color-used")
 tap(find_visible(lambda n: tagged(n,"project-color-rose"), "rose"))
+tap(find_visible(lambda n: n.get("text")=="AI and agents", "icons for AI")); find_visible(lambda n: tagged(n,"project-icon-robot"), "agent icon"); shot("light-icons-ai"); tap(find_visible(lambda n: n.get("text")=="Homelab", "icons for a homelab")); find_visible(lambda n: tagged(n,"project-icon-harddrives"), "server icon"); shot("light-icons-homelab")
 tap(find_visible(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1)
 call("shell","input","text","coffee"); time.sleep(1); hide_ime()
 tap(find_visible(lambda n: tagged(n,"project-icon-coffee"), "coffee icon")); shot("light-project-edit")
@@ -489,7 +519,7 @@ show_panel("files"); wait(lambda n: tagged(n,"document-row"), "the other documen
 document("Shopping"); tap(wait(lambda n: tagged(n,"doc-options"), "options")); tap(wait(lambda n: n.get("text")=="Use in a new chat", "use in a chat")); wait(lambda n: tagged(n,"attached-remove"), "document waits in the message box"); shot("light-document-attached"); tap(wait(lambda n: tagged(n,"attached-remove"), "take it out")); time.sleep(1); hide_ime()
 # Pictures: chosen in the message box, offered when the words ask for one, kept with their chat. The emulator is offline, so none is made.
 open_menu("new-chat"); tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text","Draw%sa%spicture%sof%sa%sbarn"); time.sleep(1); hide_ime()
-tap(wait(lambda n: tagged(n,"composer-picture-offer"), "picture offered")); wait(lambda n: tagged(n,"composer-picture"), "picture chosen")
+tap(wait(lambda n: tagged(n,"composer-picture-picked"), "the app picked a picture")); tap(wait(lambda n: tagged(n,"composer-picture-offer"), "words instead, picture offered")); wait(lambda n: tagged(n,"composer-picture-picked"), "picture again")
 tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"picture-middle"), "balanced")); tap(find_visible(lambda n: tagged(n,"picture-wide"), "wide")); find_visible(lambda n: "about 4 cents" in n.get("text",""), "what it costs"); shot("light-picture-tray"); back(); time.sleep(1)
 tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send")); tap(anywhere(lambda n: n.get("resource-id","").endswith(":id/permission_deny_button"), "Android asks about notifications on the first message")); time.sleep(1); find_visible(lambda n: "connection failed" in n.get("text",""), "nothing made without a connection"); shot("light-picture-offline")
 go_home(); leave_app(); launch(); go_home(); open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"answer-picture"), "picture")); find_visible(lambda n: tagged(n,"picture-wide") and n.get("checked")=="true", "shape kept"); tap(find_visible(lambda n: tagged(n,"answer-automatic"), "words again", down=False))
@@ -573,10 +603,10 @@ width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 time.sleep(2)
 settings()
 tap(find_visible(lambda n: tagged(n,"connected-model-settings"), "router settings"))
-tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="true", "automatic is on"))
+tap(find_visible(lambda n: tagged(n,"router-mode"), "change")); tap(find_visible(lambda n: tagged(n,"mode-exact"), "one exact model"))
 find_visible(lambda n: tagged(n,"connected-model"), "optional model field")
 find_visible(lambda n: tagged(n,"connected-provider"), "optional provider field")
-tap(find_visible(lambda n: tagged(n,"connected-automatic") and n.get("checked")=="false", "automatic is off", down=False))
+tap(find_visible(lambda n: tagged(n,"router-mode"), "change", down=False)); tap(find_visible(lambda n: tagged(n,"mode-pick") and n.get("checked")=="false", "no router in use")); time.sleep(1); assert not any(tagged(n,"connected-model") for n in nodes())
 back()
 tap(find_visible(lambda n: tagged(n,"connected-remove-key") and n.get("enabled")=="true", "remove key", down=False))
 wait(lambda n: n.get("text")=="Remove key?", "removal review")
@@ -654,7 +684,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='19' versionName='0.1.18-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='20' versionName='0.1.19-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -671,7 +701,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build19 \
+      -e gcUpgradeFixture disposable-build5-to-build20 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -684,7 +714,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild19
+  verify_upgrade_test verifyBuild20
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

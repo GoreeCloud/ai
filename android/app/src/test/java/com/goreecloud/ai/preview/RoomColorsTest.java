@@ -37,7 +37,7 @@ public class RoomColorsTest {
     }
 
     @Test public void aColorThatWouldVanishGetsAVisibleEdge() {
-        RoomColors ink = new RoomColors(RoomColors.INK, false), ocean = new RoomColors(RoomColors.parse(RoomColors.VALUES[0]), false);
+        RoomColors ink = new RoomColors(RoomColors.INK, false), ocean = new RoomColors(RoomColors.parse("#0E5C40"), false);
         for (int behind : new int[]{RoomColors.INK, RoomColors.NIGHT}) {
             assertTrue(RoomColors.contrast(ink.rim(behind), behind) >= 3);
             assertEquals(0, ocean.rim(behind));
@@ -48,8 +48,12 @@ public class RoomColorsTest {
     @Test public void offeredColorsAreNamedValidAndHandedOutInTurn() {
         assertEquals(RoomColors.NAMES.length, RoomColors.VALUES.length);
         for (String value : RoomColors.VALUES) assertEquals(value, WorkspaceRules.color(value));
-        assertEquals(RoomColors.VALUES[0], RoomColors.next(Collections.emptyList()));
-        assertEquals(RoomColors.VALUES[2], RoomColors.next(Arrays.asList(RoomColors.VALUES[0], RoomColors.VALUES[1])));
-        assertNotNull(RoomColors.next(Arrays.asList(RoomColors.VALUES)));
+        assertEquals(30, new java.util.HashSet<>(Arrays.asList(RoomColors.VALUES)).size());
+        assertEquals(30, new java.util.HashSet<>(Arrays.asList(RoomColors.NAMES)).size());
+        // Every color is suggested once before any comes back, and the first two are easy to tell apart.
+        java.util.List<String> used = new java.util.ArrayList<>();
+        for (int i = 0; i < 30; i++) { String next = RoomColors.next(used); assertFalse(next, used.contains(next)); used.add(next); }
+        assertEquals("#0E5C40", used.get(0)); assertEquals("#D5502E", used.get(1));
+        assertNotNull(RoomColors.next(used));
     }
 }

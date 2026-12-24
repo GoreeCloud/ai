@@ -60,11 +60,12 @@ internal fun reasons(choice: SmartRouter.Choice): List<Pair<Int, String>> {
 @Composable
 internal fun ConnectedChatActivity.RouterPart(running: Boolean) {
     val p = palette
-    Text("Sorts each message on this phone, picks how strong a model it needs, and switches when one is not available. OpenRouter then chooses the exact model.",
+    Text("Sorts each message on this phone, picks how strong a model it needs, and switches when one is not available. OpenRouter then chooses the exact model." +
+        if (routerMode == RouterMode.FREE) " Free Router asks only models that cost nothing, so the level below does not apply to it." else "",
         style = MaterialTheme.typography.bodyLarge, color = p.text, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
     Choice("Strongest level it may use", SmartRouter.Level.entries.map { it to it.label }, strongest, !running, "router-level") { chooseStrongest(it) }
     Choice("Spending limit for a day", listOf(25 to "$0.25", 50 to "$0.50", 100 to "$1", 300 to "$3", 0 to "None"), dayLimit, !running, "router-limit") { chooseDayLimit(it) }
-    Text("After the limit it uses low-cost models only. " + (if (spentToday() > 0) "Today so far: " + money(spentToday()) else "Nothing spent today."),
+    Text((if (routerMode == RouterMode.PICK) "After the limit it asks free models first, then low-cost ones. " else if (routerMode == RouterMode.FREE) "Free messages do not count. " else "After the limit it uses low-cost models only. ") + (if (spentToday() > 0) "Today so far: " + money(spentToday()) else "Nothing spent today."),
         style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp).testTag("router-today"))
     val week = remember(routeLog) { System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000 }
     val counts = SmartRouter.counts(routeLog, week)
@@ -94,7 +95,7 @@ internal fun ConnectedChatActivity.RouterPart(running: Boolean) {
     Place(R.drawable.gcai_glyph_cloud, "OpenRouter", "Connected. Only providers listed as keeping no data, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
         OpenRouterRequest.MAX_OUTPUT_PRICE + " written. At that limit, the longest reply with the most to read costs about 30 cents.")
     Place(R.drawable.gcai_glyph_server, "Models on your own server", "Not connected yet. Nothing runs at home so far.")
-    Text("Turn the router off to choose one exact model and review every message before it is sent.", style = MaterialTheme.typography.bodyMedium, color = p.soft,
+    Text("To use one exact model and review every message before it is sent, tap Change.", style = MaterialTheme.typography.bodyMedium, color = p.soft,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
 }
 
@@ -146,19 +147,24 @@ internal fun ConnectedChatActivity.WhySheet() {
             Row(Modifier.padding(top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(12.dp).height(44.dp).background(levelColor(given.choice.level), CircleShape))
                 Column(Modifier.padding(start = 14.dp)) {
-                    Text(given.choice.level.label + " model", style = MaterialTheme.typography.titleMedium, color = p.text, modifier = Modifier.testTag("why-level"))
+                    Text(if (given.mode == RouterMode.FREE) "Free model" else given.choice.level.label + " model", style = MaterialTheme.typography.titleMedium, color = p.text, modifier = Modifier.testTag("why-level"))
                     Text(listOfNotNull(run?.model?.ifEmpty { null } ?: "Model not reported", run?.time()?.ifEmpty { null }, run?.price()?.ifEmpty { null }).joinToString(", "),
                         style = rowDetail, color = p.soft)
                 }
             }
-            reasons(given.choice).forEach { (icon, text) ->
+            val answered = given.mode.icon to when (given.mode) {
+                RouterMode.CODE -> "Code Router took it, because it chooses by how well models solve coding tasks."
+                RouterMode.FREE -> "Free Router took it, so it cost nothing."
+                else -> "Smart Router took it."
+            }
+            (listOf(answered) + if (given.mode == RouterMode.FREE) emptyList() else reasons(given.choice)).forEach { (icon, text) ->
                 Row(Modifier.padding(vertical = 6.dp)) {
                     Glyph(icon, p.model, Modifier.padding(top = 2.dp), size = 22)
                     Text(text, style = MaterialTheme.typography.bodyLarge, color = p.text, modifier = Modifier.padding(start = 12.dp))
                 }
             }
             val outcome = given.entry?.outcome
-            if (given.entry == null) Text("This is a private chat, so nothing here is learned.", style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(top = 10.dp))
+            if (given.entry == null) Text(if (given.mode == RouterMode.FREE && !privateChat) "Nothing is learned from free models." else "This is a private chat, so nothing here is learned.", style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(top = 10.dp))
             else Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Rate("Good answer", R.drawable.gcai_glyph_liked, outcome == SmartRouter.Outcome.LIKED, "why-good") { rate(id, SmartRouter.Outcome.LIKED) }
                 Rate("Not good", R.drawable.gcai_glyph_disliked, outcome == SmartRouter.Outcome.DISLIKED, "why-bad") { rate(id, SmartRouter.Outcome.DISLIKED) }
@@ -168,7 +174,7 @@ internal fun ConnectedChatActivity.WhySheet() {
                 style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(top = 10.dp).testTag("why-noted").semantics { liveRegion = LiveRegionMode.Polite })
             if (latest && automatic) TextButton(enabled = idle(), onClick = { why = null; askAgain(stronger = true) }, contentPadding = PaddingValues(horizontal = 0.dp),
                 modifier = Modifier.padding(top = 6.dp).testTag("why-stronger")) { Text(if (given.choice.level == SmartRouter.Level.STRONG) "Ask a different strong model" else "Ask a stronger model") }
-            TextButton(onClick = { why = null; openPage(ConnectedChatActivity.Page.MODEL) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Smart Router settings") }
+            TextButton(onClick = { why = null; openPage(ConnectedChatActivity.Page.MODEL) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Router settings") }
         }
     }
 }

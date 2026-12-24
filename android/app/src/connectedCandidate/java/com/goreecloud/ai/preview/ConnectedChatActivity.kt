@@ -88,6 +88,22 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var savedKey by mutableStateOf<Boolean?>(false)
     private var removeKeyReview by mutableStateOf(false)
     internal var automatic by mutableStateOf(true)
+    /** The person's own choice. PICK leaves it to the app, message by message. */
+    internal var routerMode by mutableStateOf(RouterMode.PICK)
+    internal var choosingMode by mutableStateOf(false)
+    internal var choosingScreens by mutableStateOf(false)
+    /** Only for messages that cost nothing, and only once the person turned it on. */
+    private var freeKeepsData by mutableStateOf(false)
+    /** The message being typed asks for a picture, but the person wants words. */
+    internal var wordsInstead by mutableStateOf(false)
+    /** Words added while a tool was at work. They go in when it is done. */
+    internal var held by mutableStateOf<String?>(null)
+    /** The mode of the message sent last. */
+    internal var modeNow by mutableStateOf(RouterMode.SMART)
+    /** What this chat is called for OpenRouter's own bookkeeping, turned into a fingerprint before it is sent. */
+    private var talk = ChatLibrary.newId()
+    internal var pins by mutableStateOf<List<String>>(emptyList())
+    internal var pinLimit by mutableIntStateOf(PinnedProjects.USUAL)
     internal var turnCall: OpenRouterTurnCall? = null
     internal var answeredBy by mutableStateOf<String?>(null)
     // False when the newest reply could not be added to this chat; it stays visible until the next one.
@@ -219,14 +235,14 @@ class ConnectedChatActivity : ComponentActivity() {
     // The Smart Router's memory: kinds, levels, models, costs and results. No words.
     private val routerFile by lazy { RouterLog(applicationContext) }
     internal var routeLog by mutableStateOf<List<SmartRouter.Entry>>(emptyList())
-    internal class Routed(val choice: SmartRouter.Choice, val entry: SmartRouter.Entry?)
+    internal class Routed(val choice: SmartRouter.Choice, val entry: SmartRouter.Entry?, val mode: RouterMode)
     /** How each reply made since this chat was opened was routed. */
     internal val routed = mutableStateMapOf<Long, Routed>()
     internal var why by mutableStateOf<Long?>(null)
     internal var strongest by mutableStateOf(SmartRouter.Level.STRONG)
     /** In cents. Zero means no limit. */
     internal var dayLimit by mutableIntStateOf(50)
-    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean, val tools: ToolOffer)
+    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean, val tools: ToolOffer, val mode: RouterMode)
     private var attempt: Attempt? = null
     private var switches = 0
     private var switchedFrom = 0L
@@ -290,8 +306,11 @@ class ConnectedChatActivity : ComponentActivity() {
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Screenshots are allowed. The key field hides what is typed, and the recent-apps preview stays blank.
-        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        Screens.watch(application)
+        routerMode = RouterMode.named(preferences().getString("router_mode", null))
+        freeKeepsData = preferences().getBoolean("free_keeps_data", false)
+        pins = PinnedProjects.read(preferences().getString("project_pins", null))
+        pinLimit = PinnedProjects.limit(preferences().getInt("project_pin_limit", PinnedProjects.USUAL))
         saveChats = preferences().getBoolean("save_chats", true)
         finishAway = preferences().getBoolean("finish_away", true)
         interactive = preferences().getBoolean("interactive_answers", false)
@@ -316,6 +335,9 @@ class ConnectedChatActivity : ComponentActivity() {
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
             val lightTop = if (menuOpen) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || !ready())
                 RoomColors(RoomColors.parse(room ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
+            val typing = !ready() && page != Page.SETTINGS && page != Page.MODEL || page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady
+            val rule = Triple(Screens.rule, Screens.keys, Screens.recents)
+            LaunchedEffect(typing, rule) { Screens.apply(this@ConnectedChatActivity, typing) }
             SideEffect {
                 val transparent = android.graphics.Color.TRANSPARENT
                 fun bars(light: Boolean) = if (light) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
@@ -369,6 +391,8 @@ class ConnectedChatActivity : ComponentActivity() {
         leaveInstructions = null
         leaveTask = false
         why = null
+        choosingMode = false
+        choosingScreens = false
         closeBackupDialogs()
         includeHistory = false
         catalogOpen = false
@@ -600,7 +624,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** Runs after every completed reply. Failed, stopped and partial replies are never saved. */
     private fun persistChat() {
         if (!saveChats || privateChat || history.exchanges().isEmpty()) return
-        val id = chatId ?: ChatLibrary.newId().also { chatId = it }
+        val id = chatId ?: talk.also { chatId = it }
         if (chatTitle.isEmpty()) chatTitle = ChatLibrary.title(history.exchanges().first().prompt)
         val title = chatTitle
         val snapshot = history
@@ -645,6 +669,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     history = loaded
                     historyFull = loaded.full()
                     chatId = chat.id
+                    talk = chat.id
                     chatTitle = chat.title
                     chatProject = chat.project
                     savedCount = loaded.exchanges().size
@@ -882,7 +907,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     internal fun forgetLearned() {
         routeLog = emptyList()
-        routed.keys.toList().forEach { id -> routed[id]?.let { routed[id] = Routed(it.choice, null) } }
+        routed.keys.toList().forEach { id -> routed[id]?.let { routed[id] = Routed(it.choice, null, it.mode) } }
         onDisk { routerFile.clear() }
     }
 
@@ -891,15 +916,17 @@ class ConnectedChatActivity : ComponentActivity() {
         val given = routed[id] ?: return
         val entry = given.entry ?: return
         val changed = entry.with(outcome)
-        routed[id] = Routed(given.choice, changed)
+        routed[id] = Routed(given.choice, changed, given.mode)
         keepLog(routeLog.map { if (it === entry) changed else it })
     }
 
     private fun routedRequest(one: Attempt): OpenRouterRequest {
         val working = one.choice.kind == SmartRouter.Kind.BUILD || one.choice.kind == SmartRouter.Kind.CODE
-        val limit = if (working) OpenRouterHistory.MAX_CONTEXT_BYTES else OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES
+        val on = one.base.carriesOn()
+        val limit = if (working || on) OpenRouterHistory.MAX_CONTEXT_BYTES else OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
-            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), one.guide, true).offering(one.tools)
+            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), if (on) AddedWords.guide(one.guide) else one.guide, true)
+            .routedBy(one.mode, RouterMode.session(talk), freeKeepsData).offering(one.tools)
     }
 
     /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
@@ -915,7 +942,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 val extras = OpenRouterRequest.Extras(given, added.contents)
                 val size = added.sources.sumOf { it.text.toByteArray().size } + given.filter { !it.isPicture }.sumOf { it.bytes }
                 val choice = SmartRouter.choose(text, size, workBefore(base), routeLog, day.ceiling(), overDayLimit(), stronger, notModel)
-                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools)
+                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, inWords(routerMode.forMessage(choice.kind, false, overDayLimit())))
                 val request = routedRequest(one)
                 attempt = one
                 switches = 0
@@ -937,10 +964,14 @@ class ConnectedChatActivity : ComponentActivity() {
         // Once a tool was used, sending the message again could do the same thing twice.
         if (toolTurn?.uses?.isNotEmpty() == true) return false
         if (!foreground || !automatic || switches >= 2 || shown.id <= switchedFrom || shown.reply.isNotEmpty()) return false
-        val choice = nextTry(one.choice, shown.failure, day) ?: return false
+        // Free models can be busy or used up. Only when the choice was left to the app does it go on to a low-cost one.
+        val free = one.mode == RouterMode.FREE
+        if (free && (one.mode.instead(routerMode) == null || shown.failure !in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL, LocalTurnController.Failure.GATEWAY_RATE_LIMITED,
+                LocalTurnController.Failure.GATEWAY_UNAVAILABLE, LocalTurnController.Failure.EMPTY_REPLY))) return false
+        val choice = (if (free) one.choice.switched(false) else nextTry(one.choice, shown.failure, day)) ?: return false
         switchedFrom = shown.id
         switches++
-        val next = Attempt(one.text, one.base, one.added, one.extras, one.guide, choice, one.clear, one.tools)
+        val next = Attempt(one.text, one.base, one.added, one.extras, one.guide, choice, one.clear, one.tools, if (free) RouterMode.SMART else one.mode)
         return try {
             val request = routedRequest(next)
             attempt = next
@@ -957,9 +988,10 @@ class ConnectedChatActivity : ComponentActivity() {
         attempt = null
         val run = turnCall?.run()
         addSpent(run?.cost ?: 0.0)
-        val entry = if (privateChat) null else SmartRouter.Entry(System.currentTimeMillis(), one.choice.kind, one.choice.level,
+        // What a free model did says nothing about how strong a paid one must be.
+        val entry = if (privateChat || one.mode == RouterMode.FREE) null else SmartRouter.Entry(System.currentTimeMillis(), one.choice.kind, one.choice.level,
             run?.model.orEmpty(), run?.cost ?: OpenRouterRun.UNKNOWN.toDouble(), outcome)
-        if (id != null) routed[id] = Routed(one.choice, entry)
+        if (id != null) routed[id] = Routed(one.choice, entry, one.mode)
         if (entry != null) keepLog(routeLog + entry)
     }
 
@@ -974,7 +1006,95 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     /** One tap sends when the model is automatic. An exact model is always reviewed first. */
-    internal fun submit() { if (wantImage && automatic) sendImage() else if (automatic) sendAutomatic() else prepareReview() }
+    internal fun submit() { if (makesPicture()) sendImage() else if (automatic) sendAutomatic() else prepareReview() }
+
+    // ---------------------------------------------------------------- Router Mode
+
+    internal fun chooseMode(mode: RouterMode) { routerMode = mode; automatic = true; wordsInstead = false; preferences().edit().putString("router_mode", mode.name).apply() }
+
+    /** Words are never answered by the picture address, for example when an earlier question is asked again. */
+    private fun inWords(mode: RouterMode) = if (mode.slug == null) RouterMode.SMART else mode
+
+    /** Whether the message in the box would be answered with a picture. */
+    internal fun makesPicture() = automatic && (wantImage || routerMode == RouterMode.IMAGE || offersPicture() && !wordsInstead)
+    /** The app itself would choose the Image Router for what is typed. */
+    internal fun offersPicture() = automatic && !wantImage && !wantInteractive && routerMode == RouterMode.PICK && !overDayLimit() && attached.all { it.isPicture } && ImageRequest.wanted(prompt)
+
+    // ---------------------------------------------------------------- Adding while an answer is written
+
+    internal fun canAdd() = automatic && shown.phase == LocalTurnController.Phase.RUNNING && imageCall == null && attempt != null
+
+    /** Puts what is typed into the answer being written. The writing goes on; nothing on the screen is lost. */
+    internal fun addNow() {
+        val words = prompt.trim()
+        if (words.isEmpty() || !foreground || diskBusy || !canAdd()) return
+        // It finished a moment ago, so this is simply the next message.
+        if (session.snapshot().phase != LocalTurnController.Phase.RUNNING) { refreshTurn(); submit(); return }
+        // A tool may be changing something. Cutting in could do it twice, so the words wait for the answer to end.
+        if (held != null || shelf.using != null || shelf.question != null || toolTurn?.uses?.isNotEmpty() == true) {
+            held = held?.let { AddedWords.together(it, words) } ?: words
+            prompt = ""
+            return
+        }
+        weave(words)
+    }
+
+    private fun weave(words: String) {
+        val one = attempt ?: return
+        val now = session.snapshot()
+        val on = AddedWords.way(now.reply) == AddedWords.Way.CONTINUE
+        val next: Attempt
+        val request: OpenRouterRequest
+        try {
+            val base = if (!on) one.base else one.base.appendNext(LocalTurnController.Snapshot(now.id, LocalTurnController.Phase.COMPLETE, one.text, AddedWords.settled(now.reply), null),
+                turnCall?.run(), one.extras.given).cut()
+            require(!on || !base.full())
+            next = Attempt(if (on) words else AddedWords.together(one.text, words), base, one.added,
+                if (on) OpenRouterRequest.Extras(emptyList(), one.extras.contents) else one.extras, one.guide, one.choice, false, one.tools, one.mode)
+            request = routedRequest(next)
+        } catch (_: RuntimeException) { failure = "That is too long to add to this answer. Send it when the answer is done."; return }
+        session.cancel(now.id)
+        lease?.close()
+        lease = null
+        if (on) { history = next.base; if (sending > 0) filesSent[history.exchanges().last().id] = sending; if (replaced == null) persistChat() }
+        attempt = next
+        switches = 0
+        prompt = ""
+        reviewedPrompt = next.text
+        pending = request
+        approve(request, next.text, clearDraft = false)
+        if (session.snapshot().phase != LocalTurnController.Phase.RUNNING && prompt.isBlank()) prompt = words
+    }
+
+    /** After the answer a tool was used for: what was added becomes the next message, or goes back to the box. */
+    private fun sendHeld() {
+        val words = held ?: return
+        if (session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        held = null
+        val own = prompt.isBlank()
+        if (own) prompt = words
+        if (foreground && idle() && replyKept && !historyFull && session.snapshot().phase == LocalTurnController.Phase.COMPLETE)
+            sendRouted(words, history, clear = own, emptyList(), problem = "What you added could not be sent.")
+        else if (!own) prompt = AddedWords.together(words, prompt)
+    }
+
+    // ---------------------------------------------------------------- Pinned projects
+
+    private fun keepPins(next: List<String>) { pins = next; preferences().edit().putString("project_pins", PinnedProjects.write(next)).apply() }
+    internal fun isPinned(project: WorkspaceStore.Project) = project.uid in pins
+    internal fun turnPin(project: WorkspaceStore.Project) {
+        // A project that is gone takes up no room.
+        val here = projects.orEmpty().map { it.uid }
+        val next = PinnedProjects.toggled(pins.filter { it in here }, project.uid, pinLimit)
+        if (next == null) notice = "$pinLimit projects are pinned already. Unpin one" + (if (pinLimit < PinnedProjects.MOST) ", or allow more in Settings." else ".") to true
+        else { keepPins(next); notice = null }
+    }
+    /** Pinned ones first, in the order they were pinned, then the others by when they were last opened. */
+    internal fun sortedProjects(): Pair<List<WorkspaceStore.Project>, List<WorkspaceStore.Project>> {
+        val all = projects.orEmpty()
+        val top = PinnedProjects.shown(pins, all.map { it.uid }, pinLimit)
+        return top.mapNotNull { uid -> all.firstOrNull { it.uid == uid } } to all.filter { it.uid !in top }.sortedByDescending { lastOpened(it.id) }
+    }
 
     internal fun chooseQuality(one: ImageRequest.Quality) { imageQuality = one; preferences().edit().putString("image_quality", one.name).apply() }
     internal fun chooseShape(one: ImageRequest.Shape) { imageShape = one; preferences().edit().putString("image_shape", one.name).apply() }
@@ -1005,7 +1125,8 @@ class ConnectedChatActivity : ComponentActivity() {
             session.start(text, call)
             refreshTurn()
             if (shown.phase == LocalTurnController.Phase.RUNNING) {
-                if (clear) { prompt = ""; attached = emptyList(); wantImage = false }
+                if (clear) { prompt = ""; attached = emptyList(); wantImage = false; wordsInstead = false }
+                modeNow = RouterMode.IMAGE
                 failure = null; page = Page.CHAT; askOnce()
             }
         } catch (_: RuntimeException) {
@@ -1138,7 +1259,7 @@ class ConnectedChatActivity : ComponentActivity() {
             projectFiles.removeAll(project.id)
             TaskStore(applicationContext).use { it.leave(project.id) }
             store.remove(project.id)
-        }) { preferences().edit().remove("opened.${project.id}").apply(); if (chatProject == project.id) chatProject = 0L; page = Page.PROJECTS; refreshChats() }
+        }) { preferences().edit().remove("opened.${project.id}").apply(); keepPins(PinnedProjects.without(pins, project.uid)); if (chatProject == project.id) chatProject = 0L; page = Page.PROJECTS; refreshChats() }
     }
 
     private fun loadFiles() {
@@ -1269,13 +1390,14 @@ class ConnectedChatActivity : ComponentActivity() {
         if (shown.phase == LocalTurnController.Phase.CANCELLED) attempt = null
         // Paid for even when the picture could not be used.
         if (shown.phase == LocalTurnController.Phase.FAILED && imageCall != null && shown.id != countedImage) { countedImage = shown.id; addSpent(imageCall?.run()?.cost ?: 0.0) }
+        if (held != null && shown.phase != LocalTurnController.Phase.RUNNING) clock.post(::sendHeld)
         if (keepUnfinishedTools()) return
         val earlier = replaced
         if (earlier != null && shown.phase != LocalTurnController.Phase.RUNNING && shown.phase != LocalTurnController.Phase.IDLE) {
             // The new attempt did not finish or could not be kept. Put the earlier reply back.
             replaced = null
             failure = if (shown.phase == LocalTurnController.Phase.CANCELLED) "Stopped. The earlier reply is unchanged."
-                else explain(shown.failure) + " The earlier reply is unchanged."
+                else explain(shown.failure, modeNow) + " The earlier reply is unchanged."
             session.clear()
             shown = session.snapshot()
             recordedId = shown.id
@@ -1294,7 +1416,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (privateChat || (!stopped && shown.phase != LocalTurnController.Phase.FAILED) || shown.id <= recordedId || uses.none { it.reached() }) return false
         recordedId = shown.id
         toolTurn = null
-        val why = if (stopped) "You stopped this reply." else explain(shown.failure)
+        val why = if (stopped) "You stopped this reply." else explain(shown.failure, modeNow)
         val said = shown.reply.trimEnd() + (if (shown.reply.isBlank()) "" else "\n\n") + "$why Tools were used before that. They are listed here."
         try {
             // An earlier reply that was being replaced stays, because this one is not a better answer.
@@ -1339,7 +1461,10 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    internal fun explain(problem: LocalTurnController.Failure?) = when (problem) {
+    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null) = if (mode == RouterMode.FREE && problem in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL,
+            LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE)) (if (problem == LocalTurnController.Failure.NO_ELIGIBLE_MODEL && !freeKeepsData)
+            "No free model that keeps no data is available right now." else "The free models are busy or used up for now.") + " Nothing was charged. Try later, or choose another Router Mode."
+    else when (problem) {
         LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings."
         LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Too many requests. Wait a moment, then ask again."
         LocalTurnController.Failure.CREDITS_REQUIRED -> "Your OpenRouter account needs credits."
@@ -1363,6 +1488,8 @@ class ConnectedChatActivity : ComponentActivity() {
         includeHistory = false
         replyKept = true
         chatId = null
+        talk = ChatLibrary.newId()
+        held = null
         chatTitle = ""
         chatProject = 0L
         filesSent.clear()
@@ -1433,7 +1560,8 @@ class ConnectedChatActivity : ComponentActivity() {
             session.start(submitted, turn)
             refreshTurn()
             if (shown.phase != LocalTurnController.Phase.FAILED) {
-                if (clearDraft) { prompt = ""; attached = emptyList(); wantInteractive = false }
+                if (clearDraft) { prompt = ""; attached = emptyList(); wantInteractive = false; wordsInstead = false }
+                attempt?.let { modeNow = it.mode }
                 includeHistory = false
             }
             if (shown.phase == LocalTurnController.Phase.FAILED) {
@@ -1460,6 +1588,7 @@ class ConnectedChatActivity : ComponentActivity() {
             session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         refreshTurn()
         failure = null
+        history = history.settled()
         sendRouted(words(), history, clear = true, attached, problem = "That message is empty, too long, or has unsupported characters.")
     }
 
@@ -1932,7 +2061,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val body = docs.body()
         val problem = when {
             !ready() -> "Add your OpenRouter key in Settings first."
-            !automatic -> "Turn on Smart Router to ask for changes."
+            !automatic -> "Choose a Router Mode to ask for changes."
             session.snapshot().phase == LocalTurnController.Phase.RUNNING || catalogLoading || diskBusy -> "Wait until the reply in your chat is finished."
             OpenRouterHistory.size(body) > MAX_CHANGE -> "This document is too long to change in one go. About ${ProjectFiles.pagesFor(MAX_CHANGE)} pages is the most."
             else -> null
@@ -1941,7 +2070,8 @@ class ConnectedChatActivity : ComponentActivity() {
         try {
             val sources = if (body.isBlank()) emptyList() else listOf(OpenRouterRequest.Source("document.md", "# " + Doc.title(docs.title.text) + "\n\n" + body))
             val choice = SmartRouter.choose(ask, body.length, null, routeLog, day.ceiling(), overDayLimit(), false, null)
-            val request = OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true)
+            val mode = inWords(routerMode.forMessage(choice.kind, false, overDayLimit()))
+            val request = OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true).routedBy(mode, "", freeKeepsData)
             val turn = OpenRouterTurnCall(request, requestKey(), worker, stopper)
             val own = LocalTurnSession()
             val document = docs.id
@@ -1960,7 +2090,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         val draft = Doc.answer(OpenRouterHistory.storable(now.reply), docs.title.text)
                         if (draft.body.isBlank() && body.isNotBlank()) docProblem = "The answer was empty, so nothing changed."
                         else { docAsk = TextFieldValue(""); docs.propose(draft) }
-                    } else if (now.phase == LocalTurnController.Phase.FAILED) docProblem = explain(now.failure) + " Your document is unchanged."
+                    } else if (now.phase == LocalTurnController.Phase.FAILED) docProblem = explain(now.failure, mode) + " Your document is unchanged."
                 }
             })
         } catch (_: RuntimeException) { docBusy = false; docTurn = null; docProblem = "That could not be sent. Your document is unchanged." }
@@ -2057,7 +2187,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.CHAT -> ChatPage({ rest(); goBack() }, ::rest)
                 Page.SEARCH -> SearchPage({ rest(); goBack() }, ::rest)
                 Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = ready()) { SettingsPage(running, ready(), it) }
-                Page.MODEL -> PlainPage("Smart Router", { rest(); goBack() }) { ModelPage(running, ready(), it, ::rest) }
+                Page.MODEL -> PlainPage("Router Mode", { rest(); goBack() }) { ModelPage(running, ready(), it, ::rest) }
                 Page.PINNED -> PinnedPage(::rest)
                 Page.PROJECTS -> ProjectsPage(::rest)
                 Page.AGENTS -> AgentsPage()
@@ -2073,6 +2203,8 @@ class ConnectedChatActivity : ComponentActivity() {
             }
         } }
         WhySheet()
+        ModeSheet()
+        ScreensSheet()
         Viewer()
         Reviews()
         BackupDialogs()
@@ -2110,7 +2242,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 Text("Add your OpenRouter key", style = titleLine(32), color = p.onField,
                     modifier = Modifier.padding(top = 34.dp).semantics { heading() }.testTag("connected-key-setup"))
-                Text("That is the only setup. The Smart Router picks models for you.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
+                Text("That is the only setup. One key reaches every model, and the app picks them for you.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
                     modifier = Modifier.padding(top = 6.dp))
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 24.dp)) {
@@ -2207,9 +2339,16 @@ class ConnectedChatActivity : ComponentActivity() {
                 TextButton(enabled = !running && !catalogLoading, onClick = { removeKeyReview = true },
                     modifier = Modifier.testTag("connected-remove-key")) { Text("Remove", color = palette.danger) }
             } else Setting("OpenRouter key", "No key saved. Go back to add one.", R.drawable.gcai_glyph_lock)
-            Setting("Smart Router", if (automatic) "On. Picks a model for each message" else "Off. " + model.ifBlank { "No model chosen yet" }, R.drawable.gcai_glyph_router,
-                Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("connected-model-settings")) {
+            Setting("Router Mode", if (!automatic) "One exact model: " + model.ifBlank { "not chosen yet" } else if (routerMode == RouterMode.PICK) "Picked for each message" else routerMode.label + " for every message",
+                R.drawable.gcai_glyph_router, Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("connected-model-settings")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
+            }
+            Setting("Daily limit", (if (dayLimit > 0) dollars(dayLimit / 100.0) else "None") + ", with " + dollars(spentToday()) + " used today", R.drawable.gcai_glyph_cost,
+                Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("settings-day-limit")) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
+            Setting("Free models that keep data", if (freeKeepsData) "On. The provider of a free model may keep what you send, or train on it. Paid models are not affected."
+                else "Off. Turn on to give Free Router more models. Their providers may keep what you send, or train on it.", R.drawable.gcai_glyph_shield) {
+                Switch(checked = freeKeepsData, enabled = !running, onCheckedChange = { freeKeepsData = it; preferences().edit().putBoolean("free_keeps_data", it).apply() },
+                    modifier = Modifier.testTag("settings-free-data").semantics { contentDescription = "Free models that keep data" })
             }
             if (!keyReady) Setting("Tool servers and drafts", "Save an MCP server, or write a message for later. Chats cannot use tool servers yet.",
                 R.drawable.gcai_glyph_tools, Modifier.clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace")) {
@@ -2221,18 +2360,26 @@ class ConnectedChatActivity : ComponentActivity() {
                     interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
             }
+            Group("Projects")
+            Setting("Pinned projects", "Up to ${PinnedProjects.MOST} at the top", R.drawable.gcai_glyph_pinned) {
+                Stepper(pinLimit, 1..PinnedProjects.MOST, "pinned projects", "settings-pins") { pinLimit = it; preferences().edit().putInt("project_pin_limit", it).apply() }
+            }
             Group("Appearance")
             Setting("Frosted glass", if (canGlass) "The sidebar, message box and top bar show a blurred view of the page behind them. Turn this off for solid surfaces."
                 else if (android.os.Build.VERSION.SDK_INT < 31) "Needs Android 12 or newer. Surfaces are solid on this phone." else "Off, because Android is set to stronger contrast or fewer blur effects.", R.drawable.gcai_glyph_glass) {
                 Switch(checked = glass && canGlass, enabled = canGlass, onCheckedChange = { glass = it; preferences().edit().putBoolean("glass", it).apply() },
                     modifier = Modifier.testTag("connected-glass").semantics { contentDescription = "Frosted glass" })
             }
-            Group("Chats on this phone")
+            Group("Privacy")
             Setting("Save chats", "Encrypted on this phone only. Turning this off keeps chats already saved.",
                 R.drawable.gcai_glyph_save) {
                 Switch(checked = saveChats, enabled = !running, onCheckedChange = { changeSaving(it) },
                     modifier = Modifier.testTag("connected-save-chats").semantics { contentDescription = "Save chats" })
             }
+            Setting("Screenshots", Screens.said(), R.drawable.gcai_glyph_phone, Modifier.clickable(role = Role.Button) { choosingScreens = true }.testTag("settings-screens")) {
+                Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
+            }
+            Group("Chats on this phone")
             Setting("Finish replies after you leave", when {
                 !finishAway -> "Off. A reply stops when you leave the app."
                 canNotify -> "Shows a notification while a reply is written. It never shows your messages."
@@ -2261,10 +2408,8 @@ class ConnectedChatActivity : ComponentActivity() {
 
     @Composable private fun ModelPage(running: Boolean, keyReady: Boolean, modifier: Modifier, rest: () -> Unit) {
         Column(modifier.verticalScroll(rememberScrollState())) {
-            Setting("Smart Router", if (automatic) "On" else "Off", R.drawable.gcai_glyph_router) {
-                Switch(checked = automatic, enabled = !running, onCheckedChange = { automatic = it },
-                    modifier = Modifier.testTag("connected-automatic").semantics { contentDescription = "Smart Router" })
-            }
+            Setting(if (automatic) routerMode.label else "One exact model", if (automatic) routerMode.does else "You review every message before it is sent", if (automatic) routerMode.icon else R.drawable.gcai_glyph_star,
+                Modifier.clickable(enabled = !running, role = Role.Button) { choosingMode = true }.testTag("router-mode")) { Text("Change", style = MaterialTheme.typography.labelLarge, color = palette.action) }
             if (automatic) RouterPart(running)
             if (!automatic) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 HorizontalDivider(color = palette.line)

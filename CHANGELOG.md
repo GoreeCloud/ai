@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.46. Last edited: 2026-12-24T20:24:24+00:00
+Internal document revision: rev.47. Last edited: 2026-12-24T23:28:59+00:00
 
 ## Unreleased
+- Add Router Modes to the connected Android app: Smart, Code, Free and Image Router with one OpenRouter key, picked for each message or by hand. Let people add to an answer while it is being written. Pin up to ten projects. Offer 475 icons, 30 colors and any mixed color. Let people decide about screenshots; pages for keys start blocked.
 - Fix local models that think first: a model program that sends the thinking separately, as llama.cpp does by default, no longer ends the answer with an error. The thinking is left out of the answer.
 - Add a server that a person can host for their own apps. Each app gets its own access token, which can end by itself and can be removed at once, even while an answer is being read. Apps can test the connection, see the models and ask questions, whole or streamed. Other devices need an encrypted connection. Questions, answers and tokens are never logged or kept, and nothing is sent anywhere except to the model on the same computer. Tested with a stand-in model only.
 - Let local models answer as long as they need: no limit on words, silence or time, because they cost nothing. Stop now ends a silent request at once. Limits on length, time and cost stay for paid models.

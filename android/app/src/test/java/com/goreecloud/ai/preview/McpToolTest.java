@@ -9,7 +9,7 @@ import java.util.Map;
 import org.junit.Test;
 
 public class McpToolTest {
-    private static McpTool tool(String name, String about) { return new McpTool(name, null, about, "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}", false); }
+    static McpTool tool(String name, String about) { return new McpTool(name, null, about, "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}", false); }
     private static void bad(Runnable task) { try { task.run(); } catch (IllegalArgumentException expected) { return; } fail("Accepted"); }
 
     @Test public void jsonIsStrictAndKeepsNumbers() {

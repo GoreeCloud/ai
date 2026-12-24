@@ -134,7 +134,7 @@ learning, and later choose between OpenRouter and the owner's own models. This b
   the writing in one reply now costs at most 18 US cents instead of 6; only what a model writes is paid for. A model
   the person picks themselves keeps the length they set, up to 4,096.
 - Two limits are the person's own: the strongest level it may use, and a spending limit for a day ($0.50 at
-  first). Past the limit only the low-cost level is used. It is not a hard stop. Spending is what OpenRouter
+  first). Past the limit only the low-cost level is used, or free models when the mode is left to the app. It is not a hard stop. Spending is what OpenRouter
   reported; a reply without a reported cost is not counted.
 - When no model fits, or one is down before any words arrive, the message is tried again up to twice: first with
   no models left out, then one level lower. Privacy and price limits never loosen. A reply that already
@@ -145,6 +145,48 @@ learning, and later choose between OpenRouter and the owner's own models. This b
 - The learning record holds time, kind, level, model name, cost and result for at most 500 messages, in app-private
   no-backup storage. It holds no words from any chat, is never sent, and one button clears it.
 - Tapping the model under a reply shows why it was used and offers a stronger try, which is a new paid request.
+
+## Router Modes
+
+Founder direction, 2026-12-24: the app picks the best mode for what is asked, the person can choose one by hand, and one
+OpenRouter key works for all of them.
+
+| Mode | Sent to | Used for |
+| --- | --- | --- |
+| Pick for me (first choice) | One of the four below | Code, websites and apps go to Code Router, a request for a picture to Image Router, everything else to Smart Router. Past the daily limit: Free Router, and a low-cost model only if no free one answers |
+| Smart Router | `openrouter/auto` | Questions, writing and planning |
+| Code Router | `openrouter/auto-code` | Code, websites and apps |
+| Free Router | `openrouter/free` | Models that cost nothing, with their own usage limits |
+| Image Router | The image API | Making and changing pictures |
+
+- A mode chosen by hand is never changed for the person. Someone who chose Free Router is never moved to a paid model.
+- A free message carries a price limit of zero and stays with the free router through every tool step, because naming the
+  model that answered could reach its paid version. Its results teach the Smart Router nothing.
+- The retention and training limits also hold for free models. Few free models meet them: on 2026-12-24, 2 of 18. A switch in Settings,
+  off at first, lets free messages alone go to providers that may keep or train on them. The app says so beside the switch.
+- Each chat sends a `session_id`: a one-way fingerprint made only for this, so that OpenRouter can keep a model that does
+  well and reuse what it has read. It does not contain the chat's own ID.
+- Scheduled tasks and changes to documents follow the chosen mode. A task never makes a picture. Past the daily limit, a
+  task that starts by itself may use free models when the choice is left to the app, and never a paid one.
+- OpenRouter's documentation says that `cost_tier` also applies to Code Router. Older articles say it does not. This has not been seen in a live
+  answer.
+
+## Adding to an answer while it is written
+
+Founder direction, 2026-12-24: new information goes into the answer that is being written, and the writing does not stop.
+
+- The message box stays open while an answer is written. What is added closes the current request and opens one that
+  carries the unfinished answer, cut at a whole word, and asks the model to go on from there. The screen keeps
+  everything already written. The first request is paid for as far as it got; OpenRouter reports no cost for it, so it
+  is missing from the day's total.
+- With fewer than 24 characters written, or inside an unfinished web page, interactive part or code block, the answer is
+  written again with both messages, because half a page cannot be carried on safely.
+- Nothing is cut while a tool works or once one was used, because it could then act twice. The added words wait and
+  become the next message.
+- If the second part is stopped or fails, the first part and the added message are not lost. A later message that is not a
+  second try is an ordinary one.
+- Parts are saved apart and marked (archive version 6; every older version is still read). Copy and Save as document
+  give the whole answer. If a model repeats the end of what it was given, the repeated words are left out.
 
 ## Pictures and files in a message
 
@@ -175,7 +217,7 @@ learning, and later choose between OpenRouter and the owner's own models. This b
 Founder direction, 2026-12-23: projects must work more like ChatGPT and Claude projects, with many more
 icons, and the app must not look like a prototype. The founder approved the design before it was built.
 
-- A project has a name, a purpose line, one color and one of 272 icons. Its badge uses the rounded diamond
+- A project has a name, a purpose line, one color and one of 475 icons in 14 groups, among them AI and agents, Homelab and Money. Its badge uses the rounded diamond
   of the GoreeCloud AI icon. Inside a project the app takes on that color.
 - `RoomColors` works out every shade from the one color and keeps text and controls at 4.5:1 or better in
   light and dark. A unit test checks the offered colors and 40,000 random ones.
@@ -184,6 +226,10 @@ icons, and the app must not look like a prototype. The founder approved the desi
 - Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
 - Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
 - Tool servers are listed in Plugins, with a page for each. Drafts and tool servers of one project keep their own page, opened from there.
+
+- There are 30 colors, and two sliders mix any other one. Words and buttons adjust to every color.
+- Pinned projects come first in the sidebar, on the Projects page and on Home, in the order they were pinned. Six fit at
+  first; Settings allows 1 to 10. A lower number hides the last pins and forgets none. Pins stay on this phone and are not in a backup.
 
 ## Tools in chats
 
@@ -332,7 +378,10 @@ Backups are made by hand. There is no schedule, sync or cross-device check yet.
 Founder direction, 2026-12-22: screenshots must work, and the app must look and behave like an
 AI app. This section replaces the screen, layout and presentation notes further down.
 
-- Screenshots and screen recording are allowed on every screen. The key and token fields hide
+- Settings has the choice that every GoreeCloud app must have: always allow, allow until leaving the app, or block. It
+  works at once and covers screen recording and sharing. Pages where a key or passphrase is typed have their own choice
+  and start blocked. The picture in recent apps has its own choice on Android 13 and newer and starts blank.
+- Screenshots and screen recording are allowed at first on every other screen. The key and token fields hide
   what is typed. On Android 13 or later the chat's recent-apps preview stays blank.
 - A normal launch opens Home, and Back from Home leaves the app.
 - The app icon is unchanged. Inside a project its color takes the place of evergreen. Text and control

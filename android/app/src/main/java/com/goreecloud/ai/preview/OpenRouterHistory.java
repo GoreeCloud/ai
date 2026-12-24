@@ -28,8 +28,10 @@ final class OpenRouterHistory {
         final List<ToolUse> used;
         /** Pictures made for this reply. A model does not see them again unless they are given to it. */
         final List<Attachment> drawn;
-        private Exchange(long id, String prompt, String reply, OpenRouterRun run, List<Attachment> given, List<ToolUse> used, List<Attachment> drawn) {
-            this.id = id; this.prompt = prompt; this.reply = reply; this.run = run; this.given = given; this.used = used; this.drawn = drawn;
+        /** This answer stopped because the next message was added while it was being written. The next answer carries on from it. */
+        final boolean cut;
+        private Exchange(long id, String prompt, String reply, OpenRouterRun run, List<Attachment> given, List<ToolUse> used, List<Attachment> drawn, boolean cut) {
+            this.cut = cut; this.id = id; this.prompt = prompt; this.reply = reply; this.run = run; this.given = given; this.used = used; this.drawn = drawn;
         }
         /** Everything stored beside this exchange. */
         List<Attachment> stored() { List<Attachment> all = new ArrayList<>(given); all.addAll(drawn); return all; }
@@ -73,7 +75,7 @@ final class OpenRouterHistory {
         WorkspaceRules.text(turn.prompt, OpenRouterRequest.MAX_PROMPT_BYTES, true);
         WorkspaceRules.text(turn.reply, MAX_CONTEXT_BYTES, true);
         int combined = bytes + size(turn.prompt) + size(turn.reply);
-        Exchange added = new Exchange(turn.id, turn.prompt, turn.reply, run, Collections.unmodifiableList(new ArrayList<>(given)), used, Collections.unmodifiableList(new ArrayList<>(drawn)));
+        Exchange added = new Exchange(turn.id, turn.prompt, turn.reply, run, Collections.unmodifiableList(new ArrayList<>(given)), used, Collections.unmodifiableList(new ArrayList<>(drawn)), false);
         if (combined + usedBytes + added.usedBytes() > MAX_STORED_BYTES)
             throw new IllegalArgumentException("Conversation storage limit reached");
         List<Exchange> next = new ArrayList<>(exchanges);
@@ -95,6 +97,34 @@ final class OpenRouterHistory {
             throw new IllegalArgumentException("Only completed exchanges may be included");
         long next = exchanges.isEmpty() ? 1 : exchanges.get(exchanges.size() - 1).id + 1;
         return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null), run, given, used, drawn);
+    }
+
+    /** The same chat, with its newest answer marked as carried on by the message that comes next. */
+    OpenRouterHistory cut() {
+        if (exchanges.isEmpty()) throw new IllegalStateException("Nothing to carry on");
+        List<Exchange> next = new ArrayList<>(exchanges);
+        Exchange last = next.remove(next.size() - 1);
+        next.add(new Exchange(last.id, last.prompt, last.reply, last.run, last.given, last.used, last.drawn, true));
+        return new OpenRouterHistory(next, bytes, usedBytes);
+    }
+
+    /** The same chat when the message that would carry on never got its answer, and something else is said instead. */
+    OpenRouterHistory settled() {
+        if (!carriesOn()) return this;
+        List<Exchange> next = new ArrayList<>(exchanges);
+        Exchange last = next.remove(next.size() - 1);
+        next.add(new Exchange(last.id, last.prompt, last.reply, last.run, last.given, last.used, last.drawn, false));
+        return new OpenRouterHistory(next, bytes, usedBytes);
+    }
+
+    /** Whether the next answer carries on from the newest one. */
+    boolean carriesOn() { return !exchanges.isEmpty() && exchanges.get(exchanges.size() - 1).cut; }
+
+    /** An answer written in several parts, as one text. [index] is the last part. */
+    String whole(int index) {
+        String text = exchanges.get(index).reply;
+        for (int i = index - 1; i >= 0 && exchanges.get(i).cut; i--) text = AddedWords.joined(exchanges.get(i).reply, text);
+        return text;
     }
 
     /** Line endings become newlines and other control characters are dropped; visible text is unchanged. */
