@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.19. Last edited: 2026-12-23T10:18:20+00:00.
+Internal document revision: rev.20. Last edited: 2026-12-24T20:24:24+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -8,7 +8,7 @@ A clean-slate, local-first intelligence workspace for self-hosted personal and f
 
 ## Development baseline
 
-The initial implementation is a local-only Python model gateway and a selectively imported pgvector-python dense-vector codec. It does not include a model, an inference server, a database, a deployed HTTP API, cloud connectivity, authenticated multiuser sessions, or a graphical application. Never send protected data to an unqualified installation.
+The initial implementation is a local-only Python model gateway and a selectively imported pgvector-python dense-vector codec. It does not include a model, an inference server, a database, a deployed service, cloud connectivity, authenticated multiuser sessions, or a graphical application. Never send protected data to an unqualified installation.
 
 Run on an operator-controlled Linux/Python 3.12 environment:
 
@@ -30,6 +30,10 @@ Original source: Apache-2.0. Vendored pgvector-python files: MIT, with original 
 Development only; not a qualified release or production service.
 
 The [ephemeral native inference qualification API](docs/LOCAL-QUALIFICATION-API.md) supports fixed-prompt tests and explicit, bounded local chat development sessions with independent requests and optional explicitly supplied bounded history. It uses an independently staged, verified CPU worker and a temporary loopback listener; it does not include model weights, persistent conversation history or an installed production service.
+
+### Server for your own apps (development)
+
+[The server](docs/SERVER.md) lets your apps on other devices use the model on your computer. Each app gets its own access token. It is not deployed anywhere, and no app uses it yet.
 
 ### Local account contexts (development)
 

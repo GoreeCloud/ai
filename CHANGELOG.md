@@ -1,9 +1,11 @@
 # Changelog
 
-Internal document revision: rev.46. Last edited: 2026-12-24T18:13:39+00:00
+Internal document revision: rev.47. Last edited: 2026-12-24T23:28:59+00:00
 
 ## Unreleased
 - Add Router Modes to the connected Android app: Smart, Code, Free and Image Router with one OpenRouter key, picked for each message or by hand. Let people add to an answer while it is being written. Pin up to ten projects. Offer 475 icons, 30 colors and any mixed color. Let people decide about screenshots; pages for keys start blocked.
+- Fix local models that think first: a model program that sends the thinking separately, as llama.cpp does by default, no longer ends the answer with an error. The thinking is left out of the answer.
+- Add a server that a person can host for their own apps. Each app gets its own access token, which can end by itself and can be removed at once, even while an answer is being read. Apps can test the connection, see the models and ask questions, whole or streamed. Other devices need an encrypted connection. Questions, answers and tokens are never logged or kept, and nothing is sent anywhere except to the model on the same computer. Tested with a stand-in model only.
 - Let local models answer as long as they need: no limit on words, silence or time, because they cost nothing. Stop now ends a silent request at once. Limits on length, time and cost stay for paid models.
 - Give every reply through the Smart Router up to 12,000 tokens instead of 4,096, so that long answers are not cut off. One reply can cost up to 18 cents at the price limit instead of 6.
 - Add Scheduled to the connected Android app: questions asked at a set time, once or repeating, answered into a saved chat. They follow the daily limit and the same privacy and price limits, use no tools, and run each time at most once. Adds the Android permissions to start again after a restart and to see whether there is a connection.
@@ -15,6 +17,7 @@ Internal document revision: rev.46. Last edited: 2026-12-24T18:13:39+00:00
 - Add a sidebar, a Home dashboard, private chats, a prompt library and a Smart Router to the connected Android app. The router sorts each message on the phone, picks a low-cost, balanced or strong level on OpenRouter, switches when a model is not available and learns from results without keeping any words.
 - Back up and restore whole projects in the connected Android app: color, icon, instructions, drafts, files, pins and which chats belong to them. Give each project a lasting ID.
 - Redesign the connected Android app around a home page and projects with their own color, icon, files and instructions; add project files, pinned chats, moving chats and project deletion.
+- Rebuild the Context window with Qt Quick after the approved drawings: each part of a file as a page with its lines, the exact text beside it, light and dark, and settings. It has to be built once; see `docs/CONTEXT.md`.
 - Give GoreeCloud Context the question, so a Context chat gets the matching parts of files instead of whole files, and say when nothing matches.
 - Show the official GoreeCloud AI icon in the Context window and the project conversation browser.
 - Add `context-window`: a desktop window to connect to GoreeCloud Context, use the switch, see everything before it is sent, and read the record.

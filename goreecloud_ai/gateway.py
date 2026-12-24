@@ -22,6 +22,9 @@ MAX_STREAM_LINE_BYTES = 65536
 # Lines in a row without a word of the answer. Every word starts the count again.
 MAX_QUIET_LINES = 8192
 MAX_TRANSPORT_SECONDS = 300
+# Where model programs put a model's thinking: llama.cpp and vLLM. It shows that the model
+# is working, but it is not part of the answer, so it is not passed on.
+THINKING = {"reasoning_content", "reasoning"}
 # Only for connecting and sending. A slow computer can read a question for minutes in silence.
 SOCKET_IDLE_SECONDS = 30
 
@@ -266,6 +269,18 @@ class ModelGateway:
         payload = self._payload(model,prompt,turns,stream=True)
         yield from self._stream(payload)
 
+    def stream_messages(self, model, messages, *, max_tokens=None):
+        """Stream an answer to messages that the caller has already checked, such as the server.
+
+        The generator returns why the model ended: "stop", or "length" when it reached its limit.
+        """
+        if not isinstance(model, str) or not model.strip():
+            raise GatewayError("A valid model ID is required")
+        question = {"model": model, "messages": messages, "stream": True}
+        if max_tokens is not None:
+            question["max_tokens"] = max_tokens
+        return (yield from self._stream(json.dumps(question).encode("utf-8")))
+
     def _stream(self, payload, *, deadline=None):
         c = (http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=SOCKET_IDLE_SECONDS)
              if deadline is None else
@@ -319,7 +334,7 @@ class ModelGateway:
                         raise GatewayError("Local model stream missing finish reason")
                     if deadline is not None:
                         _remaining(deadline)
-                    return
+                    return finished
                 obj=json.loads(event.decode("utf-8"))
                 choices=obj["choices"]
                 if not isinstance(choices,list) or len(choices)!=1 or finished:
@@ -328,11 +343,16 @@ class ModelGateway:
                 if type(choice.get("index")) is not int or choice["index"]!=0:
                     raise GatewayError("Invalid model stream choice index")
                 delta=choice["delta"]
-                if not isinstance(delta,dict) or set(delta)-{"content","role"}:
+                if not isinstance(delta,dict) or set(delta)-{"content","role"}-THINKING:
                     raise GatewayError("Unsupported model stream delta")
                 if "role" in delta and delta["role"]!="assistant":
                     raise GatewayError("Invalid model stream role")
                 content=delta.get("content")
+                thoughts=[delta[key] for key in THINKING & set(delta) if delta[key] is not None]
+                if not all(isinstance(thought,str) for thought in thoughts):
+                    raise GatewayError("Invalid model stream text")
+                if any(thoughts):
+                    quiet=0
                 reason=choice.get("finish_reason")
                 if content is not None and not isinstance(content,str):
                     raise GatewayError("Invalid model stream text")
@@ -348,7 +368,7 @@ class ModelGateway:
                         _remaining(deadline)
                     yield content
                 if reason is not None:
-                    finished=True
+                    finished=reason
         except GatewayError:
             raise
         except (OSError,http.client.HTTPException,ValueError,KeyError,IndexError,TypeError,AttributeError,UnicodeError,RecursionError):

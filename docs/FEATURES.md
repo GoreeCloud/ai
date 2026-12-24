@@ -3,6 +3,7 @@
 Status: development; product intent is active, feature implementation is incremental. No production deployment.
 
 ## Initial implemented scope
+- A server that a person hosts for their own apps, with one removable access token for each app, a connection test, the list of models, and whole or streamed answers from the local model. Encrypted for other devices, with no logs of questions and no fallback. Development only, tested with a stand-in model. See [the server](SERVER.md).
 - Personal chats can use files approved in GoreeCloud Context, after permission for each question, with an off switch and a record of use. A desktop window shows all the text before it is sent; the command line does the same steps. Development only. See [using GoreeCloud Context](CONTEXT.md).
 - Explicit account-scoped CLI reasoning with Low, Medium and High effort (one to three local model requests), bounded prompts and responses, profile rechecks and complete-result JSON only. No history, tools, automatic persistence or cloud fallback; synthetic provider qualification only. See [reasoning](REASONING.md).
 - Local-only single-turn CLI, typed internal chat gateway, explicit model ID and authenticated numeric loopback transport; bounded input/output, errors and no cloud fallback.
