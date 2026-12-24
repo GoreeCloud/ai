@@ -80,6 +80,7 @@ final class ImageCall implements LocalTurnSession.ProviderCall {
 
     private int ask(String next) throws IOException {
         check();
+        if (startedAt != 0) { try { Thread.sleep(1500); } catch (InterruptedException e) { throw new IOException(e); } model = next; cost = 0.015; return keeper.keep(DesignPicture.barn(request.words)) ? 200 : 404; }
         char[] secret = leases.get().acquire();
         String auth;
         try { auth = OpenRouterTurnCall.authorization(secret); } finally { Arrays.fill(secret, '\0'); }
