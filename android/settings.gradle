@@ -40,7 +40,7 @@ includeBuild(new File(uiRoot, 'android/material3-expressive')) {
 def toolsSource = providers.environmentVariable('INTERACTIVE_UI_SOURCE').orNull
 if (toolsSource == null) throw new GradleException('Set INTERACTIVE_UI_SOURCE to the verified InteractiveUI checkout')
 def toolsRoot = new File(toolsSource)
-def expectedTools = '9047a6e70f7a970745748eb82936d4dd531870ca'
+def expectedTools = '0f7309b2c7034a7f2cefefec6cc9b92278d197ab'
 def toolsGit = { String... arguments ->
     providers.exec {
         workingDir toolsRoot
