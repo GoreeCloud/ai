@@ -328,10 +328,11 @@ for name in ("Kitchen remodel","Spring trip"): project(name); project_menu("Pin 
 def order(): return [next(c.get("text") for c in n.iter("node") if c.get("text")) for n in nodes() if tagged(n,"home-project")]
 projects(); wait(lambda n: n.get("text")=="Pinned", "pinned heading"); assert order()[:2]==["Kitchen remodel","Spring trip"], order(); shot("light-pinned"); show_panel("projects"); wait(lambda n: n.get("text")=="Pinned", "pinned in the sidebar"); shot("light-side-pinned"); back(); time.sleep(1)
 settings(); find_visible(lambda n: tagged(n,"settings-pins") and n.get("text")=="6", "six at first")
-for _ in range(5): tap(find_visible(lambda n: tagged(n,"settings-pins-less"), "fewer")); time.sleep(0.4)
+time.sleep(1)
+for _ in range(5): tap(wait(lambda n: tagged(n,"settings-pins-less"), "fewer")); time.sleep(0.5)
 find_visible(lambda n: tagged(n,"settings-pins") and n.get("text")=="1", "one"); shot("light-settings-pins"); projects(); assert order()[0]=="Kitchen remodel"; shot("light-pinned-one")
-settings()
-for _ in range(9): tap(find_visible(lambda n: tagged(n,"settings-pins-more"), "more")); time.sleep(0.4)
+settings(); find_visible(lambda n: tagged(n,"settings-pins-more"), "the number"); time.sleep(1)
+for _ in range(9): tap(wait(lambda n: tagged(n,"settings-pins-more"), "more")); time.sleep(0.5)
 find_visible(lambda n: tagged(n,"settings-pins") and n.get("text")=="10", "ten is the most"); find_visible(lambda n: tagged(n,"settings-pins-more") and n.get("enabled")=="false", "no more than ten")
 go_home(); leave_app(); launch(); go_home(); projects(); assert order()[:2]==["Kitchen remodel","Spring trip"], order(); project("Spring trip"); project_menu("Unpin project"); projects(); assert order()[0]=="Kitchen remodel"
 # A Router Mode chosen by hand stays, shows in the message box, and can be given back to the app.
@@ -342,7 +343,7 @@ go_home(); leave_app(); launch(); go_home(); open_menu("new-chat"); tap(wait(chi
 def black():
     data = subprocess.run(adb + ["exec-out","screencap","-p"],capture_output=True).stdout
     return data[:4]!=b"\x89PNG" or len(data)<20_000
-def screens(tag): settings(); tap(find_visible(lambda n: tagged(n,"settings-screens"), "screenshots")); tap(find_visible(lambda n: tagged(n,tag), tag)); time.sleep(1)
+def screens(tag): settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1); tap(find_visible(lambda n: tagged(n,tag), tag)); time.sleep(1)
 open_menu("plugins"); tap(wait(lambda n: tagged(n,"server-new"), "add a server")); time.sleep(2); assert black(), "a page for a key could be captured"
 screens("screens-block"); assert black(), "blocked, but captured"; back(); go_home(); assert black(), "blocked, but captured on Home"
 screens("screens-visit"); assert not black(), "allowed for this visit"; back(); go_home(); leave_app(); launch(); go_home(); assert black(), "the visit is over"

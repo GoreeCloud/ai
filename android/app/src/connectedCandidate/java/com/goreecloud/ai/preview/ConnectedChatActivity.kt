@@ -2361,7 +2361,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
             }
             Group("Projects")
-            Setting("Pinned projects", "Up to ${PinnedProjects.MOST} at the top", R.drawable.gcai_glyph_pin) {
+            Setting("Pinned projects", "Up to ${PinnedProjects.MOST} at the top", R.drawable.gcai_glyph_pinned) {
                 Stepper(pinLimit, 1..PinnedProjects.MOST, "pinned projects", "settings-pins") { pinLimit = it; preferences().edit().putInt("project_pin_limit", it).apply() }
             }
             Group("Appearance")
