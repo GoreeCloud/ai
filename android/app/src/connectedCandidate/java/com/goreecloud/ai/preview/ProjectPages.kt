@@ -49,7 +49,7 @@ internal class ProjectEdit(val existing: WorkspaceStore.Project?, start: String)
 
 /** The project's picture, oversized behind its name. Both painted parts share one place, so it looks like one. */
 @Composable
-private fun Modifier.behindName(glyph: String, side: Dp, past: Dp, top: Dp, hidden: () -> Boolean = { false }, lift: () -> Float): Modifier {
+internal fun Modifier.behindName(glyph: String, side: Dp, past: Dp, top: Dp, hidden: () -> Boolean = { false }, lift: () -> Float): Modifier {
     val context = LocalContext.current
     val icon = remember(glyph) { ProjectIcons.find(context, glyph) }
     val color = palette.watermark
@@ -69,7 +69,7 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
     val bar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 56.dp.toPx() }
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Docked(dock = { if (tab == ConnectedChatActivity.Tab.INSTRUCTIONS) SaveInstructions(it, rest) else Composer("New chat in " + project.name, project.id, it, rest) }) { room -> Column(Modifier.fillMaxSize()) {
         FieldBar(Modifier.behindName(project.glyph, side, past, (-6).dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
             GlyphButton(R.drawable.gcai_glyph_back, "Back", "connected-back", tint = p.onField, size = 24, onClick = back)
             Text(if (scrolled) project.name else "", style = titleLine(20), color = p.onField, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -83,7 +83,7 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
                 }
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("project-page"), state = list, contentPadding = PaddingValues(bottom = 12.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("project-page"), state = list, contentPadding = PaddingValues(bottom = room.calculateBottomPadding() + 12.dp)) {
             item(key = "name") {
                 Column(Modifier.fillMaxWidth().background(p.field).behindName(project.glyph, side, past, (-6).dp) { bar }
                     .then(pageSides).padding(start = 24.dp, end = 24.dp, top = if (big) 56.dp else 10.dp, bottom = if (big) 26.dp else 20.dp)) {
@@ -108,9 +108,7 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
                 ConnectedChatActivity.Tab.INSTRUCTIONS -> item(key = "instructions") { Instructions(project) }
             }
         }
-        StatusLines(pageSides.padding(horizontal = 24.dp))
-        if (tab == ConnectedChatActivity.Tab.INSTRUCTIONS) SaveInstructions(rest) else Composer("New chat in " + project.name, project.id, rest)
-    }
+    } }
 }
 
 @Composable
@@ -133,7 +131,7 @@ private fun ConnectedChatActivity.Tabs(rest: () -> Unit) {
     }
 }
 
-private fun kindIcon(kind: String) = when (kind) {
+internal fun kindIcon(kind: String) = when (kind) {
     "md" -> R.drawable.gcai_glyph_kind_md
     "csv" -> R.drawable.gcai_glyph_kind_csv
     "doc" -> R.drawable.gcai_glyph_kind_doc
@@ -208,9 +206,11 @@ private fun ConnectedChatActivity.Instructions(project: WorkspaceStore.Project) 
 }
 
 @Composable
-private fun ConnectedChatActivity.SaveInstructions(rest: () -> Unit) {
+private fun ConnectedChatActivity.SaveInstructions(backdrop: Backdrop, rest: () -> Unit) = Column(Modifier.fillMaxWidth()
+    .frosted(backdrop, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp), palette.glass.dock, palette.glass.dock.copy(alpha = 1f), palette.glass.rim).padding(top = 6.dp)) {
+    StatusLines(pageSides.padding(horizontal = 24.dp))
     Row(Modifier.fillMaxWidth().then(pageSides).navigationBarsPadding().padding(start = 24.dp, end = 18.dp, top = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Sent word for word. Keep private details out.", style = TextStyle(fontSize = 14.sp, lineHeight = 21.sp), color = palette.soft, modifier = Modifier.weight(1f).padding(end = 16.dp))
+        Text("Sent word for word. Keep private details out.", style = TextStyle(fontSize = 14.sp, lineHeight = 21.sp), color = palette.glass.soft, modifier = Modifier.weight(1f).padding(end = 16.dp))
         Button(enabled = newInstructions != null && !diskBusy, onClick = { rest(); saveInstructions() }, colors = quietButton(), contentPadding = PaddingValues(horizontal = 26.dp),
             modifier = Modifier.heightIn(min = 48.dp).testTag("project-save-instructions")) { Text(if (newInstructions == null) "Saved" else "Save", style = MaterialTheme.typography.titleMedium) }
     }

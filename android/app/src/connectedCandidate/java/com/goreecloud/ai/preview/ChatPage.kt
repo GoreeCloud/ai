@@ -39,8 +39,9 @@ internal fun ConnectedChatActivity.ChatPage(back: () -> Unit, rest: () -> Unit) 
     val project = project()
     val saved = chats.firstOrNull { it.id == chatId }
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().then(pageSides).heightIn(min = 60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Docked(top = { glass ->
+        Row(Modifier.fillMaxWidth().frosted(glass, androidx.compose.ui.graphics.RectangleShape, p.canvas.copy(alpha = 0.82f), p.canvas).statusBarsPadding().then(pageSides).heightIn(min = 60.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             MenuButton()
             Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).then(if (project == null) Modifier else Modifier.clickable(role = Role.Button,
                 onClickLabel = "Open project") { rest(); openProject(project.id) }).heightIn(min = 48.dp).testTag("connected-project"), verticalAlignment = Alignment.CenterVertically) {
@@ -58,19 +59,20 @@ internal fun ConnectedChatActivity.ChatPage(back: () -> Unit, rest: () -> Unit) 
                 ChatMenu(saved, menu) { menu = false }
             }
         }
-        if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) Blank(Modifier.fillMaxWidth().widthIn(max = 720.dp).weight(1f).then(pageSides), rest)
-        else Transcript(Modifier.fillMaxWidth().widthIn(max = 720.dp).weight(1f).then(pageSides))
-        StatusLines(Modifier.fillMaxWidth().widthIn(max = 720.dp).then(pageSides).padding(horizontal = 24.dp))
-        Composer(if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else "Reply", null, rest)
+    }, dock = { Composer(if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else "Reply", null, it, rest) }) { room ->
+        Box(Modifier.fillMaxSize().then(pageSides), contentAlignment = Alignment.TopCenter) {
+            val wide = Modifier.fillMaxSize().widthIn(max = 720.dp)
+            if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) Blank(wide, room, rest) else Transcript(wide, room)
+        }
     }
 }
 
 /** Before the first message. A private chat says exactly what private means here. */
 @Composable
-private fun ConnectedChatActivity.Blank(modifier: Modifier, rest: () -> Unit) {
+private fun ConnectedChatActivity.Blank(modifier: Modifier, room: PaddingValues, rest: () -> Unit) {
     val p = palette
     LaunchedEffect(focusComposer) { if (focusComposer) { withFrameNanos { }; composerFocus.requestFocus(); focusComposer = false } }
-    Column(modifier.verticalScroll(rememberScrollState()).padding(top = 26.dp, bottom = 12.dp)) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(room).padding(top = 22.dp, bottom = 12.dp)) {
         if (privateChat) Column(Modifier.padding(horizontal = 24.dp).testTag("private-blank")) {
             Glyph(R.drawable.gcai_glyph_private, p.model, size = 60)
             Text("Private chat", style = titleLine(34), color = p.text, modifier = Modifier.padding(top = 16.dp).semantics { heading() })
@@ -92,7 +94,7 @@ private fun ConnectedChatActivity.Blank(modifier: Modifier, rest: () -> Unit) {
 }
 
 @Composable
-private fun ConnectedChatActivity.Transcript(modifier: Modifier) {
+private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingValues) {
     val running = shown.phase == LocalTurnController.Phase.RUNNING
     val exchanges = history.exchanges()
     // A finished reply is drawn from the chat itself. This covers one that is running, unfinished or too long to keep.
@@ -106,15 +108,21 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier) {
     // Follow a new reply only while the reader is already at the bottom.
     LaunchedEffect(dragged) { if (dragged) follow = false }
     LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (!it) follow = !list.canScrollForward } }
-    LaunchedEffect(openedChats) { follow = true; list.scrollToItem(end) }
+    LaunchedEffect(openedChats) {
+        val wanted = openAt?.let { id -> exchanges.indexOfFirst { it.id == id } } ?: -1
+        openAt = null
+        // Coming from the sidebar, the message something was made in is shown instead of the newest one.
+        if (wanted >= 0) { follow = false; list.scrollToItem(wanted) } else { follow = true; list.scrollToItem(end) }
+    }
     LaunchedEffect(shown.id) { if (running) { follow = true; list.scrollToItem(end) } }
-    LaunchedEffect(shown.reply, shown.phase, exchanges.size) { if (follow && !dragged) list.scrollToItem(end) }
+    LaunchedEffect(shown.reply, shown.phase, exchanges.size, room.calculateBottomPadding()) { if (follow && !dragged) list.scrollToItem(end) }
     var original by remember(openedChats) { mutableLongStateOf(0L) }
     Box(modifier) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().testTag("connected-transcript"),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp)) {
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = room.calculateTopPadding() + 12.dp, bottom = room.calculateBottomPadding())) {
             itemsIndexed(exchanges, key = { _, it -> it.id }) { index, exchange ->
                 Column(Modifier.padding(bottom = 22.dp)) {
+                    GivenWith(chatId, exchange.given)
                     UserMessage(exchange.prompt)
                     Spacer(Modifier.height(22.dp))
                     filesSent[exchange.id]?.let { Given(it) }
@@ -127,6 +135,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier) {
             }
             if (live) item(key = "live") {
                 Column(Modifier.padding(bottom = 22.dp)) {
+                    GivenWith(chatId, givenNow)
                     UserMessage(shown.prompt)
                     Spacer(Modifier.height(22.dp))
                     val waiting = shown.reply.isEmpty()
@@ -151,7 +160,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier) {
             item(key = "end") { Spacer(Modifier.height(4.dp)) }
         }
         if (list.canScrollForward && !follow) FilledIconButton(onClick = { follow = true; scope.launch { list.scrollToItem(end) } },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(44.dp).border(1.dp, palette.line, CircleShape).testTag("connected-latest"),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = room.calculateBottomPadding() + 10.dp).size(44.dp).border(1.dp, palette.line, CircleShape).testTag("connected-latest"),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.canvas, contentColor = palette.text)) {
             Icon(painterResource(R.drawable.gcai_glyph_latest), contentDescription = "Go to the newest message", modifier = Modifier.size(20.dp))
         }
@@ -166,7 +175,7 @@ private fun Given(count: Int) = Row(Modifier.padding(bottom = 12.dp), verticalAl
         modifier = Modifier.padding(start = 10.dp).testTag("connected-files-sent"))
 }
 
-/** Teal pulse while the model has not written anything. Still when system animations are off. */
+/** A pulse while the model has not written anything. Still when system animations are off. */
 @Composable
 private fun ConnectedChatActivity.Waiting() {
     val moving = remember { motionAllowed(applicationContext) }

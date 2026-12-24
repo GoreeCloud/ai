@@ -191,65 +191,6 @@ private fun ConnectedChatActivity.Starter(icon: Int, label: String, opening: Str
     }
 }
 
-/**
- * The one message box, on Home, in projects and in a chat. [target] is the project a new chat would join,
- * or null when it continues the open chat.
- */
-@Composable
-internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, rest: () -> Unit) {
-    val p = palette
-    val running = shown.phase == LocalTurnController.Phase.RUNNING
-    val inChat = target == null
-    val configured = automatic || (model.isNotBlank() && provider.isNotBlank())
-    val ready = foreground && !diskBusy && !catalogLoading && !running && configured && prompt.isNotBlank() && !(inChat && historyFull)
-    var more by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().then(pageSides).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        if (inChat && !automatic && history.exchanges().isNotEmpty() && !historyFull) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = includeHistory, enabled = !running, onCheckedChange = { includeHistory = it }, modifier = Modifier.testTag("connected-include-history"))
-            Text("Include ${history.recentFor(prompt).exchanges().size} earlier messages and replies", style = MaterialTheme.typography.bodyMedium)
-        }
-        Row(Modifier.fillMaxWidth().widthIn(max = 720.dp).background(p.raised, RoundedCornerShape(29.dp)).heightIn(min = 58.dp).padding(horizontal = 5.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.Bottom) {
-            Box {
-                GlyphButton(R.drawable.gcai_glyph_plus, "Add", "connected-add", enabled = !running && !diskBusy, tint = p.text, size = 24) { rest(); more = true }
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = p.raised, shape = RoundedCornerShape(20.dp)) {
-                    val inside = target ?: chatProject
-                    if (inside != 0L) MenuLine("Project files", R.drawable.gcai_glyph_file) { more = false; openProject(inside, ConnectedChatActivity.Tab.FILES) }
-                    else if (!inChat) MenuLine("New project", R.drawable.gcai_glyph_move) { more = false; startEditor(null) }
-                    MenuLine("Use a saved draft", R.drawable.gcai_glyph_words) { more = false; openWorkspace(drafts = true) }
-                }
-            }
-            BasicTextField(draft, { if (it.text.length <= OpenRouterRequest.MAX_PROMPT_BYTES) draft = it }, enabled = !diskBusy, maxLines = 6,
-                textStyle = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, color = p.text), cursorBrush = SolidColor(p.action),
-                modifier = Modifier.weight(1f).focusRequester(composerFocus).testTag("connected-prompt"),
-                decorationBox = { field ->
-                    Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 2.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-                        if (draft.text.isEmpty()) Text(hint, style = TextStyle(fontSize = 17.sp, lineHeight = 24.sp), color = p.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        field()
-                    }
-                })
-            if (!running) Row(Modifier.widthIn(max = 130.dp).heightIn(min = 48.dp).clip(CircleShape)
-                .clickable(role = Role.Button, onClickLabel = "Change model") { rest(); openPage(ConnectedChatActivity.Page.MODEL) }
-                .padding(horizontal = 10.dp).testTag("connected-model-choice"), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (automatic) "Smart" else model.substringAfter('/').ifBlank { "Choose" }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-                    color = p.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp))
-                Glyph(R.drawable.gcai_glyph_expand, p.soft, size = 14)
-            }
-            val colors = IconButtonDefaults.filledIconButtonColors(containerColor = p.action, contentColor = p.onAction,
-                disabledContainerColor = p.action, disabledContentColor = p.onAction.copy(alpha = 0.6f))
-            if (running && inChat) FilledIconButton(onClick = { stopTurn() }, colors = colors, modifier = Modifier.size(48.dp).testTag("connected-stop")) {
-                Icon(painterResource(R.drawable.gcai_glyph_stop), contentDescription = "Stop", modifier = Modifier.size(20.dp))
-            } else FilledIconButton(enabled = ready, colors = colors, modifier = Modifier.size(48.dp).testTag("connected-send"),
-                onClick = { rest(); if (target == null) submit() else startIn(target) }) {
-                Icon(painterResource(R.drawable.gcai_glyph_send), contentDescription = if (automatic) "Send" else "Review before sending", modifier = Modifier.size(22.dp))
-            }
-        }
-        if (inChat) Text(if (privateChat) "Not saved on this phone. OpenRouter and the model still read it." else "Replies can be wrong. Keep private details out.", style = MaterialTheme.typography.labelMedium, color = p.soft,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
 /** Finds chats and projects by name. What was said stays encrypted, so it is not searched. */
 @Composable
 internal fun ConnectedChatActivity.SearchPage(back: () -> Unit, rest: () -> Unit) {

@@ -1,12 +1,13 @@
 package com.goreecloud.ai.preview
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,45 +19,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.format.TextStyle as DayStyle
 import java.util.Locale
 import kotlinx.coroutines.flow.drop
 
-private val Night = Color(0xFF172033)
-private val NightRow = Color(0xFF25304A)
-private val NightSoft = Color(0xFFC3CCDD)
-private val Aqua = Color(0xFF75E8DD)
-private val Amber = Color(0xFFF2AE2E)
-
-/** The colors of the three model levels, the same everywhere they appear. */
+/** One color in three strengths, the same everywhere the levels appear. The words beside it carry the meaning. */
 @Composable
-internal fun levelColor(level: SmartRouter.Level) = when (level) {
-    SmartRouter.Level.LOW -> if (palette.canvas == Color.White) Color(0xFF0B5C7A) else Color(0xFF5CC3E6)
-    SmartRouter.Level.MIDDLE -> if (palette.canvas == Color.White) Color(0xFF4FB79B) else Color(0xFF7ADBC0)
-    SmartRouter.Level.STRONG -> Amber
-}
+internal fun levelColor(level: SmartRouter.Level) = palette.action.copy(alpha = when (level) {
+    SmartRouter.Level.LOW -> 0.30f
+    SmartRouter.Level.MIDDLE -> 0.60f
+    SmartRouter.Level.STRONG -> 1f
+})
 
-/** The sidebar. It slides over any page that shows the menu button. */
+/** The sidebar: a dark rail of places and a panel that shows what is in the chosen one, over the live page. */
 @Composable
 internal fun ConnectedChatActivity.WithMenu(enabled: Boolean, rest: () -> Unit, content: @Composable () -> Unit) {
     val state = rememberDrawerState(DrawerValue.Closed)
     val moves = remember { motionAllowed(applicationContext) }
+    val backdrop = rememberBackdrop()
     LaunchedEffect(menuOpen) {
-        if (menuOpen) rest()
+        if (menuOpen) { rest(); collect() }
         val wanted = if (menuOpen) DrawerValue.Open else DrawerValue.Closed
         if (state.targetValue != wanted || state.currentValue != wanted) when {
             !moves -> state.snapTo(wanted)
@@ -65,58 +55,210 @@ internal fun ConnectedChatActivity.WithMenu(enabled: Boolean, rest: () -> Unit, 
         }
     }
     LaunchedEffect(state) { snapshotFlow { state.currentValue }.drop(1).collect { menuOpen = it == DrawerValue.Open } }
-    ModalNavigationDrawer(drawerState = state, gesturesEnabled = enabled || menuOpen, scrimColor = Color(0x990A101D), drawerContent = { Sidebar() }) { content() }
+    ModalNavigationDrawer(drawerState = state, gesturesEnabled = enabled || menuOpen, scrimColor = Color(0x59061510), drawerContent = {
+        BoxWithConstraints {
+            val wide = minOf(362.dp, maxWidth - 36.dp)
+            val away = with(LocalDensity.current) { -wide.toPx() + 1f }
+            // Nothing is drawn, blurred or read aloud while the sidebar is away.
+            val here by remember(away) { derivedStateOf { state.currentValue == DrawerValue.Open || state.targetValue == DrawerValue.Open || !state.currentOffset.isNaN() && state.currentOffset > away } }
+            if (here) Sidebar(backdrop, wide) else Spacer(Modifier.width(wide).fillMaxHeight())
+        }
+    }) { Box(Modifier.fillMaxSize().behindGlass(backdrop)) { content() } }
+}
+
+internal enum class Panel(val label: String, val icon: Int) {
+    CHATS("Chats", R.drawable.gcai_glyph_chats), PROJECTS("Projects", R.drawable.gcai_glyph_folders), ARTIFACTS("Artifacts", R.drawable.gcai_glyph_artifacts),
+    FILES("Files", R.drawable.gcai_glyph_files), IMAGES("Images", R.drawable.gcai_glyph_image)
 }
 
 @Composable
-private fun ConnectedChatActivity.Sidebar() {
-    Column(Modifier.width(318.dp).fillMaxHeight().clip(RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)).background(Night)
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
-        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp).semantics { paneTitle = "Menu" }) {
-      Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Mark(38, onField = true)
-            Text("GoreeCloud AI", style = titleLine(21).copy(fontWeight = FontWeight.SemiBold), color = Color.White, modifier = Modifier.padding(start = 12.dp))
+private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
+    val g = palette.glass
+    Row(Modifier.width(wide).fillMaxHeight().semantics { paneTitle = "Menu" }) {
+        Column(Modifier.width(84.dp).fillMaxHeight().frosted(backdrop, RectangleShape, g.rail, Pine).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+            .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                RailItem("Home", R.drawable.gcai_glyph_house, "home") { menuOpen = false; go(ConnectedChatActivity.Page.HOME) }
+                Panel.entries.forEach { RailItem(it.label, it.icon, "panel-" + it.name.lowercase(), panel == it) { panel = it } }
+                RailItem("Agents", R.drawable.gcai_glyph_agents, "agents") { menuOpen = false; go(ConnectedChatActivity.Page.AGENTS) }
+                RailItem("Plugins", R.drawable.gcai_glyph_plugins, "plugins") { menuOpen = false; go(ConnectedChatActivity.Page.PLUGINS) }
+                RailItem("Prompts", R.drawable.gcai_glyph_prompts, "prompts") { menuOpen = false; go(ConnectedChatActivity.Page.PROMPTS) }
+            }
+            RailItem("Settings", R.drawable.gcai_glyph_settings, "settings") { menuOpen = false; go(ConnectedChatActivity.Page.SETTINGS) }
         }
-        MenuItem("Home", R.drawable.gcai_glyph_house, "home", on = page == ConnectedChatActivity.Page.HOME) { go(ConnectedChatActivity.Page.HOME) }
-        MenuItem("Private Chat", R.drawable.gcai_glyph_private, "private", on = page == ConnectedChatActivity.Page.CHAT && privateChat) { startPrivate() }
-        MenuItem("New Chat", R.drawable.gcai_glyph_compose, "new-chat") { newChat() }
-        Spacer(Modifier.height(10.dp))
-        val pinned = chats.count { it.pinned } + prompts.count { it.pinned }
-        MenuItem("Pinned", R.drawable.gcai_glyph_pinned, "pinned", number(pinned), on = page == ConnectedChatActivity.Page.PINNED) { go(ConnectedChatActivity.Page.PINNED) }
-        MenuItem("Projects", R.drawable.gcai_glyph_folders, "projects", number(projects.orEmpty().size), on = page == ConnectedChatActivity.Page.PROJECTS) { go(ConnectedChatActivity.Page.PROJECTS) }
-        MenuItem("Agents", R.drawable.gcai_glyph_agents, "agents", "Not yet", on = page == ConnectedChatActivity.Page.AGENTS) { go(ConnectedChatActivity.Page.AGENTS) }
-        MenuItem("Recent Chats", R.drawable.gcai_glyph_recent, "recent", number(chats.size), on = page == ConnectedChatActivity.Page.RECENT) { go(ConnectedChatActivity.Page.RECENT) }
-        Spacer(Modifier.height(10.dp))
-        MenuItem("Plugins", R.drawable.gcai_glyph_plugins, "plugins", on = page == ConnectedChatActivity.Page.PLUGINS) { go(ConnectedChatActivity.Page.PLUGINS) }
-        MenuItem("Prompt Library", R.drawable.gcai_glyph_prompts, "prompts", on = page == ConnectedChatActivity.Page.PROMPTS) { go(ConnectedChatActivity.Page.PROMPTS) }
-        MenuItem("Settings", R.drawable.gcai_glyph_settings, "settings", on = page == ConnectedChatActivity.Page.SETTINGS) { go(ConnectedChatActivity.Page.SETTINGS) }
-      }
-        Row(Modifier.fillMaxWidth().clip(CircleShape).clickable(role = Role.Button) { menuOpen = false; openPage(ConnectedChatActivity.Page.MODEL) }
-            .heightIn(min = 52.dp).padding(horizontal = 18.dp).testTag("menu-router"), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(R.drawable.gcai_glyph_router, Aqua, size = 22)
-            Text(if (automatic) "Smart Router is on" else "Using one exact model", style = MaterialTheme.typography.bodyMedium, color = NightSoft, modifier = Modifier.padding(start = 14.dp))
+        val shape = RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp)
+        Column(Modifier.weight(1f).fillMaxHeight().frosted(backdrop, shape, g.panel, g.panel.copy(alpha = 1f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)).padding(top = 10.dp, bottom = 4.dp)) {
+            Box(Modifier.weight(1f)) {
+                when (panel) {
+                    Panel.CHATS -> ChatsPanel()
+                    Panel.PROJECTS -> ProjectsPanel()
+                    Panel.ARTIFACTS -> ArtifactsPanel()
+                    Panel.FILES -> FilesPanel()
+                    Panel.IMAGES -> ImagesPanel()
+                }
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = g.soft.copy(alpha = 0.18f))
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; openPage(ConnectedChatActivity.Page.MODEL) }.heightIn(min = 60.dp)
+                .padding(horizontal = 20.dp).testTag("menu-router"), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(R.drawable.gcai_glyph_router, palette.quiet, size = 22)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text(if (automatic) "Smart Router is on" else "Using one exact model", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                    if (automatic) Text(spentLine(), fontSize = 14.sp, lineHeight = 19.sp, color = g.soft)
+                }
+            }
         }
     }
 }
 
-private fun number(count: Int) = if (count == 0) "" else count.toString()
+internal fun dollars(cost: Double): String = if (cost > 0 && cost < 0.005) "<$0.01" else String.format(Locale.US, "$%.2f", cost)
+internal fun ConnectedChatActivity.spentLine() = dollars(spentToday()) + if (dayLimit > 0) " of " + dollars(dayLimit / 100.0) + " used today" else " used today"
 
 @Composable
-private fun ConnectedChatActivity.MenuItem(label: String, icon: Int, tag: String, note: String = "", on: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(CircleShape).background(if (on) NightRow else Color.Transparent)
-        .clickable(role = Role.Button) { menuOpen = false; onClick() }.semantics { selected = on }.heightIn(min = 50.dp).padding(horizontal = 18.dp).testTag("menu-$tag"),
+private fun RailItem(label: String, icon: Int, tag: String, on: Boolean = false, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(role = if (tag.startsWith("panel")) Role.Tab else Role.Button, onClick = onClick).semantics { selected = on }.testTag("menu-$tag").padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(44.dp).then(if (on) Modifier.diamond(Lime, 0.1f) else Modifier), contentAlignment = Alignment.Center) { Glyph(icon, if (on) Pine else OnRail, size = 24) }
+        Text(label, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Color.White else OnRail, maxLines = 1)
+    }
+}
+
+/** A small heading that opens the full list. */
+@Composable
+private fun PanelHead(text: String, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Show all", onClick = onClick).heightIn(min = 48.dp).testTag(tag).padding(start = 20.dp, end = 18.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Glyph(if (on && icon == R.drawable.gcai_glyph_house) R.drawable.gcai_glyph_home_on else icon, if (on) Aqua else NightSoft, size = 24)
-        Text(label, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Aqua else Color.White,
-            modifier = Modifier.weight(1f).padding(start = 18.dp))
-        if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFA9B5CB))
+        Text(text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.glass.soft, modifier = Modifier.weight(1f).semantics { heading() })
+        Glyph(R.drawable.gcai_glyph_chevron, palette.glass.soft, size = 16)
+    }
+}
+
+@Composable
+private fun PanelTitle(text: String, action: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = titleLine(25), color = palette.text, modifier = Modifier.weight(1f).semantics { heading() })
+        action()
+    }
+}
+
+@Composable
+private fun PanelSaid(text: String) = Text(text, fontSize = 15.sp, lineHeight = 22.sp, color = palette.glass.soft, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+
+/** One line in a panel. [lead] is a badge or an icon in the same width, so names line up. */
+@Composable
+private fun PanelRow(title: String, detail: String, tag: String, here: Boolean = false, end: Int? = null, lead: @Composable () -> Unit, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(20.dp)).background(if (here) palette.glass.here else Color.Transparent)
+        .clickable(role = Role.Button, onClick = onClick).semantics { selected = here }.testTag(tag).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(36.dp), contentAlignment = Alignment.Center) { lead() }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) Text(detail, fontSize = 14.sp, lineHeight = 19.sp, color = palette.glass.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (end != null) Glyph(end, palette.glass.soft, Modifier.padding(start = 8.dp), size = 16)
+    }
+}
+
+@Composable
+private fun ConnectedChatActivity.PanelChat(chat: ChatLibrary.Summary, pin: Boolean) {
+    val project = projects?.firstOrNull { it.id == chat.project }
+    PanelRow(chat.title, if (pin) "" else whenSaid(chat.updatedAt), "menu-chat", here = page == ConnectedChatActivity.Page.CHAT && chat.id == chatId,
+        end = if (pin) R.drawable.gcai_glyph_pin else null, lead = {
+            if (project != null) Emblem(project.glyph, project.color, 36.dp) else Glyph(R.drawable.gcai_glyph_chat, palette.glass.soft, size = 22) }) {
+        menuOpen = false; openChat(chat, ConnectedChatActivity.Page.HOME) }
+}
+
+@Composable
+private fun ConnectedChatActivity.ChatsPanel() = LazyColumn(Modifier.fillMaxSize().testTag("chats-panel")) {
+    item(key = "new") {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Button(onClick = { menuOpen = false; newChat() }, colors = quietButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("menu-new-chat")) {
+                Glyph(R.drawable.gcai_glyph_compose, palette.onAction, size = 20)
+                Text("New Chat", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+            }
+            TextButton(onClick = { menuOpen = false; startPrivate() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("menu-private")) {
+                Glyph(R.drawable.gcai_glyph_private, palette.text, size = 20)
+                Text("Private Chat", fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = palette.text, modifier = Modifier.padding(start = 10.dp))
+            }
+        }
+    }
+    val pinned = chats.filter { it.pinned }
+    item(key = "pinned") { PanelHead("Pinned", "menu-pinned") { menuOpen = false; go(ConnectedChatActivity.Page.PINNED) } }
+    items(pinned.take(4), key = { "p" + it.id }) { PanelChat(it, pin = true) }
+    item(key = "recent") { PanelHead("Recent Chats", "menu-recent") { menuOpen = false; go(ConnectedChatActivity.Page.RECENT) } }
+    val latest = chats.filter { !it.pinned }.take(20)
+    items(latest, key = { it.id }) { PanelChat(it, pin = false) }
+    if (chats.isEmpty()) item(key = "none") { PanelSaid(if (saveChats) "Your chats will be listed here." else "Saving chats is off.") }
+}
+
+@Composable
+private fun ConnectedChatActivity.ProjectsPanel() = Column {
+    PanelTitle("Projects") { GlyphButton(R.drawable.gcai_glyph_plus, "New project", "menu-new-project", tint = palette.text, size = 24) { menuOpen = false; leaving { startEditor(null) } } }
+    val rooms = remember(projects) { projects.orEmpty().sortedByDescending { lastOpened(it.id) } }
+    LazyColumn(Modifier.fillMaxSize().testTag("projects-panel")) {
+        items(rooms, key = { it.id }) { project ->
+            val inside = chats.count { it.project == project.id }
+            PanelRow(project.name, if (inside == 0) "No chats yet" else chatsLabel(inside), "menu-project", here = page == ConnectedChatActivity.Page.PROJECT && viewed == project.id,
+                lead = { Emblem(project.glyph, project.color, 44.dp, Modifier.requiredSize(44.dp)) }) { menuOpen = false; leaving { afterInstructions { openProject(project.id) } } }
+        }
+        if (rooms.isEmpty()) item { PanelSaid("Give a topic its own chats, files and instructions.") }
+        else item(key = "all") { PanelHead("All projects", "menu-projects") { menuOpen = false; go(ConnectedChatActivity.Page.PROJECTS) } }
+    }
+}
+
+/** Opens the chat something was made or given in, at that message. */
+private fun ConnectedChatActivity.openKept(kept: Kept) { menuOpen = false; openAtMessage(kept) }
+
+@Composable
+private fun ConnectedChatActivity.ArtifactsPanel() = Column {
+    PanelTitle("Artifacts")
+    val made = collected?.made
+    LazyColumn(Modifier.fillMaxSize().testTag("artifacts-panel")) {
+        items(made.orEmpty()) { one ->
+            val page = one.made?.kind == Made.Kind.PAGE
+            PanelRow(one.made?.title.orEmpty(), (if (page) "Web page, " else "Interactive, ") + whenSaid(one.chat.updatedAt), "artifact-row",
+                lead = { Glyph(if (page) R.drawable.gcai_glyph_browser else R.drawable.gcai_glyph_interactive, palette.quiet, size = 24) }) { openKept(one) }
+        }
+        if (made != null && made.isEmpty()) item { PanelSaid("Interactive answers and web pages from your saved chats are kept here. Try asking for a calculator or a quiz.") }
+    }
+}
+
+@Composable
+private fun ConnectedChatActivity.FilesPanel() = Column {
+    PanelTitle("Files")
+    val held = collected
+    LazyColumn(Modifier.fillMaxSize().testTag("files-panel")) {
+        items(held?.files.orEmpty()) { one ->
+            val file = one.given ?: return@items
+            PanelRow(file.name, "In " + one.chat.title, "file-row", lead = { Glyph(kindIcon(file.kind), palette.quiet, size = 24) }) { openKept(one) }
+        }
+        items(held?.papers.orEmpty()) { (project, file) ->
+            PanelRow(file.name, "In " + project.name, "file-row", lead = { Glyph(kindIcon(file.kind), palette.quiet, size = 24) }) {
+                menuOpen = false; leaving { afterInstructions { openProject(project.id, ConnectedChatActivity.Tab.FILES) } } }
+        }
+        if (held != null && held.files.isEmpty() && held.papers.isEmpty()) item { PanelSaid("Files you add to a chat or a project are kept here, encrypted on this phone.") }
+    }
+}
+
+@Composable
+private fun ConnectedChatActivity.ImagesPanel() = Column {
+    PanelTitle("Images")
+    val held = collected?.images
+    if (held != null && held.isEmpty()) PanelSaid("Photos you send in a chat are kept here, encrypted on this phone.")
+    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize().testTag("images-panel"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        gridItems(held.orEmpty()) { one ->
+            val picture = one.given ?: return@gridItems
+            Box(Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClickLabel = "Open picture") { viewing = one.chat.id to picture; viewingFrom = one }.testTag("image-cell")) {
+                Picture(one.chat.id, picture, Modifier.fillMaxWidth().aspectRatio(1f), large = false) }
+        }
     }
 }
 
 @Composable
 internal fun ConnectedChatActivity.MenuButton(tint: Color = palette.text) =
-    GlyphButton(R.drawable.gcai_glyph_menu, "Open menu", "connected-menu", tint = tint, size = 26) { menuOpen = true }
+    GlyphButton(R.drawable.gcai_glyph_menu, "Open menu", "connected-menu", tint = tint, size = 26) {
+        if (page == ConnectedChatActivity.Page.PROJECTS || page == ConnectedChatActivity.Page.PROJECT) panel = Panel.PROJECTS
+        menuOpen = true }
 
 /** A page reached from the sidebar: the menu button, one large name, then a plain list. */
 @Composable
@@ -143,135 +285,6 @@ internal fun NewButton(label: String, tag: String, onClick: () -> Unit) = TextBu
 
 @Composable
 private fun Said(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
-
-// ---------------------------------------------------------------- Home
-
-private fun dayOf(time: Long): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
-
-/** What today looks like, what needs attention, where to pick up, and how the models were used. */
-@Composable
-internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
-    val p = palette
-    val today = remember(chats) { chats.filter { dayOf(it.updatedAt) == LocalDate.now() }.sortedBy { it.updatedAt } }
-    val open = unsavedChat()
-    val week = remember(routeLog) { System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000 }
-    val counts = remember(routeLog) { SmartRouter.counts(routeLog, week) }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        FieldBar {
-            MenuButton(p.onField)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Mark(30, onField = true) }
-            GlyphButton(R.drawable.gcai_glyph_search, "Search chats and projects", "connected-search", tint = p.onField, size = 24) { openPage(ConnectedChatActivity.Page.SEARCH) }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("connected-home"), contentPadding = PaddingValues(bottom = 14.dp)) {
-            item(key = "today") {
-                Column(Modifier.fillMaxWidth().background(p.field).then(pageSides).padding(bottom = 16.dp)) {
-                    Text(LocalDate.now().dayOfWeek.getDisplayName(DayStyle.FULL, LocalConfiguration.current.locales[0]), style = titleLine(34), color = p.onField,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).semantics { heading() }.testTag("home-day"))
-                    Text(todayLine(today, open != null), style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp).testTag("home-line"))
-                    DayLine(today, rest)
-                }
-            }
-            val backup = backupLine()
-            if (backup != null || overDayLimit()) item(key = "needs") {
-                Section("Needs you")
-                if (backup != null) Need(R.drawable.gcai_glyph_download, "Back up your chats", backup, "Back up", "home-back-up") { rest(); offerBackup() }
-                if (overDayLimit()) Need(R.drawable.gcai_glyph_cost, "Daily limit reached", "The router now uses low-cost models only.", "Change", "home-limit") { rest(); openPage(ConnectedChatActivity.Page.MODEL) }
-            }
-            val again = chats.filter { open == null || it.id != chatId }.take(3)
-            if (open != null || again.isNotEmpty()) item(key = "again") { Section("Pick up again") }
-            if (open != null) item(key = "open") { OpenChatRow(open) }
-            items(again, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.HOME, showProject = true, rest) } }
-            if (chats.isEmpty() && open == null) item(key = "empty") { FirstSteps() }
-            val starters = prompts.filter { it.pinned }
-            if (starters.isNotEmpty()) item(key = "prompts") {
-                Section("Start from a prompt")
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    items(starters, key = { it.uid }) { prompt ->
-                        Text(prompt.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = p.text, maxLines = 1,
-                            modifier = Modifier.clip(CircleShape).background(p.raised).clickable(role = Role.Button) { rest(); usePrompt(prompt) }
-                                .padding(horizontal = 20.dp, vertical = 13.dp).testTag("home-prompt"))
-                    }
-                }
-            }
-            if (counts.sum() > 0) item(key = "week") {
-                Section("This week")
-                WeekBar(counts, SmartRouter.spent(routeLog, week)) { rest(); openPage(ConnectedChatActivity.Page.MODEL) }
-            }
-            if (unreadableChats > 0) item(key = "unreadable") {
-                Notice("$unreadableChats saved chat file(s) cannot be read on this phone. They were left unchanged.", pageSides.padding(horizontal = 24.dp))
-            }
-        }
-        StatusLines(pageSides.padding(horizontal = 24.dp))
-        Composer("Ask anything", 0L, rest)
-    }
-}
-
-@Composable
-private fun ConnectedChatActivity.todayLine(today: List<ChatLibrary.Summary>, unsaved: Boolean): String {
-    if (shown.phase == LocalTurnController.Phase.RUNNING) return "A reply is being written."
-    val latest = today.lastOrNull()
-    val before = chats.maxByOrNull { it.updatedAt }
-    return when {
-        latest != null -> (if (today.size == 1) "One chat today, at " else "${today.size} chats today. The last was at ") + whenSaid(latest.updatedAt) + "."
-        unsaved -> "One chat is open and not saved."
-        before != null -> whenSaid(before.updatedAt).let { "Nothing yet today. Your last chat was " + (if (it == "Yesterday") "yesterday" else "on $it") + "." }
-        else -> "Ask anything below. Your day fills in as you go."
-    }
-}
-
-/** Today from morning to midnight, with each chat at the time it was last used and a mark for now. */
-@Composable
-private fun ConnectedChatActivity.DayLine(today: List<ChatLibrary.Summary>, rest: () -> Unit) {
-    val context = LocalContext.current
-    val zone = ZoneId.systemDefault()
-    fun hour(time: Long) = Instant.ofEpochMilli(time).atZone(zone).toLocalTime().let { it.hour + it.minute / 60f }
-    val now = remember(today, page) { LocalTime.now().let { it.hour + it.minute / 60f } }
-    val latest = today.takeLast(6)
-    val start = if (minOf(now, latest.minOfOrNull { hour(it.updatedAt) } ?: 24f) < 6f) 0f else 6f
-    val clock = remember { DateFormat.is24HourFormat(context) }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp).height(88.dp)) {
-        val wide = maxWidth
-        fun at(hour: Float): Dp = wide * ((hour - start) / (24f - start))
-        val half = 24.dp
-        val spots = remember(latest, wide, start) {
-            val x = latest.map { at(hour(it.updatedAt)).coerceIn(half, wide - half) }.toMutableList()
-            for (i in x.size - 2 downTo 0) x[i] = minOf(x[i], x[i + 1] - 50.dp)
-            for (i in x.indices) x[i] = maxOf(x[i], half + 50.dp * i)
-            x
-        }
-        Box(Modifier.offset(y = 27.dp).fillMaxWidth().height(2.dp).background(Color(0xFF3A4763), CircleShape))
-        Box(Modifier.offset(y = 26.dp).width(at(now)).height(4.dp).background(Aqua, CircleShape))
-        // Behind the chats, so it never hides one.
-        Box(Modifier.offset(x = at(now).coerceAtMost(wide - 4.dp)).width(4.dp).height(56.dp).background(Color.White, CircleShape))
-        latest.forEachIndexed { i, chat ->
-            val project = projects?.firstOrNull { it.id == chat.project }
-            val said = chat.title + ", " + whenSaid(chat.updatedAt)
-            Box(Modifier.offset(x = spots[i] - half, y = 4.dp).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { rest(); openChat(chat, ConnectedChatActivity.Page.HOME) }
-                .semantics { contentDescription = said }.testTag("home-today")) {
-                if (project != null) Emblem(project.glyph, project.color, 48.dp, on = palette.field) else Emblem("chatcircledots", "#5F6B7E", 48.dp, on = palette.field)
-            }
-        }
-        listOf(6f to (if (clock) "06:00" else "6 AM"), 12f to (if (clock) "12:00" else "Noon"), 18f to (if (clock) "18:00" else "6 PM")).forEach { (hour, label) ->
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFA9B5CB), textAlign = if (hour == start) TextAlign.Start else TextAlign.Center, maxLines = 1,
-                modifier = Modifier.offset(x = if (hour == start) 0.dp else at(hour) - 32.dp, y = 64.dp).width(64.dp).clearAndSetSemantics { })
-        }
-    }
-}
-
-@Composable
-private fun Section(text: String) = PageTitle(text, Modifier.then(pageSides).padding(top = 20.dp, bottom = 4.dp), 22)
-
-@Composable
-private fun Need(icon: Int, title: String, detail: String, action: String, tag: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().then(pageSides).padding(start = 24.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { Glyph(icon, palette.soft, size = 26) }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(title, style = rowTitle, color = palette.text)
-            Text(detail, style = rowDetail, color = palette.soft)
-        }
-        Button(onClick = onClick, colors = quietButton(), modifier = Modifier.heightIn(min = 48.dp).testTag(tag)) { Text(action) }
-    }
-}
 
 /** How many answers came from each level, and what they cost. The words carry it; the bar only shows the shape. */
 @Composable
@@ -335,9 +348,6 @@ internal fun ConnectedChatActivity.ProjectsPage(rest: () -> Unit) {
 @Composable
 internal fun ConnectedChatActivity.AgentsPage() = ListPage("Agents", "agents-page") {
     item {
-        Row(Modifier.padding(start = 20.dp, top = 6.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Emblem("binoculars", "#F2AE2E", 60.dp); Emblem("plant", "#1E6B4A", 60.dp); Emblem("chartbar", "#0B5C7A", 60.dp); Emblem("envelopesimple", "#C23A6B", 60.dp)
-        }
         Text("Agents are not here yet.", style = titleLine(22), color = palette.text, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
         Said("Each one will have a name, a job and its own rules, and will keep working while your phone is off. It will ask before it sends, buys or changes anything.")
         Said("That needs a program on your home server, which does not exist yet. Until then, a project with instructions is the closest thing.")

@@ -5,12 +5,12 @@ package com.goreecloud.ai.preview;
  * are pushed darker or lighter until they can be read, so any color a person picks stays usable.
  */
 final class RoomColors {
-    static final int INK = 0xFF172033, WHITE = 0xFFFFFFFF, NIGHT = 0xFF0F1626, NIGHT_INK = 0xFFEEF2F9;
+    static final int INK = 0xFF0F241B, WHITE = 0xFFFFFFFF, NIGHT = 0xFF0A1711, NIGHT_INK = 0xFFECF5F0;
     /** Names and values offered when a project is made. Order is the order shown. */
-    static final String[] NAMES = {"Ocean", "Sky", "Mint", "Forest", "Marigold", "Clay",
-            "Brick", "Rose", "Lilac", "Grape", "Ink", "Stone"};
-    static final String[] VALUES = {"#0B5C7A", "#8CC4F5", "#7ADBC0", "#1E6B4A", "#F2AE2E", "#8A5A3C",
-            "#B23A2B", "#C23A6B", "#C6B4F7", "#5B3A9B", "#172033", "#5F6B7E"};
+    static final String[] NAMES = {"Evergreen", "Brick", "Leaf", "Marigold", "Blue", "Rose",
+            "Lime", "Sky", "Clay", "Lilac", "Pine", "Stone"};
+    static final String[] VALUES = {"#0E5C40", "#D5502E", "#4C8C2B", "#F5B82E", "#3C5FB0", "#C23A6B",
+            "#CDF56A", "#8CC4F5", "#8A5A3C", "#C6B4F7", "#09281C", "#5F7469"};
     /** The large colored area, what is written on it, and the oversized icon behind that. */
     final int field, onField, onFieldSoft, watermark;
     /** Buttons and selected words, what is written on them, the composer, and the person's messages. */

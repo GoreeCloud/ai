@@ -6,6 +6,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -62,6 +64,13 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+
+/** Something given or made in a saved chat, and the message it belongs to. */
+internal class Kept(val chat: ChatLibrary.Summary, val exchange: Long, val given: Attachment?, val made: Made?)
+private class Gathered(val at: Long, val things: List<Triple<Long, Attachment?, Made?>>, val words: String)
+internal class Collected(val images: List<Kept>, val files: List<Kept>, val made: List<Kept>, val papers: List<Pair<WorkspaceStore.Project, ProjectFiles.Item>>,
+    /** The newest chat and the opening words of its last reply. */
+    val lastWords: Pair<String, String>?)
 
 /** Separate-package development chat. The key is the only required setup; routing is automatic by default. */
 class ConnectedChatActivity : ComponentActivity() {
@@ -122,7 +131,8 @@ class ConnectedChatActivity : ComponentActivity() {
     // Off until the person turns it on, because it adds to the cost of every message.
     private var interactive by mutableStateOf(false)
     private val answers = Answers()
-    internal fun tools(): Answers? = if (interactive) answers else null
+    /** A tool someone asked for is always drawn. The switch only decides whether every message invites one. */
+    internal fun tools(): Answers = answers
     private var canNotify by mutableStateOf(true)
     private var away = false
     private var wantedChat: String? = null
@@ -146,6 +156,32 @@ class ConnectedChatActivity : ComponentActivity() {
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
     internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, PROMPTS, PROMPT }
     internal var menuOpen by mutableStateOf(false)
+    internal var panel by mutableStateOf(Panel.CHATS)
+    /** Pictures and files waiting to go with the next message. */
+    internal var attached by mutableStateOf<List<Attachment>>(emptyList())
+    /** What went with the message being answered now. */
+    internal var givenNow by mutableStateOf<List<Attachment>>(emptyList())
+    // What this chat's attachments hold, only while the app is open. A private chat keeps them nowhere else.
+    private val carried = HashMap<String, ByteArray>()
+    internal val pictures = mutableStateMapOf<String, ImageBitmap>()
+    private val pictureOrder = ArrayDeque<String>()
+    internal val missing = mutableStateListOf<String>()
+    private val chatFiles by lazy { ChatFiles(applicationContext) }
+    internal var viewing by mutableStateOf<Pair<String?, Attachment>?>(null)
+    internal var viewingFrom by mutableStateOf<Kept?>(null)
+    /** The person asked for the next answer as something to use. */
+    internal var wantInteractive by mutableStateOf(false)
+    private var glass by mutableStateOf(true)
+    internal var collected by mutableStateOf<Collected?>(null)
+    private val gathered = HashMap<String, Gathered>()
+    internal var openAt: Long? = null
+    private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Attachment.MAX)) { addToMessage(it) }
+    private val pickMessageFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addToMessage(it) }
+    // The camera app writes here. The photo is read, made smaller, and this copy is deleted at once.
+    private val cameraFile by lazy { File(File(cacheDir, "camera").apply { mkdirs() }, "photo.jpg") }
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        if (taken && cameraFile.length() > 0) addToMessage(listOf(android.net.Uri.fromFile(cameraFile)), photo = true) else onDisk { cameraFile.delete() }
+    }
     /** Kept in memory only: never saved, listed, learned from or counted. */
     internal var privateChat by mutableStateOf(false)
     internal var endPrivate by mutableStateOf<(() -> Unit)?>(null)
@@ -159,7 +195,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var strongest by mutableStateOf(SmartRouter.Level.STRONG)
     /** In cents. Zero means no limit. */
     internal var dayLimit by mutableIntStateOf(50)
-    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val choice: SmartRouter.Choice, val clear: Boolean)
+    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean)
     private var attempt: Attempt? = null
     private var switches = 0
     private var switchedFrom = 0L
@@ -224,8 +260,10 @@ class ConnectedChatActivity : ComponentActivity() {
         interactive = preferences().getBoolean("interactive_answers", false)
         strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
         dayLimit = preferences().getInt("router_day_limit", 50)
+        glass = preferences().getBoolean("glass", true)
         lastBackup = preferences().getLong("backup_at", 0L)
         if (savedInstanceState == null) {
+            onDisk { cameraFile.delete() }
             wantedChat = intent.getStringExtra(ReplyService.CHAT)
             wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
             takeDraft(intent)
@@ -236,7 +274,7 @@ class ConnectedChatActivity : ComponentActivity() {
             val room = room()
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
             val lightTop = if (menuOpen) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || !ready())
-                RoomColors(RoomColors.parse(room ?: "#172033"), dark).onField == RoomColors.WHITE else dark
+                RoomColors(RoomColors.parse(room ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             SideEffect {
                 val transparent = android.graphics.Color.TRANSPARENT
                 fun bars(light: Boolean) = if (light) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
@@ -245,7 +283,7 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             ChatTheme(dark, room, hushed = privateChat && page == Page.CHAT) {
                 Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
-                    Chat()
+                    CompositionLocalProvider(LocalGlass provides (glass && canGlass)) { Chat() }
                 }
             }
         }
@@ -258,6 +296,7 @@ class ConnectedChatActivity : ComponentActivity() {
         clock.removeCallbacks(watchAway)
         ReplyService.end()
         ReplyService.clearReady(this)
+        canGlass = glassAllowed(applicationContext)
         readNotify()
         refreshSavedKey()
         refreshChats()
@@ -276,6 +315,8 @@ class ConnectedChatActivity : ComponentActivity() {
         moving = null
         deletingProject = null
         openFile = null
+        viewing = null
+        viewingFrom = null
         leaveInstructions = null
         why = null
         closeBackupDialogs()
@@ -328,6 +369,9 @@ class ConnectedChatActivity : ComponentActivity() {
         openChat(chat, Page.HOME)
     }
 
+    /** Read again on every return, because Android's own settings can change it. */
+    private var canGlass by mutableStateOf(false)
+
     private fun readNotify() { canNotify = ReplyService.manager(this).areNotificationsEnabled() }
 
     /** Asked once, right after a message is sent, when its purpose is plain. */
@@ -351,6 +395,7 @@ class ConnectedChatActivity : ComponentActivity() {
         clock.removeCallbacks(watchAway)
         stopTurn()
         if (!foreground) ReplyService.end()
+        answers.clear()
         worker.shutdownNow()
         disk.shutdown()
         stopper.shutdown()
@@ -506,10 +551,15 @@ class ConnectedChatActivity : ComponentActivity() {
         val snapshot = history
         val project = chatProject
         val pinned = chats.firstOrNull { it.id == id }?.pinned == true
+        val given = snapshot.exchanges().flatMap { it.given }.mapNotNull { one -> carried[one.id]?.let { one to it } }
         onDisk {
             var saved: ChatLibrary.Summary? = null
             var problem: String? = null
-            try { saved = library.save(id, title, System.currentTimeMillis(), project, pinned, snapshot) }
+            try {
+                // What was given is kept first, so a saved chat never points at something that is not there.
+                given.forEach { (one, content) -> if (!chatFiles.has(id, one.id)) chatFiles.put(id, one, content) }
+                saved = library.save(id, title, System.currentTimeMillis(), project, pinned, snapshot)
+            }
             catch (_: ChatLibrary.FullException) {
                 problem = "Chat storage is full, so this chat is not saved. Delete an older chat to make room."
             } catch (_: Exception) {
@@ -536,9 +586,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 diskBusy = false
                 if (loaded == null) libraryStatus = "That chat could not be opened. It was left unchanged."
                 else {
-                    val draft = prompt
-                    resetConversation()
-                    prompt = draft
+                    resetKeepingDraft()
                     history = loaded
                     historyFull = loaded.full()
                     chatId = chat.id
@@ -592,7 +640,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!idle()) return
         diskBusy = true
         onDisk {
-            val removed = try { library.remove(chat.id); true } catch (_: Exception) { false }
+            val removed = try { chatFiles.removeAll(chat.id); library.remove(chat.id); true } catch (_: Exception) { false }
             runOnUiThread {
                 diskBusy = false
                 if (!removed) libraryStatus = "That chat could not be deleted."
@@ -620,7 +668,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** A private chat ends the moment the person goes elsewhere, so they are asked before anything is lost. */
     internal fun leaving(next: () -> Unit) {
         if (!privateChat) { next(); return }
-        if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) { val kept = draft; resetConversation(); draft = kept; next() }
+        if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) { resetKeepingDraft(); next() }
         else endPrivate = next
     }
 
@@ -742,22 +790,22 @@ class ConnectedChatActivity : ComponentActivity() {
         return kind
     }
 
-    private fun guide(): String = tools()?.guide().orEmpty()
-
     private fun routedRequest(one: Attempt): OpenRouterRequest {
         val working = one.choice.kind == SmartRouter.Kind.BUILD || one.choice.kind == SmartRouter.Kind.CODE
         val limit = if (working) OpenRouterHistory.MAX_CONTEXT_BYTES else OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES
-        return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources,
-            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind), guide(), true)
+        return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
+            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind), one.guide, true)
     }
 
     /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
-    private fun sendRouted(text: String, base: OpenRouterHistory, clear: Boolean, stronger: Boolean = false, notModel: String? = null, problem: String, begin: () -> Unit = {}) {
-        withProject { added ->
+    private fun sendRouted(text: String, base: OpenRouterHistory, clear: Boolean, given: List<Attachment>, stronger: Boolean = false, notModel: String? = null, problem: String, begin: () -> Unit = {}) {
+        val want = wantInteractive
+        withProject(given, base) { added ->
             try {
-                val size = added.sources.sumOf { it.text.toByteArray().size }
+                val extras = OpenRouterRequest.Extras(given, added.contents)
+                val size = added.sources.sumOf { it.text.toByteArray().size } + given.filter { !it.isPicture }.sumOf { it.bytes }
                 val choice = SmartRouter.choose(text, size, before(base), routeLog, ceiling(), overDayLimit(), stronger, notModel)
-                val one = Attempt(text, base, added, choice, clear)
+                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear)
                 val request = routedRequest(one)
                 attempt = one
                 switches = 0
@@ -787,7 +835,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (lower) preferences().edit().putLong("router_none_" + one.choice.level.tier, dayStart()).apply()
         switchedFrom = shown.id
         switches++
-        val next = Attempt(one.text, one.base, one.added, one.choice.switched(lower), one.clear)
+        val next = Attempt(one.text, one.base, one.added, one.extras, one.guide, one.choice.switched(lower), one.clear)
         return try {
             val request = routedRequest(next)
             attempt = next
@@ -810,21 +858,11 @@ class ConnectedChatActivity : ComponentActivity() {
         if (entry != null) keepLog(routeLog + entry)
     }
 
-    /** Shown on Home only when there is something worth protecting and no recent copy of it. */
-    internal fun backupLine(): String? {
-        if (chats.size < 3 && projects.isNullOrEmpty()) return null
-        if (lastBackup == 0L) return "No backup yet. A lost phone would lose them."
-        val days = (System.currentTimeMillis() - lastBackup) / (24L * 60 * 60 * 1000)
-        return if (days < 14) null else "The last one was $days days ago."
-    }
-
     internal fun offerBackup() { openPage(Page.SETTINGS); clearPhrase(); backupOpen = true }
 
     private fun beginNext() {
-        val draft = this.draft
         val project = nextProject
-        resetConversation()
-        this.draft = draft
+        resetKeepingDraft()
         chatProject = project
         chatFrom = if (project == 0L) Page.HOME else Page.PROJECT
         submit()
@@ -991,24 +1029,30 @@ class ConnectedChatActivity : ComponentActivity() {
         runOnUiThread { if (text == null) libraryStatus = "That file could not be read." else if (foreground) openFile = item to text }
     }
 
-    private class Added(val instructions: String, val sources: List<OpenRouterRequest.Source>)
+    private class Added(val instructions: String, val sources: List<OpenRouterRequest.Source>, val contents: Map<String, ByteArray>)
 
     /**
      * Reads what this chat's project adds, straight from storage, so an edit made a moment ago always counts.
      * If any of it cannot be read, the message is held. It is never sent without it.
      */
-    private fun withProject(send: (Added) -> Unit) {
+    private fun withProject(given: List<Attachment>, base: OpenRouterHistory, send: (Added) -> Unit) {
         val id = chatProject
-        if (id == 0L) { send(Added("", emptyList())); return }
+        val before = base.exchanges().takeLast(40).flatMap { it.given }
+        val held = (given + before).mapNotNull { one -> carried[one.id]?.let { one.id to it } }.toMap()
+        if (id == 0L && before.isEmpty()) { send(Added("", emptyList(), held)); return }
+        val chat = chatId
         diskBusy = true
         onDisk {
             var problem = "This chat's project could not be read, so nothing was sent. You can move the chat out of it in the chat's menu."
-            val added = try {
+            // An earlier picture that cannot be read is named as left out. One given now is never skipped silently.
+            val contents = HashMap(held)
+            if (chat != null) before.forEach { one -> if (one.id !in contents) try { contents[one.id] = chatFiles.get(chat, one) } catch (_: IOException) { } }
+            val added = if (id == 0L) Added("", emptyList(), contents) else try {
                 val instructions = WorkspaceStore(applicationContext).use { it.read(id).instructions }
                 problem = "A file in this project could not be read, so nothing was sent. Check the project's files."
                 val listing = projectFiles.list(id)
                 if (listing.unreadable > 0) throw IOException("Unreadable")
-                Added(instructions, listing.items.filter { it.on }.map { OpenRouterRequest.Source(it.name, projectFiles.text(it)) })
+                Added(instructions, listing.items.filter { it.on }.map { OpenRouterRequest.Source(it.name, projectFiles.text(it)) }, contents)
             } catch (_: Exception) { null }
             runOnUiThread {
                 diskBusy = false
@@ -1031,7 +1075,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
-                history = history.appendNext(shown, turnCall?.run())
+                history = history.appendNext(shown, turnCall?.run(), givenNow)
                 remember(history.exchanges().last().id, SmartRouter.Outcome.KEPT)
                 if (sending > 0) history.exchanges().lastOrNull()?.let { filesSent[it.id] = sending }
                 replaced = null
@@ -1075,12 +1119,15 @@ class ConnectedChatActivity : ComponentActivity() {
         val unfinished = shown.phase == LocalTurnController.Phase.FAILED || shown.phase == LocalTurnController.Phase.CANCELLED
         val latest = history.exchanges().lastOrNull()
         val text = if (unfinished) shown.prompt else latest?.prompt ?: return
+        val given = if (unfinished) givenNow else latest?.given.orEmpty()
+        // What was given is read again from storage when this chat was opened from the list.
+        if (given.any { it.id !in carried }) { carryAgain(given) { askAgain(stronger) }; return }
         val base = if (unfinished) history else history.withoutLatest()
         if (!unfinished && latest != null) {
             val said = routed[latest.id]?.entry?.outcome
             if (said == SmartRouter.Outcome.KEPT) rate(latest.id, SmartRouter.Outcome.REPLACED)
         }
-        sendRouted(text, base, clear = false, stronger, if (unfinished) null else latest?.run?.model, "That message could not be sent again.") {
+        sendRouted(text, base, clear = false, given, stronger, if (unfinished) null else latest?.run?.model, "That message could not be sent again.") {
             if (!unfinished) { replaced = history; history = base; historyFull = false }
         }
     }
@@ -1122,9 +1169,28 @@ class ConnectedChatActivity : ComponentActivity() {
         why = null
         privateChat = false
         prompt = ""
+        attached = emptyList()
+        givenNow = emptyList()
+        wantInteractive = false
+        carried.keys.forEach { pictures.remove(it); pictures.remove("$it+"); missing.remove(it) }
+        carried.clear()
+        answers.clear()
         failure = null
         notice = null
         resetReview = null
+    }
+
+    /** Leaves the chat but keeps what is in the message box, with its pictures and files. */
+    private fun resetKeepingDraft() {
+        val words = draft
+        val waiting = attached
+        val contents = waiting.mapNotNull { one -> carried[one.id]?.let { one.id to it } }
+        val want = wantInteractive
+        resetConversation()
+        draft = words
+        attached = waiting
+        carried.putAll(contents)
+        wantInteractive = want
     }
 
     internal fun stopTurn() {
@@ -1146,12 +1212,13 @@ class ConnectedChatActivity : ComponentActivity() {
             val turn = OpenRouterTurnCall(review, oneUse, worker, stopper)
             turnCall = turn
             sending = review.sources.size
+            givenNow = review.given
             turnStartedAt = android.os.SystemClock.elapsedRealtime()
             elapsed = 0
             session.start(submitted, turn)
             refreshTurn()
             if (shown.phase != LocalTurnController.Phase.FAILED) {
-                if (clearDraft) prompt = ""
+                if (clearDraft) { prompt = ""; attached = emptyList(); wantInteractive = false }
                 includeHistory = false
             }
             if (shown.phase == LocalTurnController.Phase.FAILED) {
@@ -1172,7 +1239,140 @@ class ConnectedChatActivity : ComponentActivity() {
             session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         refreshTurn()
         failure = null
-        sendRouted(prompt, history, clear = true, problem = "That message is empty, too long, or has unsupported characters.")
+        sendRouted(words(), history, clear = true, attached, problem = "That message is empty, too long, or has unsupported characters.")
+    }
+
+    /** A picture or file sent without words still needs a question. It shows in the chat like any other. */
+    private fun words() = if (prompt.isNotBlank() || attached.isEmpty()) prompt else if (attached.any { it.isPicture })
+        (if (attached.count { it.isPicture } == 1) "What does this picture show?" else "What do these pictures show?") else "Summarize this."
+
+    // ---------------------------------------------------------------- Pictures and files in messages
+
+    internal fun canInteract() = automatic
+
+    /** What the model must know to write a tool: when asked for one, when changing one, or always if the person chose that. */
+    private fun guide(want: Boolean, base: OpenRouterHistory): String {
+        if (!interactive && !want && base.exchanges().lastOrNull()?.let { Answers.hasTool(it.reply) } != true) return ""
+        return answers.guide().trimEnd() + if (want) "\n\nThe user asked for an interactive answer to this message. Include an interface if the request allows one.\n" else "\n"
+    }
+
+    internal fun choosePhotos() = picker { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    internal fun chooseMessageFiles() = picker { pickMessageFiles.launch(arrayOf("*/*")) }
+    internal fun takePhoto() {
+        try { camera.launch(androidx.core.content.FileProvider.getUriForFile(this, "$packageName.photos", cameraFile)) }
+        catch (_: android.content.ActivityNotFoundException) { notice = "This phone has no camera app." to true }
+        catch (_: SecurityException) { notice = "The camera app could not be opened." to true }
+    }
+
+    internal fun addPrompt(one: PromptStore.Prompt) {
+        val before = if (prompt.isBlank()) "" else prompt.trimEnd() + "\n\n"
+        if ((before + one.words).length > OpenRouterRequest.MAX_PROMPT_BYTES) { failure = "That prompt does not fit in one message."; return }
+        val blank = PromptStore.blank(one.words)
+        draft = TextFieldValue(before + one.words, if (blank == null) TextRange(before.length + one.words.length) else TextRange(before.length + blank[0], before.length + blank[1]))
+        composerFocus.requestFocus()
+    }
+
+    internal fun removeAttached(what: Attachment) { attached = attached.filter { it.id != what.id }; carried.remove(what.id) }
+
+    /** Everything is read and made smaller here, on the phone. The originals are never changed or kept. */
+    private fun addToMessage(chosen: List<android.net.Uri>, photo: Boolean = false) {
+        if (chosen.isEmpty()) return
+        val free = Attachment.MAX - attached.size
+        var pages = attached.filter { !it.isPicture }.sumOf { it.bytes }
+        fileTask(if (chosen.size == 1) "Reading it…" else "Reading ${chosen.size} items…") {
+            val problems = ArrayList<String>()
+            val ready = ArrayList<Pair<Attachment, ByteArray>>()
+            chosen.take(free.coerceAtLeast(0)).forEach { uri ->
+                val name = if (photo) "Photo" else fileName(uri)
+                try {
+                    if (photo || contentResolver.getType(uri)?.startsWith("image/") == true) ready += Pictures.read(applicationContext, uri, name)
+                    else {
+                        val read = contentResolver.openInputStream(uri)!!.use { FileText.read(it, name) }
+                        val content = read.text.toByteArray()
+                        if (content.size > OpenRouterRequest.MAX_SOURCE_BYTES - pages) problems += "$name is too long for this message. One message holds about " +
+                            ProjectFiles.pagesFor(OpenRouterRequest.MAX_SOURCE_BYTES) + " pages of files."
+                        else { pages += content.size; ready += Attachment.words(name, read.kind, read.text) to content }
+                    }
+                } catch (refused: FileText.Refused) { problems += "$name: ${refused.message}" }
+                catch (_: Exception) { problems += "$name could not be read." }
+                catch (_: OutOfMemoryError) { problems += "$name is too large to read." }
+            }
+            if (photo) cameraFile.delete()
+            if (chosen.size > free) problems += "One message holds up to ${Attachment.MAX} pictures and files."
+            runOnUiThread { ready.forEach { (one, content) -> carried[one.id] = content; attached = attached + one } }
+            if (problems.isEmpty()) null else problems.take(3).joinToString("\n") to true
+        }
+    }
+
+    /** Brings back what an earlier message was given, so it can be asked again. */
+    private fun carryAgain(given: List<Attachment>, next: () -> Unit) {
+        val chat = chatId
+        diskBusy = true
+        onDisk {
+            val read = given.map { one -> try { if (chat == null) null else one.id to chatFiles.get(chat, one) } catch (_: IOException) { null } }
+            runOnUiThread {
+                diskBusy = false
+                if (chatId != chat) return@runOnUiThread
+                read.filterNotNull().forEach { (id, content) -> carried[id] = content }
+                if (read.any { it == null }) failure = "A picture or file from that message is not on this phone, so it was not sent again." else next()
+            }
+        }
+    }
+
+    internal fun pictureKey(what: Attachment, large: Boolean) = what.id + if (large) "+" else ""
+
+    /** Decodes one picture at about the size it is shown. The oldest ones are let go first. */
+    internal fun loadPicture(chat: String?, what: Attachment, large: Boolean) {
+        val key = pictureKey(what, large)
+        if (pictures.containsKey(key)) return
+        val held = carried[what.id]
+        onDisk {
+            val image = try { Pictures.show(held ?: chatFiles.get(chat ?: throw IOException("Not saved"), what), if (large) 900 else 400) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+            runOnUiThread {
+                if (image == null) { if (what.id !in missing) missing += what.id }
+                else if (!pictures.containsKey(key)) {
+                    missing.remove(what.id)
+                    pictures[key] = image
+                    pictureOrder.addLast(key)
+                    while (pictureOrder.size > 60) pictures.remove(pictureOrder.removeFirst())
+                }
+            }
+        }
+    }
+
+    /** Looks through saved chats for what was given and made in them. Only chats that changed are opened again. */
+    internal fun collect() {
+        val listed = chats
+        val rooms = projects.orEmpty()
+        onDisk {
+            val seen = HashSet<String>()
+            listed.forEach { chat ->
+                seen += chat.id
+                if (gathered[chat.id]?.at != chat.updatedAt) try {
+                    val exchanges = library.load(chat.id).exchanges()
+                    gathered[chat.id] = Gathered(chat.updatedAt, exchanges.flatMap { one ->
+                        one.given.map { Triple(one.id, it, null as Made?) } + Made.find(one.reply).map { Triple(one.id, null as Attachment?, it) } }, Made.gist(exchanges.last().reply))
+                } catch (_: Exception) { gathered.remove(chat.id) }
+            }
+            gathered.keys.retainAll(seen)
+            val kept = listed.flatMap { chat -> gathered[chat.id]?.things.orEmpty().reversed().map { (id, given, made) -> Kept(chat, id, given, made) } }
+            val papers = rooms.flatMap { room -> try { projectFiles.list(room.id).items.map { room to it } } catch (_: IOException) { emptyList() } }
+            val latest = listed.maxByOrNull { it.updatedAt }
+            val found = Collected(kept.filter { it.given?.isPicture == true }, kept.filter { it.given?.isPicture == false }, kept.filter { it.made != null }, papers,
+                latest?.let { it.id to gathered[it.id]?.words.orEmpty() })
+            runOnUiThread { collected = found }
+        }
+    }
+
+    internal fun openAtMessage(kept: Kept) {
+        openAt = kept.exchange
+        if (kept.chat.id == chatId) { openedChats++; page = Page.CHAT } else openChat(kept.chat, Page.HOME)
+    }
+
+    internal fun backupFact(): Pair<String, String> {
+        if (lastBackup == 0L) return "None" to "backup yet"
+        val days = (System.currentTimeMillis() - lastBackup) / (24L * 60 * 60 * 1000)
+        return when { days < 1 -> "Today" to "last backup"; days == 1L -> "1 day" to "since backup"; else -> "$days days" to "since backup" }
     }
 
     private fun clearPhrase() { phrase = TextFieldState(); phraseAgain = TextFieldState() }
@@ -1227,8 +1427,17 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                 }
                 val words = PromptStore(applicationContext).use { it.list() }
-                val entries = words.map { ChatBackup.prompt(it) } + rooms.map { ChatBackup.room(it.second) } + papers +
-                    readable.map { ChatBackup.chat(it, uids[it.project].orEmpty(), library::load) }
+                var attachments = 0
+                val talks = readable.flatMap { chat ->
+                    // Each picture or file is opened once here, so one that is damaged cannot stop the whole backup.
+                    val given = library.load(chat.id).exchanges().flatMap { it.given }.distinctBy { it.id }.filter { one ->
+                        val fits = attachments < ChatBackup.MAX_GIVEN && try { chatFiles.get(chat.id, one); true } catch (_: IOException) { false }
+                        if (fits) attachments++ else missed++
+                        fits
+                    }
+                    listOf(ChatBackup.chat(chat, uids[chat.project].orEmpty(), library::load)) + given.map { ChatBackup.given(chat.id, it, chatFiles::get) }
+                }
+                val entries = words.map { ChatBackup.prompt(it) } + rooms.map { ChatBackup.room(it.second) } + papers + talks
                 if (entries.isEmpty()) return@fileTask "There is nothing to back up yet." to true
                 workFile.outputStream().buffered().use { ChatBackup.write(it, pass, entries) }
                 runOnUiThread {
@@ -1394,12 +1603,20 @@ class ConnectedChatActivity : ComponentActivity() {
 
         override fun chat(chat: ChatLibrary.Summary, room: String, history: OpenRouterHistory) {
             val placed = ChatLibrary.Summary(chat.id, chat.title, chat.updatedAt, local[room] ?: 0L, chat.pinned)
-            when (library.restore(placed, history, room in back)) {
+            val outcome = library.restore(placed, history, room in back)
+            if (outcome != ChatLibrary.Restored.KEPT) sound += chat.id
+            when (outcome) {
                 ChatLibrary.Restored.ADDED -> chatsBack++
                 ChatLibrary.Restored.UPDATED -> { chatsBack++; if (chat.id == open) openChanged = true }
                 ChatLibrary.Restored.SAME -> chatsHere++
                 else -> chatsKept++
             }
+        }
+
+        // Chats that now match the backup, so what was given in them can go back too.
+        private val sound = HashSet<String>()
+        override fun given(chat: String, what: Attachment, content: ByteArray) {
+            if (chat in sound && !chatFiles.has(chat, what.id)) chatFiles.put(chat, what, content)
         }
 
         private var wordsOut = 0
@@ -1475,13 +1692,17 @@ class ConnectedChatActivity : ComponentActivity() {
     /** Builds the reviewed request for a manually chosen model. Nothing is sent here. */
     private fun prepareReview() {
         failure = null
-        withProject { added ->
+        val want = wantInteractive
+        val given = attached
+        val text = words()
+        val base = if (includeHistory) history.recentFor(text) else OpenRouterHistory.empty()
+        withProject(given, base) { added ->
             try {
                 refreshTurn()
                 check(!historyFull)
-                val request = OpenRouterRequest.approvedWithHistory(model, provider, tokens.toIntOrNull() ?: 0, prompt,
-                    if (includeHistory) history.recentFor(prompt) else OpenRouterHistory.empty(), added.instructions, added.sources, guide(), true)
-                reviewedPrompt = prompt
+                val request = OpenRouterRequest.approvedWithHistory(model, provider, tokens.toIntOrNull() ?: 0, text,
+                    base, added.instructions, added.sources, OpenRouterRequest.Extras(given, added.contents), guide(want, base), true)
+                reviewedPrompt = text
                 pending = request
             } catch (_: RuntimeException) {
                 failure = "Check the model, provider, output limit and total reviewed context."
@@ -1523,6 +1744,7 @@ class ConnectedChatActivity : ComponentActivity() {
             }
         } }
         WhySheet()
+        Viewer()
         Reviews()
         BackupDialogs()
     }
@@ -1577,7 +1799,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Promise(R.drawable.gcai_glyph_lock, "Your key and finished chats are encrypted on this phone.")
-                    Promise(R.drawable.gcai_glyph_cloud, "When you tap Send, that message, recent ones in the chat and what a project adds go to OpenRouter and the model it picks. Only providers listed as keeping no data are requested.")
+                    Promise(R.drawable.gcai_glyph_cloud, "When you tap Send, that message with its pictures and files, recent ones in the chat and what a project adds go to OpenRouter and the model it picks. Only providers listed as keeping no data are requested.")
                     Promise(R.drawable.gcai_glyph_cost, "Your OpenRouter account pays, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE +
                         " per million tokens read and $" + OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written.")
                 }
@@ -1662,11 +1884,17 @@ class ConnectedChatActivity : ComponentActivity() {
                 R.drawable.gcai_glyph_tools, Modifier.clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
-            Setting("Interactive answers", if (interactive) "Replies can include small tools, such as a calculator. They run on this phone and cannot send or change anything. Every message costs slightly more."
-                else "Off. Turn on to let replies include small tools, such as a calculator. Every message then costs slightly more.", R.drawable.gcai_glyph_tools) {
+            Setting("Interactive answers", if (interactive) "Any reply can include a small tool, such as a calculator or a quiz. It runs on this phone and cannot send or change anything. Every message costs slightly more."
+                else "Only when you ask for one with the + button. Turn on to let any reply include one. Every message then costs slightly more.", R.drawable.gcai_glyph_interactive) {
                 Switch(checked = interactive, enabled = !running, onCheckedChange = {
                     interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
+            }
+            Group("Appearance")
+            Setting("Frosted glass", if (canGlass) "The sidebar, message box and top bar show a blurred view of the page behind them. Turn this off for solid surfaces."
+                else if (android.os.Build.VERSION.SDK_INT < 31) "Needs Android 12 or newer. Surfaces are solid on this phone." else "Off, because Android is set to stronger contrast or fewer blur effects.", R.drawable.gcai_glyph_glass) {
+                Switch(checked = glass && canGlass, enabled = canGlass, onCheckedChange = { glass = it; preferences().edit().putBoolean("glass", it).apply() },
+                    modifier = Modifier.testTag("connected-glass").semantics { contentDescription = "Frosted glass" })
             }
             Group("Chats on this phone")
             Setting("Save chats", "Encrypted on this phone only. Turning this off keeps chats already saved.",
@@ -1687,7 +1915,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 modifier = Modifier.padding(start = 46.dp).testTag("connected-allow-notify")) { Text("Turn on notifications") }
             val nothing = chats.isEmpty() && projects.isNullOrEmpty()
             Setting("Back up chats and projects", if (nothing) "Nothing saved yet" else "Save one encrypted file with your " + amounts(chats.size, projects.orEmpty().size, 0, prompts.size) +
-                ". Project files are included. Your OpenRouter key, tool servers, drafts outside a project and what the Smart Router learned are not.",
+                ". Project files and pictures in chats are included. Your OpenRouter key, tool servers, drafts outside a project and what the Smart Router learned are not.",
                 R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && !nothing, role = Role.Button) {
                     clearPhrase(); notice = null; backupOpen = true }.testTag("connected-backup"))
             Setting("Restore from a backup", "Add chats and projects from a backup file. Nothing on this phone is overwritten.", R.drawable.gcai_glyph_upload,
@@ -1873,10 +2101,12 @@ class ConnectedChatActivity : ComponentActivity() {
                             Text(review.instructions)
                         }
                         if (review.sources.isNotEmpty()) Text("Project files to send in full: " + review.sources.joinToString(", ") { it.name })
+                        if (review.given.isNotEmpty()) Text("Pictures and files to send in full: " + review.given.joinToString(", ") { it.name })
                         if (review.history.exchanges().isNotEmpty()) {
                             Text("Earlier completed exchanges to resend", style = MaterialTheme.typography.titleSmall)
                             review.history.exchanges().forEach { exchange ->
                                 Text("You: " + exchange.prompt)
+                                if (exchange.given.isNotEmpty()) Text("With: " + exchange.given.joinToString(", ") { it.name })
                                 Text("Assistant: " + exchange.reply)
                                 HorizontalDivider()
                             }
@@ -1890,7 +2120,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                 },
                 confirmButton = { TextButton(enabled = chargeAccepted && foreground, onClick = {
-                    if (chargeAccepted) approve(review)
+                    if (chargeAccepted) approve(review, reviewedPrompt)
                 }) { Text("Send to OpenRouter") } },
                 dismissButton = { TextButton(onClick = { clearReview() }) { Text("Cancel") } })
         }
