@@ -90,6 +90,28 @@ def test_a_person_sees_everything_and_allows_it_once(ctx, window):
     assert w.busy == "review" and len(ctx.server.seen) == 1
 
 
+def test_parts_of_a_file(ctx, window):
+    w = window("search")
+    ask(w)
+    text = shown(w)
+    assert "Send 2 files to the model?" in text and "trip, lines 3 to 4 of 9\nInformation\n14 bytes" in text and "trip, lines 7 to 7 of 9" in text
+    ready(w)
+    w.yes_button.invoke()
+    until(w.root, lambda: not w.busy)
+    assert "The model got 2 files." in shown(w)
+    w.record()
+    assert "house, trip\n" in shown(w)
+
+
+def test_no_file_matches(ctx, window):
+    w = window("search-rules")
+    ask(w)
+    text = shown(w)
+    assert "No file matches your question" in text and "Only your rules would go to the model." in text and "Send 1 file" not in text
+    w.no_button.invoke()
+    assert w.entry.get("1.0", "end-1c") == "Where are the tents?" and ctx.states() == ["declined"] and ctx.server.seen == []
+
+
 def test_no_is_the_safe_choice(ctx, window):
     w = window()
     ask(w)

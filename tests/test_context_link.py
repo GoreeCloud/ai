@@ -32,16 +32,41 @@ if mode == "empty": entries, text = [], "There are no rules or files for this re
 if mode == "big": entries[1]["content"] = "x" * 20000
 if mode == "long": text += "x" * 80000
 if mode == "nolist": entries = None
+# A Context that can search. Two parts of one file match, and one file does not.
+schema, extra = {"type": "object", "properties": {"max_bytes": {"type": "integer"}}}, {}
+if mode.startswith("search"):
+    schema["properties"] = {"question": {"type": "string"}}
+    extra = {"no_match": 1}
+    a, b = entry("trip", "knowledge", "Tents: garage."), entry("trip", "knowledge", "Stove: attic.")
+    a["lines"], b["lines"] = {"first": 3, "last": 4, "of": 9}, {"first": 7, "last": 7, "of": 9}
+    entries = [entries[0], a, b]
+    text = "[file: trip]\n(lines 3 to 4 of 9)\n> Tents: garage.\n\n[file: trip]\n(lines 7 to 7 of 9)\n> Stove: attic.\n\n[rule: house]\nBe kind.\n\nNow answer."
+if mode == "search-none": entries, text = [], "Nothing matches."
+if mode == "search-rules": entries, text = entries[:1], "Nothing matches.\n\n[rule: house]\nBe kind."
+if mode == "search-rules-only": entries, text, extra = entries[:1], "[rule: house]\nBe kind.", {}
+if mode == "search-whole": entries, text = entries[:1] + [entry("trip", "knowledge", "x")], "[file: trip]\n> (lines 1 to 2 of 3)\n\n[rule: house]\n(lines 1 to 2 of 3)\nBe kind."
+# In the rest, the list says something else than the text, or something impossible.
+if mode == "search-other": a["lines"]["last"] = 5
+if mode == "search-unsaid": text = text.replace("(lines 3 to 4 of 9)\n", "")
+if mode == "search-unlisted": del a["lines"]
+if mode == "search-rule": entries[0]["lines"] = {"first": 1, "last": 1, "of": 2}
+if mode == "search-order": a["lines"].update(first=5); text = text.replace("lines 3", "lines 5")
+if mode == "search-beyond": a["lines"].update(of=3); text = text.replace("4 of 9", "4 of 3")
+if mode == "search-zero": a["lines"].update(first=0); text = text.replace("lines 3", "lines 0")
+if mode == "search-type": a["lines"].update(first="3")
+if mode == "search-bare": a["lines"] = [3, 4, 9]
+if mode == "search-empty": entries, extra = [], {}
+if mode == "search-count": entries, extra = [], {"no_match": "2"}
 for line in sys.stdin:
     q = json.loads(line); r = {"resultType": "complete"}
     if q["method"] == "server/discover": r.update(supportedVersions=["2026-07-28"], capabilities={"tools": {}})
-    elif q["method"] == "tools/list": r["tools"] = [{"name": "delete_all" if mode == "othertool" else "get_context", "inputSchema": {"type": "object"}}]
+    elif q["method"] == "tools/list": r["tools"] = [{"name": "delete_all" if mode == "othertool" else "get_context", "inputSchema": schema}]
     else:
         with open(os.path.join(os.path.dirname(sys.argv[0]), "calls"), "a") as f: f.write(json.dumps([sys.argv[1:], q["params"]["arguments"]]) + "\n")
         # Like the real program, which allows no more than its own limit.
         if q["params"]["arguments"].get("max_bytes", 1) > 4096: mode = "refuses"
         r.update(content=[{"type": "text", "text": "context refused\x1b the request" if mode == "refuses" else text}], isError=mode == "refuses")
-        if mode != "refuses": r["structuredContent"] = {"entries": entries}
+        if mode != "refuses": r["structuredContent"] = {"entries": entries, **extra}
         if mode == "stops": sys.exit(1)
     print(json.dumps({"jsonrpc": "2.0", "id": q["id"], "result": r}), flush=True)
 ''' % sys.executable
@@ -141,6 +166,50 @@ def test_permitted_request(ctx):
         assert private not in raw
 
 
+def test_the_question_is_searched_for(ctx):
+    ctx.connect("search")
+    code, _, err = ctx.chat("--allow-context")
+    assert code == 0 and "3 item(s) were sent" in err
+    assert [asked for _, asked in ctx.calls] == [{"question": "Where are the tents?"}]
+    items = ctx.link.records("home")[0]["items"]
+    assert [(i["id"], i.get("lines")) for i in items] == [("house", None), ("trip", [3, 4, 9]), ("trip", [7, 7, 9])]
+    assert context_link.names(items) == ["house", "trip"]
+    assert "  trip, lines 3 to 4 of 9 (information, 14 bytes)\n" in describe(items, "m", "http://127.0.0.1:1")
+    assert b"tents" not in (ctx.state / "conversations.sqlite3").read_bytes()
+
+
+def test_nothing_found(ctx, monkeypatch):
+    ctx.connect("search-none")
+    code, out, err = ctx.chat("--allow-context")
+    assert code == 1 and "None of your approved files matches this question. Try other words." in err
+    assert ctx.states() == ["refused"] and ctx.server.seen == []
+    ctx.link.disconnect("home")
+    ctx.connect("search-rules")
+    told = []
+    monkeypatch.setattr("goreecloud_ai.account_cli.ask_yes", lambda text, _: told.append(text))
+    assert ctx.chat()[0] == 1 and "None of your files matches the question." in told[0] and ctx.states()[0] == "declined"
+    ctx.link.disconnect("home")
+    ctx.connect("search")
+    assert ctx.chat()[0] == 1 and "None of your files" not in told[1]
+    # A profile that has rules and no files has not missed anything.
+    ctx.link.disconnect("home")
+    ctx.connect("search-rules-only")
+    assert ctx.chat()[0] == 1 and "None of your files" not in told[2] and "house (rule" in told[2]
+
+
+def test_a_quoted_line_is_not_a_place(ctx):
+    ctx.connect("search-whole")
+    assert ctx.chat("--allow-context")[0] == 0
+    assert all("lines" not in i for i in ctx.link.records("home")[0]["items"])
+
+
+def test_search_text():
+    text = context_link.search_text
+    assert text("  Where\x1b[2J is\u202e it?\n\tHere\x00 ") == "Where [2J is  it?\n\tHere"
+    assert text("x" * 5000) == "x" * 2048 and text("é" * 2000) == "é" * 1024 and text("a" + "é" * 2000) == "a" + "é" * 1023
+    assert text("\x00") == text("\ud800") == "?"
+
+
 def test_an_ordinary_chat_does_not_use_context(ctx):
     ctx.connect()
     code, out, _ = ctx.run("chat", "--id", "home")
@@ -233,7 +302,8 @@ def test_no_record_no_sending(ctx):
 
 
 @pytest.mark.parametrize("mode,state", [("refuses", "refused"), ("stops", "failed"), ("othertool", "failed"), ("hidden", "failed"), ("fewer", "failed"), ("kind", "failed"),
-                                        ("name", "failed"), ("empty", "failed"), ("big", "failed"), ("long", "failed"), ("nolist", "failed")])
+                                        ("name", "failed"), ("empty", "failed"), ("big", "failed"), ("long", "failed"), ("nolist", "failed"),
+                                        *(("search-" + m, "failed") for m in ("other", "unsaid", "unlisted", "rule", "order", "beyond", "zero", "type", "bare", "empty", "count"))])
 def test_unusable_answers_never_reach_the_model(ctx, mode, state):
     ctx.connect(mode)
     code, out, err = ctx.chat("--allow-context")
