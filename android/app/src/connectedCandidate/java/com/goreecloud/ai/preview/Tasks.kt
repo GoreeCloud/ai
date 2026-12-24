@@ -67,6 +67,7 @@ internal object Tasks {
     private const val JOB = 19
     /** After this long a missed time is left out instead of made up for. */
     private val LATE: Duration = Duration.ofHours(6)
+    private const val WINDOW = 10 * 60 * 1000L
     /** Earlier answers of the same task that go along, so it can avoid repeating itself. */
     private const val CONTEXT = 12_288
     private val main = Handler(Looper.getMainLooper())
@@ -87,9 +88,13 @@ internal object Tasks {
         val now = Instant.now()
         val next = TaskStore.next(tasks, now, zone())
         val alarms = context.getSystemService(AlarmManager::class.java)
-        val wake = PendingIntent.getBroadcast(context, 0, Intent(context, TaskAlarm::class.java).setAction(ALARM), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        // About on time is enough, so this needs no permission for exact alarms.
-        if (next == null) alarms.cancel(wake) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toEpochMilli(), wake)
+        fun wake(which: Int) = PendingIntent.getBroadcast(context, which, Intent(context, TaskAlarm::class.java).setAction(ALARM), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // About on time is enough, so this needs no permission for exact alarms. The first comes within ten minutes but waits while
+        // the phone sleeps deeply. The second also comes then, within an hour. Whichever is second finds nothing to do.
+        if (next == null) { alarms.cancel(wake(0)); alarms.cancel(wake(1)) } else {
+            alarms.setWindow(AlarmManager.RTC_WAKEUP, next.toEpochMilli(), WINDOW, wake(0))
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toEpochMilli(), wake(1))
+        }
         if (tasks.any { it.asked || it.on && Schedule.check(it.schedule, Instant.ofEpochMilli(it.looked), now, zone(), LATE) != Schedule.Now.NOTHING }) start(context)
     }
 

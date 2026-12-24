@@ -228,8 +228,8 @@ permissions `RECEIVE_BOOT_COMPLETED` and `ACCESS_NETWORK_STATE`. Android grants 
 the week or on one day of the month. Each task has a name, its words, a project if wanted, one chat for all answers or a
 new chat for each, and whether to tell the person.
 
-- **When.** An inexact alarm wakes the app, so Android may start a task some minutes late. No exact-alarm permission is
-  asked for. Times are the clock on the wall, also when summer time starts or ends. The alarm is set again after a
+- **When.** Two inexact alarms wake the app: one within ten minutes, which Android holds back while the phone sleeps deeply,
+  and one that also comes then, within an hour. No exact-alarm permission is asked for. Times are the clock on the wall, also when summer time starts or ends. The alarms are set again after a
   restart, an update of the app, a change of the clock or time zone, and whenever the app is opened. If a phone maker or
   the person stops the app by force, nothing runs until it is opened again.
 - **Late or missed.** Android starts the work when there is a connection. Up to six hours late a task still runs, once,

@@ -116,7 +116,7 @@ internal fun ConnectedChatActivity.ScheduledPage(rest: () -> Unit) {
         item(key = "rules") {
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 14.dp), color = palette.line)
             Text("Tasks run on this phone through OpenRouter" + (if (dayLimit > 0) " and count toward your daily limit of " + dollars(dayLimit / 100.0) + ". Once it is reached, tasks are skipped for that day." else ". You have no daily limit set.") +
-                " They cannot use tools. Android may start one a few minutes late.", style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp))
+                " They cannot use tools. Android may start one a few minutes late, or up to an hour late while the phone sleeps.", style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp))
         }
     }
 }
@@ -147,7 +147,7 @@ private fun standing(task: TaskStore.Task): Pair<String, Boolean> {
         !task.on && task.schedule.repeat == Schedule.Repeat.ONCE && last != null -> "Done, " + dayName(date(last.at)) to false
         !task.on -> "Off" to false
         last != null && last.state == TaskStore.State.ANSWERED -> "Last answer " + dayName(date(last.at)) + ", " + clock(last.at) to false
-        next != null -> "Next " + dayName(next.atZone(Tasks.zone()).toLocalDate()) to false
+        next != null -> "Next time " + dayName(next.atZone(Tasks.zone()).toLocalDate()) to false
         else -> "Off" to false
     }
 }
