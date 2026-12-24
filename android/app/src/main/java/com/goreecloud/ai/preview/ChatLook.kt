@@ -42,9 +42,9 @@ import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import kotlinx.coroutines.delay
 
 /**
- * Navy and aqua come from the GoreeCloud AI icon and belong to the app itself. Inside a project its
- * own color takes their place, so a person can tell where they are at a glance.
- * Teal ([model]) is always the model: whether it is working and what it was given.
+ * Evergreen and lime belong to the app itself. Inside a project its own color takes evergreen's place, so a
+ * person can tell where they are at a glance. Everything else stays neutral: lime marks only where you are and,
+ * in the dark, the one main action.
  */
 @Immutable
 internal class ChatPalette(
@@ -52,29 +52,47 @@ internal class ChatPalette(
     val text: Color, val soft: Color, val action: Color, val onAction: Color, val tint: Color,
     val model: Color, val danger: Color, val number: Color, val comment: Color,
     /** The colored area at the top of Home and of a project, and what is written on it. */
-    val field: Color, val onField: Color, val onFieldSoft: Color, val watermark: Color, val fieldAccent: Color
+    val field: Color, val onField: Color, val onFieldSoft: Color, val watermark: Color, val fieldAccent: Color,
+    val glass: ChatGlass, val dark: Boolean
 ) {
+    /** Icons beside names. In the dark they stay neutral, so lime keeps its one meaning. */
+    val quiet: Color get() = if (dark) glass.soft else action
     /** The same app inside a project: the project's color takes over everything that is not reading text. */
     fun inside(room: RoomColors) = ChatPalette(canvas, Color(room.raised), well, line, text, soft,
         Color(room.action), Color(room.onAction), Color(room.tint), model, danger, number, comment,
-        Color(room.field), Color(room.onField), Color(room.onFieldSoft), Color(room.watermark), Color(room.onField))
+        Color(room.field), Color(room.onField), Color(room.onFieldSoft), Color(room.watermark), Color(room.onField), glass, dark)
 }
 
+/** Every frosted surface. The tints were chosen so [soft] words keep 4.5 to 1 over pure black and pure white. */
+@Immutable
+internal class ChatGlass(val dock: Color, val panel: Color, val rail: Color, val soft: Color, val rim: Color, val here: Color,
+    /** Where an interactive answer sits in the page. Not glass: people read and set numbers there. */
+    val band: Color, val track: Color)
+
+internal val Lime = Color(0xFFCDF56A)
+internal val Pine = Color(0xFF09281C)
+internal val OnRail = Color(0xFFDDEDE4)
+private const val DOCK = 0.80f
+
 private val DarkPalette = ChatPalette(
-    canvas = Color(0xFF0F1626), raised = Color(0xFF1B2438), well = Color(0xFF0A101D), line = Color(0xFF2A354E),
-    text = Color(0xFFEEF2F9), soft = Color(0xFFA6B1C6), action = Color(0xFF75E8DD), onAction = Color(0xFF172033),
-    tint = Color(0xFF263456), model = Color(0xFF75E8DD), danger = Color(0xFFFFB4AB),
-    number = Color(0xFFF3C98B), comment = Color(0xFF8491B3),
-    field = Color(0xFF172033), onField = Color.White, onFieldSoft = Color(0xFFC3CCDD), watermark = Color(0xFF222D45), fieldAccent = Color(0xFF75E8DD))
+    canvas = Color(0xFF0A1711), raised = Color(0xFF13281F), well = Color(0xFF07110C), line = Color(0xFF1F3A2E),
+    text = Color(0xFFECF5F0), soft = Color(0xFFA3BAAF), action = Lime, onAction = Pine,
+    tint = Color(0xFF173C2C), model = Color(0xFFC2D6CB), danger = Color(0xFFFFB4AB),
+    number = Color(0xFFF3C98B), comment = Color(0xFF86A294),
+    field = Color(0xFF0B4B34), onField = Color.White, onFieldSoft = Color(0xFFC6EBD8), watermark = Color(0xFF166146), fieldAccent = Lime,
+    glass = ChatGlass(Color(0xFF13281F).copy(alpha = DOCK), Color(0xFF13281F).copy(alpha = 0.82f), Color(0xFF051A11).copy(alpha = 0.82f), Color(0xFFC2D6CB), Color(0x33FFFFFF), Color(0x26FFFFFF),
+        Color(0xFF10231A), Color(0xFF2C4A3B)), dark = true)
 /** The private chat's own ground: darker than the rest of the app, in light mode too, so it is never mistaken for a saved one. */
-private val PrivatePalette = DarkPalette.run { ChatPalette(Color(0xFF080C15), Color(0xFF172033), Color(0xFF05080F), line, text, soft, action, onAction, tint,
-    model, danger, number, comment, field, onField, onFieldSoft, watermark, fieldAccent) }
+private val PrivatePalette = DarkPalette.run { ChatPalette(Color(0xFF050B08), Color(0xFF10211A), Color(0xFF030705), line, text, soft, action, onAction, tint,
+    model, danger, number, comment, field, onField, onFieldSoft, watermark, fieldAccent, glass, dark) }
 private val LightPalette = ChatPalette(
-    canvas = Color(0xFFFFFFFF), raised = Color(0xFFEEF1F6), well = Color(0xFFF5F7FA), line = Color(0xFFE1E6ED),
-    text = Color(0xFF172033), soft = Color(0xFF566179), action = Color(0xFF172033), onAction = Color(0xFF75E8DD),
-    tint = Color(0xFFE3E8F1), model = Color(0xFF00736A), danger = Color(0xFFB3261E),
-    number = Color(0xFF8A4B00), comment = Color(0xFF5F6B87),
-    field = Color(0xFF172033), onField = Color.White, onFieldSoft = Color(0xFFC3CCDD), watermark = Color(0xFF222D45), fieldAccent = Color(0xFF75E8DD))
+    canvas = Color(0xFFFFFFFF), raised = Color(0xFFEEF5F0), well = Color(0xFFF5F9F6), line = Color(0xFFDEE9E2),
+    text = Color(0xFF0F241B), soft = Color(0xFF50655B), action = Color(0xFF0E5C40), onAction = Color.White,
+    tint = Color(0xFFD8EDE1), model = Color(0xFF0E5C40), danger = Color(0xFFB3261E),
+    number = Color(0xFF8A4B00), comment = Color(0xFF5A7065),
+    field = Color(0xFF0E5C40), onField = Color.White, onFieldSoft = Color(0xFFE1F5EA), watermark = Color(0xFF1B7353), fieldAccent = Lime,
+    glass = ChatGlass(Color(0xFFEEF5F0).copy(alpha = DOCK), Color.White.copy(alpha = 0.80f), Pine.copy(alpha = 0.86f), Color(0xFF3B4F45), Color(0xB3FFFFFF), Color(0x240E5C40),
+        Color(0xFFF1F6F2), Color(0xFFCBDDD2)), dark = false)
 
 private val LocalChatPalette = staticCompositionLocalOf { LightPalette }
 internal val palette: ChatPalette @Composable get() = LocalChatPalette.current
@@ -121,13 +139,14 @@ internal fun quietButton() = ButtonDefaults.buttonColors(containerColor = palett
 internal fun Glyph(@DrawableRes id: Int, tint: Color, modifier: Modifier = Modifier, size: Int = 22) =
     Icon(painterResource(id), contentDescription = null, modifier = modifier.size(size.dp), tint = tint)
 
-/** The app mark. On light backgrounds its spark and paths take the readable palette instead. */
+/** The app mark in one color of the palette, so it sits quietly on any page. */
 @Composable
 internal fun Mark(size: Int, modifier: Modifier = Modifier, onField: Boolean = false) {
     val p = palette
-    val one = if (onField) Color(0xFF75E8DD) else p.model
-    val two = if (onField) Color(0xFFB0C5FF) else markBlue(p)
-    val spark = if (onField) Color(0xFFF5FAFF) else p.text
+    // One color inside the app. The full icon keeps its own.
+    val one = if (onField) p.onField else p.action
+    val two = one
+    val spark = one
     androidx.compose.foundation.Canvas(modifier.size(size.dp)) {
         // Same geometry as ic_ai_mark, cropped to its visible area.
         val unit = this.size.minDimension / 64f
@@ -141,7 +160,6 @@ internal fun Mark(size: Int, modifier: Modifier = Modifier, onField: Boolean = f
     }
 }
 
-private fun markBlue(p: ChatPalette) = if (p.canvas == Color.White) Color(0xFF2F54D6) else Color(0xFFB0C5FF)
 private fun svg(data: String) = androidx.compose.ui.graphics.vector.PathParser().parsePathString(data).toPath()
 private val markOne by lazy { svg("M42,72 L31,61 Q24,54 31,47 L46,32 Q54,24 62,32 L68,38") }
 private val markTwo by lazy { svg("M66,36 L77,47 Q84,54 77,61 L62,76 Q54,84 46,76 L40,70") }
@@ -322,13 +340,13 @@ internal fun UserMessage(message: String) {
     Box(Modifier.fillMaxWidth().padding(start = 48.dp), contentAlignment = Alignment.CenterEnd) {
         SelectionContainer {
             Text(message, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 25.sp), color = palette.text,
-                modifier = Modifier.background(palette.tint, RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp))
+                modifier = Modifier.background(palette.tint, RoundedCornerShape(26.dp, 26.dp, 8.dp, 26.dp))
                     .padding(horizontal = 18.dp, vertical = 12.dp))
         }
     }
 }
 
-/** Who answered. Teal belongs to the model. */
+/** Who answered. */
 @Composable
 internal fun ModelLine(name: String, modifier: Modifier = Modifier, status: String = "") {
     Row(modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

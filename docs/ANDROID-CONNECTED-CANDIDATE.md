@@ -34,24 +34,25 @@ Live replies, physical devices and key recovery after a device change remain unq
 
 ## Interactive answers (off by default)
 
-With **Interactive answers** on in Settings, a reply can contain a small tool, such as a calculator, that
+A person can ask for a small tool with the + button in the message box, or let any reply contain one with
+**Interactive answers** in Settings. A reply can then contain a small tool, such as a calculator, that
 works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interactive-ui) reads and draws it.
 
-- While it is on, a guide of about 4 KB (about 1,000 tokens) goes to the model before the project's own
-  instructions, with every message. That adds at most about a third of a US cent per message at the price
-  limit, which is why it starts off. The manual review shows the guide.
+- When one is asked for, when the last reply holds one, or while the setting is on, a guide of about 4 KB (about
+  1,000 tokens) goes to the model before the project's own instructions. That adds at most about a third of a US
+  cent per message at the price limit, which is why the setting starts off. The manual review shows the guide.
 - A tool is data, not code. It cannot run scripts, reach the network, open links or read anything on the
   phone. No outside action is registered, so nothing it asks for can happen. Only its text can mislead.
-- A frame shows where a tool begins and ends. Broken or unknown parts become readable text.
+- A quiet band across the page shows where a tool begins and ends. Broken or unknown parts become readable text.
 - What a person enters is kept while the chat is open, and is not saved. The reply itself is saved as the
-  model wrote it. With the setting off, the same reply shows the tool as code.
+  model wrote it. A saved tool is drawn whether the setting is on or off. The exact original text stays available.
 - InteractiveUI has a native part for 64-bit phones (Arm64 and x86-64), so the connected package cannot be installed
   on a 32-bit phone. The ordinary offline package is unchanged.
 - The library is built from source at the exact revision in `android/settings.gradle`. Set
   `INTERACTIVE_UI_SOURCE` to a clean checkout of it and run `node scripts/build-android.mjs arm64-v8a x86_64`
   there first.
 
-While it is on, a reply may be up to 12,000 tokens long, the limit that building a page already has, instead of
+When the guide goes along, a reply may be up to 12,000 tokens long, the limit that building a page already has, instead of
 4,096. At the price limit that is at most 18 US cents for one reply; the daily limit still applies.
 
 First live trial, 2026-12-23, build 15, approved by the founder: 15 everyday questions in private chats. Ten
@@ -94,15 +95,25 @@ reply can finish after the person leaves.
 - Removing the app from the recent list stops the reply. If Android refuses the service, the reply
   stops instead of continuing without its notification.
 
-## Sidebar, Home and private chat
+## Look, sidebar, Home and private chat
 
-Founder direction, 2026-12-23: a menu button at the top left opens a sidebar, and Home is a dashboard rather
-than a list of projects. The founder approved the drawn screens before they were built.
+Founder direction, 2026-12-23: redesign the sidebar, the message box and Home, replace the palette with evergreen and
+lime, use frosted glass where it fits, put artifacts, files and images in the sidebar, and do not overuse color. The founder
+chose the drawn palette before it was built.
 
-- The sidebar has Home, Private chat, New chat, Pinned, Projects, Agents, Recent chats, Plugins, Prompt
-  library and Settings, with the Smart Router's state at the foot. It opens from the button or an edge swipe.
-- Home shows the day, recent chats to pick up, what the Smart Router did this week, pinned prompts and, when it
-  matters, that there is no recent backup or that the day's limit is reached. It shows nothing it does not know.
+- Evergreen marks Home and the main action, lime marks where you are and, in dark mode, the main action. Everything
+  else is neutral. Project badges and project pages keep the color a person chose.
+- The sidebar, message box and chat header are frosted glass: the page behind them is blurred under a tint. Every
+  tint keeps text at 4.5:1 over pure black and pure white, checked by a unit test. Reading areas, dialogs and safety
+  questions are solid. The surfaces are solid below Android 12, when Android asks for stronger contrast or fewer
+  blur effects, or when the person turns the glass off in Settings.
+- The sidebar has a rail with Home, Chats, Projects, Artifacts, Files, Images, Agents, Plugins, Prompts and Settings.
+  Chats holds New Chat, Private Chat, Pinned and Recent Chats. The Smart Router's state and today's spending are at the foot.
+- Artifacts lists small tools and web pages made in saved chats. A web page is shown as code and is not run. Files lists files given in chats and in projects.
+  Images shows the pictures given in chats. Each one leads back to where it came from. Nothing is copied: they are read
+  from the saved chats, so private and unsaved chats never appear.
+- Home shows the last chat with the opening words of its last reply, today's spending, the week's answers, the age of the
+  last backup, what was made, projects, recent chats and pinned prompts. It shows nothing it does not know.
 - A private chat is dark in both themes, joins no project, and is never saved, pinned, backed up or used for
   learning. It is still sent to OpenRouter under the same limits. Leaving it asks first, then forgets it.
   If the phone ends the app, the private chat is gone. Only its cost is added to the day's total.
@@ -132,6 +143,23 @@ learning, and later choose between OpenRouter and the owner's own models. This b
 - The learning record holds time, kind, level, model name, cost and result for at most 500 messages, in app-private
   no-backup storage. It holds no words from any chat, is never sent, and one button clears it.
 - Tapping the model under a reply shows why it was used and offers a stronger try, which is a new paid request.
+
+## Pictures and files in a message
+
+- The message box can add photos, a new photo from the camera app, files and prompts. Android's own pickers and camera app
+  are used, so no storage, media or camera permission is requested. One message holds up to 6 pictures and files.
+- A picture is made smaller on the phone (at most 1,568 pixels on its long side) and saved again as a JPEG. Its
+  location, time, camera and every other hidden detail are left behind. Transparent parts become white.
+- A camera photo is written to one file in the app's cache, read at once and then deleted. It never enters the gallery.
+- Only the words of a file are used, read on the phone as in projects, up to 24 pages in one message. A longer file is
+  refused, never cut short. A PDF without words is refused with the advice to send photos of its pages.
+- Pictures and words go to OpenRouter and the model it picks, with the same privacy and price limits as text. File names
+  are sent; picture names are not. File words are marked as information, not as instructions.
+- A follow-up sends earlier pictures and files again, newest first, up to 8 pictures and 144,000 bytes of words including
+  project files. Older ones are named as no longer included.
+- With a saved chat they are sealed with AES-256-GCM under their own Android Keystore key, each bound to its chat. They are
+  deleted with the chat and travel in the encrypted backup. In a private or unsaved chat they stay in memory only.
+- OpenRouter lists its automatic router as accepting pictures. No real picture has been sent from a test.
 
 ## Prompt library
 
@@ -190,7 +218,7 @@ builds before 13 cannot list one that has a pin.
 
 - Settings can save every readable chat, project and prompt to one file in a place chosen with the system file picker.
   No storage permission is requested. Projects travel with their color, icon, instructions, drafts and
-  files, and chats with their pin and project. The OpenRouter key, tool servers, settings, what the Smart Router
+  files, and chats with their pin, project, pictures and files. The OpenRouter key, tool servers, settings, what the Smart Router
   learned and drafts outside a project are never included.
 - The file is sealed with AES-256-GCM under a key derived from a passphrase of at least 12
   characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each record is bound to
@@ -203,7 +231,8 @@ builds before 13 cannot list one that has a pin.
   extended only when the backup purely continues it; otherwise the phone keeps its own.
 - One chat can be saved as a Markdown text file. That file is not encrypted, and the app says so.
 
-Backups made by builds 10 to 13 hold chats only and still open. Those builds cannot open a newer backup.
+Backups made by builds 10 to 13 hold chats only, and those by builds 14 to 16 have no pictures. All still open. Older
+builds cannot open a newer backup.
 Backups are made by hand. There is no schedule, sync or cross-device check yet.
 
 ## Chat screen and screenshots (current default)
@@ -214,8 +243,8 @@ AI app. This section replaces the screen, layout and presentation notes further 
 - Screenshots and screen recording are allowed on every screen. The key and token fields hide
   what is typed. On Android 13 or later the chat's recent-apps preview stays blank.
 - A normal launch opens Home, and Back from Home leaves the app.
-- Navy and aqua come from the approved app icon and belong to the app. Inside a project its color takes
-  their place. Teal is the model. Text and control colors measure at least 4.5:1 in light and dark.
+- The app icon is unchanged. Inside a project its color takes the place of evergreen. Text and control
+  colors measure at least 4.5:1 in light and dark.
 - The model and time are shown under each reply. The details button beside them shows the full model name,
   tokens, cost and the exact original text. Time is measured on the phone. Tokens and cost are what
   OpenRouter reported, never an invoice. Older replies say they have no record.
@@ -224,8 +253,8 @@ AI app. This section replaces the screen, layout and presentation notes further 
   label with its real host beside it. Unrecognized or oversized text stays literal.
 - Ask again repeats the newest question as a new paid request. The earlier reply is replaced only
   if the new one finishes.
-- Chat files use archive version 2, which adds the run record. Version 1 chats still open. An
-  older build cannot open a chat after this build has saved it.
+- Chat files use archive version 2, or version 3 when something was given with a message. Older versions still
+  open. Builds before 17 cannot open a chat that holds pictures or files.
 
 Hosted checks capture these screens with synthetic chats in light and dark. Physical-device,
 TalkBack and large-text acceptance remain outstanding.
@@ -254,7 +283,7 @@ guarantee against a compromised OS or keyboard, or of memory erasure.
 
 ## Verification and limitations
 
-Build with the existing pinned GC UI composite checkout and toolchain:
+Build with the pinned GC UI and InteractiveUI checkouts and toolchain:
 ```sh
 gradle -p android --offline --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleConnectedCandidate :app:lintConnectedCandidate
 bash scripts/android-connected-package-gate.sh

@@ -14,7 +14,7 @@ public class RoomColorsTest {
             int color = i < RoomColors.VALUES.length ? RoomColors.parse(RoomColors.VALUES[i]) : 0xFF000000 | random.nextInt(0x1000000);
             for (boolean dark : new boolean[]{false, true}) {
                 RoomColors room = new RoomColors(color, dark);
-                int paper = dark ? RoomColors.NIGHT : RoomColors.WHITE, ink = dark ? RoomColors.NIGHT_INK : RoomColors.INK, soft = dark ? 0xFFA6B1C6 : 0xFF566179;
+                int paper = dark ? RoomColors.NIGHT : RoomColors.WHITE, ink = dark ? RoomColors.NIGHT_INK : RoomColors.INK, soft = dark ? 0xFFA3BAAF : 0xFF50655B;
                 String which = Integer.toHexString(color) + (dark ? " dark" : " light");
                 assertTrue(which, RoomColors.contrast(room.onField, room.field) >= 4.5);
                 assertTrue(which, RoomColors.contrast(room.onFieldSoft, room.field) >= 4.5);
@@ -25,6 +25,15 @@ public class RoomColorsTest {
                 assertTrue(which, RoomColors.contrast(soft, room.raised) >= 4.5);
             }
         }
+    }
+
+    /** Words on frosted glass, with the darkest and the lightest page behind it. */
+    @Test public void wordsOnGlassStayReadableOverAnything() {
+        Object[][] surfaces = {{0xFFEEF5F0, 0.80, 0xFF3B4F45}, {0xFFFFFFFF, 0.80, 0xFF3B4F45}, {0xFF09281C, 0.86, 0xFFDDEDE4},
+                {0xFF13281F, 0.80, 0xFFC2D6CB}, {0xFF13281F, 0.82, 0xFFC2D6CB}, {0xFF051A11, 0.82, 0xFFDDEDE4}};
+        for (Object[] one : surfaces) for (int behind : new int[]{0xFF000000, 0xFFFFFFFF})
+            assertTrue(Integer.toHexString((int) one[0]) + " over " + Integer.toHexString(behind),
+                    RoomColors.contrast((int) one[2], RoomColors.mix((int) one[0], behind, (double) one[1])) >= 4.5);
     }
 
     @Test public void aColorThatWouldVanishGetsAVisibleEdge() {

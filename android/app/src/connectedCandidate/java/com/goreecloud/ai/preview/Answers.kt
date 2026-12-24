@@ -1,17 +1,17 @@
 package com.goreecloud.ai.preview
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.goreecloud.interactiveui.InteractiveUi
 import com.goreecloud.interactiveui.Reply
 import com.goreecloud.interactiveui.ReplyPart
+import com.goreecloud.interactiveui.compose.InterfaceColors
 import com.goreecloud.interactiveui.compose.InterfaceView
 
 /**
@@ -27,7 +27,7 @@ internal class Answers {
     var round by mutableIntStateOf(0)
         private set
 
-    /** What a model must know to write one. Sent with a message only while the person has this on. */
+    /** What a model must know to write one. Sent only when the person asked for one or has this on for every message. */
     fun guide(): String = core.guide()
 
     /** The reply being written. It only ever grows. */
@@ -97,11 +97,11 @@ internal fun AnswerBody(message: String, answers: Answers?, phase: AnswerPhase, 
         answer.parts.forEachIndexed { index, part ->
             key(index) {
                 when (part) {
-                    is ReplyPart.Text -> if (part.text.isNotBlank()) ReplyBody(part.text,
+                    is ReplyPart.Text -> if (part.text.isNotBlank()) ReplyBody(part.text.trim('\n'),
                         streaming = phase != AnswerPhase.COMPLETE && index == answer.parts.lastIndex, raw = false)
-                    // The frame shows where a tool begins and ends.
-                    is ReplyPart.Interactive -> Box(Modifier.fillMaxWidth().clip(FRAME).background(palette.canvas)
-                        .border(1.dp, palette.line, FRAME).padding(18.dp).testTag("connected-tool")) { InterfaceView(part.ui) }
+                    // A quiet band across the page shows where a tool begins and ends.
+                    is ReplyPart.Interactive -> Box(Modifier.edgeToEdge(24.dp).background(palette.glass.band).padding(horizontal = 24.dp, vertical = 22.dp).testTag("connected-tool")) {
+                        InterfaceView(part.ui, colors = InterfaceColors(success = palette.action, warning = palette.number, danger = palette.danger)) }
                 }
             }
         }
@@ -110,4 +110,10 @@ internal fun AnswerBody(message: String, answers: Answers?, phase: AnswerPhase, 
 
 internal enum class AnswerPhase { WRITING, STOPPED, COMPLETE }
 
-private val FRAME = RoundedCornerShape(20.dp)
+/** Reaches past the page's side margins to both edges. */
+internal fun Modifier.edgeToEdge(margin: Dp) = layout { measurable, constraints ->
+    val extra = margin.roundToPx()
+    val wide = constraints.maxWidth + extra * 2
+    val placed = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+    layout(constraints.maxWidth, placed.height) { placed.place(-extra, 0) }
+}

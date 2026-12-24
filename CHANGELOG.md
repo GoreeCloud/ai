@@ -1,15 +1,16 @@
 # Changelog
 
-Internal document revision: rev.41. Last edited: 2026-12-24T04:10:12+00:00.
+Internal document revision: rev.41. Last edited: 2026-12-24T03:23:56+00:00
 
 ## Unreleased
-- Show the official GoreeCloud AI icon in the Context window and the project conversation browser.
+- Redesign the connected Android app in evergreen with frosted glass: a new sidebar with panels for chats, projects, artifacts, files and images, a new message box and a new Home. Messages can carry photos and files, which are read and made smaller on the phone and kept encrypted with their chat. Replies can include interactive answers drawn by InteractiveUI.
 - Give interactive answers room to finish. A third of them were cut off in the first live trial, because many models think before they write.
 - Let replies in the connected Android app contain small working tools, such as a calculator, drawn by InteractiveUI. Off by default, because the instructions for the model add to the cost of every message.
 - Stop the Smart Router from treating everyday words such as "private school" or "return policy" as code, which would have used a stronger and dearer model than needed.
 - Add a sidebar, a Home dashboard, private chats, a prompt library and a Smart Router to the connected Android app. The router sorts each message on the phone, picks a low-cost, balanced or strong level on OpenRouter, switches when a model is not available and learns from results without keeping any words.
 - Back up and restore whole projects in the connected Android app: color, icon, instructions, drafts, files, pins and which chats belong to them. Give each project a lasting ID.
 - Redesign the connected Android app around a home page and projects with their own color, icon, files and instructions; add project files, pinned chats, moving chats and project deletion.
+- Show the official GoreeCloud AI icon in the Context window and the project conversation browser.
 - Add `context-window`: a desktop window to connect to GoreeCloud Context, use the switch, see everything before it is sent, and read the record.
 - Let a connected Android chat follow a project's instructions, shown word for word before use, and list each project's chats.
 - Add `chat --context`: approved files from GoreeCloud Context for the local model, with an off switch, permission for each question and a record without content. Unsaved personal chats only.
