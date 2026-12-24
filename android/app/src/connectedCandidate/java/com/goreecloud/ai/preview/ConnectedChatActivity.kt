@@ -1371,7 +1371,7 @@ class ConnectedChatActivity : ComponentActivity() {
             givenNow = review.given
             turnStartedAt = android.os.SystemClock.elapsedRealtime()
             elapsed = 0
-            session.start(submitted, turn)
+            session.start(submitted, DesignFixtureCall(String(review.body(), Charsets.UTF_8), review.tools, toolTurn))
             refreshTurn()
             if (shown.phase != LocalTurnController.Phase.FAILED) {
                 if (clearDraft) { prompt = ""; attached = emptyList(); wantInteractive = false }
@@ -1887,7 +1887,7 @@ class ConnectedChatActivity : ComponentActivity() {
             val document = docs.id
             docTurn = own
             docBusy = true
-            own.start(ask, turn)
+            own.start(ask, DesignDocumentCall(String(request.body(), Charsets.UTF_8)))
             clock.post(object : Runnable {
                 override fun run() {
                     val now = own.snapshot()
