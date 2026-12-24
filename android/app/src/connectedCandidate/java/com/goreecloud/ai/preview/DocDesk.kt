@@ -17,6 +17,10 @@ internal class Piece(kind: Doc.Kind, text: String, level: Int = 0, rows: List<Li
     var value by mutableStateOf(TextFieldValue(EDGE + text, TextRange(EDGE.length + text.length)))
     val rows = rows.map { row -> mutableStateListOf(*row.toTypedArray()) }.toMutableStateList()
     val text: String get() = value.text.removePrefix(EDGE)
+    /** What was just taken from the start of the line. Quick typing brings it back until the field has caught up. */
+    var cut = ""
+    /** The line that Enter just made. Quick typing can still land here before the cursor has moved there. */
+    var made: Piece? = null
     fun block() = Doc.Block(kind, if (kind == Doc.Kind.LINE || kind == Doc.Kind.TABLE) "" else text, level, if (kind == Doc.Kind.TABLE) rows.map { it.toList() } else emptyList())
     companion object {
         const val EDGE = "\u200B"
@@ -169,12 +173,29 @@ internal class DocDesk(context: Context) {
             if (value.text == piece.text) back(piece) else { val rest = value.text.replace(Piece.EDGE, ""); put(piece, rest, minOf(value.selection.end, rest.length)); touched() }
             return
         }
-        val words = value.text.substring(edge)
-        if ('\n' in words && piece.kind != Doc.Kind.CODE) { split(piece, words.replace(Piece.EDGE, ""), value.selection.end - edge); return }
-        val start = maxOf(edge, value.selection.start); val end = maxOf(edge, value.selection.end)
+        val sent = value.text.substring(edge)
+        if (sent != piece.text && early(piece, sent, value.selection.end - edge)) return
+        val behind = if (piece.cut.isNotEmpty() && sent.startsWith(piece.cut)) piece.cut.length else 0
+        if (behind == 0) piece.cut = ""
+        val words = sent.substring(behind)
+        if ('\n' in words && piece.kind != Doc.Kind.CODE) { split(piece, words.replace(Piece.EDGE, "")); return }
+        val start = maxOf(edge, value.selection.start - behind); val end = maxOf(edge, value.selection.end - behind)
+        if (behind > 0) { val changed = words != piece.text; piece.value = TextFieldValue(Piece.EDGE + words, TextRange(start, end)); if (changed) touched(); return }
         val changed = value.text != piece.value.text
         piece.value = value.copy(selection = TextRange(start, end))
         if (changed) { shorthand(piece); touched() }
+    }
+
+    /** Letters typed right after Enter belong to the new line, even when its cursor is not there yet. */
+    private fun early(piece: Piece, sent: String, cursor: Int): Boolean {
+        val into = piece.made ?: return false
+        val own = piece.text
+        if (wanted != into.key || sent.length <= own.length || !sent.startsWith(own)) { piece.made = null; return false }
+        put(piece, own, own.length)
+        val more = sent.substring(own.length)
+        if (more[0] == '\n') { val words = more.substring(1); typed(into, TextFieldValue(Piece.EDGE + words, TextRange(Piece.EDGE.length + (cursor - own.length - 1).coerceIn(0, words.length)))) }
+        else { val from = into.value.selection.end; typed(into, TextFieldValue(into.value.text.substring(0, from) + more + into.value.text.substring(from), TextRange(from + more.length))) }
+        return true
     }
 
     /** "- ", "1. ", "[] ", "# " and "> " at the start of a line do what people expect. */
@@ -191,10 +212,11 @@ internal class DocDesk(context: Context) {
             else -> return
         }
         piece.kind = kind.first
-        put(piece, text.substring(kind.second), 0)
+        piece.cut = text.substring(0, kind.second)
+        put(piece, text.substring(kind.second), maxOf(0, piece.value.selection.end - Piece.EDGE.length - kind.second))
     }
 
-    private fun split(piece: Piece, words: String, cursor: Int) {
+    private fun split(piece: Piece, words: String) {
         val lines = words.split("\n")
         val index = at(piece)
         if (index < 0) return
@@ -208,6 +230,7 @@ internal class DocDesk(context: Context) {
         val into = added.last()
         if (lines.size == 2) put(into, lines[1], 0)
         wanted = into.key
+        piece.made = into
         touched()
     }
 

@@ -449,7 +449,7 @@ open_menu("plugins"); tap(wait(lambda n: tagged(n,"server-new"), "add a server")
 tap(find_visible(lambda n: tagged(n,"server-add") and n.get("enabled")=="true", "add")); find_visible(lambda n: "HTTPS" in n.get("text",""), "plain address refused")
 clear_field(find_visible(lambda n: tagged(n,"server-address") and n.get("class")=="android.widget.EditText", "address")); type_in("server-address","shed.example.invalid/mcp")
 tap(find_visible(lambda n: tagged(n,"server-add") and n.get("enabled")=="true", "add")); wait(lambda n: tagged(n,"server-page"), "its own page"); find_visible(lambda n: tagged(n,"server-problem"), "not answering"); shot("light-server-away")
-tap(find_visible(lambda n: tagged(n,"server-remove"), "remove")); tap(wait(lambda n: tagged(n,"server-remove-yes"), "confirm")); wait(lambda n: tagged(n,"plugins-page"), "back to all"); time.sleep(1)
+tap(find_visible(lambda n: tagged(n,"server-remove"), "remove")); tap(wait(button("Remove"), "confirm")); wait(lambda n: tagged(n,"plugins-page"), "back to all"); time.sleep(1)
 assert not any(n.get("text")=="Shed lights" for n in nodes()), "removed server still listed"
 # What tools did stays with the reply, with what was sent and what came back.
 open_row("Tile delivery"); tap(find_visible(lambda n: tagged(n,"tool-used") and any(c.get("text")=="Add an event" for c in n.iter("node")), "tool that was used", down=False))
@@ -472,7 +472,7 @@ wait(lambda n: tagged(n,"doc-state") and n.get("text")=="Saved on this phone", "
 type_in("doc-ask","Make%sit%sshorter"); tap(wait(lambda n: tagged(n,"doc-send") and n.get("enabled")=="true", "ask")); wait(lambda n: tagged(n,"doc-problem"), "says it could not reach OpenRouter"); wait(line("Milk"), "document unchanged"); shot("light-document-problem")
 open_row("Compare battery types"); tap(find_visible(lambda n: tagged(n,"connected-keep-document"), "save as document")); wait(lambda n: tagged(n,"doc-title") and n.get("text")=="Compare battery types", "document from a reply")
 find_visible(lambda n: tagged(n,"doc-table"), "its table"); shot("light-document-table")
-tap(wait(lambda n: tagged(n,"doc-options"), "options")); tap(wait(lambda n: n.get("text")=="Delete", "delete")); tap(wait(lambda n: tagged(n,"doc-delete-yes"), "confirm")); time.sleep(1); go_home()
+tap(wait(lambda n: tagged(n,"doc-options"), "options")); tap(wait(lambda n: n.get("text")=="Delete", "delete")); tap(wait(button("Delete"), "confirm")); time.sleep(1); go_home()
 show_panel("files"); wait(lambda n: tagged(n,"document-row"), "the other document"); assert not any(n.get("text")=="Compare battery types" and tagged(n,"document-row") for n in nodes()); back(); time.sleep(1)
 document("Shopping"); tap(wait(lambda n: tagged(n,"doc-options"), "options")); tap(wait(lambda n: n.get("text")=="Use in a new chat", "use in a chat")); wait(lambda n: tagged(n,"attached-remove"), "document waits in the message box"); shot("light-document-attached"); tap(wait(lambda n: tagged(n,"attached-remove"), "take it out")); time.sleep(1); hide_ime()
 # Pictures: chosen in the message box, offered when the words ask for one, kept with their chat. The emulator is offline, so none is made.
