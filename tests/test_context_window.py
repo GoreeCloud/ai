@@ -298,3 +298,23 @@ def test_no_desktop(ctx, monkeypatch):
     monkeypatch.delenv("DISPLAY", raising=False)
     code, out, err = ctx.run("context-window", "--id", "home")
     assert code == 1 and "no desktop" in err
+
+
+def test_the_official_icon(window):
+    import hashlib
+    from goreecloud_ai import icons
+    # Exact copies from GoreeCloud/brand-assets. A new icon needs the founder's approval first.
+    assert {size: hashlib.sha256((icons.FOLDER / f"icon-{size}.png").read_bytes()).hexdigest() for size in icons.SIZES} == {
+        32: "58c3ad34147d91b2a276304cfb60aa8475390d1bb429b9c208251277e5f06de8",
+        48: "d7f40a6aaedc96f9d0fee9e5a03e9bc6f3eaa73effd26f8f3c6405fd0dcec6dc",
+        128: "4c6a1ace628af124a2e95a4c6fa091f6b5482e5e8354487f5948e8ad78f2eb6b"}
+    w = window()
+    assert {size: (p.width(), p.height()) for size, p in w.pictures.items()} == {32: (32, 32), 48: (48, 48), 128: (128, 128)}
+    assert any(child.winfo_class() == "TLabel" and str(w.pictures[48]) in str(child.cget("image")) for frame in w.root.winfo_children() for child in frame.winfo_children())
+
+
+def test_a_missing_picture_does_not_stop_the_window(window, monkeypatch, tmp_path):
+    from goreecloud_ai import icons
+    monkeypatch.setattr(icons, "FOLDER", tmp_path)
+    w = window()
+    assert w.pictures == {} and "Your question" in shown(w)
