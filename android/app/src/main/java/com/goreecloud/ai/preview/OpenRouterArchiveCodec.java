@@ -11,22 +11,24 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Versioned, bounded archive. Version 2 adds the reported run and version 3 what was given with a message.
- * Every version is still read, and a chat without attachments is still written as version 2. No credentials or draft. */
+/** Versioned, bounded archive. Version 2 adds the reported run, version 3 what was given with a message and version 4
+ * the tools that were used. Every version is still read, and a chat is written as the oldest one that holds it. No credentials or draft. */
 final class OpenRouterArchiveCodec {
-    private static final int VERSION = 3, WORDS_ONLY = 2;
+    private static final int VERSION = 4, GIVEN = 3, WORDS_ONLY = 2;
     private static final int MAX_RUN = 1 + 2 + 160 + 8 * 4;
     private static final int MAX_GIVEN = 1 + Attachment.MAX * (2 + 32 + 2 + ProjectFiles.MAX_NAME_BYTES + 2 + 8 + 4 + 2 + 2);
-    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * (8 + MAX_RUN + MAX_GIVEN);
+    private static final int MAX_USED = 1 + ToolUse.MAX * (4 * 2 + 1 + 1 + 8);
+    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * (8 + MAX_RUN + MAX_GIVEN + MAX_USED);
 
     static byte[] encode(OpenRouterHistory history) throws IOException {
         int count = history.exchanges().size();
         if (count < 1 || count > OpenRouterHistory.MAX_EXCHANGES) throw new IOException("Invalid archive");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
-            boolean gave = false;
-            for (OpenRouterHistory.Exchange exchange : history.exchanges()) gave |= !exchange.given.isEmpty();
-            out.writeInt(gave ? VERSION : WORDS_ONLY);
+            boolean gave = false, used = false;
+            for (OpenRouterHistory.Exchange exchange : history.exchanges()) { gave |= !exchange.given.isEmpty(); used |= !exchange.used.isEmpty(); }
+            gave |= used;
+            out.writeInt(used ? VERSION : gave ? GIVEN : WORDS_ONLY);
             out.writeInt(count);
             for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
                 write(out, exchange.prompt);
@@ -42,6 +44,13 @@ final class OpenRouterArchiveCodec {
                     for (Attachment one : exchange.given) {
                         out.writeUTF(one.id); out.writeUTF(one.name); out.writeUTF(one.kind);
                         out.writeInt(one.bytes); out.writeShort(one.width); out.writeShort(one.height);
+                    }
+                }
+                if (used) {
+                    out.writeByte(exchange.used.size());
+                    for (ToolUse one : exchange.used) {
+                        out.writeUTF(one.server); out.writeUTF(one.tool); out.writeByte(one.outcome.ordinal()); out.writeBoolean(one.problem);
+                        out.writeLong(one.at); out.writeUTF(one.sent); out.writeUTF(one.got);
                     }
                 }
             }
@@ -82,10 +91,23 @@ final class OpenRouterArchiveCodec {
                     }
                 }
                 List<Attachment> given = new ArrayList<>();
-                if (version == VERSION) for (int left = in.readUnsignedByte(); left > 0; left--)
+                if (version >= GIVEN) for (int left = in.readUnsignedByte(); left > 0; left--)
                     given.add(new Attachment(in.readUTF(), in.readUTF(), in.readUTF(), in.readInt(), in.readUnsignedShort(), in.readUnsignedShort()));
+                List<ToolUse> used = new ArrayList<>();
+                if (version == VERSION) {
+                    int left = in.readUnsignedByte();
+                    if (left > ToolUse.MAX) throw new IOException("Invalid archive tools");
+                    for (; left > 0; left--) {
+                        String server = in.readUTF(), tool = in.readUTF();
+                        int outcome = in.readUnsignedByte();
+                        if (outcome >= ToolUse.Outcome.values().length) throw new IOException("Invalid archive tools");
+                        boolean problem = in.readBoolean();
+                        long at = in.readLong();
+                        used.add(new ToolUse(server, tool, ToolUse.Outcome.values()[outcome], in.readUTF(), in.readUTF(), problem, at));
+                    }
+                }
                 result = result.append(new LocalTurnController.Snapshot(i,
-                        LocalTurnController.Phase.COMPLETE, prompt, reply, null), run, given);
+                        LocalTurnController.Phase.COMPLETE, prompt, reply, null), run, given, used);
             }
             if (in.read() != -1) throw new IOException("Trailing archive data");
             return result;

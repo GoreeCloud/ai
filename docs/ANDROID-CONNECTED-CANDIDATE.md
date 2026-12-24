@@ -181,7 +181,53 @@ icons, and the app must not look like a prototype. The founder approved the desi
 - A project page has Chats, Files and Instructions, and its message box starts a new chat there.
 - Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
 - Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
-- Drafts and tool servers have one page, opened from Plugins. Chat does not use tool servers yet.
+- Tool servers are listed in Plugins, with a page for each. Drafts and tool servers of one project keep their own page, opened from there.
+
+## Tools in chats
+
+A chat can use the tools of MCP servers the person adds in Plugins. A model can only ask; the app decides, right before
+each use, from what is stored on the phone.
+
+- **Lasting choices**, for every tool on its own: *Ask every time*, *Always allow* or *Never allow*. New tools ask, or
+  start as never allowed if the person chose that for the server. They can never start as allowed.
+- **Allow once** is an answer, not a setting. When a tool asks, the chat shows the server, the tool and every value that
+  would be sent, and offers *Allow once*, *Always allow*, *Not now* and *Never allow*. Nothing is sent before the answer.
+  *Not now* also ends further tries of that tool for the same message.
+- **Never allow** keeps the tool out of the request, so the model is not told about it.
+- A tool whose name, title, description, input or claim to only read changes goes back to asking. Never stays never.
+  A tool that goes away and comes back is new. A server's claim that a tool only reads is shown and never trusted.
+- What was used is kept with the reply: the server, the tool, the answer that allowed it, what was sent and what came
+  back. It is encrypted with the chat, included in its backup and never sent to a model again. If a reply fails or is
+  stopped after a tool was reached, that record is kept too.
+- A tool is asked for once. A lost connection afterwards is reported as "may or may not have been done", and the
+  Smart Router does not resend a message once a tool was used.
+- Up to 64 tools, 8 steps and 32 uses for one message. The price and privacy limits apply to every step, and the cost of
+  all steps is added up. Tool descriptions add to the cost of every message while a server is on.
+- Private chats and chats with one exact model use no tools.
+
+`McpClient` speaks protocol 2026-07-28 first, with its required headers, and falls back to the opening handshake of
+2025-11-25, 2025-06-18 or 2025-03-26. It accepts JSON and event-stream answers, does not follow redirects, uses no proxy,
+and bounds size and time. Only HTTPS on port 443 without credentials, query or fragment is accepted. An optional access
+key is sealed with an Android Keystore key bound to the server and its exact address, is never backed up, and is sent
+only there. Signing in through a web page (OAuth), pictures in results and tools that ask for more input are not
+supported yet; such answers are reported as what they are.
+
+What a server writes is untrusted: invisible and direction-changing characters are removed, sizes are bounded, tools
+with unusable descriptions are left out and counted, and the model is told that results are information, not
+instructions. This lowers the risk of instructions hidden in a result; it does not remove it. *Ask every time* is the
+protection for anything that sends or changes something.
+
+## Documents
+
+Files in the sidebar has a + for a new document, and every saved reply can be kept as one. Documents are Markdown with
+headings, lists, checklists, tables, quotes and code, edited in place and saved by themselves. Each is sealed with
+AES-256-GCM on the phone and included in the encrypted backup (format 4; older backups still open). Undo goes back
+through what was saved while the document was open.
+
+*Ask for a change* sends the document and the request through the Smart Router. The answer is shown as a proposal with
+new and changed parts marked. Nothing is saved until *Keep*. About 30 KB is the most that can be changed in one go.
+A document can be used in a new chat, shared as text or saved as a copy; both of the last two are not encrypted.
+Pictures in documents, Word and PDF export are not there yet.
 
 ## What a project adds to a message
 
@@ -362,6 +408,9 @@ Real data admission, multiple saved chats, account/project isolation,
 recovery, device acceptance and synchronized history remain outstanding.
 
 ## Scoped MCP inventory discovery (development subset)
+
+This describes the older page for tool servers of one project, which only lists names. Chats use the client described in
+[Tools in chats](#tools-in-chats).
 
 The connected package exposes Discover tools on saved Personal or project
 MCP definitions. The internal non-exported screen resolves the definition

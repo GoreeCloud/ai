@@ -126,11 +126,12 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     UserMessage(exchange.prompt)
                     Spacer(Modifier.height(22.dp))
                     filesSent[exchange.id]?.let { Given(it) }
+                    UsedTools(exchange.used)
                     AnswerBody(exchange.reply, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id)
                     Spacer(Modifier.height(4.dp))
                     ReplyFooter(exchange, index == exchanges.lastIndex && !live, onWhy = if (routed.containsKey(exchange.id)) ({ why = exchange.id }) else null,
                         canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
-                        onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() })
+                        onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat) null else ({ keepAsDocument(exchange.reply) }))
                 }
             }
             if (live) item(key = "live") {
@@ -140,13 +141,15 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     Spacer(Modifier.height(22.dp))
                     val waiting = shown.reply.isEmpty()
                     if (running) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting) "Smart Router" else "GoreeCloud AI",
-                        status = (if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
-                    if (running && waiting) Waiting()
+                        status = if (shelf.question != null) "Needs your answer" else (shelf.using?.let { "Using " + it.tool.title } ?: if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
+                    UsedTools(shelf.used)
+                    if (running && waiting && shelf.question == null) Waiting()
                     if (!waiting) AnswerBody(shown.reply, tools(), when {
                         running -> AnswerPhase.WRITING
                         shown.phase == LocalTurnController.Phase.COMPLETE -> AnswerPhase.COMPLETE
                         else -> AnswerPhase.STOPPED
                     }, raw = false, modifier = Modifier.testTag("connected-reply"))
+                    if (running) shelf.question?.let { Box(Modifier.padding(top = if (waiting) 0.dp else 16.dp)) { AskBand(it) } }
                     if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
                         if (shown.phase == LocalTurnController.Phase.CANCELLED) "Stopped. This reply is not saved." else explain(shown.failure),
                         Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },

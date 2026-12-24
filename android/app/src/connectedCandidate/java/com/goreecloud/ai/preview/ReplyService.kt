@@ -88,6 +88,15 @@ class ReplyService : Service() {
                 .setContentIntent(open).setAutoCancel(true).build())
         }
 
+        /** A tool needs an answer. Which tool and what for stays inside the app. */
+        fun asking(context: Context, chat: String?) {
+            val open = PendingIntent.getActivity(context, READY, Intent(context, ConnectedChatActivity::class.java)
+                .putExtra(CHAT, chat).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            manager(context).notify(READY, base(context, "ready").setContentTitle("Your answer is needed")
+                .setContentText("A tool wants to do something. Tap to decide.").setContentIntent(open).setAutoCancel(true).build())
+        }
+
         private fun working(context: Context): Notification {
             val open = PendingIntent.getActivity(context, WORKING, Intent(context, ConnectedChatActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)

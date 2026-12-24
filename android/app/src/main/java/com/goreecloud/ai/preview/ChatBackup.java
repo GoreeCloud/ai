@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec;
  * A portable backup of chats and projects sealed by a passphrase, using only platform PBKDF2-HMAC-SHA256
  * and AES-256-GCM. Every record is bound to the file header, the total count and its own position, so records
  * cannot be dropped, reordered or mixed between files. The OpenRouter key is never part of a backup.
- * Version 1 files hold chats only, version 2 adds projects and prompts, version 3 what was given in chats. All still open. Projects carry a lasting ID, never this phone's own number.
+ * Version 1 files hold chats only, version 2 adds projects and prompts, version 3 what was given in chats, version 4 documents. All still open. Projects carry a lasting ID, never this phone's own number.
  */
 final class ChatBackup {
     static final int MIN_PASSPHRASE = 12, MAX_PASSPHRASE = 256;
@@ -38,15 +38,16 @@ final class ChatBackup {
     private static final int MIN_ITERATIONS = 100_000, MAX_ITERATIONS = 2_000_000;
     private static final byte[] CHATS_ONLY = "GCAICHT1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] WORDS = "GCAICHT2".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] MAGIC = "GCAICHT3".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] GAVE = "GCAICHT3".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC = "GCAICHT4".getBytes(StandardCharsets.US_ASCII);
     private static final int SALT = 16, IV = 12, TAG = 16, HEADER = 8 + 4 + SALT + 4;
-    private static final byte ROOM = 1, PAPER = 2, CHAT = 3, PROMPT = 4, GIVEN = 5;
+    private static final byte ROOM = 1, PAPER = 2, CHAT = 3, PROMPT = 4, GIVEN = 5, DOCUMENT = 6;
     private static final int MAX_DRAFT = 32_768;
     private static final int MAX_CHAT = 32 + 8 + 2 + ChatLibrary.MAX_TITLE_BYTES + OpenRouterArchiveCodec.MAX_BYTES + TAG;
     private static final int MAX_RECORD = 65_536 + TAG + Math.max(MAX_CHAT, Math.max(Math.max(FileText.MAX_TEXT, Attachment.MAX_PICTURE_BYTES), WorkspaceRules.MAX_DRAFTS * (4 + MAX_DRAFT)));
     /** The most attachments one backup holds. */
     static final int MAX_GIVEN = 4_096;
-    static final int MAX_RECORDS = PromptStore.MAX + ChatLibrary.MAX_CHATS + WorkspaceRules.MAX_PROJECTS * (1 + ProjectFiles.MAX_FILES) + MAX_GIVEN;
+    static final int MAX_RECORDS = PromptStore.MAX + DocStore.MAX + ChatLibrary.MAX_CHATS + WorkspaceRules.MAX_PROJECTS * (1 + ProjectFiles.MAX_FILES) + MAX_GIVEN;
     /** Room for every chat at its largest and two gigabytes of projects, files and pictures. */
     static final long MAX_FILE = HEADER + (long) ChatLibrary.MAX_CHATS * (4 + IV + MAX_CHAT + 64) + 2_048L * 1024 * 1024;
 
@@ -87,6 +88,7 @@ final class ChatBackup {
         default void room(Room room) throws IOException {}
         default void paper(Paper paper) throws IOException {}
         default void prompt(PromptStore.Prompt prompt) throws IOException {}
+        default void document(DocStore.Saved document) throws IOException {}
         /** Always follows its chat. */
         default void given(String chat, Attachment what, byte[] content) throws IOException {}
         /** The room is empty when the chat belongs to no project. It was always handed over earlier. */
@@ -131,6 +133,13 @@ final class ChatBackup {
         return () -> bytes(out -> {
             out.writeByte(PROMPT);
             put(out, prompt.uid); put(out, prompt.title); put(out, prompt.words); put(out, prompt.shelf); out.writeBoolean(prompt.pinned);
+        });
+    }
+
+    static Entry document(DocStore.Saved one) {
+        return () -> bytes(out -> {
+            out.writeByte(DOCUMENT);
+            put(out, one.id); put(out, one.title); out.writeLong(one.updatedAt); put(out, one.body);
         });
     }
 
@@ -198,7 +207,7 @@ final class ChatBackup {
         fields.get(salt);
         int count = fields.getInt();
         boolean chatsOnly = Arrays.equals(magic, CHATS_ONLY);
-        if (!(chatsOnly || Arrays.equals(magic, WORDS) || Arrays.equals(magic, MAGIC)) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS
+        if (!(chatsOnly || Arrays.equals(magic, WORDS) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, MAGIC)) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS
                 || count < 1 || count > (chatsOnly ? ChatLibrary.MAX_CHATS : MAX_RECORDS)) throw new IOException("Not a backup");
         try {
             SecretKey key = key(passphrase, salt, iterations);
@@ -223,7 +232,7 @@ final class ChatBackup {
     static boolean looksLikeBackup(byte[] start) {
         if (start.length < MAGIC.length) return false;
         byte[] magic = Arrays.copyOf(start, MAGIC.length);
-        return Arrays.equals(magic, MAGIC) || Arrays.equals(magic, WORDS) || Arrays.equals(magic, CHATS_ONLY);
+        return Arrays.equals(magic, MAGIC) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, WORDS) || Arrays.equals(magic, CHATS_ONLY);
     }
 
     /** True when the longer chat only adds to the shorter one, so replacing it loses nothing. */
@@ -244,8 +253,10 @@ final class ChatBackup {
             String model = exchange.run == null || exchange.run.model.isEmpty() ? "GoreeCloud AI" : exchange.run.model;
             text.append("\n**You**\n\n");
             for (Attachment one : exchange.given) text.append(one.isPicture() ? "Picture: " : "File: ").append(one.name).append("\n\n");
-            text.append(exchange.prompt).append("\n\n**").append(model).append("**\n\n")
-                    .append(exchange.reply).append('\n');
+            text.append(exchange.prompt).append("\n\n**").append(model).append("**\n\n");
+            for (ToolUse one : exchange.used) text.append("- ").append(one.tool).append(", ").append(one.server).append(" (").append(one.outcome.said).append(")\n");
+            if (!exchange.used.isEmpty()) text.append('\n');
+            text.append(exchange.reply).append('\n');
         }
         return text.toString();
     }
@@ -285,7 +296,7 @@ final class ChatBackup {
 
     private static void deliver(byte[] plain, Set<String> rooms, Set<String> chats, Sink sink) throws IOException {
         Room room = null; Paper paper = null; PromptStore.Prompt prompt = null; ChatLibrary.Summary chat = null; String inside = ""; OpenRouterHistory history = null;
-        Attachment given = null; byte[] content = null;
+        Attachment given = null; byte[] content = null; DocStore.Saved document = null;
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(plain))) {
             byte what = in.readByte();
             if (what == ROOM) {
@@ -305,6 +316,10 @@ final class ChatBackup {
             } else if (what == PROMPT) {
                 String uid = take(in), title = take(in), words = take(in), shelf = take(in);
                 prompt = new PromptStore.Prompt(uid, title, words, shelf, in.readBoolean());
+            } else if (what == DOCUMENT) {
+                String id = take(in), title = take(in);
+                long updatedAt = in.readLong();
+                document = new DocStore.Saved(id, title, take(in), updatedAt);
             } else if (what == CHAT) {
                 String id = id(take(in));
                 inside = take(in);
@@ -333,6 +348,7 @@ final class ChatBackup {
         if (room != null) sink.room(room);
         else if (paper != null) sink.paper(paper);
         else if (prompt != null) sink.prompt(prompt);
+        else if (document != null) sink.document(document);
         else if (given != null) sink.given(inside, given, content);
         else sink.chat(chat, inside, history);
     }

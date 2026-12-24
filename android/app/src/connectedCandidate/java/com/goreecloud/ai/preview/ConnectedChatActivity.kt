@@ -73,6 +73,9 @@ internal class Collected(val images: List<Kept>, val files: List<Kept>, val made
     val lastWords: Pair<String, String>?)
 
 /** Separate-package development chat. The key is the only required setup; routing is automatic by default. */
+/** The longest document that can come back whole within the reply limit. */
+private const val MAX_CHANGE = 30_000
+
 class ConnectedChatActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val stopper = Executors.newSingleThreadScheduledExecutor()
@@ -133,6 +136,19 @@ class ConnectedChatActivity : ComponentActivity() {
     private val answers = Answers()
     /** A tool someone asked for is always drawn. The switch only decides whether every message invites one. */
     internal fun tools(): Answers = answers
+    /** Tool servers and what the person allows. [toolTurn] belongs to the message being answered. */
+    internal val shelf by lazy { ToolShelf(applicationContext) }
+    private var toolTurn: ToolShelf.Turn? = null
+    /** Documents written here, and the change being asked for. That request is separate from any chat. */
+    private val docStore by lazy { DocStore(applicationContext) }
+    internal val docs by lazy { DocDesk(applicationContext) }
+    internal var docAsk by mutableStateOf(TextFieldValue(""))
+    internal var docBusy by mutableStateOf(false)
+    internal var docProblem by mutableStateOf<String?>(null)
+    private var docFrom = Page.HOME
+    private var docTurn: LocalTurnSession? = null
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishDocument(it) }
+    internal var openedServer by mutableLongStateOf(0L)
     private var canNotify by mutableStateOf(true)
     private var away = false
     private var wantedChat: String? = null
@@ -141,7 +157,12 @@ class ConnectedChatActivity : ComponentActivity() {
         override fun run() {
             if (!away) return
             refreshTurn()
-            if (shown.phase == LocalTurnController.Phase.RUNNING) { clock.postDelayed(this, 500); return }
+            if (shown.phase == LocalTurnController.Phase.RUNNING) {
+                // Nothing is being sent while a tool waits for an answer, so there is no work to stay awake for.
+                if (shelf.question != null && !askedAway) { askedAway = true; ReplyService.end(); ReplyService.asking(applicationContext, chatId) }
+                clock.postDelayed(this, 500)
+                return
+            }
             away = false
             val finished = shown.phase == LocalTurnController.Phase.COMPLETE
             val stopped = stoppedAway
@@ -153,8 +174,9 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
     private var stoppedAway = false
+    private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, PROMPTS, PROMPT }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT }
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -195,7 +217,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var strongest by mutableStateOf(SmartRouter.Level.STRONG)
     /** In cents. Zero means no limit. */
     internal var dayLimit by mutableIntStateOf(50)
-    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean)
+    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean, val tools: ToolOffer)
     private var attempt: Attempt? = null
     private var switches = 0
     private var switchedFrom = 0L
@@ -301,10 +323,15 @@ class ConnectedChatActivity : ComponentActivity() {
         refreshSavedKey()
         refreshChats()
         refreshPrompts()
+        askedAway = false
+        if (shelf.servers == null) shelf.load()
+        if (docs.documents == null) docs.load()
         if (routeLog.isEmpty()) onDisk { val read = routerFile.read(); runOnUiThread { if (routeLog.isEmpty()) routeLog = read } }
     }
     override fun onStop() {
         foreground = false
+        stopDocument()
+        docs.keep()
         stopCatalog()
         catalogReview = false
         resetReview = null
@@ -396,6 +423,8 @@ class ConnectedChatActivity : ComponentActivity() {
         stopTurn()
         if (!foreground) ReplyService.end()
         answers.clear()
+        shelf.close()
+        docs.close()
         worker.shutdownNow()
         disk.shutdown()
         stopper.shutdown()
@@ -794,18 +823,23 @@ class ConnectedChatActivity : ComponentActivity() {
         val working = one.choice.kind == SmartRouter.Kind.BUILD || one.choice.kind == SmartRouter.Kind.CODE
         val limit = if (working) OpenRouterHistory.MAX_CONTEXT_BYTES else OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
-            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), one.guide, true)
+            one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), one.guide, true).offering(one.tools)
     }
 
     /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
     private fun sendRouted(text: String, base: OpenRouterHistory, clear: Boolean, given: List<Attachment>, stronger: Boolean = false, notModel: String? = null, problem: String, begin: () -> Unit = {}) {
         val want = wantInteractive
+        // A private chat leaves no trace, and a tool server would keep one.
+        val tools = try { if (privateChat) ToolOffer.NONE else shelf.offer(chatProject) } catch (_: IllegalArgumentException) {
+            failure = "Too many tools are on for one message. Turn off a server or set some tools to Never allow in Plugins."
+            return
+        }
         withProject(given, base) { added ->
             try {
                 val extras = OpenRouterRequest.Extras(given, added.contents)
                 val size = added.sources.sumOf { it.text.toByteArray().size } + given.filter { !it.isPicture }.sumOf { it.bytes }
                 val choice = SmartRouter.choose(text, size, before(base), routeLog, ceiling(), overDayLimit(), stronger, notModel)
-                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear)
+                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools)
                 val request = routedRequest(one)
                 attempt = one
                 switches = 0
@@ -827,6 +861,8 @@ class ConnectedChatActivity : ComponentActivity() {
      */
     private fun switchModel(): Boolean {
         val one = attempt ?: return false
+        // Once a tool was used, sending the message again could do the same thing twice.
+        if (toolTurn?.uses?.isNotEmpty() == true) return false
         if (!foreground || !automatic || switches >= 2 || shown.id <= switchedFrom || shown.reply.isNotEmpty()) return false
         val none = shown.failure == LocalTurnController.Failure.NO_ELIGIBLE_MODEL
         val down = shown.failure == LocalTurnController.Failure.GATEWAY_UNAVAILABLE || shown.failure == LocalTurnController.Failure.EMPTY_REPLY
@@ -835,7 +871,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (lower) preferences().edit().putLong("router_none_" + one.choice.level.tier, dayStart()).apply()
         switchedFrom = shown.id
         switches++
-        val next = Attempt(one.text, one.base, one.added, one.extras, one.guide, one.choice.switched(lower), one.clear)
+        val next = Attempt(one.text, one.base, one.added, one.extras, one.guide, one.choice.switched(lower), one.clear, one.tools)
         return try {
             val request = routedRequest(next)
             attempt = next
@@ -1075,7 +1111,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
-                history = history.appendNext(shown, turnCall?.run(), givenNow)
+                history = history.appendNext(shown, turnCall?.run(), givenNow, toolTurn?.uses?.toList().orEmpty())
                 remember(history.exchanges().last().id, SmartRouter.Outcome.KEPT)
                 if (sending > 0) history.exchanges().lastOrNull()?.let { filesSent[it.id] = sending }
                 replaced = null
@@ -1093,6 +1129,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 shown.failure == LocalTurnController.Failure.INCOMPLETE_REPLY) remember(null, SmartRouter.Outcome.BROKEN) else attempt = null
         }
         if (shown.phase == LocalTurnController.Phase.CANCELLED) attempt = null
+        if (keepUnfinishedTools()) return
         val earlier = replaced
         if (earlier != null && shown.phase != LocalTurnController.Phase.RUNNING && shown.phase != LocalTurnController.Phase.IDLE) {
             // The new attempt did not finish or could not be kept. Put the earlier reply back.
@@ -1106,6 +1143,30 @@ class ConnectedChatActivity : ComponentActivity() {
             history = earlier
             historyFull = earlier.full()
         }
+    }
+
+    /** When a tool may have done something, the chat keeps that even if the reply itself did not finish. */
+    private fun keepUnfinishedTools(): Boolean {
+        val uses = toolTurn?.uses?.toList().orEmpty()
+        val stopped = shown.phase == LocalTurnController.Phase.CANCELLED
+        if (privateChat || (!stopped && shown.phase != LocalTurnController.Phase.FAILED) || shown.id <= recordedId || uses.none { it.reached() }) return false
+        recordedId = shown.id
+        toolTurn = null
+        val why = if (stopped) "You stopped this reply." else explain(shown.failure)
+        val said = shown.reply.trimEnd() + (if (shown.reply.isBlank()) "" else "\n\n") + "$why Tools were used before that. They are listed here."
+        try {
+            // An earlier reply that was being replaced stays, because this one is not a better answer.
+            val base = replaced ?: history
+            history = base.appendNext(LocalTurnController.Snapshot(shown.id, LocalTurnController.Phase.COMPLETE, shown.prompt, said, null), turnCall?.run(), givenNow, uses)
+        } catch (_: IllegalArgumentException) { return false }
+        replaced = null
+        historyFull = history.full()
+        session.clear()
+        shown = session.snapshot()
+        recordedId = shown.id
+        replyKept = true
+        persistChat()
+        return true
     }
 
     /**
@@ -1210,6 +1271,8 @@ class ConnectedChatActivity : ComponentActivity() {
             lease?.close()
             lease = oneUse
             val turn = OpenRouterTurnCall(review, oneUse, worker, stopper)
+            shelf.forgetUses()
+            toolTurn = if (review.tools.isEmpty()) null else shelf.Turn(review.tools).also { turn.withTools(it, ::nextLease) }
             turnCall = turn
             sending = review.sources.size
             givenNow = review.given
@@ -1232,6 +1295,12 @@ class ConnectedChatActivity : ComponentActivity() {
             failure = "Could not send. Check your key in Settings."
         }
     }
+
+    /** For the next step of the same message, also while the person is away. Called on the network thread. */
+    private fun nextLease(): OpenRouterTurnCall.CredentialLease =
+        if (sessionKey.configured()) sessionKey.lease() else EphemeralOpenRouterCredential(vault.open(0))
+
+    internal fun openServer(id: Long) { openedServer = id; openPage(Page.SERVER) }
 
     /** One tap. The key setup screen already stated where messages go, who pays and the price limit. */
     private fun sendAutomatic() {
@@ -1437,11 +1506,13 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                     listOf(ChatBackup.chat(chat, uids[chat.project].orEmpty(), library::load)) + given.map { ChatBackup.given(chat.id, it, chatFiles::get) }
                 }
-                val entries = words.map { ChatBackup.prompt(it) } + rooms.map { ChatBackup.room(it.second) } + papers + talks
+                val papersHere = docStore.list()
+                missed += papersHere.unreadable
+                val entries = words.map { ChatBackup.prompt(it) } + papersHere.documents.map { ChatBackup.document(it) } + rooms.map { ChatBackup.room(it.second) } + papers + talks
                 if (entries.isEmpty()) return@fileTask "There is nothing to back up yet." to true
                 workFile.outputStream().buffered().use { ChatBackup.write(it, pass, entries) }
                 runOnUiThread {
-                    backupAmounts = amounts(readable.size, rooms.size, papers.size, words.size)
+                    backupAmounts = amounts(readable.size, rooms.size, papers.size, words.size, papersHere.documents.size)
                     backupMissed = missed
                     if (foreground) picker { saveBackup.launch("GoreeCloud-AI-backup-" + java.time.LocalDate.now() + ".gcai") }
                     else onDisk { workFile.delete() }
@@ -1458,8 +1529,8 @@ class ConnectedChatActivity : ComponentActivity() {
     private var backupMissed = 0
 
     /** For example "3 chats, 1 project and 2 files". Kinds with nothing in them are left out. */
-    private fun amounts(chats: Int, projects: Int, files: Int, prompts: Int = 0): String {
-        val parts = listOf(chats to "chat", projects to "project", files to "file", prompts to "prompt").filter { it.first > 0 }
+    private fun amounts(chats: Int, projects: Int, files: Int, prompts: Int = 0, documents: Int = 0): String {
+        val parts = listOf(chats to "chat", projects to "project", files to "file", documents to "document", prompts to "prompt").filter { it.first > 0 }
             .map { (count, name) -> "$count $name" + if (count == 1) "" else "s" }
         return if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString() + " and " + parts.last()
     }
@@ -1558,6 +1629,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                     refreshChats()
                     refreshPrompts()
+                    docs.load()
                 }
                 result.said(problem) to (problem != null || result.needsLook())
             } catch (_: ChatBackup.PassphraseException) {
@@ -1590,6 +1662,11 @@ class ConnectedChatActivity : ComponentActivity() {
             try { PromptStore(applicationContext).use { if (it.restore(prompt)) wordsBack++ else wordsHere++ } } catch (_: IllegalArgumentException) { wordsOut++ }
         }
 
+        private var docsBack = 0; private var docsHere = 0; private var docsOut = 0
+        override fun document(document: DocStore.Saved) {
+            try { if (docStore.restore(document)) docsBack++ else docsHere++ } catch (_: IOException) { docsOut++ }
+        }
+
         override fun paper(paper: ChatBackup.Paper) {
             val project = local[paper.room] ?: run { filesOut++; return }
             // Never lets a restored file push a project over what one message can carry.
@@ -1620,17 +1697,18 @@ class ConnectedChatActivity : ComponentActivity() {
         }
 
         private var wordsOut = 0
-        fun needsLook() = wordsOut + chatsKept + roomsOut + filesOut + filesOff > 0
+        fun needsLook() = docsOut + wordsOut + chatsKept + roomsOut + filesOut + filesOff > 0
 
         fun said(problem: String?): String {
-            val restored = amounts(chatsBack, newRooms.size, filesBack, wordsBack)
-            val here = amounts(chatsHere, roomsHere, filesHere, wordsHere)
+            val restored = amounts(chatsBack, newRooms.size, filesBack, wordsBack, docsBack)
+            val here = amounts(chatsHere, roomsHere, filesHere, wordsHere, docsHere)
             return listOfNotNull(
                 if (restored.isNotEmpty()) "$restored restored." else if (problem == null) "Nothing new to restore." else null,
                 if (here.isNotEmpty()) "$here already here." else null,
                 if (chatsKept > 0) chatsLabel(chatsKept) + " differed, so this phone's version was kept." else null,
                 if (roomsOut > 0) "You already have 64 projects, so " + amounts(0, roomsOut, 0) + " could not be added." else null,
                 if (wordsOut > 0) amounts(0, 0, 0, wordsOut) + " could not be added." else null,
+                if (docsOut > 0) amounts(0, 0, 0, 0, docsOut) + " could not be added." else null,
                 if (filesOut > 0) amounts(0, 0, filesOut) + " could not be added." else null,
                 if (filesOff > 0) amounts(0, 0, filesOff) + " switched off, because the project would send too much." else null,
                 problem
@@ -1666,6 +1744,7 @@ class ConnectedChatActivity : ComponentActivity() {
         failure = null
         libraryStatus = null
         if (next == Page.MODEL && page != Page.MODEL) modelFrom = page
+        if (page == Page.DOCUMENT && next != Page.DOCUMENT) { stopDocument(); docs.finish() }
         page = next
     }
 
@@ -1678,7 +1757,99 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.EDIT -> leaveEditor()
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
+            Page.SERVER, Page.ADD_SERVER -> openPage(Page.PLUGINS)
+            Page.DOCUMENT -> { stopDocument(); docs.finish(); val from = docFrom; openPage(from) }
             else -> openPage(Page.HOME)
+        }
+    }
+
+    // ---------------------------------------------------------------- Documents
+
+    private fun toDocument() { docProblem = null; docAsk = TextFieldValue(""); docFrom = if (page == Page.DOCUMENT) docFrom else page; notice = null; failure = null; page = Page.DOCUMENT }
+    internal fun openDocument(one: DocStore.Saved) = leaving { afterInstructions { docs.open(one); toDocument() } }
+    internal fun newDocument(title: String = "", body: String = "") = leaving { afterInstructions { docs.start(title, body); toDocument() } }
+    internal fun keepAsDocument(reply: String) { val draft = Doc.kept(reply, chatTitle); newDocument(draft.title, draft.body) }
+
+    /** Sends the document with one request and shows the answer as a proposal. Stops when the page is left. */
+    internal fun askDocument() {
+        if (docBusy || !foreground) return
+        docProblem = null
+        val ask = docAsk.text.trim()
+        docs.keep()
+        val body = docs.body()
+        val problem = when {
+            !ready() -> "Add your OpenRouter key in Settings first."
+            !automatic -> "Turn on Smart Router to ask for changes."
+            session.snapshot().phase == LocalTurnController.Phase.RUNNING || catalogLoading || diskBusy -> "Wait until the reply in your chat is finished."
+            OpenRouterHistory.size(body) > MAX_CHANGE -> "This document is too long to change in one go. About ${ProjectFiles.pagesFor(MAX_CHANGE)} pages is the most."
+            else -> null
+        }
+        if (problem != null) { docProblem = problem; return }
+        try {
+            val sources = if (body.isBlank()) emptyList() else listOf(OpenRouterRequest.Source("document.md", "# " + Doc.title(docs.title.text) + "\n\n" + body))
+            val choice = SmartRouter.choose(ask, body.length, null, routeLog, ceiling(), overDayLimit(), false, null)
+            val request = OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true)
+            val turn = OpenRouterTurnCall(request, requestKey(), worker, stopper)
+            val own = LocalTurnSession()
+            val document = docs.id
+            docTurn = own
+            docBusy = true
+            own.start(ask, turn)
+            clock.post(object : Runnable {
+                override fun run() {
+                    val now = own.snapshot()
+                    if (now.phase == LocalTurnController.Phase.RUNNING) { clock.postDelayed(this, 150); return }
+                    addSpent(turn.run().cost)
+                    if (docTurn !== own) return
+                    docTurn = null
+                    docBusy = false
+                    if (now.phase == LocalTurnController.Phase.COMPLETE && docs.id == document && page == Page.DOCUMENT) {
+                        val draft = Doc.answer(OpenRouterHistory.storable(now.reply), docs.title.text)
+                        if (draft.body.isBlank() && body.isNotBlank()) docProblem = "The answer was empty, so nothing changed."
+                        else { docAsk = TextFieldValue(""); docs.propose(draft) }
+                    } else if (now.phase == LocalTurnController.Phase.FAILED) docProblem = explain(now.failure) + " Your document is unchanged."
+                }
+            })
+        } catch (_: RuntimeException) { docBusy = false; docTurn = null; docProblem = "That could not be sent. Your document is unchanged." }
+    }
+
+    internal fun stopDocument() {
+        val own = docTurn ?: return
+        docTurn = null
+        docBusy = false
+        own.cancel(own.snapshot().id)
+        docProblem = "Stopped. Your document is unchanged."
+    }
+
+    private fun documentText() = "# " + Doc.title(docs.title.text) + "\n\n" + docs.body() + "\n"
+
+    /** Puts the words in the message box of a new chat, like any other file. Nothing is sent. */
+    internal fun useDocument() {
+        docs.keep()
+        val name = Doc.title(docs.title.text); val text = documentText()
+        if (text.toByteArray().size > OpenRouterRequest.MAX_SOURCE_BYTES) { docProblem = "This document is too long for one message."; return }
+        newChat {
+            val one = Attachment.words(ChatBackup.fileName(name, ".md"), "md", text)
+            carried[one.id] = text.toByteArray()
+            attached = attached + one
+        }
+    }
+
+    internal fun shareDocument() {
+        docs.keep()
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_SUBJECT, Doc.title(docs.title.text)).putExtra(android.content.Intent.EXTRA_TEXT, documentText())
+        picker { try { startActivity(android.content.Intent.createChooser(send, "Share document")) } catch (_: RuntimeException) { docProblem = "This document is too long to share as text. Save a copy instead." } }
+    }
+
+    private var documentCopy: String? = null
+    internal fun exportDocument() { docs.keep(); documentCopy = documentText(); picker { saveDocument.launch(ChatBackup.fileName(Doc.title(docs.title.text), ".md")) } }
+    private fun finishDocument(uri: android.net.Uri?) {
+        val text = documentCopy
+        documentCopy = null
+        if (uri == null) return
+        onDisk {
+            val failed = try { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text!!.toByteArray()) }; false } catch (_: Exception) { discard(uri); true }
+            runOnUiThread { docProblem = if (failed) "The copy could not be saved. Try again." else null }
         }
     }
 
@@ -1724,7 +1895,7 @@ class ConnectedChatActivity : ComponentActivity() {
         }
         BackHandler { rest(); if (menuOpen) menuOpen = false else goBack() }
         val setUp = ready() || page == Page.SETTINGS || page == Page.MODEL
-        WithMenu(setUp && page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(setUp && page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             if (!setUp) KeySetup(::rest)
             else when (page) {
                 Page.HOME -> HomePage(::rest)
@@ -1739,6 +1910,9 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.AGENTS -> AgentsPage()
                 Page.RECENT -> RecentPage(::rest)
                 Page.PLUGINS -> PluginsPage()
+                Page.DOCUMENT -> DocumentPage({ goBack() }, ::rest)
+                Page.SERVER -> shelf.find(openedServer)?.let { PlainPage(it.place.label, { rest(); goBack() }) { room -> ServerPage(it, room) } } ?: Spacer(Modifier.fillMaxSize())
+                Page.ADD_SERVER -> PlainPage("Add a tool server", { rest(); goBack() }) { AddServerPage(it) }
                 Page.PROMPTS -> PromptsPage(::rest)
                 Page.PROMPT -> promptEdit?.let { edit -> PlainPage(if (edit.old == null) "New prompt" else "Edit prompt", { rest(); goBack() }) { PromptPage(edit, it) } } ?: Spacer(Modifier.fillMaxSize())
             }
@@ -1759,6 +1933,8 @@ class ConnectedChatActivity : ComponentActivity() {
             if (page == Page.CHAT && historyFull && !running) Notice("This chat is full. Start a new one to continue.")
             if (page == Page.CHAT && !replyKept) Notice("The newest reply is too long to keep in this chat. Copy it if you need it.")
             failure?.let { Notice(it, live) }
+            if (shelf.question != null && page != Page.CHAT) Notice("A tool is waiting for your answer.", live, problem = false) {
+                TextButton(onClick = { openPage(Page.CHAT) }, modifier = Modifier.testTag("tool-waiting")) { Text("Answer") } }
         }
     }
 
