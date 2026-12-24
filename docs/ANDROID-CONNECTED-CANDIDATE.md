@@ -52,8 +52,7 @@ works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interacti
   `INTERACTIVE_UI_SOURCE` to a clean checkout of it and run `node scripts/build-android.mjs arm64-v8a x86_64`
   there first.
 
-When the guide goes along, a reply may be up to 12,000 tokens long, the limit that building a page already has, instead of
-4,096. At the price limit that is at most 18 US cents for one reply; the daily limit still applies.
+A reply with a tool may be up to 12,000 tokens long, like every reply through the Smart Router.
 
 First live trial, 2026-12-23, build 15, approved by the founder: 15 everyday questions in private chats. Ten
 replies were complete: six had a tool, all usable, and four rightly had only text. Five were cut off at 4,096
@@ -129,8 +128,11 @@ learning, and later choose between OpenRouter and the owner's own models. This b
   document, a harder problem, code, or something to build, then picks a level: low-cost, balanced or strong. These
   are OpenRouter's `low`, `medium` and `high` cost tiers. OpenRouter picks the exact model. Sorting costs nothing
   and sends nothing. The rules read English words, so other languages are sorted by length and code only.
-- A short follow-up keeps the level of the work it changes. Something to build may take 12,000 output tokens
-  and seven minutes; everything else keeps 4,096 tokens and three minutes.
+- A short follow-up keeps the level of the work it changes. Every reply may take
+  12,000 output tokens and seven minutes. Until 2026-12-24 only building had that room and everything else had
+  4,096 tokens and three minutes, but many models think before they write, and that counts too. At the price limit
+  the writing in one reply now costs at most 18 US cents instead of 6; only what a model writes is paid for. A model
+  the person picks themselves keeps the length they set, up to 4,096.
 - Two limits are the person's own: the strongest level it may use, and a spending limit for a day ($0.50 at
   first). Past the limit only the low-cost level is used. It is not a hard stop. Spending is what OpenRouter
   reported; a reply without a reported cost is not counted.
