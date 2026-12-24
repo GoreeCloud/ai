@@ -179,7 +179,7 @@ jobs:
           test "$(git -C .upgrade-baseline rev-parse HEAD)" = 30e8c43be21fad49563f48f935a56efe8307904b
           test -z "$(git -C .upgrade-baseline status --porcelain)"
           gradle -p .upgrade-baseline/android --no-daemon --max-workers=2 :app:assembleDebug
-      - name: Verify compatible build 5 to build 19 upgrade
+      - name: Verify compatible build 5 to build 20 upgrade
         env:
           GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
           GC_UPGRADE_BASELINE_APK: ${{ github.workspace }}/.upgrade-baseline/android/app/build/outputs/apk/debug/app-debug.apk

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.SecureFlagPolicy
 
 internal val RouterMode.icon: Int get() = when (this) {
     RouterMode.PICK -> R.drawable.gcai_glyph_sparkle
@@ -47,7 +48,9 @@ internal val RouterMode.short: String get() = if (this == RouterMode.PICK) "Auto
 @Composable
 private fun Sheet(tag: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = palette.canvas,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp), modifier = Modifier.semantics { testTagsAsResourceId = true }) {
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp), modifier = Modifier.semantics { testTagsAsResourceId = true },
+        // A sheet is a window of its own. It must follow a new choice while it is still open.
+        properties = ModalBottomSheetProperties(securePolicy = if (Screens.rule == Screens.Rule.BLOCK) SecureFlagPolicy.SecureOn else SecureFlagPolicy.SecureOff)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 26.dp).testTag(tag), content = content)
     }
 
