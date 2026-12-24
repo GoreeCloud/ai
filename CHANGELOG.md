@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.40. Last edited: 2026-12-24T03:23:56+00:00
+Internal document revision: rev.41. Last edited: 2026-12-24T03:23:56+00:00
 
 ## Unreleased
+- Redesign the connected Android app in evergreen with frosted glass: a new sidebar with panels for chats, projects, artifacts, files and images, a new message box and a new Home. Messages can carry photos and files, which are read and made smaller on the phone and kept encrypted with their chat. Replies can include interactive answers drawn by InteractiveUI.
 - Give interactive answers room to finish. A third of them were cut off in the first live trial, because many models think before they write.
 - Let replies in the connected Android app contain small working tools, such as a calculator, drawn by InteractiveUI. Off by default, because the instructions for the model add to the cost of every message.
 - Stop the Smart Router from treating everyday words such as "private school" or "return policy" as code, which would have used a stronger and dearer model than needed.

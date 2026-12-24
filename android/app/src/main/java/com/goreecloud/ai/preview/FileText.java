@@ -41,7 +41,7 @@ final class FileText {
         else if (starts(bytes, "PK\u0003\u0004")) result = new FileText(clean(word(bytes)), "doc");
         else result = new FileText(plain(bytes), kind(name));
         if (result.text.trim().isEmpty()) throw new Refused(result.kind.equals("pdf")
-                ? "No words were found. It may be a scan, and pictures cannot be read yet." : "That file has no words in it.");
+                ? "No words were found. It may be a scan. Send photos of its pages instead." : "That file has no words in it.");
         if (result.text.getBytes(StandardCharsets.UTF_8).length > MAX_TEXT) throw new Refused("That file has too many words to keep here.");
         return result;
     }

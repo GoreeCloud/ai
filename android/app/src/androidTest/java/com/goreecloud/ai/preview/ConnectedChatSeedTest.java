@@ -18,6 +18,42 @@ public final class ConnectedChatSeedTest {
             + "    return daily_kwh * days / (1 - reserve)\n\nprint(\"Buy at least\", battery_kwh(2.4), \"kWh\")\n```\n\n"
             + "> These are typical ranges. Check the maker's data sheet before you buy.";
 
+    private static final String PAINT = "Set your room below. The answer changes as you move things.\n\n```iui\ninterface HallwayPaint version \"1.0\" {\n"
+            + "  state { width: number = 13; length: number = 16; coats: integer = 2; ceiling: boolean = false }\n"
+            + "  computed {\n    walls = 2 * (width + length) * 8\n    area = ceiling ? walls + width * length : walls\n    gallons = area * coats / 350\n  }\n"
+            + "  view {\n    Heading(\"Paint for the hallway\")\n    Row {\n      Metric(\"Paint needed\", format(gallons, 1), unit: \"gallons\")\n      Metric(\"One-gallon cans\", ceil(gallons))\n    }\n"
+            + "    Slider(\"Width\", bind: width, min: 4, max: 40, unit: \"ft\")\n    Slider(\"Length\", bind: length, min: 4, max: 60, unit: \"ft\")\n    Slider(\"Coats\", bind: coats, min: 1, max: 4)\n"
+            + "    Switch(\"Paint the ceiling too\", bind: ceiling)\n    Button(\"Start over\", action: restart)\n  }\n  action restart { state.reset() }\n}\n```\n\n"
+            + "This assumes 8 foot walls and 350 square feet from each gallon. Rough walls take a little more.";
+    private static final String PAGE = "Here is the page.\n\n```html\n<!doctype html>\n<html>\n<head><title>Bake sale</title></head>\n<body><h1>Bake sale</h1></body>\n</html>\n```\n\nSave it as a file to open it.";
+
+    /** A drawn wall of tiles, so no real photo is ever part of a test. */
+    private static byte[] tiles(int width, int height) {
+        android.graphics.Bitmap wall = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(wall);
+        android.graphics.Paint paint = new android.graphics.Paint();
+        canvas.drawColor(0xFFE9EDEA);
+        int[] shades = {0xFF6E9DAA, 0xFF87B3BE, 0xFF5B8896, 0xFF9CC4CC};
+        for (int row = 0; row * 60 < height; row++) for (int col = -1; col * 120 < width; col++) {
+            paint.setColor(shades[Math.floorMod(row * 5 + col * 3, 4)]);
+            int left = col * 120 + (row % 2) * 60;
+            canvas.drawRect(left + 3, row * 60 + 3, left + 117, row * 60 + 57, paint);
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        wall.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out);
+        return out.toByteArray();
+    }
+
+    private static void give(Context context, ChatLibrary library, String title, long at, long project, String question, String answer,
+            java.util.Map<Attachment, byte[]> given) throws Exception {
+        String id = ChatLibrary.newId();
+        ChatFiles files = new ChatFiles(context);
+        for (java.util.Map.Entry<Attachment, byte[]> one : given.entrySet()) files.put(id, one.getKey(), one.getValue());
+        library.save(id, title, at, project, OpenRouterHistory.empty().append(new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, question, answer, null),
+                new OpenRouterRun("synthetic/example-model", 640, 90, 0.002, 4200), new java.util.ArrayList<>(given.keySet())));
+        for (Attachment one : given.keySet()) assertArrayEquals(given.get(one), files.get(id, one));
+    }
+
     // A reply with a small tool in it, as a model writes one when interactive answers are on.
     private static final String TOOL = "Try your own numbers:\n\n```iui\ninterface Paint version \"1\" {\n"
             + "  state { width: number = 12; coats: integer = 2 }\n  computed { liters = ceil(width * 2.5 * coats / 10) }\n"
@@ -54,14 +90,21 @@ public final class ConnectedChatSeedTest {
         try (WorkspaceStore projects = new WorkspaceStore(context)) {
             long id = projects.create("Kitchen remodel");
             projects.update(id, 0, "Kitchen remodel", "Plans, measurements and what to buy next.", "Answer in short steps. Use metric units.",
-                    "", "hammer", "#0B5C7A", "system");
+                    "", "hammer", "#3C5FB0", "system");
             ProjectFiles files = new ProjectFiles(context);
             files.add(id, "Measurements.csv", "csv", "wall,length\nnorth,3.4 m\nsouth,2.9 m\n", true);
             files.add(id, "Cabinet manual.pdf", "pdf", "Synthetic manual page. ".repeat(4_000), false);
             library.save(ChatLibrary.newId(), "What to buy this week", now - 3_600_000L, id, true,
                     ChatLibraryRuntimeTest.history("What should I buy this week?", "Synthetic shopping answer"));
-            String[][] others = {{"Recipes", "cookingpot", "#B23A2B"}, {"Garden", "plant", "#1E6B4A"},
-                    {"Spring trip", "airplanetilt", "#F2AE2E"}, {"Music", "guitar", "#5B3A9B"}};
+            byte[] wall = tiles(900, 660);
+            String quote = "Tile quote\n14 boxes at 38 USD\n";
+            java.util.Map<Attachment, byte[]> given = new java.util.LinkedHashMap<>();
+            given.put(Attachment.picture("Wall.jpg", wall, 900, 660), wall);
+            given.put(Attachment.words("Quote.pdf", "pdf", quote), quote.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            give(context, library, "Tile for the backsplash", now - 5_000, id, "How many boxes for this wall?",
+                    "You need **14 boxes** with 10% spare. Still open: white or gray grout?", given);
+            String[][] others = {{"Recipes", "cookingpot", "#D5502E"}, {"Garden", "plant", "#4C8C2B"},
+                    {"Spring trip", "airplanetilt", "#F5B82E"}, {"Music", "guitar", "#5F7469"}};
             for (String[] each : others) {
                 long other = projects.create(each[0]);
                 projects.update(other, 0, each[0], "", "", "", each[1], each[2], "system");
@@ -71,6 +114,8 @@ public final class ConnectedChatSeedTest {
             library.save(ChatLibrary.newId(), "Counter height", now - 100_000_000L, id,
                     ChatLibraryRuntimeTest.history("How high should the counter be?", "Synthetic height answer"));
         }
+        give(context, library, "Paint for the hallway", now - 45_000, 0, "How much paint do I need? Let me try different sizes.", PAINT, new java.util.LinkedHashMap<>());
+        give(context, library, "Bake sale page", now - 172_800_000L, 0, "Make a page for our bake sale", PAGE, new java.util.LinkedHashMap<>());
         // A week of made-up results, so the router page and the week on Home have something to show.
         java.util.List<SmartRouter.Entry> log = new java.util.ArrayList<>();
         SmartRouter.Kind[] kinds = {SmartRouter.Kind.QUICK, SmartRouter.Kind.QUICK, SmartRouter.Kind.WRITING, SmartRouter.Kind.CODE, SmartRouter.Kind.QUICK, SmartRouter.Kind.BUILD};

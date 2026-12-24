@@ -115,11 +115,17 @@ size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
-    viewport = next((n for n in nodes() if any(tagged(n,name) for name in ("connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page"))), None)
+    seen = nodes()
+    viewport = next((n for n in seen if any(tagged(n,name) for name in ("connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page"))), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:
         left,top,right,bottom=0,0,width,height
+    # Pages scroll beneath the message box, but a swipe that starts on the box moves nothing.
+    box = next((n for n in seen if tagged(n,"connected-prompt")), None)
+    if box is not None and viewport is not None:
+        edge = int(re.findall(r"\d+",box.get("bounds","")).pop(1)) - 24
+        if edge > top + 100: bottom = min(bottom, edge)
     if bottom-top < 100 or right-left < 80:
         failure("scrollable viewport too small")
     x=str((left+right)//2)
@@ -173,26 +179,32 @@ def go_home():
         back(); time.sleep(1)
     else: failure("home")
     for _ in range(8):
-        if any(tagged(n,"home-day") for n in nodes()): return
+        if any(tagged(n,"home-hero") for n in nodes()): return
         scroll(False); time.sleep(0.4)
     failure("top of home")
 def row(title): return lambda n: tagged(n,"connected-chat-row") and any(c.get("text")==title for c in n.iter("node"))
-def open_menu(item):
+def show_menu():
     for _ in range(6):
         button_seen = next((n for n in nodes() if tagged(n,"connected-menu")), None)
         if button_seen is not None: break
         back(); time.sleep(1)
     else: failure("menu button")
-    tap(button_seen); time.sleep(1)
+    tap(button_seen); wait(lambda n: tagged(n,"menu-router"), "sidebar"); time.sleep(0.6)
+def pick(item, across):
     # A short screen needs a scroll to reach the last items. Wait until the item is in full view.
-    for _ in range(8):
-        tall = lambda n: (lambda b: b[3]-b[1])(list(map(int,re.findall(r"\d+",n.get("bounds","")))))
-        items = [n for n in nodes() if any(tagged(n,"menu-"+name) for name in ("home","new-chat","projects","recent","plugins",item))]
-        found = next((n for n in items if tagged(n,"menu-"+item) and tall(n) >= max(map(tall,items))*9//10), None)
-        if found is not None: break
-        call("shell","input","swipe",str(width//3),str(height*7//10),str(width//3),str(height*4//10),"300"); time.sleep(0.8)
-    else: failure("menu item " + item)
-    tap(found); time.sleep(0.8)
+    for _ in range(14):
+        found = next((n for n in nodes() if tagged(n,"menu-"+item)), None)
+        if found is not None:
+            x1,y1,x2,y2 = map(int,re.findall(r"\d+",found.get("bounds","")))
+            if y2-y1 >= 40*density//160: tap(found); time.sleep(0.8); return
+        call("shell","input","swipe",str(across),str(height*6//10),str(across),str(height*4//10),"400"); time.sleep(0.7)
+    failure("menu item " + item)
+density = int(re.findall(r"\d+",call("shell","wm","density").decode())[-1])
+def show_panel(name): show_menu(); pick("panel-"+name, 40*density//160); wait(lambda n: tagged(n,name+"-panel"), name + " panel")
+def open_menu(item):
+    if item in ("new-chat","private","pinned","recent"): show_panel("chats"); pick(item, 200*density//160)
+    elif item == "projects": show_panel("projects"); pick(item, 200*density//160)
+    else: show_menu(); pick(item, 40*density//160)
 def recent(): open_menu("recent"); wait(lambda n: tagged(n,"recent-page"), "recent chats")
 def open_row(title): recent(); tap(find_visible(row(title), title))
 def hold(n):
@@ -265,7 +277,7 @@ def shot(name):
     assert data[:8]==b"\x89PNG\r\n\x1a\n" and len(data)>20_000, "screenshot blocked: " + name
     Path(os.environ["QA_OUT"],name+".png").write_bytes(data)
 call("shell","wm","size","1080x2280"); call("shell","wm","density","420")
-width,height = 1080,2280
+width,height,density = 1080,2280,420
 project_row = lambda name: lambda n: tagged(n,"home-project") and any(c.get("text")==name for c in n.iter("node"))
 def projects(): open_menu("projects"); wait(lambda n: tagged(n,"projects-page"), "projects page")
 def project(name): projects(); tap(find_visible(project_row(name), name)); wait(lambda n: tagged(n,"project-name"), name + " page")
@@ -273,7 +285,12 @@ def tab(name): tap(wait(lambda n: tagged(n,"project-tab-"+name), name + " tab"))
 for theme in ("light","dark"):
     call("shell","cmd","uimode","night","yes" if theme=="dark" else "no"); time.sleep(2)
     go_home(); shot(theme+"-home")
-    tap(wait(lambda n: tagged(n,"connected-menu"), "menu")); time.sleep(1); shot(theme+"-menu"); back(); time.sleep(1); projects(); shot(theme+"-projects")
+    [scroll(True) for _ in range(3)]; shot(theme+"-home-end"); go_home()
+    for name in ("chats","projects","artifacts","files","images"): show_panel(name); shot(theme+"-side-"+name); back(); time.sleep(1)
+    tap(wait(lambda n: tagged(n,"connected-add"), "add")); wait(lambda n: tagged(n,"add-photos"), "tray"); shot(theme+"-tray"); back(); time.sleep(1)
+    open_row("Tile for the backsplash"); wait(lambda n: tagged(n,"given-picture"), "picture in its chat"); time.sleep(1); shot(theme+"-picture-chat")
+    open_row("Paint for the hallway"); wait(lambda n: tagged(n,"connected-tool"), "interactive answer"); shot(theme+"-interactive")
+    projects(); shot(theme+"-projects")
     open_row("Compare battery types"); wait(lambda n: tagged(n,"connected-run"), "reply for capture")
     for _ in range(4): scroll(True)
     shot(theme+"-reply-end")
@@ -293,21 +310,29 @@ for theme in ("light","dark"):
     open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "new chat"); shot(theme+"-new-chat")
     open_menu("prompts"); wait(lambda n: tagged(n,"prompts-page"), "prompts"); shot(theme+"-prompts")
 project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
-# Interactive answers are off at first, so the same saved reply is only text. Turned on, its tool works on the phone. Nothing is sent.
-open_row("Paint for one wall"); find_visible(lambda n: n.get("text")=="iui", "tool shown as code while off")
-assert not any(tagged(n,"connected-tool") for n in nodes())
+# A tool in a saved reply works on the phone. The switch only decides whether every message invites one. Nothing is sent.
 settings(); switch = lambda state: lambda n: tagged(n,"connected-interactive") and n.get("checked")==state
 tap(find_visible(switch("false"), "interactive answers off")); wait(switch("true"), "interactive answers on")
 open_row("Paint for one wall"); find_visible(lambda n: tagged(n,"connected-tool"), "tool drawn")
 def liters(amount): return lambda n: (n.get("content-desc","")+" "+" ".join(c.get("text","") for c in n.iter("node"))).find(amount+" liters")>=0 or n.get("text")==amount
-find_visible(liters("6"), "first result"); shot("light-interactive")
+find_visible(liters("6"), "first result"); shot("light-tool")
 tap(find_visible(button("One more coat"), "button in the tool")); find_visible(liters("9"), "result follows the button")
 find_visible(lambda n: n.get("text")=="This assumes a wall 2.5 m high.", "text after the tool")
 assert not any(n.get("text","").startswith("```") for n in nodes()), "fence shown"
-call("shell","cmd","uimode","night","yes"); time.sleep(2); find_visible(liters("9"), "result kept in dark mode", down=False); shot("dark-interactive")
+call("shell","cmd","uimode","night","yes"); time.sleep(2); find_visible(liters("9"), "result kept in dark mode", down=False); shot("dark-tool")
 call("shell","cmd","uimode","night","no"); time.sleep(2)
 settings(); tap(find_visible(switch("true"), "interactive answers still on")); wait(switch("false"), "interactive answers off again")
-# Back up, lose a chat and a project, refuse a wrong passphrase, restore both. Real system file picker, synthetic text and passphrase.
+# An interactive answer works on the phone, and what was set stays while the chat is open.
+open_row("Paint for the hallway"); find_visible(lambda n: "2.7" in n.get("text",""), "first result", down=False)
+tap(find_visible(lambda n: n.get("checkable")=="true" and n.get("checked")=="false", "ceiling switch")); time.sleep(1)
+find_visible(lambda n: "3.8" in n.get("text",""), "result follows the switch", down=False); shot("light-interactive-used")
+go_home(); tap(find_visible(lambda n: tagged(n,"home-made") and any(c.get("text")=="Paint for the hallway" for c in n.iter("node")), "made for you")); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept", down=False)
+# From the sidebar: a picture opens large and leads back to its chat, a file and a page lead to theirs.
+show_panel("images"); tap(wait(lambda n: tagged(n,"image-cell"), "picture in the sidebar")); wait(lambda n: tagged(n,"picture-viewer"), "picture opened"); time.sleep(1); shot("light-viewer")
+tap(wait(lambda n: tagged(n,"viewer-open-chat"), "its chat")); wait(lambda n: tagged(n,"connected-chat-title") and n.get("text")=="Tile for the backsplash", "chat of the picture")
+show_panel("artifacts"); tap(wait(lambda n: tagged(n,"artifact-row") and any(c.get("text")=="Bake sale" for c in n.iter("node")), "page in the sidebar")); wait(lambda n: tagged(n,"connected-chat-title") and n.get("text")=="Bake sale page", "chat of the page")
+show_panel("files"); tap(wait(lambda n: tagged(n,"file-row") and any(c.get("text")=="Measurements.csv" for c in n.iter("node")), "project file in the sidebar")); wait(lambda n: tagged(n,"project-file"), "files of its project")
+# Back up, lose chats and a project, refuse a wrong passphrase, restore both. Real system file picker, synthetic text and passphrase.
 def anywhere(predicate, label):
     for _ in range(12):
         try:
@@ -332,12 +357,14 @@ tap(wait(lambda n: tagged(n,"connected-backup-start") and n.get("enabled")=="tru
 tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true"), "system save button"))
 find_visible(holds("The saved file was read back and matches."), "verified backup"); shot("backup-done")
 chat_option("Beta notes two","Delete"); tap(wait(button("Delete chat"), "delete before restore")); time.sleep(1)
+chat_option("Tile for the backsplash","Delete"); tap(wait(button("Delete chat"), "delete the picture chat")); time.sleep(1); go_home()
+show_panel("images"); time.sleep(1); assert not any(tagged(n,"image-cell") for n in nodes()), "picture left with its chat"; back(); time.sleep(1)
 recent(); assert not any(row("Beta notes two")(n) for n in nodes())
 project("Kitchen remodel"); tap(wait(lambda n: tagged(n,"project-options"), "kitchen menu")); tap(wait(button("Delete project"), "delete kitchen"))
 wait(holds("Its 2 chats will be kept on Home."), "kitchen deletion explained"); tap(wait(button("Delete project"), "confirm kitchen deletion")); wait(lambda n: tagged(n,"projects-page"), "projects without kitchen")
 assert not any(project_row("Kitchen remodel")(n) for n in nodes())
 settings()
-for value, result in (("not-the-passphrase","That passphrase did not open the backup."),("synthetic-words-1","3 chats, 1 project and 2 files restored.")):
+for value, result in (("not-the-passphrase","That passphrase did not open the backup."),("synthetic-words-1","4 chats, 1 project and 2 files restored.")):
     tap(find_visible(lambda n: tagged(n,"connected-restore"), "restore"))
     tap(anywhere(picker(starts("GoreeCloud-AI-backup")), "backup in system picker"))
     phrase("connected-phrase",value)
@@ -346,6 +373,7 @@ for value, result in (("not-the-passphrase","That passphrase did not open the ba
 shot("restored"); project("Kitchen remodel"); wait(row("Counter height"), "chat back in its project"); shot("restored-project")
 tab("files"); wait(lambda n: n.get("text")=="Measurements.csv", "file back"); wait(starts("About 1 of 24 pages"), "file still switched on")
 tab("instructions"); wait(lambda n: n.get("text")=="Answer in short steps. Use metric units.", "instructions back")
+open_row("Tile for the backsplash"); wait(lambda n: tagged(n,"given-picture") and any(c.get("content-desc")=="Wall.jpg" for c in n.iter("node")), "restored picture"); wait(lambda n: tagged(n,"given-file"), "restored file")
 open_row("Beta notes two"); wait(lambda n: n.get("text")=="Beta synthetic answer", "restored text")
 tap(wait(lambda n: tagged(n,"connected-chat-options"), "chat menu")); tap(wait(button("Save as text file"), "save as text"))
 tap(anywhere(picker(lambda n: n.get("text","").upper()=="SAVE" and n.get("enabled")=="true"), "save text button"))
@@ -353,7 +381,7 @@ wait(starts("Saved as a text file."), "text file saved")
 exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
 assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
 sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-backup-*.gcai")
-assert sealed[:8]==b"GCAICHT2" and b"synthetic" not in sealed
+assert sealed[:8]==b"GCAICHT3" and b"synthetic" not in sealed
 # A project from nothing: name, color, a searched icon, instructions, a file, a moved chat, then deletion.
 projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
 wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
@@ -388,6 +416,17 @@ tap(wait(button("Delete project"), "confirm project deletion")); wait(lambda n: 
 assert not any(project_row("Book club")(n) for n in nodes()); recent(); find_visible(row("Beta notes two"), "its chat was kept")
 go_home(); tap(wait(lambda n: tagged(n,"connected-search"), "search")); tap(wait(lambda n: tagged(n,"connected-search-field"), "search field")); time.sleep(1)
 call("shell","input","text","kitchen"); wait(lambda n: n.get("text")=="Kitchen remodel", "project found by name"); hide_ime(); shot("light-search")
+# A file and a picture wait beside the message until they are sent or removed. Nothing is sent here.
+subprocess.check_call(adb+["push",str(Path(os.environ["QA_OUT"],"light-viewer.png")),"/sdcard/Download/Synthetic-photo.png"])
+open_menu("new-chat")
+for held in ("Reading-list.txt","Synthetic-photo.png"):
+    tap(wait(lambda n: tagged(n,"connected-add") and n.get("enabled")=="true", "add")); tap(wait(lambda n: tagged(n,"add-files"), "files"))
+    tap(anywhere(picker(lambda n: n.get("text")==held), held + " in system picker")); wait(described("Remove "+held), held + " attached")
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "a picture can be sent without words"); time.sleep(1); shot("light-attached")
+for held in ("Reading-list.txt","Synthetic-photo.png"): tap(wait(described("Remove "+held), "remove " + held)); time.sleep(1)
+wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "nothing left to send")
+settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="true", "frosted glass")); go_home(); shot("light-solid"); show_menu(); shot("light-solid-menu"); back()
+settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="false", "frosted glass again"))
 # Drafts only fill the message box.
 # The prompt library: a new prompt, its blank selected in a new chat, pinned, then deleted. Nothing is sent.
 open_menu("prompts"); tap(wait(lambda n: tagged(n,"prompts-new"), "new prompt"))
@@ -422,6 +461,7 @@ wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").en
 clear_field(wait(prompt, "message box")); hide_ime()
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "cleared, nothing sent")
 call("shell","wm","size","reset"); call("shell","wm","density","reset")
+density = int(re.findall(r"\d+",call("shell","wm","density").decode())[0])
 size = call("shell","wm","size").decode().strip().splitlines()[-1]
 width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 time.sleep(2)
@@ -501,7 +541,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='16' versionName='0.1.15-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='17' versionName='0.1.16-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -518,7 +558,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build16 \
+      -e gcUpgradeFixture disposable-build5-to-build17 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -531,7 +571,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild16
+  verify_upgrade_test verifyBuild17
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

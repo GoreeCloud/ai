@@ -44,6 +44,14 @@ for path, connected in zip(sys.argv[1:], (False, True)):
         assert services[0].get(a+"foregroundServiceType") in ("shortService","0x800","2048"), services[0].attrib
     else:
         assert not services
+    providers = {n.get(a+"name"):n for n in app.findall("provider")}
+    assert all(n.get(a+"exported")=="false" for n in providers.values()), list(providers)
+    photos = providers.get("androidx.core.content.FileProvider")
+    if connected:
+        # Hands the camera app one address at a time. Nothing else can ask for a file.
+        assert photos is not None and photos.get(a+"authorities")==package+".photos" and photos.get(a+"grantUriPermissions")=="true"
+    else:
+        assert photos is None
     activities = {n.get(a+"name"):n for n in app.findall("activity")}
     chat = activities.get("com.goreecloud.ai.preview.ConnectedChatActivity")
     mcp = activities.get("com.goreecloud.ai.preview.McpInventoryActivity")

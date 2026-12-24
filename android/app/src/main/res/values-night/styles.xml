@@ -2,8 +2,8 @@
     <!-- The first frame matches the dark canvas instead of flashing white. -->
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#B0C5FF</item>
+        <item name="android:colorAccent">#CDF56A</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowBackground">#0E1426</item>
+        <item name="android:windowBackground">#0A1711</item>
     </style>
 </resources>

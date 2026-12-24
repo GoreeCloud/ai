@@ -1,0 +1,263 @@
+package com.goreecloud.ai.preview
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** The rounded diamond of the app icon, behind a control or a picture. */
+internal fun Modifier.diamond(color: Color, inset: Float = 0.13f) = drawBehind {
+    val side = size.minDimension
+    val at = Offset((size.width - side) / 2 + side * inset, (size.height - side) / 2 + side * inset)
+    rotate(45f) { drawRoundRect(color, at, Size(side * (1 - inset * 2), side * (1 - inset * 2)), CornerRadius(side * 0.23f)) }
+}
+
+/** A page with the message box resting on its lower edge. The page scrolls beneath the glass. */
+@Composable
+internal fun Docked(dock: @Composable (Backdrop) -> Unit, top: (@Composable (Backdrop) -> Unit)? = null, content: @Composable (PaddingValues) -> Unit) {
+    val backdrop = rememberBackdrop()
+    val density = LocalDensity.current
+    var below by remember { mutableStateOf(150.dp) }
+    var above by remember { mutableStateOf(if (top == null) 0.dp else 100.dp) }
+    Box(Modifier.fillMaxSize().imePadding()) {
+        Box(Modifier.fillMaxSize().behindGlass(backdrop).background(palette.canvas)) { content(PaddingValues(top = above, bottom = below)) }
+        if (top != null) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { above = with(density) { it.height.toDp() } }) { top(backdrop) }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { below = with(density) { it.height.toDp() } }) { dock(backdrop) }
+    }
+}
+
+private enum class Tray { CLOSED, ADD, PROMPTS }
+
+/**
+ * The one message box, on Home, in projects and in a chat. [target] is the project a new chat would join,
+ * or null when it continues the open chat.
+ */
+@Composable
+internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdrop: Backdrop, rest: () -> Unit) {
+    val p = palette
+    val soft = p.glass.soft
+    val running = shown.phase == LocalTurnController.Phase.RUNNING
+    val inChat = target == null
+    val configured = automatic || (model.isNotBlank() && provider.isNotBlank())
+    val ready = foreground && !diskBusy && !catalogLoading && !running && configured && (prompt.isNotBlank() || attached.isNotEmpty()) && !(inChat && historyFull)
+    var tray by remember { mutableStateOf(Tray.CLOSED) }
+    val moves = remember { motionAllowed(applicationContext) }
+    BackHandler(tray != Tray.CLOSED) { tray = if (tray == Tray.PROMPTS) Tray.ADD else Tray.CLOSED }
+    Column(Modifier.fillMaxWidth().frosted(backdrop, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp), p.glass.dock, p.glass.dock.copy(alpha = 1f), p.glass.rim)
+        .then(pageSides).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().widthIn(max = 720.dp).padding(top = 14.dp, bottom = 8.dp)) {
+            StatusLines(Modifier.padding(horizontal = 24.dp))
+            AnimatedVisibility(tray != Tray.CLOSED, enter = if (moves) expandVertically(tween(190)) else EnterTransition.None,
+                exit = if (moves) shrinkVertically(tween(150)) else ExitTransition.None) {
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).testTag("composer-tray")) {
+                    if (tray == Tray.PROMPTS) PromptTray { tray = Tray.CLOSED } else AddTray({ tray = Tray.CLOSED }) { tray = Tray.PROMPTS }
+                    HorizontalDivider(Modifier.padding(horizontal = 12.dp).padding(top = 14.dp, bottom = 6.dp), color = soft.copy(alpha = 0.18f))
+                }
+            }
+            if (attached.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag("attached"), contentPadding = PaddingValues(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(attached, key = { it.id }) { Attached(it, !running && !diskBusy) } }
+            if (inChat && !automatic && history.exchanges().isNotEmpty() && !historyFull) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = includeHistory, enabled = !running, onCheckedChange = { includeHistory = it }, modifier = Modifier.testTag("connected-include-history"))
+                Text("Include ${history.recentFor(prompt).exchanges().size} earlier messages and replies", style = MaterialTheme.typography.bodyMedium, color = p.text)
+            }
+            val writing = TextStyle(fontSize = 18.sp, lineHeight = 26.sp, color = p.text)
+            BasicTextField(draft, { if (it.text.length <= OpenRouterRequest.MAX_PROMPT_BYTES) draft = it }, enabled = !diskBusy, maxLines = 6,
+                textStyle = writing, cursorBrush = SolidColor(p.action),
+                modifier = Modifier.fillMaxWidth().focusRequester(composerFocus).onFocusChanged { if (it.isFocused) tray = Tray.CLOSED }.testTag("connected-prompt"),
+                decorationBox = { field ->
+                    Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                        if (draft.text.isEmpty()) Text(hint, style = writing, color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        field()
+                    }
+                })
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlyphButton(if (tray == Tray.CLOSED) R.drawable.gcai_glyph_plus else R.drawable.gcai_glyph_close, if (tray == Tray.CLOSED) "Add" else "Close", "connected-add",
+                    enabled = !running && !diskBusy, tint = p.text, size = 26) { rest(); tray = if (tray == Tray.CLOSED) Tray.ADD else Tray.CLOSED }
+                if (wantInteractive && canInteract()) Choice(R.drawable.gcai_glyph_interactive, "Interactive", "Answer in the usual way", "composer-interactive", p.action, !running) { wantInteractive = false }
+                Box(Modifier.weight(1f)) {
+                    if (!running) Choice(R.drawable.gcai_glyph_router, if (automatic) "Smart" else model.substringAfter('/').ifBlank { "Choose" }, "Change model", "connected-model-choice", soft, true) {
+                        rest(); openPage(ConnectedChatActivity.Page.MODEL) }
+                }
+                if (running && inChat) SendDiamond(R.drawable.gcai_glyph_stop, "Stop", "connected-stop", true) { stopTurn() }
+                else SendDiamond(R.drawable.gcai_glyph_send, if (automatic) "Send" else "Review before sending", "connected-send", ready) {
+                    rest(); tray = Tray.CLOSED; if (target == null) submit() else startIn(target) }
+            }
+            if (inChat) Text(if (privateChat) "Not saved on this phone. OpenRouter and the model still read it." else "Replies can be wrong. Keep private details out.",
+                style = MaterialTheme.typography.labelMedium, color = soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun Choice(icon: Int, label: String, does: String, tag: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClickLabel = does, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 10.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically) {
+        Glyph(icon, color, size = 22)
+        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 150.dp).padding(start = 8.dp))
+    }
+}
+
+@Composable
+private fun SendDiamond(icon: Int, name: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+    val p = palette
+    val ground = if (enabled) p.action else p.glass.soft.copy(alpha = 0.16f)
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(58.dp).diamond(ground).testTag(tag)) {
+        Icon(androidx.compose.ui.res.painterResource(icon), contentDescription = name, tint = if (enabled) p.onAction else p.glass.soft, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun TrayTitle(text: String) = Text(text, style = titleLine(19), color = palette.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 8.dp).semantics { heading() })
+
+@Composable
+private fun ConnectedChatActivity.AddTray(close: () -> Unit, prompts: () -> Unit) {
+    TrayTitle("Add to this message")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+        TrayItem(R.drawable.gcai_glyph_image, "Photos", "add-photos") { close(); choosePhotos() }
+        TrayItem(R.drawable.gcai_glyph_camera, "Camera", "add-camera") { close(); takePhoto() }
+        TrayItem(R.drawable.gcai_glyph_file, "Files", "add-files") { close(); chooseMessageFiles() }
+        TrayItem(R.drawable.gcai_glyph_prompts, "Prompt", "add-prompt", prompts)
+    }
+    if (canInteract()) {
+        TrayTitle("Get back")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+            TrayItem(R.drawable.gcai_glyph_sparkle, "Automatic", "answer-automatic", on = !wantInteractive) { wantInteractive = false; close() }
+            TrayItem(R.drawable.gcai_glyph_interactive, "Interactive", "answer-interactive", on = wantInteractive) { wantInteractive = true; close() }
+            Spacer(Modifier.weight(2f))
+        }
+    }
+}
+
+/** One quiet style for every choice. Only the chosen one is filled. */
+@Composable
+private fun RowScope.TrayItem(icon: Int, label: String, tag: String, onClick: () -> Unit) = TrayItem(icon, label, tag, null, onClick)
+
+@Composable
+private fun RowScope.TrayItem(icon: Int, label: String, tag: String, on: Boolean?, onClick: () -> Unit) {
+    val p = palette
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(role = if (on == null) Role.Button else Role.RadioButton, onClick = onClick)
+        .semantics { if (on != null) selected = on }.testTag(tag).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(58.dp).diamond(if (on == true) p.action else if (p.dark) Color(0x1FFFFFFF) else Color.White), contentAlignment = Alignment.Center) {
+            Glyph(icon, if (on == true) p.onAction else p.quiet, size = 26) }
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.text, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** Puts a prompt's words into this message. Nothing is sent. */
+@Composable
+private fun ConnectedChatActivity.PromptTray(close: () -> Unit) {
+    TrayTitle("Add a prompt")
+    prompts.sortedByDescending { it.pinned }.forEach { one ->
+        Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { close(); addPrompt(one) }.testTag("tray-prompt").padding(horizontal = 24.dp, vertical = 8.dp)) {
+            Text(one.title, style = rowTitle, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(one.words.replace('\n', ' '), style = rowDetail, color = palette.glass.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { close(); openWorkspace(drafts = true) }.heightIn(min = 52.dp).padding(horizontal = 24.dp).testTag("tray-drafts"), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(R.drawable.gcai_glyph_words, palette.quiet, size = 22)
+        Text("Use a saved draft", style = rowTitle, color = palette.text, modifier = Modifier.padding(start = 14.dp))
+    }
+}
+
+/** A picture or file waiting to be sent. */
+@Composable
+private fun ConnectedChatActivity.Attached(what: Attachment, enabled: Boolean) {
+    val p = palette
+    val shape = RoundedCornerShape(18.dp)
+    Box(Modifier.padding(top = 4.dp)) {
+        if (what.isPicture) Picture(null, what, Modifier.size(76.dp).clip(shape), large = false)
+        else Row(Modifier.height(76.dp).widthIn(max = 230.dp).clip(shape).background(if (p.dark) Color(0x1FFFFFFF) else Color.White).padding(start = 16.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(kindIcon(what.kind), p.quiet, size = 28)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(what.name, style = rowTitle, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(what.size(), style = rowDetail, color = p.glass.soft)
+            }
+        }
+        Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp).size(44.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button) { removeAttached(what) }
+            .semantics { contentDescription = "Remove " + what.name }.testTag("attached-remove"), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp).background(p.action, CircleShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.gcai_glyph_close, p.onAction, size = 14) }
+        }
+    }
+}
+
+/** A picture kept with a chat, read and decoded only when it is on screen. */
+@Composable
+internal fun ConnectedChatActivity.Picture(chat: String?, what: Attachment, modifier: Modifier, large: Boolean, fit: Boolean = false) {
+    val key = pictureKey(what, large)
+    LaunchedEffect(key) { loadPicture(chat, what, large) }
+    val image = pictures[key]
+    if (image != null) Image(image, contentDescription = what.name, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = modifier)
+    else Box(modifier.background(palette.raised), contentAlignment = Alignment.Center) {
+        if (missing.contains(what.id)) Text("Not on this phone", style = MaterialTheme.typography.bodySmall, color = palette.soft, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
+        else Glyph(R.drawable.gcai_glyph_image, palette.soft, size = 24)
+    }
+}
+
+/** What the person gave with one message, above their words. */
+@Composable
+internal fun ConnectedChatActivity.GivenWith(chat: String?, given: List<Attachment>) {
+    if (given.isEmpty()) return
+    val p = palette
+    val (images, papers) = given.partition { it.isPicture }
+    Column(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val alone = images.size == 1
+        images.chunked(2).forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                line.forEach { one ->
+                    val wide: Dp = if (alone) 244.dp else 130.dp
+                    val tall: Dp = if (alone) (244f * one.height / one.width).coerceIn(120f, 320f).dp else 130.dp
+                    Box(Modifier.clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Open picture") { viewing = chat to one }.testTag("given-picture")) {
+                        Picture(chat, one, Modifier.size(wide, tall), large = true) }
+                }
+            }
+        }
+        papers.forEach { one ->
+            Row(Modifier.clip(RoundedCornerShape(20.dp)).background(p.tint).padding(horizontal = 16.dp, vertical = 11.dp).testTag("given-file"), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(kindIcon(one.kind), p.text, size = 24)
+                Text(one.name, style = rowTitle, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp))
+                Text(one.size(), style = rowDetail, color = p.soft, modifier = Modifier.padding(start = 10.dp))
+            }
+        }
+    }
+}

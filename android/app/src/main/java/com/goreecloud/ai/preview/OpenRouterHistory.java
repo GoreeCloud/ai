@@ -20,8 +20,10 @@ final class OpenRouterHistory {
         final String prompt, reply;
         // Null for replies saved before runs were recorded.
         final OpenRouterRun run;
-        private Exchange(long id, String prompt, String reply, OpenRouterRun run) {
-            this.id = id; this.prompt = prompt; this.reply = reply; this.run = run;
+        /** Pictures and files given with the message. What they hold is kept apart from the words. */
+        final List<Attachment> given;
+        private Exchange(long id, String prompt, String reply, OpenRouterRun run, List<Attachment> given) {
+            this.id = id; this.prompt = prompt; this.reply = reply; this.run = run; this.given = given;
         }
     }
 
@@ -41,7 +43,10 @@ final class OpenRouterHistory {
 
     OpenRouterHistory append(LocalTurnController.Snapshot turn) { return append(turn, null); }
 
-    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run) {
+    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run) { return append(turn, run, Collections.<Attachment>emptyList()); }
+
+    OpenRouterHistory append(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given) {
+        if (given.size() > Attachment.MAX) throw new IllegalArgumentException("Too many attachments");
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
             throw new IllegalArgumentException("Only completed exchanges may be included");
         if (!exchanges.isEmpty() && turn.id <= exchanges.get(exchanges.size() - 1).id)
@@ -54,18 +59,21 @@ final class OpenRouterHistory {
         if (combined > MAX_STORED_BYTES)
             throw new IllegalArgumentException("Conversation storage limit reached");
         List<Exchange> next = new ArrayList<>(exchanges);
-        next.add(new Exchange(turn.id, turn.prompt, turn.reply, run));
+        next.add(new Exchange(turn.id, turn.prompt, turn.reply, run,
+                Collections.unmodifiableList(new ArrayList<>(given))));
         return new OpenRouterHistory(next, combined);
     }
 
     // Live session IDs restart after process loss; archive order is independent of them.
     OpenRouterHistory appendNext(LocalTurnController.Snapshot turn) { return appendNext(turn, null); }
 
-    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run) {
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run) { return appendNext(turn, run, Collections.<Attachment>emptyList()); }
+
+    OpenRouterHistory appendNext(LocalTurnController.Snapshot turn, OpenRouterRun run, List<Attachment> given) {
         if (turn.phase != LocalTurnController.Phase.COMPLETE || turn.id <= 0)
             throw new IllegalArgumentException("Only completed exchanges may be included");
         long next = exchanges.isEmpty() ? 1 : exchanges.get(exchanges.size() - 1).id + 1;
-        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null), run);
+        return append(new LocalTurnController.Snapshot(next, turn.phase, turn.prompt, storable(turn.reply), null), run, given);
     }
 
     /** Line endings become newlines and other control characters are dropped; visible text is unchanged. */

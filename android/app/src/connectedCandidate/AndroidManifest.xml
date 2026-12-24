@@ -9,6 +9,11 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
         <service android:name="com.goreecloud.ai.preview.ReplyService" android:exported="false"
             android:foregroundServiceType="shortService"/>
+        <!-- Lets the camera app write one photo into this app's cache. Only for the single address handed to it. -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.photos"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera_path"/>
+        </provider>
         <activity android:name="com.goreecloud.ai.preview.McpInventoryActivity" android:exported="false"/>
     </application>
 </manifest>

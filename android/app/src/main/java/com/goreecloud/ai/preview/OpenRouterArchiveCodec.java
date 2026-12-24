@@ -7,20 +7,26 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
-/** Versioned, bounded archive. Version 2 adds the reported run; version 1 is still read. No credentials or draft. */
+/** Versioned, bounded archive. Version 2 adds the reported run and version 3 what was given with a message.
+ * Every version is still read, and a chat without attachments is still written as version 2. No credentials or draft. */
 final class OpenRouterArchiveCodec {
-    private static final int VERSION = 2;
+    private static final int VERSION = 3, WORDS_ONLY = 2;
     private static final int MAX_RUN = 1 + 2 + 160 + 8 * 4;
-    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * (8 + MAX_RUN);
+    private static final int MAX_GIVEN = 1 + Attachment.MAX * (2 + 32 + 2 + ProjectFiles.MAX_NAME_BYTES + 2 + 8 + 4 + 2 + 2);
+    static final int MAX_BYTES = OpenRouterHistory.MAX_STORED_BYTES + 8 + OpenRouterHistory.MAX_EXCHANGES * (8 + MAX_RUN + MAX_GIVEN);
 
     static byte[] encode(OpenRouterHistory history) throws IOException {
         int count = history.exchanges().size();
         if (count < 1 || count > OpenRouterHistory.MAX_EXCHANGES) throw new IOException("Invalid archive");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.writeInt(VERSION);
+            boolean gave = false;
+            for (OpenRouterHistory.Exchange exchange : history.exchanges()) gave |= !exchange.given.isEmpty();
+            out.writeInt(gave ? VERSION : WORDS_ONLY);
             out.writeInt(count);
             for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
                 write(out, exchange.prompt);
@@ -30,6 +36,13 @@ final class OpenRouterArchiveCodec {
                     out.writeUTF(exchange.run.model);
                     out.writeLong(exchange.run.inputTokens); out.writeLong(exchange.run.outputTokens);
                     out.writeDouble(exchange.run.cost); out.writeLong(exchange.run.millis);
+                }
+                if (gave) {
+                    out.writeByte(exchange.given.size());
+                    for (Attachment one : exchange.given) {
+                        out.writeUTF(one.id); out.writeUTF(one.name); out.writeUTF(one.kind);
+                        out.writeInt(one.bytes); out.writeShort(one.width); out.writeShort(one.height);
+                    }
                 }
             }
         }
@@ -51,7 +64,7 @@ final class OpenRouterArchiveCodec {
         if (encoded == null || encoded.length > MAX_BYTES) throw new IOException("Invalid archive");
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(encoded))) {
             int version = in.readInt();
-            if (version != 1 && version != VERSION) throw new IOException("Unknown archive version");
+            if (version < 1 || version > VERSION) throw new IOException("Unknown archive version");
             int count = in.readInt();
             if (count < 1 || count > OpenRouterHistory.MAX_EXCHANGES) throw new IOException("Archive count");
             OpenRouterHistory result = OpenRouterHistory.empty();
@@ -59,7 +72,7 @@ final class OpenRouterArchiveCodec {
                 String prompt = read(in, OpenRouterRequest.MAX_PROMPT_BYTES);
                 String reply = read(in, OpenRouterHistory.MAX_CONTEXT_BYTES);
                 OpenRouterRun run = null;
-                if (version == VERSION) {
+                if (version >= WORDS_ONLY) {
                     int recorded = in.readUnsignedByte();
                     if (recorded > 1) throw new IOException("Invalid archive run");
                     if (recorded == 1) {
@@ -68,8 +81,11 @@ final class OpenRouterArchiveCodec {
                         run = new OpenRouterRun(model, in.readLong(), in.readLong(), in.readDouble(), in.readLong());
                     }
                 }
+                List<Attachment> given = new ArrayList<>();
+                if (version == VERSION) for (int left = in.readUnsignedByte(); left > 0; left--)
+                    given.add(new Attachment(in.readUTF(), in.readUTF(), in.readUTF(), in.readInt(), in.readUnsignedShort(), in.readUnsignedShort()));
                 result = result.append(new LocalTurnController.Snapshot(i,
-                        LocalTurnController.Phase.COMPLETE, prompt, reply, null), run);
+                        LocalTurnController.Phase.COMPLETE, prompt, reply, null), run, given);
             }
             if (in.read() != -1) throw new IOException("Trailing archive data");
             return result;
