@@ -89,7 +89,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
             StatusLines(Modifier.padding(horizontal = 24.dp))
             AnimatedVisibility(tray != Tray.CLOSED, enter = if (moves) expandVertically(tween(190)) else EnterTransition.None,
                 exit = if (moves) shrinkVertically(tween(150)) else ExitTransition.None) {
-                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).testTag("composer-tray")) {
+                Column(Modifier.heightIn(max = if (wantImage && tray == Tray.ADD) 500.dp else 380.dp).verticalScroll(rememberScrollState()).testTag("composer-tray")) {
                     if (tray == Tray.PROMPTS) PromptTray { tray = Tray.CLOSED } else AddTray({ tray = Tray.CLOSED }) { tray = Tray.PROMPTS }
                     HorizontalDivider(Modifier.padding(horizontal = 12.dp).padding(top = 14.dp, bottom = 6.dp), color = soft.copy(alpha = 0.18f))
                 }
@@ -118,7 +118,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                     Choice(R.drawable.gcai_glyph_paint, "Make a picture", "Answer with a picture", "composer-picture-offer", p.action, true) { wantImage = true }
                 if (wantInteractive && canInteract()) Choice(R.drawable.gcai_glyph_interactive, "Interactive", "Answer in the usual way", "composer-interactive", p.action, !running) { wantInteractive = false }
                 Box(Modifier.weight(1f)) {
-                    if (!running) Choice(R.drawable.gcai_glyph_router, if (automatic) "Smart" else model.substringAfter('/').ifBlank { "Choose" }, "Change model", "connected-model-choice", soft, true) {
+                    if (!running && !(wantImage && automatic)) Choice(R.drawable.gcai_glyph_router, if (automatic) "Smart" else model.substringAfter('/').ifBlank { "Choose" }, "Change model", "connected-model-choice", soft, true) {
                         rest(); openPage(ConnectedChatActivity.Page.MODEL) }
                 }
                 if (running && inChat) SendDiamond(R.drawable.gcai_glyph_stop, "Stop", "connected-stop", true) { stopTurn() }
