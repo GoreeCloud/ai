@@ -35,6 +35,17 @@ WAS_SENT = (SENT, "unanswered", "answered")
 _HEADER = re.compile(r"^\[(file|rule): (.+)\]$(?:\n\(lines (\d+) to (\d+) of (\d+)\)$)?", re.M)
 
 
+# Context words its messages for an AI, which passes them on. Here a person reads
+# them. The founder approved these words on December 25, 2026. A message that is
+# not listed is shown as Context wrote it.
+FOR_A_PERSON = {
+    "What came back was not signed by this Context for this question, so it was thrown away. No context is available. Tell the user, because someone may be tampering with it.":
+        "This answer was changed on the way, so it was thrown away. Nothing was sent to the AI. Try once more. If it happens again, turn Context off and check what sits between this app and Context.",
+    "Context is busy, so this question was not answered. Wait a few seconds, then ask it once more. If it is still busy, tell the user.":
+        "Context is busy because too many questions came at once. Nothing was sent to the AI. Try again in a few seconds.",
+}
+
+
 class NothingFound(HistoryError):
     """Context answered, and no approved file matches the question."""
 
@@ -247,7 +258,7 @@ class Request:
             raise HistoryError(f"Context is not available. {problem}") from None
         if result.is_error:
             self.close("refused")
-            raise HistoryError("Context gave nothing. " + visible(result.text)[:200])
+            raise HistoryError(FOR_A_PERSON.get(result.text) or "Context gave nothing. " + visible(result.text)[:200])
         unmatched = _unmatched(result) if search else 0
         if unmatched and result.structured.get("entries") == []:
             self.close("refused")

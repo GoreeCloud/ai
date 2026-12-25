@@ -65,8 +65,9 @@ for line in sys.stdin:
         with open(os.path.join(os.path.dirname(sys.argv[0]), "calls"), "a") as f: f.write(json.dumps([sys.argv[1:], q["params"]["arguments"]]) + "\n")
         # Like the real program, which allows no more than its own limit.
         if q["params"]["arguments"].get("max_bytes", 1) > 4096: mode = "refuses"
-        r.update(content=[{"type": "text", "text": "context refused\x1b the request" if mode == "refuses" else text}], isError=mode == "refuses")
-        if mode != "refuses": r["structuredContent"] = {"entries": entries, **extra}
+        says = {"refuses": "context refused\x1b the request " + "z" * 400, "changed": "What came back was not signed by this Context for this question, so it was thrown away. No context is available. Tell the user, because someone may be tampering with it.", "busy": "Context is busy, so this question was not answered. Wait a few seconds, then ask it once more. If it is still busy, tell the user."}
+        r.update(content=[{"type": "text", "text": says.get(mode, text)}], isError=mode in says)
+        if mode not in says: r["structuredContent"] = {"entries": entries, **extra}
         if mode == "stops": sys.exit(1)
     print(json.dumps({"jsonrpc": "2.0", "id": q["id"], "result": r}), flush=True)
 ''' % sys.executable
@@ -301,7 +302,7 @@ def test_no_record_no_sending(ctx):
         request.allow_sending()
 
 
-@pytest.mark.parametrize("mode,state", [("refuses", "refused"), ("stops", "failed"), ("othertool", "failed"), ("hidden", "failed"), ("fewer", "failed"), ("kind", "failed"),
+@pytest.mark.parametrize("mode,state", [("refuses", "refused"), ("changed", "refused"), ("busy", "refused"), ("stops", "failed"), ("othertool", "failed"), ("hidden", "failed"), ("fewer", "failed"), ("kind", "failed"),
                                         ("name", "failed"), ("empty", "failed"), ("big", "failed"), ("long", "failed"), ("nolist", "failed"),
                                         *(("search-" + m, "failed") for m in ("other", "unsaid", "unlisted", "rule", "order", "beyond", "zero", "type", "bare", "empty", "count"))])
 def test_unusable_answers_never_reach_the_model(ctx, mode, state):
@@ -309,6 +310,25 @@ def test_unusable_answers_never_reach_the_model(ctx, mode, state):
     code, out, err = ctx.chat("--allow-context")
     assert code == 1 and out == "" and ctx.server.seen == [] and ctx.states() == [state] and "\x1b" not in err
     assert ctx.link.records("home")[0]["items"] == []
+
+
+# The founder approved these words on December 25, 2026.
+CHANGED = "This answer was changed on the way, so it was thrown away. Nothing was sent to the AI. Try once more. If it happens again, turn Context off and check what sits between this app and Context."
+BUSY = "Context is busy because too many questions came at once. Nothing was sent to the AI. Try again in a few seconds."
+
+
+@pytest.mark.parametrize("mode,words", [("changed", CHANGED), ("busy", BUSY)])
+def test_a_person_reads_words_for_a_person(ctx, mode, words):
+    ctx.connect(mode)
+    code, out, err = ctx.chat("--allow-context")
+    assert code == 1 and out == "" and words in err and "tell the user" not in err.lower() and ctx.server.seen == []
+
+
+def test_other_words_from_context_are_cleaned_and_shortened(ctx):
+    ctx.connect("refuses")
+    code, out, err = ctx.chat("--allow-context")
+    assert code == 1 and out == "" and "Context gave nothing. context refused" in err and "\x1b" not in err
+    assert "z" * 100 in err and "z" * 200 not in err and ctx.server.seen == []
 
 
 def test_the_program_must_stay_the_same_and_be_safe(ctx):

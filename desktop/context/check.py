@@ -154,6 +154,30 @@ play("refused", """
     text ask-note Context gave nothing. context refused\\u001b the request
     shot note
 """, mode="refuses", states=["refused"], sent=0)
+play("changed-on-the-way", """
+    screen ask
+    type question Where are the tents?
+    click find
+    text ask-note This answer was changed on the way, so it was thrown away. Nothing was sent to the AI. Try once more. If it happens again, turn Context off and check what sits between this app and Context.
+    text question Where are the tents?
+    shot note
+    size 960 680
+    pause 200
+    whole result
+    shot small
+    click nav-record
+    screen record
+    whole result
+    shot small-record
+""", mode="changed", states=["refused"], sent=0)
+play("busy", """
+    screen ask
+    type question Where are the tents?
+    click find
+    text ask-note Context is busy because too many questions came at once. Nothing was sent to the AI. Try again in a few seconds.
+    enabled find yes
+    shot note
+""", mode="busy", states=["refused"], sent=0)
 play("close-while-waiting", """
     screen ask
     type question Where are the tents?
