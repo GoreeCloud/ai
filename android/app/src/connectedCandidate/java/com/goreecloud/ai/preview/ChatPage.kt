@@ -145,10 +145,13 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     UsedTools(exchange.used)
                     if (exchange.drawn.isEmpty()) AnswerBody(if (before == null) exchange.reply else remember(exchange.id) { AddedWords.fresh(before, exchange.reply) }, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
                     if (!onward) Spacer(Modifier.height(4.dp))
+                    val said = if (before == null) exchange.reply else history.whole(index)
+                    if (player.on == exchange.id) PlayerBar()
                     // The answer goes on below, so its buttons come at its end.
-                    if (!onward) ReplyFooter(exchange, index == exchanges.lastIndex && !live, if (before == null) exchange.reply else history.whole(index), onWhy = if (routed.containsKey(exchange.id)) ({ why = exchange.id }) else null,
+                    if (!onward) ReplyFooter(exchange, index == exchanges.lastIndex && !live, said, onWhy = if (routed.containsKey(exchange.id)) ({ why = exchange.id }) else null,
                         canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
-                        onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(history.whole(index)) }))
+                        onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(history.whole(index)) }),
+                        onRead = if (exchange.drawn.isNotEmpty()) null else ({ if (player.on == exchange.id) player.stop() else { failure = null; player.read(exchange.id, said) } }), reading = player.on == exchange.id)
                 }
             }
             if (live) item(key = "live") {

@@ -22,11 +22,11 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** Pictures and file words given in saved chats, encrypted on this phone. Each is sealed to its own chat. */
+/** Pictures, sounds, videos and file words given in saved chats, encrypted on this phone. Each is sealed to its own chat. */
 final class ChatFiles {
     static final String ALIAS = "gcai.chat.files.v1";
     private static final int VERSION = 1, IV = 12, TAG = 16;
-    private static final int MAX_CONTENT = Math.max(Attachment.MAX_PICTURE_BYTES, OpenRouterRequest.MAX_SOURCE_BYTES);
+    private static final int MAX_CONTENT = Attachment.MAX_BYTES;
     private static final Pattern FILE = Pattern.compile("([0-9a-f]{32})-([0-9a-f]{32})\\.bin(\\.bak|\\.new)?");
     private static final Object LOCK = new Object();
     private final File directory;

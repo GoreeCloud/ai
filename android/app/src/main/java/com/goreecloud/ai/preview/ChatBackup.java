@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec;
  * A portable backup of chats and projects sealed by a passphrase, using only platform PBKDF2-HMAC-SHA256
  * and AES-256-GCM. Every record is bound to the file header, the total count and its own position, so records
  * cannot be dropped, reordered or mixed between files. The OpenRouter key is never part of a backup.
- * Version 1 files hold chats only, version 2 adds projects and prompts, version 3 what was given in chats, version 4 documents. All still open. Projects carry a lasting ID, never this phone's own number.
+ * Version 1 files hold chats only, version 2 adds projects and prompts, version 3 what was given in chats, version 4 documents, version 5 sounds and videos. All still open. Projects carry a lasting ID, never this phone's own number.
  */
 final class ChatBackup {
     static final int MIN_PASSPHRASE = 12, MAX_PASSPHRASE = 256;
@@ -39,12 +39,13 @@ final class ChatBackup {
     private static final byte[] CHATS_ONLY = "GCAICHT1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] WORDS = "GCAICHT2".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] GAVE = "GCAICHT3".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] MAGIC = "GCAICHT4".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] WROTE = "GCAICHT4".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC = "GCAICHT5".getBytes(StandardCharsets.US_ASCII);
     private static final int SALT = 16, IV = 12, TAG = 16, HEADER = 8 + 4 + SALT + 4;
     private static final byte ROOM = 1, PAPER = 2, CHAT = 3, PROMPT = 4, GIVEN = 5, DOCUMENT = 6;
     private static final int MAX_DRAFT = 32_768;
     private static final int MAX_CHAT = 32 + 8 + 2 + ChatLibrary.MAX_TITLE_BYTES + OpenRouterArchiveCodec.MAX_BYTES + TAG;
-    private static final int MAX_RECORD = 65_536 + TAG + Math.max(MAX_CHAT, Math.max(Math.max(FileText.MAX_TEXT, Attachment.MAX_PICTURE_BYTES), WorkspaceRules.MAX_DRAFTS * (4 + MAX_DRAFT)));
+    private static final int MAX_RECORD = 65_536 + TAG + Math.max(MAX_CHAT, Math.max(Math.max(FileText.MAX_TEXT, Attachment.MAX_BYTES), WorkspaceRules.MAX_DRAFTS * (4 + MAX_DRAFT)));
     /** The most attachments one backup holds. */
     static final int MAX_GIVEN = 4_096;
     static final int MAX_RECORDS = PromptStore.MAX + DocStore.MAX + ChatLibrary.MAX_CHATS + WorkspaceRules.MAX_PROJECTS * (1 + ProjectFiles.MAX_FILES) + MAX_GIVEN;
@@ -207,7 +208,7 @@ final class ChatBackup {
         fields.get(salt);
         int count = fields.getInt();
         boolean chatsOnly = Arrays.equals(magic, CHATS_ONLY);
-        if (!(chatsOnly || Arrays.equals(magic, WORDS) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, MAGIC)) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS
+        if (!(chatsOnly || Arrays.equals(magic, WORDS) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, WROTE) || Arrays.equals(magic, MAGIC)) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS
                 || count < 1 || count > (chatsOnly ? ChatLibrary.MAX_CHATS : MAX_RECORDS)) throw new IOException("Not a backup");
         try {
             SecretKey key = key(passphrase, salt, iterations);
@@ -232,7 +233,7 @@ final class ChatBackup {
     static boolean looksLikeBackup(byte[] start) {
         if (start.length < MAGIC.length) return false;
         byte[] magic = Arrays.copyOf(start, MAGIC.length);
-        return Arrays.equals(magic, MAGIC) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, WORDS) || Arrays.equals(magic, CHATS_ONLY);
+        return Arrays.equals(magic, MAGIC) || Arrays.equals(magic, WROTE) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, WORDS) || Arrays.equals(magic, CHATS_ONLY);
     }
 
     /** True when the longer chat only adds to the shorter one, so replacing it loses nothing. */
@@ -252,7 +253,7 @@ final class ChatBackup {
         for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
             String model = exchange.run == null || exchange.run.model.isEmpty() ? "GoreeCloud AI" : exchange.run.model;
             text.append("\n**You**\n\n");
-            for (Attachment one : exchange.given) text.append(one.isPicture() ? "Picture: " : "File: ").append(one.name).append("\n\n");
+            for (Attachment one : exchange.given) text.append(one.isPicture() ? "Picture: " : one.isSound() ? "Sound: " : one.isVideo() ? "Video: " : "File: ").append(one.name).append("\n\n");
             text.append(exchange.prompt).append("\n\n**").append(model).append("**\n\n");
             for (ToolUse one : exchange.used) text.append("- ").append(one.tool).append(", ").append(one.server).append(" (").append(one.outcome.said).append(")\n");
             if (!exchange.used.isEmpty()) text.append('\n');

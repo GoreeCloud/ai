@@ -12,9 +12,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /** Versioned, bounded archive. Version 2 adds the reported run, version 3 what was given with a message, version 4
- * the tools that were used, version 5 the pictures that were made and version 6 answers carried on by an added message. Every version is still read, and a chat is written as the oldest one that holds it. No credentials or draft. */
+ * the tools that were used, version 5 the pictures that were made version 6 answers carried on by an added message, and version 7 sounds and videos. Every version is still read, and a chat is written as the oldest one that holds it. No credentials or draft. */
 final class OpenRouterArchiveCodec {
-    private static final int VERSION = 6, DREW = 5, USED = 4, GIVEN = 3, WORDS_ONLY = 2;
+    private static final int VERSION = 7, CUT = 6, DREW = 5, USED = 4, GIVEN = 3, WORDS_ONLY = 2;
     private static final int MAX_RUN = 1 + 2 + 160 + 8 * 4;
     private static final int MAX_GIVEN = 1 + Attachment.MAX * (2 + 32 + 2 + ProjectFiles.MAX_NAME_BYTES + 2 + 8 + 4 + 2 + 2);
     private static final int MAX_USED = 1 + ToolUse.MAX * (4 * 2 + 1 + 1 + 8);
@@ -25,12 +25,13 @@ final class OpenRouterArchiveCodec {
         if (count < 1 || count > OpenRouterHistory.MAX_EXCHANGES) throw new IOException("Invalid archive");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
-            boolean gave = false, used = false, drew = false, cut = false;
-            for (OpenRouterHistory.Exchange exchange : history.exchanges()) { gave |= !exchange.given.isEmpty(); used |= !exchange.used.isEmpty(); drew |= !exchange.drawn.isEmpty(); cut |= exchange.cut; }
+            boolean gave = false, used = false, drew = false, cut = false, heard = false;
+            for (OpenRouterHistory.Exchange exchange : history.exchanges()) { gave |= !exchange.given.isEmpty(); used |= !exchange.used.isEmpty(); drew |= !exchange.drawn.isEmpty(); cut |= exchange.cut; for (Attachment one : exchange.given) heard |= one.isMedia(); }
+            cut |= heard;
             drew |= cut;
             used |= drew;
             gave |= used;
-            out.writeInt(cut ? VERSION : drew ? DREW : used ? USED : gave ? GIVEN : WORDS_ONLY);
+            out.writeInt(heard ? VERSION : cut ? CUT : drew ? DREW : used ? USED : gave ? GIVEN : WORDS_ONLY);
             out.writeInt(count);
             for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
                 write(out, exchange.prompt);
@@ -103,7 +104,7 @@ final class OpenRouterArchiveCodec {
                         run = new OpenRouterRun(model, in.readLong(), in.readLong(), in.readDouble(), in.readLong());
                     }
                 }
-                int cut = version >= VERSION ? in.readUnsignedByte() : 0;
+                int cut = version >= CUT ? in.readUnsignedByte() : 0;
                 if (cut > 1) throw new IOException("Invalid archive part");
                 List<Attachment> given = version >= GIVEN ? attachments(in) : new ArrayList<Attachment>();
                 List<Attachment> drawn = version >= DREW ? attachments(in) : new ArrayList<Attachment>();

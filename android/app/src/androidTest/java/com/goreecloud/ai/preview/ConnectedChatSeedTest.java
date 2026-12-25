@@ -108,6 +108,23 @@ public final class ConnectedChatSeedTest {
             for (String[] each : others) {
                 long other = projects.create(each[0]);
                 projects.update(other, 0, each[0], "", "", "", each[1], each[2], "system");
+                if (each[0].equals("Garden")) {
+                    // A drawn clip and a tone, so no real recording is ever part of a test.
+                    byte[] clip;
+                    try (java.io.InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("synthetic-clip.mp4")) {
+                        java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(); byte[] part = new byte[8_192];
+                        for (int n; (n = in.read(part)) > 0; ) all.write(part, 0, n);
+                        clip = all.toByteArray();
+                    }
+                    byte[] tone = new byte[Wav.RATE * 2 * 9];
+                    for (int i = 0; i < tone.length / 2; i++) { short v = (short) (9_000 * Math.sin(i * 0.17) * Math.abs(Math.sin(i / 3_900.0) * Math.sin(i / 21_000.0 + 1))); tone[i * 2] = (byte) v; tone[i * 2 + 1] = (byte) (v >> 8); }
+                    byte[] bark = Wav.of(tone, tone.length);
+                    java.util.Map<Attachment, byte[]> heard = new java.util.LinkedHashMap<>();
+                    heard.put(Attachment.video("Garden.mp4", clip, 4, 270, 480), clip);
+                    heard.put(Attachment.sound("Barking.m4a", bark), bark);
+                    give(context, library, "Noise in the garden", now - 210_000_000L, other, "What do you see and hear?",
+                            "Moving colors on a plain ground. The sound is **not a dog**. It is a steady tone that grows and fades.\n\nAt 0:03 the picture ends.", heard);
+                }
                 if (each[0].equals("Garden")) library.save(ChatLibrary.newId(), "What to plant in January", now - 200_000_000L, other,
                         ChatLibraryRuntimeTest.history("What can I plant in January?", "Synthetic planting answer"));
             }
