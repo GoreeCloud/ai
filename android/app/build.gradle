@@ -9,16 +9,32 @@ android {
         applicationId 'com.goreecloud.ai.preview'
         minSdk 26
         targetSdk 36
-        versionCode 6
-        versionName '0.1.5-dev'
+        versionCode 24
+        versionName '0.1.23-dev'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
-    buildFeatures { compose true }
+    buildFeatures { compose true; buildConfig true }
+    buildTypes {
+        debug { buildConfigField 'boolean', 'CONNECTED_CANDIDATE', 'false' }
+        release { buildConfigField 'boolean', 'CONNECTED_CANDIDATE', 'false' }
+        connectedCandidate {
+            initWith debug
+            debuggable false
+            applicationIdSuffix '.connected'
+            versionNameSuffix '-connected-candidate'
+            matchingFallbacks = ['debug']
+            // InteractiveUI is built for 64-bit phones only. Elsewhere Android refuses the app instead of letting it crash.
+            ndk { abiFilters 'arm64-v8a', 'x86_64' }
+            buildConfigField 'boolean', 'CONNECTED_CANDIDATE', 'true'
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     lint { abortOnError true }
+    // The hosted connected screen test seeds synthetic chats through instrumentation of that package.
+    testBuildType providers.gradleProperty('gcTestBuildType').getOrElse('debug')
 }
 dependencies {
     implementation 'com.goreecloud.ui:android-expressive:0.0.0'
@@ -26,6 +42,10 @@ dependencies {
     implementation 'androidx.compose.ui:ui:1.13.0'
     implementation 'androidx.compose.foundation:foundation:1.13.0'
     implementation 'androidx.compose.material3:material3:1.5.0'
+    connectedCandidateImplementation 'com.goreecloud.interactiveui:compose:0.0.0'
+    // Makes videos smaller on the phone and leaves behind where and when they were filmed.
+    connectedCandidateImplementation 'androidx.media3:media3-transformer:1.11.2'
+    connectedCandidateImplementation 'androidx.media3:media3-effect:1.11.2'
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'junit:junit:4.13.2'

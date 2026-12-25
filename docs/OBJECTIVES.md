@@ -13,3 +13,7 @@ Acceptance targets:
 - Qualify all six MIPS responsibilities separately before asserting integration.
 
 The first baseline measures codec and local transport correctness, not model intelligence.
+
+## Unified intelligence replacement plan
+
+The explicit product objective is functional replacement of ChatGPT, Codex, Claude and Claude Code, independently hosted and free-first. The [unified intelligence platform and replacement plan](UNIFIED-INTELLIGENCE-PLATFORM.md) defines evidence-based parity, competitive failure classes, architecture, privacy, security and release objectives; actual model quality and workflow equivalence require independent evaluation.

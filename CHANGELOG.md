@@ -1,8 +1,38 @@
 # Changelog
 
-Internal document revision: rev.27. Last edited: 2026-12-18T21:18:38+00:00.
+Internal document revision: rev.52. Last edited: 2026-12-25T11:17:32+00:00
 
 ## Unreleased
+- Make the dashboard of the connected Android app more useful. The top is smaller, spending and answers fit on one line, and there are new places to make a website, picture, document, spoken conversation or scheduled task. Answers from scheduled tasks stay there until they are read, and a missing backup is suggested. Recent chats show how their last answer began.
+- Let people connect their own AI in the connected Android app: their own GoreeCloud AI server or an OpenRouter key, in the AI section that all GoreeCloud apps share. The app never switches between them by itself. A server answers with words, costs nothing and offers its models to choose from. A key saved by an earlier version moves over by itself. The app also works with AI off, and its screenshot choices now come from GoreeCloud UI.
+- Show how full a chat is in the connected Android app: a small ring beside Send, a warning when the chat is almost full, and a line in the chat where the model's view begins once older messages are left out. Tapping the ring shows what fills the chat and starts a new one. Older messages were left out before too, without saying so.
+- Let messages in the connected Android app carry sounds, videos and the pages of a PDF, made smaller on the phone and without where or when they were recorded. Speak a message instead of typing it, have answers read aloud, and talk back and forth. Words are made on the phone or not at all, only voices on the phone are used, and the microphone is open only while the screen shows it. Adds the microphone permission and AndroidX Media3.
+- Let apps see how full a conversation is. The server says how much each model can keep in view, how much an answer used, and when a conversation is longer than the model can read, which used to look like a failed answer. It also says when the computer runs low on memory.
+- Add Router Modes to the connected Android app: Smart, Code, Free and Image Router with one OpenRouter key, picked for each message or by hand. Let people add to an answer while it is being written. Pin up to ten projects. Offer 475 icons, 30 colors and any mixed color. Let people decide about screenshots; pages for keys start blocked.
+- Fix local models that think first: a model program that sends the thinking separately, as llama.cpp does by default, no longer ends the answer with an error. The thinking is left out of the answer.
+- Add a server that a person can host for their own apps. Each app gets its own access token, which can end by itself and can be removed at once, even while an answer is being read. Apps can test the connection, see the models and ask questions, whole or streamed. Other devices need an encrypted connection. Questions, answers and tokens are never logged or kept, and nothing is sent anywhere except to the model on the same computer. Tested with a stand-in model only.
+- Let local models answer as long as they need: no limit on words, silence or time, because they cost nothing. Stop now ends a silent request at once. Limits on length, time and cost stay for paid models.
+- Give every reply through the Smart Router up to 12,000 tokens instead of 4,096, so that long answers are not cut off. One reply can cost up to 18 cents at the price limit instead of 6.
+- Add Scheduled to the connected Android app: questions asked at a set time, once or repeating, answered into a saved chat. They follow the daily limit and the same privacy and price limits, use no tools, and run each time at most once. Adds the Android permissions to start again after a restart and to see whether there is a connection.
+- Let chats in the connected Android app use tools from MCP servers, with a lasting choice for every tool (ask every time, always allow, never allow) and allow once when one asks. Each use is kept with its reply. Add documents that are written, changed with a model and kept encrypted on the phone. Make pictures in a chat through OpenRouter, only with providers that keep no data.
+- Redesign the connected Android app in evergreen with frosted glass: a new sidebar with panels for chats, projects, artifacts, files and images, a new message box and a new Home. Messages can carry photos and files, which are read and made smaller on the phone and kept encrypted with their chat. Replies can include interactive answers drawn by InteractiveUI.
+- Give interactive answers room to finish. A third of them were cut off in the first live trial, because many models think before they write.
+- Let replies in the connected Android app contain small working tools, such as a calculator, drawn by InteractiveUI. Off by default, because the instructions for the model add to the cost of every message.
+- Stop the Smart Router from treating everyday words such as "private school" or "return policy" as code, which would have used a stronger and dearer model than needed.
+- Add a sidebar, a Home dashboard, private chats, a prompt library and a Smart Router to the connected Android app. The router sorts each message on the phone, picks a low-cost, balanced or strong level on OpenRouter, switches when a model is not available and learns from results without keeping any words.
+- Back up and restore whole projects in the connected Android app: color, icon, instructions, drafts, files, pins and which chats belong to them. Give each project a lasting ID.
+- Redesign the connected Android app around a home page and projects with their own color, icon, files and instructions; add project files, pinned chats, moving chats and project deletion.
+- Rebuild the Context window with Qt Quick after the approved drawings: each part of a file as a page with its lines, the exact text beside it, light and dark, and settings. It has to be built once; see `docs/CONTEXT.md`.
+- Give GoreeCloud Context the question, so a Context chat gets the matching parts of files instead of whole files, and say when nothing matches.
+- Show the official GoreeCloud AI icon in the Context window and the project conversation browser.
+- Add `context-window`: a desktop window to connect to GoreeCloud Context, use the switch, see everything before it is sent, and read the record.
+- Let a connected Android chat follow a project's instructions, shown word for word before use, and list each project's chats.
+- Add `chat --context`: approved files from GoreeCloud Context for the local model, with an off switch, permission for each question and a record without content. Unsaved personal chats only.
+- Let a Context chat wait up to 300 seconds for a silent local model. Other chats keep the 30-second limit.
+- Let a connected Android reply finish after leaving the app, with private notifications; redesign Projects and tools and let drafts fill the chat composer.
+- Add passphrase-encrypted chat backup, verified restore that never overwrites newer text, and single-chat text export to the connected Android build.
+- Redesign the connected Android chat with a menu, formatted replies, run details and ask again; allow screenshots; open straight into the chat.
+- Add a development library that uses a local MCP server over standard streams, protocol 2026-07-28 only, with no application wiring.
 - Retain bounded metadata-only recovery records for explicitly approved saves across database reopen, without automatic retry.
 - Add optional atomic save receipts and an additive conversation schema v1-to-v2 migration; qualify recovery with disposable SQLite fixtures.
 - Move caller-bound destination reads and confirmed writes off the Compose UI thread; reserve once without holding storage I/O under session locks.

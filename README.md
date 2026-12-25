@@ -1,6 +1,6 @@
 # GoreeCloud AI
 
-Internal document revision: rev.16. Last edited: 2026-12-18T10:35:56+00:00.
+Internal document revision: rev.20. Last edited: 2026-12-24T20:24:24+00:00.
 
 **Your intelligence. Your data. Your control.**
 
@@ -8,7 +8,7 @@ A clean-slate, local-first intelligence workspace for self-hosted personal and f
 
 ## Development baseline
 
-The initial implementation is a local-only Python model gateway and a selectively imported pgvector-python dense-vector codec. It does not include a model, an inference server, a database, a deployed HTTP API, cloud connectivity, authenticated multiuser sessions, or a graphical application. Never send protected data to an unqualified installation.
+The initial implementation is a local-only Python model gateway and a selectively imported pgvector-python dense-vector codec. It does not include a model, an inference server, a database, a deployed service, cloud connectivity, authenticated multiuser sessions, or a graphical application. Never send protected data to an unqualified installation.
 
 Run on an operator-controlled Linux/Python 3.12 environment:
 
@@ -30,6 +30,10 @@ Original source: Apache-2.0. Vendored pgvector-python files: MIT, with original 
 Development only; not a qualified release or production service.
 
 The [ephemeral native inference qualification API](docs/LOCAL-QUALIFICATION-API.md) supports fixed-prompt tests and explicit, bounded local chat development sessions with independent requests and optional explicitly supplied bounded history. It uses an independently staged, verified CPU worker and a temporary loopback listener; it does not include model weights, persistent conversation history or an installed production service.
+
+### Server for your own apps (development)
+
+[The server](docs/SERVER.md) lets your apps on other devices use the model on your computer. Each app gets its own access token. It is not deployed anywhere, and no app uses it yet.
 
 ### Local account contexts (development)
 
@@ -113,6 +117,10 @@ Browse the offline [MCP libraries](docs/MCP-LIBRARIES.md) with `python3 -m goree
 
 Manage scoped MCP definitions with show, update, disable, restore and filtered inventory; see [connection management](docs/MCP-CONNECTION-MANAGEMENT.md).
 
+A development library for tool servers on the same machine is described in [local MCP client](docs/MCP-STDIO-CLIENT.md). Only [Context chats](docs/CONTEXT.md) use it.
+
+In development, a chat can ask GoreeCloud Context for files you approved, show you what it would send, and give them to the local model after you say yes. It is off until you turn it on, and each use is recorded. There is a window for it, `context-window`, and commands. See [using GoreeCloud Context](docs/CONTEXT.md).
+
 Inspect scoped MCP review summaries and individual review status without a manifest, review supplied tool descriptions and compare manifest fingerprints offline; see [tool review](docs/MCP-TOOL-REVIEW.md).
 
 Desktop project conversations support explicit local prompt checkpoints that survive closing and reopening. Draft text is plaintext, development-only, and saved only after confirmation; restoring never transmits it. See [draft checkpoints](docs/PROJECTS.md#explicit-desktop-draft-checkpoints).
@@ -138,3 +146,7 @@ The project conversation browser has independent system, light and dark display 
 Project browser themes extend to its composer and application-owned dialogs.
 
 Android is the first client build target, followed by web and Linux. The [native Android offline development preview](docs/ANDROID.md) is a separate application with local project settings and saved drafts, no inference or provider connectivity.
+
+### Local model-assisted reasoning (development)
+
+Use the explicit account-scoped `reason` command for bounded direct, draft/revise or draft/critique/revise workflows. See [reasoning](docs/REASONING.md) for configuration, effort options, response format and limitations. No additional model, provider, tool access or independent verification is implied.

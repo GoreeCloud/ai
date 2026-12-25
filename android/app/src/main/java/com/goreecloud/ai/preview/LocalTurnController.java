@@ -8,7 +8,9 @@ final class LocalTurnController {
     enum Phase { IDLE, RUNNING, COMPLETE, CANCELLED, FAILED }
     enum Failure {
         TRANSPORT, TIMEOUT, AUTHORIZATION_REJECTED, GATEWAY_RATE_LIMITED, GATEWAY_UNAVAILABLE,
-        INVALID_REPLY, INCOMPLETE_REPLY, EMPTY_REPLY, REPLY_LIMIT
+        INVALID_REPLY, INCOMPLETE_REPLY, EMPTY_REPLY, REPLY_LIMIT, CREDITS_REQUIRED, NO_ELIGIBLE_MODEL,
+        /** The conversation is longer than the model on the person's own server can keep in view. */
+        CONTEXT_FULL
     }
 
     static final class Snapshot {

@@ -1,11 +1,11 @@
 # Native Android development preview
 
-Internal document revision: rev.21. Last edited: 2026-12-18T21:18:38+00:00.
+Internal document revision: rev.23. Last edited: 2026-12-25T11:17:32+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.5-dev (code 6), min API 26, target API 36, compile SDK 37.1.
+production package. Version 0.1.23-dev (code 24), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 
@@ -23,7 +23,7 @@ legacy state or production installation.
 ## Build and validation
 
 Use JDK 21, Gradle 9.4.1, AGP 9.2.0, Kotlin Compose plugin 2.4.21, SDK 37.1, and the source-linked GC UI expressive adapter. Pin Compose 1.13.0, Material 3 1.5.0 and Activity Compose 1.13.0 following the existing GC UI interop fixture; JUnit 4.13.2 for host tests. AGP warns that SDK 37.1 is beyond its tested 37.0 range; do not suppress or treat that warning as release qualification. Dependency integrity, license notices and vulnerability review remain open.
-Before building, obtain a clean checkout of GoreeCloud/gc-ui at 2733f0eaa16f0c43b745a9042550d68c1ab07ef6 and set GC_UI_SOURCE to its absolute path. CI checks the revision and generated tokens. From the Android directory:
+Before building, obtain a clean checkout of GoreeCloud/gc-ui at 06e865ca5e75314d2162f3693223fb09f706b7c2 and set GC_UI_SOURCE to its absolute path. CI checks the revision and generated tokens. Do the same with GoreeCloud/interactive-ui at the revision in android/settings.gradle and INTERACTIVE_UI_SOURCE, and run node scripts/build-android.mjs arm64-v8a x86_64 there. From the Android directory:
 
 ```sh
 gradle --offline --max-workers=2 --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
@@ -153,3 +153,43 @@ Conversation schema version 2 adds a receipt table referencing saved turns with 
 ### Restart recovery record (unreleased storage foundation)
 
 The not-yet-admitted schema v2 also creates save_attempts. The optional appendRecoverable API is called only after explicit approval. It validates input and selected revision, commits only a random receipt ID, destination ID and expected revision, then attempts the revision-checked receipt-backed save once. No prompt or response is written in the recovery journal. At most eight records per conversation (256 across the current library bound); full recovery history blocks this optional path rather than dropping unknown records. Conversation-scoped read-only inspection returns positive commit evidence or unknown, and only explicit acknowledgment of a committed receipt removes its journal entry without deleting the exchange. Conversation deletion cascades all its recovery metadata. No automatic replay, permanent dedup after deletion, unknown-outcome dismiss workflow, normal-app call site, account authorization or real process-kill qualification. The receipt/journal schema is still a single unpublished v2 candidate; no intermediate v2 version is admitted or migrated. Android fixtures extend the legacy migration and receipt checks with bounded unknown records, no-write rollback, reopen/acknowledgment and unrelated-conversation preservation.
+
+## Conversation-first shell and local connection configuration candidate
+
+The conversation-first Home candidate moves personal history, drafts, projects
+and connection configuration into an explicit Material navigation drawer.
+The welcome and integrated composer use a continuous canvas; the composer
+occupies the bottom when content fits and stays in one composition during
+editing and IME changes. The project picker is still isolated from the editor.
+The original app mark is used in the compact toolbar and the navigation bars
+follow the active appearance. Existing reviewed saves, discard, project
+selection and personal-history draft preservation are retained.
+
+Models and connections is available for Personal and from saved project
+settings. The additive app-private MCP database stores only bounded synthetic
+HTTPS definitions, with independent scope revisions, explicit add/remove
+review, a 32-definition scope limit and cross-scope rejection. Definitions
+are not live connections, tool discoveries, grants or synchronization. Do
+not enter credentials in URLs or labels. This follows the existing
+`docs/WEB-SEARCH-AND-MCP.md` metadata constraints; authenticated accounts and
+Mesh admission remain separate.
+
+OpenRouter credential-storage qualification accepts only explicitly synthetic
+`gcai-test-` fixtures, rejects real provider keys, masks input, requests a
+secure dialog window, and uses a scope-specific Android Keystore AES-GCM key,
+authenticated scope binding and atomic ciphertext in the no-backup directory.
+The UI reports status without revealing a stored value. Replacement and
+revocation remain explicit; deletion is not a general secure-erasure claim.
+No new permission, endpoint contact, model selection or inference is added.
+This is not qualified custody of actual credentials. The app remains
+synthetic-only; do not enter a real key. Runtime verification, key recovery,
+Identity, consent and provider transport must be qualified before real-key
+admission. The connected implementation should use the documented OpenRouter
+HTTPS bearer authentication and explicit model selection, with no automatic
+fallback or tool grant.
+
+Source build/test evidence does not establish physical-device, accessibility
+or visual fidelity acceptance. Keep the existing package, version, signing,
+backup and permission contracts. Roll back through a protected source revert;
+do not clear app data. Additive metadata and encrypted fixture records remain
+on disk and are ignored by older code; do not downgrade an installed APK.
