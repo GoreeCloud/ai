@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.52. Last edited: 2026-12-25T15:59:30+00:00
+Internal document revision: rev.53. Last edited: 2026-12-25T19:46:45+00:00
 
 ## Unreleased
+- Make the dashboard of the connected Android app more useful. The top is smaller, spending and answers fit on one line, and there are new places to make a website, picture, document, spoken conversation or scheduled task. Answers from scheduled tasks stay there until they are read, and a missing backup is suggested. Recent chats show how their last answer began.
 - Let people connect their own AI in the connected Android app: their own GoreeCloud AI server or an OpenRouter key, in the AI section that all GoreeCloud apps share. The app never switches between them by itself. A server answers with words, costs nothing and offers its models to choose from. A key saved by an earlier version moves over by itself. The app also works with AI off, and its screenshot choices now come from GoreeCloud UI.
 - Show how full a chat is in the connected Android app: a small ring beside Send, a warning when the chat is almost full, and a line in the chat where the model's view begins once older messages are left out. Tapping the ring shows what fills the chat and starts a new one. Older messages were left out before too, without saying so.
 - Let messages in the connected Android app carry sounds, videos and the pages of a PDF, made smaller on the phone and without where or when they were recorded. Speak a message instead of typing it, have answers read aloud, and talk back and forth. Words are made on the phone or not at all, only voices on the phone are used, and the microphone is open only while the screen shows it. Adds the microphone permission and AndroidX Media3.

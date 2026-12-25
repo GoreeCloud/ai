@@ -131,8 +131,14 @@ chose the drawn palette before it was built.
 - Artifacts lists small tools and web pages made in saved chats. A web page is shown as code and is not run. Files lists files given in chats and in projects.
   Images shows the pictures given in chats. Each one leads back to where it came from. Nothing is copied: they are read
   from the saved chats, so private and unsaved chats never appear.
-- Home shows the last chat with the opening words of its last reply, today's spending, the week's answers, the age of the
-  last backup, what was made, projects, recent chats and pinned prompts. It shows nothing it does not know.
+- Home (founder direction and drawing, 2026-12-25) starts with the last chat on two lines and one bright arrow to go on.
+  Below it, one line has today's spending and the week's answers. "Make something" prepares a website, a picture, a
+  document, a spoken conversation or a scheduled task; nothing is sent. "Next" lists answers of scheduled tasks that were
+  not read yet, tasks that failed, the next two tasks, a reached daily limit, and a first or late backup. Then come
+  projects, recent chats with the opening words of their last answer, and what was made in chats. A part with nothing to
+  show is left out. `HomePlan` holds these rules and is tested without a phone.
+- Names of chats read like headings on Home: they start with a capital and do not end in half a word. The saved name does
+  not change.
 - A private chat is dark in both themes, joins no project, and is never saved, pinned, backed up or used for
   learning. It is still sent to OpenRouter under the same limits. Leaving it asks first, then forgets it.
   If the phone ends the app, the private chat is gone. Only its cost is added to the day's total.
