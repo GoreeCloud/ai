@@ -173,7 +173,16 @@ jobs:
           ref: 30e8c43be21fad49563f48f935a56efe8307904b
           path: .upgrade-baseline
           persist-credentials: false
+      - name: Check out the shared UI that build 5 was made with
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: GoreeCloud/gc-ui
+          ref: 2733f0eaa16f0c43b745a9042550d68c1ab07ef6
+          path: .upgrade-baseline-ui
+          persist-credentials: false
       - name: Build pinned previous APK with disposable runner signer
+        env:
+          GC_UI_SOURCE: ${{ github.workspace }}/.upgrade-baseline-ui
         run: |
           set -euo pipefail
           test "$(git -C .upgrade-baseline rev-parse HEAD)" = 30e8c43be21fad49563f48f935a56efe8307904b
