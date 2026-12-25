@@ -137,6 +137,8 @@ internal fun kindIcon(kind: String) = when (kind) {
     "csv" -> R.drawable.gcai_glyph_kind_csv
     "doc" -> R.drawable.gcai_glyph_kind_doc
     "pdf" -> R.drawable.gcai_glyph_kind_pdf
+    Attachment.SOUND -> R.drawable.gcai_glyph_wave
+    Attachment.VIDEO -> R.drawable.gcai_glyph_film
     "code" -> R.drawable.gcai_glyph_kind_code
     else -> R.drawable.gcai_glyph_kind_txt
 }

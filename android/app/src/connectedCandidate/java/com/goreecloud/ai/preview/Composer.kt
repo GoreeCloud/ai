@@ -97,11 +97,15 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                 }
             }
             if (attached.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag("attached"), contentPadding = PaddingValues(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(attached, key = { it.id }) { Attached(it, !running && !diskBusy) } }
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Bottom) {
+                // The pages of a PDF stand together behind the first one.
+                items(attached.filter { one -> pdfs.none { one.id in it.ids.drop(1) } }, key = { it.id }) { one -> Attached(one, !running && !diskBusy, page = pdfs.any { !it.words && one.id in it.ids }) } }
+            pdfs.forEach { pdf -> PdfLine(pdf, !running && !diskBusy) }
             if (inChat && !automatic && history.exchanges().isNotEmpty() && !historyFull) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = includeHistory, enabled = !running, onCheckedChange = { includeHistory = it }, modifier = Modifier.testTag("connected-include-history"))
                 Text("Include ${history.recentFor(prompt).exchanges().size} earlier messages and replies", style = MaterialTheme.typography.bodyMedium, color = p.text)
             }
+            if (ear.open && talking == null) { SpeakingBox(target); return@Column }
             val writing = TextStyle(fontSize = 18.sp, lineHeight = 26.sp, color = p.text)
             BasicTextField(draft, { if (it.text.length <= OpenRouterRequest.MAX_PROMPT_BYTES) { draft = it; if (it.text.isBlank()) wordsInstead = false } }, enabled = !diskBusy, maxLines = 6,
                 textStyle = writing, cursorBrush = SolidColor(p.action),
@@ -130,8 +134,13 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                 }
                 if (adding) SendDiamond(R.drawable.gcai_glyph_send, "Add to this answer", "connected-add-now", prompt.isNotBlank() && !diskBusy) { rest(); addNow() }
                 else if (running && inChat) SendDiamond(R.drawable.gcai_glyph_stop, "Stop", "connected-stop", true) { stopTurn() }
-                else SendDiamond(R.drawable.gcai_glyph_send, if (automatic) "Send" else "Review before sending", "connected-send", ready) {
+                else {
+                    if (!running && !(inChat && historyFull)) GlyphButton(R.drawable.gcai_glyph_mic, "Speak", "connected-speak", enabled = foreground && !diskBusy, tint = p.text, size = 25) { rest(); tray = Tray.CLOSED; speak() }
+                    val talks = automatic && !running && prompt.isBlank() && attached.isEmpty() && routerMode != RouterMode.IMAGE && !wantImage && !wantInteractive && !(inChat && historyFull)
+                    if (talks) SendDiamond(R.drawable.gcai_glyph_wave, "Talk", "connected-talk", foreground && !diskBusy && !catalogLoading) { rest(); tray = Tray.CLOSED; startTalk(target) }
+                    else SendDiamond(R.drawable.gcai_glyph_send, if (automatic) "Send" else "Review before sending", "connected-send", ready) {
                     rest(); tray = Tray.CLOSED; if (target == null) submit() else startIn(target) }
+                }
             }
             if (inChat) Text(if (privateChat) "Not saved on this phone. OpenRouter and the model still read it." else "Replies can be wrong. Keep private details out.",
                 style = MaterialTheme.typography.labelMedium, color = soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 6.dp))
@@ -165,7 +174,7 @@ private fun TrayTitle(text: String) = Text(text, style = titleLine(19), color = 
 private fun ConnectedChatActivity.AddTray(close: () -> Unit, prompts: () -> Unit) {
     TrayTitle("Add to this message")
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-        TrayItem(R.drawable.gcai_glyph_image, "Photos", "add-photos") { close(); choosePhotos() }
+        TrayItem(R.drawable.gcai_glyph_image, "Gallery", "add-photos") { close(); choosePhotos() }
         TrayItem(R.drawable.gcai_glyph_camera, "Camera", "add-camera") { close(); takePhoto() }
         TrayItem(R.drawable.gcai_glyph_file, "Files", "add-files") { close(); chooseMessageFiles() }
         TrayItem(R.drawable.gcai_glyph_prompts, "Prompt", "add-prompt", prompts)
@@ -240,14 +249,27 @@ private fun ConnectedChatActivity.PromptTray(close: () -> Unit) {
     }
 }
 
-/** A picture or file waiting to be sent. */
+/** What becomes of a PDF, and the other way. */
 @Composable
-private fun ConnectedChatActivity.Attached(what: Attachment, enabled: Boolean) {
+private fun ConnectedChatActivity.PdfLine(pdf: ConnectedChatActivity.Pdf, enabled: Boolean) = FlowRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("pdf-line"), itemVerticalAlignment = Alignment.CenterVertically) {
+    val count = if (pdf.words) pdf.pages else pdf.ids.size
+    Text(pdf.name + ": " + (if (pdf.words) "words only." else if (count == 1) "1 page as a picture." else "$count pages as pictures."), style = rowDetail, color = palette.glass.soft)
+    // Longer files only fit as words.
+    if (!pdf.words || pdf.pages <= Attachment.MAX) Text(if (!pdf.words) "Words only" else if (pdf.pages == 1) "As a picture" else "As pictures", style = rowDetail, fontWeight = FontWeight.SemiBold, color = palette.action,
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button) { turnPdf(pdf) }.padding(horizontal = 5.dp, vertical = 12.dp).testTag("pdf-turn"))
+}
+
+/** Something waiting to be sent. */
+@Composable
+private fun ConnectedChatActivity.Attached(what: Attachment, enabled: Boolean, page: Boolean) {
     val p = palette
     val shape = RoundedCornerShape(18.dp)
     Box(Modifier.padding(top = 4.dp)) {
-        if (what.isPicture) Picture(null, what, Modifier.size(76.dp).clip(shape), large = false)
-        else Row(Modifier.height(76.dp).widthIn(max = 230.dp).clip(shape).background(if (p.dark) Color(0x1FFFFFFF) else Color.White).padding(start = 16.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (page) PageTile(what)
+        else if (what.isVideo) VideoTile(what)
+        else if (what.isSound) SoundTile(what)
+        else if (what.isPicture) Picture(null, what, Modifier.size(84.dp).clip(shape), large = false)
+        else Row(Modifier.height(84.dp).widthIn(max = 230.dp).clip(shape).background(if (p.dark) Color(0x1FFFFFFF) else Color.White).padding(start = 16.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(kindIcon(what.kind), p.quiet, size = 28)
             Column(Modifier.padding(start = 12.dp)) {
                 Text(what.name, style = rowTitle, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -279,7 +301,8 @@ internal fun ConnectedChatActivity.Picture(chat: String?, what: Attachment, modi
 internal fun ConnectedChatActivity.GivenWith(chat: String?, given: List<Attachment>) {
     if (given.isEmpty()) return
     val p = palette
-    val (images, papers) = given.partition { it.isPicture }
+    val images = given.filter { it.isPicture }
+    val papers = given.filter { it.isWords }
     Column(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val alone = images.size == 1
         images.chunked(2).forEach { line ->
@@ -292,6 +315,8 @@ internal fun ConnectedChatActivity.GivenWith(chat: String?, given: List<Attachme
                 }
             }
         }
+        given.filter { it.isVideo }.forEach { VideoInChat(chat, it) }
+        given.filter { it.isSound }.forEach { SoundBubble(chat, it) }
         papers.forEach { one ->
             Row(Modifier.clip(RoundedCornerShape(20.dp)).background(p.tint).padding(horizontal = 16.dp, vertical = 11.dp).testTag("given-file"), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(kindIcon(one.kind), p.text, size = 24)
