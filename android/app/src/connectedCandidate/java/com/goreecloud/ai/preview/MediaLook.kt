@@ -174,7 +174,7 @@ internal fun ConnectedChatActivity.SpeakingBox(target: Long?) {
         Text(when {
             ear.finishing -> "Working out the last words"
             words -> "Turned into words on this phone"
-            ear.makesWords == false -> "This phone cannot make words of it, so the sound itself is sent"
+            ear.makesWords == false -> "This phone cannot make words, so the sound is sent"
             else -> " "
         }, style = rowDetail, color = p.glass.soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 6.dp))
     }
