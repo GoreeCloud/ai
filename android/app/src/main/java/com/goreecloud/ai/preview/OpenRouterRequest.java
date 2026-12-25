@@ -58,6 +58,8 @@ final class OpenRouterRequest {
             this.contents = contents;
         }
     }
+    /** True for the person's own GoreeCloud AI server. It takes words only, and no prices, routers or tools. */
+    final boolean own;
     final java.util.List<Attachment> given;
     private final String prompt;
     private final byte[] body;
@@ -68,7 +70,7 @@ final class OpenRouterRequest {
     final java.util.List<ToolCalls.Round> rounds;
 
     private OpenRouterRequest(OpenRouterRequest from, String model, String answering, String routing, ToolOffer tools, java.util.List<ToolCalls.Round> rounds) {
-        given = from.given; guide = from.guide; sources = from.sources; instructions = from.instructions; this.model = model; provider = from.provider;
+        own = from.own; given = from.given; guide = from.guide; sources = from.sources; instructions = from.instructions; this.model = model; provider = from.provider;
         maxTokens = from.maxTokens; prompt = from.prompt; history = from.history; said = from.said; limits = from.limits;
         this.routing = routing; this.tools = tools; this.rounds = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(rounds));
         body = assemble(answering).getBytes(StandardCharsets.UTF_8);
@@ -76,6 +78,12 @@ final class OpenRouterRequest {
 
     private OpenRouterRequest(String model, String provider, int maxTokens, String prompt, String said, String routing,
             OpenRouterHistory history, String instructions, java.util.List<Source> sources, String guide, java.util.List<Attachment> given) {
+        this(false, model, provider, maxTokens, prompt, said, routing, history, instructions, sources, guide, given);
+    }
+
+    private OpenRouterRequest(boolean own, String model, String provider, int maxTokens, String prompt, String said, String routing,
+            OpenRouterHistory history, String instructions, java.util.List<Source> sources, String guide, java.util.List<Attachment> given) {
+        this.own = own;
         this.given = given;
         this.guide = guide;
         this.sources = sources;
@@ -94,7 +102,8 @@ final class OpenRouterRequest {
     }
 
     private String assemble(String answering) {
-        StringBuilder out = new StringBuilder("{\"model\":").append(quote(answering)).append(",\"messages\":[");
+        // Without a name the server uses its first model.
+        StringBuilder out = new StringBuilder("{").append(answering.isEmpty() ? "" : "\"model\":" + quote(answering) + ",").append("\"messages\":[");
         String system = "{\"role\":\"system\",\"content\":\"";
         if (tools.isEmpty()) out.append(said);
         else if (said.startsWith(system)) out.append(system).append(inner(ToolOffer.RULES)).append("\\n\\n").append(said, system.length(), said.length());
@@ -249,7 +258,33 @@ final class OpenRouterRequest {
         return new OpenRouterRequest(AUTOMATIC_MODEL, "automatic", maxTokens, prompt, said, routing, history, system, files, guide, extras.given);
     }
 
-    boolean isAutomatic() { return RouterMode.routes(model); }
+    boolean isAutomatic() { return !own && RouterMode.routes(model); }
+
+    /** Long enough for a model that thinks first. On the person's own computer an answer costs nothing. */
+    static final int MAX_SERVER_TOKENS = 32_768;
+    /** What the server accepts at most, with some room to spare, and how many messages one request may hold. */
+    static final int MAX_SERVER_BYTES = 500_000, MAX_SERVER_TURNS = 126;
+
+    /**
+     * A message for the person's own GoreeCloud AI server. It accepts words and nothing else, so earlier pictures, sounds and
+     * videos are named as left out. An empty model name means the server's first one.
+     */
+    static OpenRouterRequest forServer(String model, String prompt, OpenRouterHistory history, String instructions, java.util.List<Source> sources, Extras extras, String guide) {
+        if (!model.isEmpty() && !ServerModels.valid(model)) throw new IllegalArgumentException("Invalid model name");
+        for (Attachment one : extras.given) if (!one.isWords()) throw new IllegalArgumentException("Words only");
+        checkPrompt(prompt, history);
+        while (history.exchanges().size() > MAX_SERVER_TURNS) history = history.withoutOldest();
+        String system = checkedInstructions(instructions);
+        java.util.List<Source> files = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(sources));
+        java.util.Map<String, byte[]> words = new java.util.HashMap<>();
+        for (Attachment one : extras.given) words.put(one.id, extras.contents.get(one.id));
+        for (OpenRouterHistory.Exchange exchange : history.exchanges()) for (Attachment one : exchange.given)
+            if (one.isWords() && extras.contents.containsKey(one.id)) words.put(one.id, extras.contents.get(one.id));
+        String said = messages(context(guide, system, files), prompt, history, new Extras(extras.given, words), bytes(files), true);
+        OpenRouterRequest made = new OpenRouterRequest(true, model, "your server", MAX_SERVER_TOKENS, prompt, said, "}", history, system, files, guide, extras.given);
+        if (made.body.length > MAX_SERVER_BYTES) throw new IllegalArgumentException("Too long for one request");
+        return made;
+    }
 
     private static void checkPrompt(String prompt, OpenRouterHistory history) {
         WorkspaceRules.text(prompt, MAX_PROMPT_BYTES, true);
@@ -302,17 +337,21 @@ final class OpenRouterRequest {
     }
 
     private static String messages(String instructions, String prompt, OpenRouterHistory history, Extras extras, long projectBytes) {
+        return messages(instructions, prompt, history, extras, projectBytes, false);
+    }
+
+    private static String messages(String instructions, String prompt, OpenRouterHistory history, Extras extras, long projectBytes, boolean plain) {
         java.util.Set<String> sent = chosen(history, extras, projectBytes);
         StringBuilder body = new StringBuilder();
         if (!instructions.isEmpty())
             body.append("{\"role\":\"system\",\"content\":").append(quote(instructions)).append("},");
         for (OpenRouterHistory.Exchange exchange : history.exchanges()) {
             body.append("{\"role\":\"user\",\"content\":");
-            user(body, exchange.prompt, exchange.given, extras.contents, sent);
+            user(body, exchange.prompt, exchange.given, extras.contents, sent, plain);
             body.append("},{\"role\":\"assistant\",\"content\":").append(quote(exchange.reply)).append("},");
         }
         body.append("{\"role\":\"user\",\"content\":");
-        user(body, prompt, extras.given, extras.contents, sent);
+        user(body, prompt, extras.given, extras.contents, sent, plain);
         return body.append('}').toString();
     }
 
@@ -332,7 +371,7 @@ final class OpenRouterRequest {
     }
 
     /** Plain words stay a plain string. With attachments, files come first, then the question, then pictures. */
-    private static void user(StringBuilder body, String prompt, java.util.List<Attachment> given, java.util.Map<String, byte[]> contents, java.util.Set<String> sent) {
+    private static void user(StringBuilder body, String prompt, java.util.List<Attachment> given, java.util.Map<String, byte[]> contents, java.util.Set<String> sent, boolean plain) {
         if (given.isEmpty()) { body.append(quote(prompt)); return; }
         StringBuilder text = new StringBuilder(), missing = new StringBuilder();
         boolean files = false;
@@ -346,6 +385,7 @@ final class OpenRouterRequest {
         }
         if (missing.length() > 0) text.append(text.length() == 0 ? "" : "\n\n").append("Given earlier and no longer included: ").append(missing).append('.');
         if (text.length() > 0) text.append("\n\n");
+        if (plain) { body.append(quote(text.append(prompt).toString())); return; }
         body.append("[{\"type\":\"text\",\"text\":").append(quote(text.append(prompt).toString())).append('}');
         for (Attachment one : given) if (one.isPicture() && sent.contains(one.id))
             body.append(",{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,")

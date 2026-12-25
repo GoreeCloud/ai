@@ -6,23 +6,38 @@ with its existing offline manifest, app-private storage and version. The new
 `connectedCandidate` build type uses `com.goreecloud.ai.preview.connected`, a
 distinct launcher label, a development signer and a non-debuggable application.
 Only that package requests Internet access (and the permissions described below for finishing replies and for scheduled tasks), and only its internal chat activity
-has the new connected UI route. Neither package permits cleartext or app backup.
+has the new connected UI route. Neither package permits app backup or unencrypted connections, except from the
+connected package to a server on the same phone.
 
-## Key-only setup and automatic routing (current default)
+## Your own AI (current default)
 
-Founder direction, 2026-12-22: the OpenRouter key is the only thing a user should have
-to enter. Where older sections below conflict with this one, this section applies.
+Founder direction, 2026-12-24: every GoreeCloud app has a section named AI in its settings, where people connect their
+own GoreeCloud AI server or an OpenRouter key. Where older sections below conflict with this one, this section applies.
 
-- A normal launch opens Home. With no saved key it shows one key field.
-- The key is stored as AES-256-GCM ciphertext under a non-exportable Android Keystore
-  key in app-private, no-backup storage. It is never synced, logged or shown. If secure
-  storage fails, the key stays in memory only. Remove key deletes both ciphertext and
-  storage key; it does not revoke the key at OpenRouter.
+- **The shared screen.** Settings, AI opens the AI page of GoreeCloud UI. It says where questions go, tests a connection,
+  replaces and removes it, and keeps both a server and a key at once. The person picks which one is used, or none. The app
+  never changes it: a question written for one is never sent to the other, also when the first does not answer.
+- **What is saved** is encrypted on the phone by GoreeCloud UI, left out of backups, never logged and hidden after saving.
+  Pages where a key or token is typed cannot be captured unless the person allows it.
+- **Moving from builds up to 22.** Those kept the OpenRouter key in a store of their own. It moves over at the first start
+  without being entered again. The old copy is deleted only after the new one was saved, and a key that the person
+  removed later never comes back.
+- **AI off.** Everything else works. The app says that nothing can be sent and offers to connect. On a new phone the
+  first page explains the choices and can be skipped.
+- **Your own server.** Messages go to `/v1/chat/completions` of the saved address with its token, as words only: the
+  message, words from files, the chat as far as the model's view allows, project instructions and files. Pictures, sound,
+  video, tools and picture making need OpenRouter, so they are not offered. A PDF goes along as its words. The model is chosen from the
+  server's list. Answers cost nothing, so the daily limit, Router Modes and the Smart Router's learning do not apply, and
+  no time limit ends an answer that is still being worked on. Scheduled tasks and changes to documents use the same server.
+- **Encrypted, always.** Other devices are reached over HTTPS with a certificate the phone trusts. Only a server on the
+  phone itself, at `localhost` or `127.0.0.1`, may be reached without it. Redirects are not followed.
+
+## OpenRouter and automatic routing
+
 - Each send uses `openrouter/auto` with denied data collection, required zero data retention,
   and maximum prices of $3 input and $15 output per million tokens. OpenRouter refuses a request
   that cannot meet the limits. The Smart Router below sets the cost tier for each message.
-- The key screen states the destination, who pays, the price ceiling and that recent
-  messages are resent. Send then needs no per-message approval. Up to 32 KiB of recent
+- The first page and the AI page state the destination and who pays. Send then needs no per-message approval. Up to 32 KiB of recent
   complete exchanges are resent, or 64 KiB while code or a page is being worked on. Failed and stopped replies are never resent.
 - The answering model reported by OpenRouter is shown under the reply.
 - Manual model, provider and token selection remains on the Smart Router page and keeps its review
@@ -332,9 +347,9 @@ new chat for each, and whether to tell the person.
   however many times went by. After that it is listed as missed. It never catches up on a week.
 - **Paid once.** A time is marked as dealt with before anything is sent. If the app or the phone stops in the middle, the
   same time is not sent again.
-- **Limits.** Tasks go through the Smart Router with the same privacy, retention and price limits as a message. When the
+- **Limits.** With OpenRouter, tasks go through the Smart Router with the same privacy, retention and price limits as a message. When the
   daily limit is reached they are skipped until the next time. *Run it now* works like a message: past the limit it uses
-  low-cost models. A task needs a saved key and saved chats; otherwise it is skipped and says so.
+  low-cost models. A task needs AI to be on and saved chats; otherwise it is skipped and says so.
 - **No tools.** Nobody is there to answer a question, so tasks use no tools, pictures or private chats. The model is told
   the time and that the answer is read later.
 - **Answers** are ordinary saved chats, encrypted on the phone. Up to 12 KiB of a task's earlier answers go along, so it can avoid
@@ -406,7 +421,7 @@ builds before 13 cannot list one that has a pin.
 
 - Settings can save every readable chat, project and prompt to one file in a place chosen with the system file picker.
   No storage permission is requested. Projects travel with their color, icon, instructions, drafts and
-  files, and chats with their pin, project, pictures and files. The OpenRouter key, tool servers, settings, what the Smart Router
+  files, and chats with their pin, project, pictures and files. The OpenRouter key, the server's token, tool servers, settings, what the Smart Router
   learned and drafts outside a project are never included.
 - The file is sealed with AES-256-GCM under a key derived from a passphrase of at least 12
   characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each record is bound to
@@ -485,7 +500,8 @@ ordinary debug and upgrade tests remain mandatory. The separate hosted smoke mod
 boots only a new disposable emulator, enables airplane mode, verifies the installed
 candidate bytes, launches the internal screen, checks that empty submission is
 disabled, and returns to the local workspace. It never supplies a real key or
-presses Send. The connected APK is not uploaded by the workflow.
+sends anything to a provider. It starts the real GoreeCloud AI server with a stand-in for the model and asks it questions
+over the emulator's own address (`scripts/qa_own_server.py`). The connected APK is not uploaded by the workflow.
 
 This development source requires the existing UI and transport changes from
 PRs #119 and #120. Do not merge the dependent work until the combined checks and
@@ -511,22 +527,6 @@ exceeds retention bounds, the last reply remains visible and a new chat is
 required rather than silently truncating context. New chat confirms clearing
 local session content, not remote deletion. This is not a general persistent conversation library or
 authenticated multi-account support. Request leases remain one-use and memory-only.
-
-## Optional foreground session key reuse
-
-Default behavior is still one-use key entry. The connected Personal test screen
-now offers a separate, explicit keep-in-memory confirmation. It retains a
-validated-format key in an owned character array, never in a database, backup,
-saved instance state, project settings or synchronized data. A new disposable
-single-use copy is issued only when a separately reviewed catalog or inference
-request is approved. No request is sent merely by keeping the key. Clearing,
-backgrounding or leaving the activity clears the retained array and input;
-provider authorization rejection or catalog failure also clears it. The
-already-issued lease is independently cancelled/closed through the request
-lifecycle; clearing memory cannot revoke a remote token or retract a request.
-The key format is not proof of valid credentials. This is not persistent custody,
-account authentication, a guarantee of memory erasure, or authority to enter
-real credentials before connected-client qualification.
 
 ## Explicit encrypted saved conversation
 

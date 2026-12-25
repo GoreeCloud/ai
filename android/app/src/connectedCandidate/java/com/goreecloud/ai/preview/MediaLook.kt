@@ -166,14 +166,15 @@ internal fun ConnectedChatActivity.SpeakingBox(target: Long?) {
                 Text("Discard", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = p.text, modifier = Modifier.padding(start = 9.dp))
             }
             Spacer(Modifier.weight(1f))
-            val able = !ear.finishing && ear.seconds > 0.4f && !diskBusy
-            if (heard) TextButton(onClick = { sendSound(target) }, enabled = able, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("speaking-sound")) {
+            val able = !(own() && !heard) && !ear.finishing && ear.seconds > 0.4f && !diskBusy
+            if (heard && !own()) TextButton(onClick = { sendSound(target) }, enabled = able, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("speaking-sound")) {
                 Text("Send the sound", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.action) }
             DiamondButton(R.drawable.gcai_glyph_send, if (heard) "Send the words" else "Send the sound", "speaking-send", 58, if (able) p.action else p.glass.soft.copy(alpha = 0.16f), if (able) p.onAction else p.glass.soft, 24, able) { sendSpoken(target) }
         }
         Text(when {
             ear.finishing -> "Working out the last words"
             words -> "Turned into words on this phone"
+            ear.makesWords == false && own() -> "This phone cannot make words, and your server needs them"
             ear.makesWords == false -> "This phone cannot make words, so the sound is sent"
             else -> " "
         }, style = rowDetail, color = p.glass.soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 6.dp))

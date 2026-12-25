@@ -89,9 +89,10 @@ internal class Talk(private val app: ConnectedChatActivity, private var target: 
         now = Now.THINKING
         ear.finish { words ->
             if (over || now != Now.THINKING) return@finish
-            val sound = if (words.isEmpty() && ear.makesWords != true) ear.sound() else null
+            val sound = if (words.isEmpty() && ear.makesWords != true && !app.own()) ear.sound() else null
+            val made = ear.makesWords
             ear.close()
-            if (words.isEmpty() && sound == null) { rest(); return@finish }
+            if (words.isEmpty() && sound == null) { rest(if (app.own() && made != true) "This phone cannot turn speech into words, and your server reads words only." else null); return@finish }
             line = words
             reader = Spoken.Reader()
             before = Long.MAX_VALUE
@@ -169,7 +170,7 @@ internal fun ConnectedChatActivity.TalkScreen(talk: Talk) {
         Row(Modifier.fillMaxWidth().widthIn(max = 480.dp).padding(start = 30.dp, end = 30.dp, bottom = 28.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             val quiet = Color(0x24FFFFFF)
             Round(if (talk.muted) R.drawable.gcai_glyph_mic_on else R.drawable.gcai_glyph_mute, if (talk.muted) "Unmute" else "Mute", "talk-mute", quiet, Color.White) { talk.mute() }
-            Round(R.drawable.gcai_glyph_camera_on, "Show it", "talk-show", quiet, Color.White, enabled = talk.now != Talk.Now.THINKING && attached.size < Attachment.MAX) { talk.show() }
+            Round(R.drawable.gcai_glyph_camera_on, "Show it", "talk-show", quiet, Color.White, enabled = !own() && talk.now != Talk.Now.THINKING && attached.size < Attachment.MAX) { talk.show() }
             Round(R.drawable.gcai_glyph_close, "End", "talk-end", Color.White, Night) { endTalk() }
         }
     }

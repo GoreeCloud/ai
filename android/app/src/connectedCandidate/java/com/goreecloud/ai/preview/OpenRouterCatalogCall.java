@@ -17,10 +17,10 @@ import javax.net.ssl.HttpsURLConnection;
 /** Explicit one-use GET; never reads project data, prompts, or stored keys. */
 final class OpenRouterCatalogCall implements AutoCloseable {
     static final URI ENDPOINT = URI.create("https://openrouter.ai/api/v1/models?limit=1000&output_modalities=text&input_modalities=text&zdr=true");
-    private final EphemeralOpenRouterCredential lease;
+    private final OpenRouterTurnCall.CredentialLease lease;
     private final AtomicBoolean started = new AtomicBoolean(), stopped = new AtomicBoolean();
     private final AtomicReference<HttpsURLConnection> active = new AtomicReference<>();
-    OpenRouterCatalogCall(EphemeralOpenRouterCredential lease) { this.lease = lease; }
+    OpenRouterCatalogCall(OpenRouterTurnCall.CredentialLease lease) { this.lease = lease; }
 
     List<OpenRouterCatalog.Model> fetch() throws IOException {
         if (!started.compareAndSet(false,true)) throw new IOException("Catalog call already used");
@@ -71,7 +71,6 @@ final class OpenRouterCatalogCall implements AutoCloseable {
     private void check() throws IOException { if (stopped.get()) throw new IOException("Catalog stopped"); }
     void cancel() {
         stopped.set(true);
-        lease.close();
     }
     @Override public void close() {
         cancel();

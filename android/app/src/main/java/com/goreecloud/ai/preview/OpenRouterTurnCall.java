@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
 import javax.net.ssl.HttpsURLConnection;
 
 /** One approved message. It may take several steps when tools were offered. One credential lease for each step, no retry. */
@@ -26,7 +28,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
         char[] acquire();
     }
     interface ConnectionFactory {
-        HttpsURLConnection open() throws IOException;
+        HttpURLConnection open() throws IOException;
     }
     /** Runs what a model asked for, after checking what the person allows. It may wait for an answer from them. */
     interface ToolRunner {
@@ -46,7 +48,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final AtomicBoolean expired = new AtomicBoolean();
-    private final AtomicReference<HttpsURLConnection> active = new AtomicReference<>();
+    private final AtomicReference<HttpURLConnection> active = new AtomicReference<>();
     private volatile String answeredModel;
     private volatile OpenRouterRun usage;
     private volatile long startedAt, finishedAt;
@@ -98,7 +100,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     }
 
     private void disconnect() {
-        HttpsURLConnection connection = active.getAndSet(null);
+        HttpURLConnection connection = active.getAndSet(null);
         if (connection != null) connection.disconnect();
     }
 
@@ -115,6 +117,13 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
         for (char c : secret) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
                 || (c >= '0' && c <= '9') || c == '-' || c == '_'))
             throw new IllegalArgumentException("Invalid provider credential");
+        return "Bearer " + new String(secret);
+    }
+
+    /** The person's own server decides what its tokens look like, so any plain visible characters are let through. */
+    static String serverAuthorization(char[] secret) {
+        if (secret == null || secret.length < 8 || secret.length > 1_024) throw new IllegalArgumentException("Invalid access token");
+        for (char c : secret) if (c < '!' || c > '~') throw new IllegalArgumentException("Invalid access token");
         return "Bearer " + new String(secret);
     }
 
@@ -162,16 +171,17 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
         char[] secret = null;
         LocalTurnController.Failure failure = null;
         try {
-            deadline = stopWorker.schedule(() -> {
+            // The person's own computer may take as long as it needs. It gives a sign of life every few seconds.
+            if (!request.own) deadline = stopWorker.schedule(() -> {
                 expired.set(true);
                 disconnect();
             }, request.maxTokens > OpenRouterRequest.MAX_OUTPUT_TOKENS ? LONG_WINDOW_SECONDS : WINDOW_SECONDS, TimeUnit.SECONDS);
             ensureActive();
             secret = credential.acquire();
-            String auth = authorization(secret);
+            String auth = request.own ? serverAuthorization(secret) : authorization(secret);
             Arrays.fill(secret, '\0'); secret = null;
             ensureActive();
-            HttpsURLConnection connection = factory.open();
+            HttpURLConnection connection = factory.open();
             active.set(connection);
             ensureActive();
             connection.setInstanceFollowRedirects(false);
@@ -187,7 +197,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             connection.setRequestProperty("Connection", "close");
             byte[] body = request.body();
             // Listening to a sound or watching a video takes a model longer before its first word.
-            if (body.length > 2_000_000) connection.setReadTimeout(60_000);
+            if (body.length > 2_000_000 || request.own) connection.setReadTimeout(60_000);
             connection.setFixedLengthStreamingMode(body.length);
             ensureActive();
             try (OutputStream out = connection.getOutputStream()) {
@@ -198,16 +208,14 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             int status = connection.getResponseCode();
             ensureActive();
             if (status != 200) {
-                failure = statusFailure(status);
+                failure = request.own && status == 400 && contextFull(connection) ? LocalTurnController.Failure.CONTEXT_FULL : statusFailure(status);
             } else if (!eventStream(connection.getHeaderField("Content-Type"),
                     connection.getHeaderField("Content-Encoding"))) {
                 failure = LocalTurnController.Failure.INVALID_REPLY;
             } else {
                 try (Reader response = new InputStreamReader(connection.getInputStream(),
                         StandardCharsets.UTF_8.newDecoder())) {
-                    LocalGatewayReply.Result result = OpenRouterReply.read(response,
-                            request.isAutomatic() ? null : request.model,
-                            this::cancelled, text -> {
+                    LocalSseReader.EventSink sink = text -> {
                                 if (cancelled()) return false;
                                 // What it says after a tool starts a new paragraph.
                                 if (said.length() == 0 && spoke[0]) listener.onText("\n\n");
@@ -215,7 +223,9 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
                                 spoke[0] = true;
                                 listener.onText(text);
                                 return !cancelled();
-                            }, model -> answeredModel = model, this::count, calls);
+                            };
+                    LocalGatewayReply.Result result = request.own ? OpenRouterReply.readOwn(response, this::cancelled, sink, model -> answeredModel = model, this::count)
+                            : OpenRouterReply.read(response, request.isAutomatic() ? null : request.model, this::cancelled, sink, model -> answeredModel = model, this::count, calls);
                     if (result != LocalGatewayReply.Result.COMPLETE)
                         failure = LocalGatewayTurnCall.failureFor(result);
                 }
@@ -230,6 +240,17 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             disconnect();
         }
         return failure;
+    }
+
+    /** The server says so when a conversation is longer than its model can keep in view. */
+    private static boolean contextFull(HttpURLConnection connection) {
+        try (InputStream in = connection.getErrorStream()) {
+            if (in == null) return false;
+            byte[] part = new byte[4_096];
+            int size = 0;
+            for (int n; size < part.length && (n = in.read(part, size, part.length - size)) > 0; ) size += n;
+            return "context_full".equals(Json.object(Json.object(new String(part, 0, size, StandardCharsets.UTF_8)).get("error")).get("type"));
+        } catch (IOException | RuntimeException unreadable) { return false; }
     }
 
     static boolean eventStream(String type, String encoding) {

@@ -68,6 +68,8 @@ class McpInventoryActivity : ComponentActivity() {
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // An access token can be typed on this whole page.
+        secret = Screens.shared.protectSecret()
         try {
             definition = readDefinition()
             scopeName = if (scope == McpDefinitionStore.PERSONAL) "Personal workspace"
@@ -96,7 +98,9 @@ class McpInventoryActivity : ComponentActivity() {
         inventory = null
         super.onStop()
     }
+    private var secret: AutoCloseable? = null
     override fun onDestroy() {
+        secret?.close()
         dismissReview()
         cancel()
         worker.shutdownNow()

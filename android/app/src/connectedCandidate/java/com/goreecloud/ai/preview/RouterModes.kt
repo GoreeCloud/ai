@@ -56,10 +56,12 @@ internal fun Sheet(tag: String, close: () -> Unit, content: @Composable ColumnSc
 
 @Composable
 internal fun SheetTitle(text: String) = Text(text, style = titleLine(24), color = palette.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp).semantics { heading() })
+import com.goreecloud.ui.material3.GoreeScreenshotMode
+import com.goreecloud.ui.material3.GoreeScreenshots
 
 /** One answer out of several, with a mark at its end. */
 @Composable
-private fun Pick(title: String, detail: String, on: Boolean, tag: String, icon: Int? = null, onClick: () -> Unit) {
+internal fun Pick(title: String, detail: String, on: Boolean, tag: String, icon: Int? = null, onClick: () -> Unit) {
     val p = palette
     Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick).semantics { selected = on }.testTag(tag).heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -79,6 +81,7 @@ internal fun ConnectedChatActivity.ModeSheet() {
     val p = palette
     val close = { choosingMode = false }
     Sheet("mode-sheet", close) {
+        if (own()) { ServerPart(close); return@Sheet }
         SheetTitle("Router Mode")
         Column(Modifier.selectableGroup()) {
             RouterMode.entries.forEach { mode ->
@@ -158,52 +161,31 @@ internal fun AddedNote(text: String) = Text(text, style = MaterialTheme.typograp
 
 // ---------------------------------------------------------------- Screenshots
 
-/** What the person decided about pictures of the screen. It covers screen recording and sharing too, because Android treats them alike. */
+/** What the person decided about pictures of the screen. GoreeCloud UI applies it to every screen of the app. */
 internal object Screens {
-    enum class Rule(val label: String, val detail: String) {
-        ALWAYS("Always allow", "You can capture any chat or page"),
-        VISIT("Allow until I leave the app", "Blocked again as soon as you go somewhere else"),
-        BLOCK("Block", "Captures of this app stay black")
+    enum class Rule(val mode: GoreeScreenshotMode, val label: String, val detail: String) {
+        ALWAYS(GoreeScreenshotMode.Always, "Always allow", "You can capture any chat or page"),
+        VISIT(GoreeScreenshotMode.UntilLeaving, "Allow until I leave the app", "Blocked again as soon as you go somewhere else"),
+        BLOCK(GoreeScreenshotMode.Block, "Block", "Captures of this app stay black")
     }
-    var rule by mutableStateOf(Rule.ALWAYS); private set
+    lateinit var shared: GoreeScreenshots; private set
+
+    /** Once, before the first screen. What was chosen in builds 20 to 22 is carried over. */
+    fun install(app: Application) {
+        val old = app.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE)
+        val store = app.getSharedPreferences("goree_screenshots", Context.MODE_PRIVATE)
+        if (!store.contains("app")) {
+            fun mode(open: Boolean) = (if (open) GoreeScreenshotMode.Always else GoreeScreenshotMode.Block).name
+            store.edit().putString("app", mode(!old.getBoolean("screens_blocked", false))).putString("secrets", mode(old.getBoolean("screens_keys", false)))
+                .putBoolean("hide_from_recents", !old.getBoolean("screens_recents", false)).commit()
+        }
+        shared = GoreeScreenshots.install(app, startsBlocked = false, store)
+    }
+
+    val rule get() = Rule.entries.first { it.mode == shared.choices.app }
     /** Pages where a key or passphrase is typed. */
-    var keys by mutableStateOf(false); private set
-    var recents by mutableStateOf(false); private set
-    private var watching = false
-
-    private fun kept(context: Context) = context.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE)
-
-    /** Reads the choice once and applies it to every screen of the app, each time one comes up. */
-    fun watch(app: Application) {
-        if (watching) return
-        watching = true
-        val kept = kept(app)
-        rule = if (kept.getBoolean("screens_blocked", false)) Rule.BLOCK else Rule.ALWAYS
-        keys = kept.getBoolean("screens_keys", false)
-        recents = kept.getBoolean("screens_recents", false)
-        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            private var here = 0
-            override fun onActivityCreated(activity: Activity, state: Bundle?) { if (activity !is ConnectedChatActivity) apply(activity, activity is McpInventoryActivity) }
-            override fun onActivityStarted(activity: Activity) { here++; if (activity !is ConnectedChatActivity) apply(activity, activity is McpInventoryActivity) }
-            override fun onActivityStopped(activity: Activity) { if (--here <= 0 && !activity.isChangingConfigurations && rule == Rule.VISIT) rule = Rule.BLOCK }
-            override fun onActivityResumed(activity: Activity) { }
-            override fun onActivityPaused(activity: Activity) { }
-            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) { }
-            override fun onActivityDestroyed(activity: Activity) { }
-        })
-    }
-
-    /** Works at once. [typing] is true where a key or passphrase can be typed. */
-    fun apply(activity: Activity, typing: Boolean) {
-        val block = rule == Rule.BLOCK || typing && !keys
-        val flag = WindowManager.LayoutParams.FLAG_SECURE
-        if (block != (activity.window.attributes.flags and flag != 0)) activity.window.setFlags(if (block) flag else 0, flag)
-        if (android.os.Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(recents)
-    }
-
-    fun choose(context: Context, next: Rule) { rule = next; kept(context).edit().putBoolean("screens_blocked", next != Rule.ALWAYS).apply() }
-    fun chooseKeys(context: Context, on: Boolean) { keys = on; kept(context).edit().putBoolean("screens_keys", on).apply() }
-    fun chooseRecents(context: Context, on: Boolean) { recents = on; kept(context).edit().putBoolean("screens_recents", on).apply() }
+    val keys get() = shared.choices.secrets != GoreeScreenshotMode.Block
+    val recents get() = !shared.choices.hideFromRecents
 
     fun said() = when (rule) { Rule.ALWAYS -> "Allowed"; Rule.VISIT -> "Allowed until you leave the app"; Rule.BLOCK -> "Blocked" }
 }
@@ -214,10 +196,12 @@ internal fun ConnectedChatActivity.ScreensSheet() {
     Sheet("screens-sheet", { choosingScreens = false }) {
         SheetTitle("Screenshots")
         Text("This also covers screen recording and screen sharing.", fontSize = 15.sp, lineHeight = 22.sp, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 6.dp))
-        Column(Modifier.selectableGroup()) { Screens.Rule.entries.forEach { Pick(it.label, it.detail, Screens.rule == it, "screens-" + it.name.lowercase()) { Screens.choose(applicationContext, it) } } }
+        Column(Modifier.selectableGroup()) { Screens.Rule.entries.forEach { Pick(it.label, it.detail, Screens.rule == it, "screens-" + it.name.lowercase()) { Screens.shared.choose(it.mode) } } }
+        // With everything blocked there is nothing more to decide.
+        if (Screens.rule == Screens.Rule.BLOCK) return@Sheet
         HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = palette.line)
-        Turn("Pages with keys and passphrases", "A capture there can show a secret to anyone who sees the picture.", Screens.keys, "screens-keys") { Screens.chooseKeys(applicationContext, it) }
-        if (android.os.Build.VERSION.SDK_INT >= 33) Turn("Picture in recent apps", "When off, Android shows a blank page there.", Screens.recents, "screens-recents") { Screens.chooseRecents(applicationContext, it) }
+        Turn("Pages with keys and passphrases", "A capture there can show a secret to anyone who sees the picture.", Screens.keys, "screens-keys") { Screens.shared.chooseForSecrets(if (it) GoreeScreenshotMode.Always else GoreeScreenshotMode.Block) }
+        if (Screens.shared.canHideFromRecents && Screens.rule == Screens.Rule.ALWAYS) Turn("Picture in recent apps", "When off, Android shows a blank page there.", Screens.recents, "screens-recents") { Screens.shared.hideFromRecents(!it) }
     }
 }
 
