@@ -29,12 +29,21 @@ class Engine(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        self.server.seen.append((self.path, self.headers["Authorization"], None))
+        body = json.dumps(self.server.about).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.seen.append((self.path, self.headers["Authorization"], body))
         if self.server.status != 200:
             self.send_response(self.server.status)
             self.end_headers()
+            self.wfile.write(json.dumps(self.server.refusal).encode())
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -48,8 +57,9 @@ class Engine(BaseHTTPRequestHandler):
                     continue
                 delta, reason = (({}, step[1]) if isinstance(step, tuple) else
                                  (step if isinstance(step, dict) else {"content": step}, None))
+                counts = self.server.counts if reason else {}
                 self.wfile.write(b"data: " + json.dumps(
-                    {"choices": [{"index": 0, "delta": delta, "finish_reason": reason}]}).encode() + b"\n\n")
+                    {"choices": [{"index": 0, "delta": delta, "finish_reason": reason}]} | counts).encode() + b"\n\n")
             self.wfile.write(b"data: [DONE]\n\n")
         except OSError:
             self.server.stopped.set()
@@ -72,6 +82,7 @@ def engine():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Engine)
     server.daemon_threads = True
     server.seen, server.status, server.stopped = [], 200, threading.Event()
+    server.about, server.counts, server.refusal = {"data": []}, {}, {"error": {"message": SECRET}}
     server.script = ["Hel", "lo", ("end", "stop")]
     with running(server):
         yield server
@@ -251,6 +262,70 @@ def test_a_model_that_thinks_first_still_answers(make, access, engine, monkeypat
     for unknown in ({"tool_calls": []}, {"reasoning_content": 1}):
         engine.script = [unknown, "Hello", ("end", "stop")]
         assert chat(server, token)[0] == 502
+
+
+LLAMA = {"timings": {"cache_n": 100, "prompt_n": 20, "predicted_n": 7}}
+
+
+@pytest.mark.parametrize("counts", [LLAMA, {"usage": {"prompt_tokens": 120, "completion_tokens": 7}}])
+def test_an_answer_says_how_much_room_it_used(make, access, engine, counts):
+    engine.counts = counts
+    server = make()
+    token = access.add("Phone")
+    used = {"prompt_tokens": 120, "completion_tokens": 7, "total_tokens": 127}
+    assert json.loads(chat(server, token)[1])["usage"] == used
+    *_, last, done = events(chat(server, token, question(stream=True))[1])
+    assert json.loads(last)["usage"] == used and done == "[DONE]"
+
+
+@pytest.mark.parametrize("counts", [{}, {"usage": None}, {"usage": {"prompt_tokens": "9"}}, {"timings": {"prompt_n": -1, "predicted_n": 1}},
+                                    {"timings": {"prompt_n": 5}}, {"timings": {"prompt_n": True, "predicted_n": 1}}])
+def test_unknown_room_is_left_out_instead_of_guessed(make, access, engine, counts):
+    engine.counts = counts
+    status, body, _ = chat(make(), access.add("Phone"))
+    assert status == 200 and "usage" not in json.loads(body)
+
+
+def test_the_list_of_models_says_how_much_each_can_keep_in_view(make, access, engine):
+    engine.about = {"data": [{"id": "small", "meta": {"n_ctx": 2048}}, {"id": "other", "max_model_len": 9}]}
+    server = make()
+    token = access.add("Phone")
+    listed = lambda: {m["id"]: m["context_length"] for m in json.loads(ask(server, path="/v1/models", token=token)[1])["data"]}
+    assert listed() == {"small": 2048, "large": None}
+    engine.about = {"data": [{"id": "large", "max_model_len": 4096}, {"id": "small", "meta": {"n_ctx": "2048"}}]}
+    assert listed() == {"small": None, "large": 4096}
+    for broken in ([], {"data": 1}, {"data": [1]}, {"data": [{"meta": {"n_ctx": 5}}]}):
+        engine.about = broken
+        assert listed() == {"small": None, "large": None}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_full_conversation_is_told_apart_from_a_failure(make, access, engine, stream):
+    engine.status = 400
+    engine.refusal = {"error": {"type": "exceed_context_size_error", "message": SECRET, "n_prompt_tokens": 2278, "n_ctx": 2048}}
+    server = make()
+    token = access.add("Phone")
+    status, body, _ = chat(server, token, question(stream=stream))
+    error = json.loads(body)["error"]
+    assert status == 400 and (error["type"], error["used"], error["size"]) == ("context_full", 2278, 2048)
+    assert SECRET not in body.decode()
+    engine.refusal = {"error": {"type": "exceed_context_size_error", "n_prompt_tokens": "many", "n_ctx": None}}
+    assert chat(server, token)[0] == 502
+
+
+def test_apps_can_see_when_memory_runs_low(make, access, tmp_path):
+    server = make()
+    assert ask(server, path="/v1/status")[0] == 401
+    memory = json.loads(ask(server, path="/v1/status", token=access.add("Phone"))[1])["data"]["memory"]
+    assert memory["state"] in ("ok", "low", "critical") and 0 <= memory["available_percent"] <= 100
+    file = tmp_path / "meminfo"
+    for available, state in ((500, "ok"), (100, "ok"), (90, "low"), (50, "low"), (40, "critical")):
+        file.write_text(f"MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: {available} kB\nHugePages_Total: 0\n")
+        assert server_module.memory_state(file) == {"state": state, "available_percent": available // 10}
+    for text in ("", "MemTotal: 0 kB\nMemAvailable: 0 kB\n", "nonsense"):
+        file.write_text(text)
+        assert server_module.memory_state(file) == {"state": "unknown"}
+    assert server_module.memory_state(tmp_path / "none") == {"state": "unknown"}
 
 
 def events(body):
