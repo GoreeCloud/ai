@@ -358,6 +358,15 @@ settings(); find_visible(lambda n: tagged(n,"settings-pins-more"), "the number")
 for _ in range(9): tap(wait(lambda n: tagged(n,"settings-pins-more"), "more")); time.sleep(0.5)
 find_visible(lambda n: tagged(n,"settings-pins") and n.get("text")=="10", "ten is the most"); find_visible(lambda n: tagged(n,"settings-pins-more") and n.get("enabled")=="false", "no more than ten")
 go_home(); leave_app(); launch(); go_home(); projects(); assert order()[:2]==["Kitchen remodel","Spring trip"], order(); project("Spring trip"); project_menu("Unpin project"); projects(); assert order()[0]=="Kitchen remodel"
+# The dashboard: one line about spending, what can be made, and what is worth doing. Each start only prepares something.
+start = lambda name: lambda n: tagged(n,"make-"+name)
+go_home(); wait(lambda n: tagged(n,"home-spent") and any("today" in c.get("text","") for c in n.iter("node")), "spending on one line"); assert all(any(start(name)(n) for n in nodes()) for name in ("website","picture","document","talk","task")), "all five"
+tap(wait(start("website"), "website")); wait(lambda n: prompt(n) and n.get("text")=="Build a website for ", "words to finish"); clear_field(wait(prompt, "message box")); hide_ime(); go_home()
+tap(wait(start("picture"), "picture")); wait(lambda n: prompt(n) and n.get("text")=="Draw ", "a picture to describe"); wait(lambda n: tagged(n,"composer-picture"), "as a picture"); tap(wait(lambda n: tagged(n,"composer-picture"), "in words after all")); clear_field(wait(prompt, "message box")); hide_ime(); go_home()
+tap(wait(start("task"), "task")); wait(lambda n: tagged(n,"task-words"), "a new task"); back(); time.sleep(1)
+if any(button("Keep editing")(n) for n in nodes()): failure("an untouched task asks before leaving")
+go_home(); tap(find_visible(lambda n: tagged(n,"home-back-up") and any(c.get("text")=="Nothing is backed up yet" for c in n.iter("node")), "backup is suggested")); wait(lambda n: tagged(n,"connected-phrase"), "backup asks for a passphrase"); back(); time.sleep(1); go_home()
+call("shell","settings","put","system","font_scale","2.0"); time.sleep(3); find_visible(start("task"), "everything is there with very large words"); shot("light-home-large"); call("shell","settings","put","system","font_scale","1.0"); time.sleep(3)
 # A Router Mode chosen by hand stays, shows in the message box, and can be given back to the app.
 def chip(word): return lambda n: tagged(n,"connected-model-choice") and any(c.get("text")==word for c in n.iter("node"))
 open_menu("new-chat"); tap(wait(chip("Auto"), "chosen by the app")); tap(wait(lambda n: tagged(n,"mode-free"), "free")); wait(chip("Free"), "free in the message box"); shot("light-mode-free")
@@ -606,6 +615,7 @@ wait(lambda n: tagged(n,"task-title") and n.get("text")=="Dinner ideas for the w
 tap(find_visible(lambda n: tagged(n,"task-day-3") and n.get("checked")=="false", "Wednesday")); find_visible(lambda n: tagged(n,"task-day-3") and n.get("checked")=="true", "Wednesday chosen")
 tap(wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "schedule it")); wait(task_row("Dinner ideas for the week"), "in the list"); find_visible(lambda n: n.get("text") in ("Wednesdays, Sundays, about 9 AM","Wednesdays, Sundays, about 9:00"), "when")
 wait(standing("Dinner ideas for the week","Next "), "next time"); time.sleep(1); assert alarms()>=1, "no alarm"
+go_home(); find_visible(lambda n: tagged(n,"home-coming") and any(c.get("text")=="Dinner ideas for the week" for c in n.iter("node")), "what comes next is on Home"); assert not any(tagged(n,"home-back-up") for n in nodes()), "a backup made today is suggested again"; shot("light-home-next"); open_menu("scheduled"); wait(task_row("Dinner ideas for the week"), "back in the list")
 tap(wait(lambda n: tagged(n,"tasks-new"), "new task")); tap(wait(lambda n: tagged(n,"task-words"), "words")); time.sleep(1); call("shell","input","text","Say%sgood%smorning"); time.sleep(1); hide_ime()
 tap(find_visible(lambda n: tagged(n,"task-repeat"), "repeats")); tap(wait(lambda n: n.get("text")=="Every week", "every week")); today = next(i for i in range(1,8) if any(tagged(n,"task-day-%d"%i) and n.get("checked")=="true" for n in nodes()))
 tap(wait(lambda n: tagged(n,"task-day-%d"%today), "no day")); wait(lambda n: tagged(n,"task-missing"), "says what is missing"); wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="false", "cannot be saved without a day")
@@ -625,6 +635,7 @@ tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("
 wait(lambda n: tagged(n,"task-busy") and n.get("text")=="Waiting for a connection", "waits without a connection"); call("shell","cmd","jobscheduler","run","-f",package,"19")
 find_visible(lambda n: tagged(n,"task-result") and any("connection failed" in c.get("text","") for c in [n]+list(n.iter("node"))), "says why there is no answer"); shot("light-task-failed")
 assert not any(row("Say good morning")(n) for n in nodes()); back(); wait(standing("Say good morning","No answer came back"), "problem in the list")
+go_home(); find_visible(lambda n: tagged(n,"home-problem") and any(c.get("text")=="No answer came back" for c in n.iter("node")), "and on Home"); shot("light-home-problem"); open_menu("scheduled"); wait(task_row("Say good morning"), "back in the list")
 tap(next(c for c in find_visible(task_row("Say good morning"), "open it").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-options"), "options")); tap(wait(lambda n: n.get("text")=="Delete task", "delete")); tap(wait(button("Delete"), "confirm"))
 wait(lambda n: tagged(n,"tasks-page"), "list again"); time.sleep(1); assert not any(task_row("Say good morning")(n) for n in nodes()), "deleted task still listed"; go_home()
 # Drafts only fill the message box.
@@ -703,6 +714,11 @@ ask("And in the sun"); answered("Lavender", "the second answer")
 seen = heard(); assert [one["model"] for one in seen]==["small","large"], seen
 assert [m["role"] for m in seen[1]["messages"]][-3:]==["user","assistant","user"] and "in the shade" in json.dumps(seen[1]), "the chat goes along"
 ask("This is far too long"); answered("This is longer than the model on your server can keep in view.", "a full model says so")
+# A scheduled task that the server answered is on Home until it is read.
+open_menu("scheduled"); tap(next(c for c in find_visible(task_row("Dinner ideas for the week"), "a task").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Run it now" for c in n.iter("node")), "run it now"))
+time.sleep(2); call("shell","cmd","jobscheduler","run","-f",package,"19"); time.sleep(14); go_home(); assert not any(start("picture")(n) for n in nodes()), "a picture that the server cannot make"
+tap(find_visible(lambda n: tagged(n,"home-ready") and any(c.get("text")=="Ready to read" for c in n.iter("node")), "ready to read")); find_visible(says("Hello."), "its answer"); go_home(); time.sleep(2); assert not any(tagged(n,"home-ready") for n in nodes()), "still new after it was read"; shot("ai-server-dashboard")
+open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "a new chat")
 helper.terminate(); helper.wait(20); call("reverse","--remove-all")
 ask("Is anybody there"); answered("Your message was not sent anywhere else.", "an unreachable server is never replaced by another AI"); shot("ai-server-away"); assert not any("OpenRouter could not" in n.get("text","") for n in nodes())
 # Trying again stays with the server. OpenRouter is asked only by its own button; here it cannot be reached either.
@@ -791,7 +807,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='23' versionName='0.1.22-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='24' versionName='0.1.23-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -808,7 +824,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build23 \
+      -e gcUpgradeFixture disposable-build5-to-build24 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -821,7 +837,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild23
+  verify_upgrade_test verifyBuild24
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

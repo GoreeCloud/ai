@@ -98,7 +98,7 @@ internal fun ConnectedChatActivity.PlainPage(title: String, back: () -> Unit, me
 /** One line in a list. Holding it opens the same menu a chat has at its top. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ConnectedChatActivity.ChatRow(chat: ChatLibrary.Summary, from: ConnectedChatActivity.Page, showProject: Boolean, rest: () -> Unit) {
+internal fun ConnectedChatActivity.ChatRow(chat: ChatLibrary.Summary, from: ConnectedChatActivity.Page, showProject: Boolean, rest: () -> Unit, words: String? = null, icon: Int = R.drawable.gcai_glyph_chat) {
     var menu by remember(chat.id) { mutableStateOf(false) }
     val project = projects?.firstOrNull { it.id == chat.project }
     val said = whenSaid(chat.updatedAt)
@@ -108,15 +108,17 @@ internal fun ConnectedChatActivity.ChatRow(chat: ChatLibrary.Summary, from: Conn
             .padding(horizontal = 24.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showProject) {
                 Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                    if (project != null) Emblem(project.glyph, project.color, 38.dp) else Glyph(R.drawable.gcai_glyph_chat, palette.soft, size = 24)
+                    if (project != null) Emblem(project.glyph, project.color, 38.dp) else Glyph(icon, if (words == null) palette.soft else palette.quiet, size = 24)
                 }
                 Spacer(Modifier.width(14.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(chat.title, style = rowTitle, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (showProject && project != null) project.name + ", " + said else said, style = rowDetail, color = palette.soft,
+                Text(if (words == null) chat.title else HomePlan.headline(chat.title), style = rowTitle, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (!words.isNullOrEmpty()) words else if (showProject && project != null) project.name + (if (words == null) ", " + said else "") else said, style = rowDetail, color = palette.soft,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            // On Home the second line says how the last answer began, so the time stands at the end.
+            if (words != null && (words.isNotEmpty() || project != null)) Text(said, style = rowDetail, color = palette.soft, maxLines = 1, modifier = Modifier.align(Alignment.Top).padding(start = 12.dp, top = 3.dp))
             if (chat.pinned) Icon(painterResource(R.drawable.gcai_glyph_pin), contentDescription = "Pinned", tint = palette.action,
                 modifier = Modifier.padding(start = 12.dp).size(18.dp))
         }
@@ -161,33 +163,6 @@ internal fun ConnectedChatActivity.OpenChatRow(title: String) {
             Text(title, style = rowTitle, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (running) "Writing a reply" else "Not saved", style = rowDetail, color = if (running) palette.model else palette.soft)
         }
-    }
-}
-
-/** What to do on a first visit. Each line only starts a sentence; nothing is sent. */
-@Composable
-internal fun ConnectedChatActivity.FirstSteps() {
-    Column(Modifier.fillMaxWidth().then(pageSides)) {
-        Text(if (saveChats) "Your chats will be listed here, encrypted on this phone. Start with one of these." else "Saving chats is off. You can turn it on in Settings.",
-            style = MaterialTheme.typography.bodyLarge, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp).testTag("connected-no-chats"))
-        Starter(R.drawable.gcai_glyph_brain, "Explain an idea", "Explain ")
-        Starter(R.drawable.gcai_glyph_edit, "Write or edit text", "Help me write ")
-        Starter(R.drawable.gcai_glyph_code, "Work through code", "Help me with this code:\n")
-        Starter(R.drawable.gcai_glyph_list, "Make a plan", "Make a step-by-step plan for ")
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { openPage(ConnectedChatActivity.Page.SETTINGS) }.heightIn(min = 54.dp)
-            .padding(horizontal = 24.dp).testTag("connected-restore-hint"), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(R.drawable.gcai_glyph_upload, palette.soft, size = 24)
-            Text("Restore from a backup", style = rowTitle, color = palette.soft, modifier = Modifier.padding(start = 18.dp))
-        }
-    }
-}
-
-@Composable
-private fun ConnectedChatActivity.Starter(icon: Int, label: String, opening: String) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { prompt = opening; composerFocus.requestFocus() }
-        .heightIn(min = 54.dp).padding(horizontal = 24.dp).testTag("connected-starter"), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(icon, palette.text, size = 24)
-        Text(label, style = rowTitle, color = palette.text, modifier = Modifier.padding(start = 18.dp))
     }
 }
 

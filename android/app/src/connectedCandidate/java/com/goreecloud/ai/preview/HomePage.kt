@@ -22,15 +22,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-/** Where you left off, what today cost, what was made for you, and your projects. */
+/** Where you left off, what you can make, what comes next, and your projects and chats. */
 @Composable
 internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     val p = palette
@@ -38,49 +42,38 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     val latest = if (open == null) chats.maxByOrNull { it.updatedAt } else null
     val project = projects?.firstOrNull { it.id == (latest?.project ?: chatProject) && (latest != null || open != null) }
     val list = rememberLazyListState()
-    val mark = project?.glyph ?: "chatcircledots"
+    val first = open == null && latest == null
+    val mark = project?.glyph ?: if (first) "sparkle" else "chatcircledots"
     val bar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 56.dp.toPx() }
     val rooms = remember(projects, pins, pinLimit) { sortedProjects().let { it.first + it.second } }
     LaunchedEffect(chats, projects) { collect() }
+    // A task that was answered meanwhile brings its chat along.
+    LaunchedEffect(Tasks.changes.intValue) { refreshTasks(); refreshChats() }
     Docked(dock = { Composer("Ask anything", 0L, it, rest) }) { room ->
         Column(Modifier.fillMaxSize()) {
-            FieldBar(Modifier.behindName(mark, 300.dp, 78.dp, 14.dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
+            FieldBar(Modifier.behindName(mark, 200.dp, 40.dp, 10.dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
                 MenuButton(p.onField)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Mark(30, onField = true) }
                 GlyphButton(R.drawable.gcai_glyph_search, "Search chats and projects", "connected-search", tint = p.onField, size = 24) { openPage(ConnectedChatActivity.Page.SEARCH) }
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("connected-home"), state = list, contentPadding = PaddingValues(bottom = room.calculateBottomPadding() + 14.dp)) {
                 item(key = "hero") {
-                    Column(Modifier.fillMaxWidth().background(p.field).behindName(mark, 300.dp, 78.dp, 14.dp) { bar }.then(pageSides).padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 24.dp)) {
+                    Box(Modifier.fillMaxWidth().background(p.field).behindName(mark, 200.dp, 40.dp, 10.dp) { bar }.then(pageSides)) {
                         when {
                             open != null -> Hero(project?.name ?: "Open now", open, if (shown.phase == LocalTurnController.Phase.RUNNING) "A reply is being written." else history.exchanges().lastOrNull()?.let { Made.gist(it.reply) }.orEmpty()) {
                                 rest(); page = ConnectedChatActivity.Page.CHAT }
-                            latest != null -> Hero((project?.name?.plus(", ") ?: "") + whenSaid(latest.updatedAt), latest.title, collected?.lastWords?.takeIf { it.first == latest.id }?.second.orEmpty()) {
+                            latest != null -> Hero("Continue, " + (project?.name?.plus(", ") ?: "") + whenSaid(latest.updatedAt).let { if (it == "Yesterday") "yesterday" else it }, latest.title, collected?.words?.get(latest.id).orEmpty()) {
                                 rest(); openChat(latest, ConnectedChatActivity.Page.HOME) }
-                            else -> {
-                                Text("Ask anything", style = titleLine(36), color = p.onField, modifier = Modifier.padding(top = 6.dp).semantics { heading() }.testTag("home-hero"))
-                                Text("Type below, or add a photo or a file.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft, modifier = Modifier.padding(top = 6.dp))
+                            else -> Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 22.dp)) {
+                                Text("What would you like to do?", style = titleLine(26), color = p.onField, modifier = Modifier.semantics { heading() }.testTag("home-hero"))
+                                Text("Ask below, or start with one of these.", style = heroWords, color = p.onFieldSoft, modifier = Modifier.padding(top = 5.dp))
                             }
                         }
                     }
                 }
-                if (chats.isNotEmpty()) item(key = "facts") { Facts(rest) }
-                if (overDayLimit()) item(key = "limit") {
-                    Row(Modifier.fillMaxWidth().then(pageSides).padding(start = 24.dp, end = 20.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 14.dp)) {
-                            Text("Daily limit reached", style = rowTitle, color = p.text)
-                            Text("The router now uses low-cost models only.", style = rowDetail, color = p.soft)
-                        }
-                        Button(onClick = { rest(); openPage(ConnectedChatActivity.Page.MODEL) }, colors = quietButton(), modifier = Modifier.heightIn(min = 48.dp).testTag("home-limit")) { Text("Change") }
-                    }
-                }
-                val made = collected?.made.orEmpty().take(10)
-                if (made.isNotEmpty()) item(key = "made") {
-                    Section("Made for you")
-                    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        items(made) { one -> MadeThing(one) { rest(); openAtMessage(one) } }
-                    }
-                }
+                if (chats.isNotEmpty() && hasAi()) item(key = "use") { Use(rest) }
+                item(key = "make") { Make(rest) }
+                item(key = "next") { Next(rest) }
                 if (rooms.isNotEmpty()) item(key = "projects") {
                     Section("Projects")
                     LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.padding(top = 2.dp).testTag("home-projects")) {
@@ -94,21 +87,17 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
                         }
                     }
                 }
-                val again = chats.filter { it.id != latest?.id && (open == null || it.id != chatId) }.take(4)
-                if (again.isNotEmpty()) item(key = "again") { Section("Pick up again") }
-                items(again, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.HOME, showProject = true, rest) } }
-                if (chats.isEmpty() && open == null) item(key = "empty") { Box(Modifier.padding(top = 16.dp)) { FirstSteps() } }
-                val starters = prompts.filter { it.pinned }
-                if (starters.isNotEmpty()) item(key = "prompts") {
-                    Section("Start from a prompt")
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        items(starters, key = { it.uid }) { prompt ->
-                            Text(prompt.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = p.text, maxLines = 1,
-                                modifier = Modifier.clip(CircleShape).background(p.raised).clickable(role = Role.Button) { rest(); usePrompt(prompt) }
-                                    .padding(horizontal = 20.dp, vertical = 13.dp).testTag("home-prompt"))
-                        }
+                val again = chats.filter { it.id != latest?.id && (open == null || it.id != chatId) }.sortedByDescending { it.updatedAt }.take(4)
+                if (again.isNotEmpty()) item(key = "again") { Section("Recent") }
+                items(again, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.HOME, showProject = true, rest, words = collected?.words?.get(it.id).orEmpty(), icon = chatIcon(it)) } }
+                val made = collected?.made.orEmpty().take(10)
+                if (made.isNotEmpty()) item(key = "made") {
+                    Section("Made for you")
+                    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        items(made) { one -> MadeThing(one) { rest(); openAtMessage(one) } }
                     }
                 }
+                if (first) item(key = "empty") { FirstDay(rest) }
                 if (unreadableChats > 0) item(key = "unreadable") {
                     Notice("$unreadableChats saved chat file(s) cannot be read on this phone. They were left unchanged.", pageSides.padding(horizontal = 24.dp))
                 }
@@ -117,39 +106,143 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     }
 }
 
-/** The conversation you were last in, large enough to continue without looking for it. */
+private val heroWords = TextStyle(fontSize = 15.sp, lineHeight = 21.sp)
+
+/** The conversation you were last in. All of it can be tapped, and the bright arrow says so. */
 @Composable
 private fun Hero(where: String, title: String, words: String, onContinue: () -> Unit) {
     val p = palette
-    Text(where, style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("home-line"))
-    Text(title, style = titleLine(34), color = p.onField, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).semantics { heading() }.testTag("home-hero"))
-    if (words.isNotEmpty()) Text(words, style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, end = 20.dp).testTag("home-words"))
-    Text("Continue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = p.onField, modifier = Modifier.padding(top = 18.dp).clip(CircleShape)
-        .background(Color.White.copy(alpha = 0.14f)).clickable(role = Role.Button, onClick = onContinue).testTag("home-continue").padding(horizontal = 24.dp, vertical = 14.dp))
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Continue", onClick = onContinue).testTag("home-continue").padding(start = 24.dp, end = 20.dp, top = 6.dp, bottom = 22.dp)) {
+        Text(where, style = heroWords, color = p.onFieldSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("home-line"))
+        Text(HomePlan.headline(title), style = titleLine(26), color = p.onField, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp, end = 16.dp).semantics { heading() }.testTag("home-hero"))
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(words, style = heroWords, color = p.onFieldSoft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 16.dp).testTag("home-words"))
+            // The one bright spot on the page: where to go on.
+            Box(Modifier.size(52.dp).background(p.fieldAccent, CircleShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.gcai_glyph_forward, p.field, size = 24) }
+        }
+    }
 }
 
-/** Three plain facts. Each opens the place that changes it. */
+/** What today cost and how much was answered, on one line. Tapping it opens the limit. */
 @Composable
-private fun ConnectedChatActivity.Facts(rest: () -> Unit) {
+private fun ConnectedChatActivity.Use(rest: () -> Unit) {
+    val p = palette
     val week = remember(routeLog) { SmartRouter.counts(routeLog, System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000).sum() }
+    val limit = dayLimit / 100.0
     Column(Modifier.then(pageSides).testTag("home-facts")) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 12.dp)) {
-            Fact(1f, dollars(spentToday()), if (dayLimit > 0) "of " + dollars(dayLimit / 100.0) + " today" else "spent today", "home-spent") { rest(); openPage(ConnectedChatActivity.Page.MODEL) }
-            VerticalDivider(Modifier.padding(vertical = 14.dp), color = palette.line)
-            Fact(1.16f, "%,d".format(week), if (week == 1) "answer this week" else "answers this week", "home-answers") { rest(); openPage(ConnectedChatActivity.Page.MODEL) }
-            VerticalDivider(Modifier.padding(vertical = 14.dp), color = palette.line)
-            val (big, small) = backupFact()
-            Fact(0.84f, big, small, "home-back-up") { rest(); offerBackup() }
+        FlowRow(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (own()) "Who answers" else "Change the limit") { rest(); if (own()) choosingMode = true else openPage(ConnectedChatActivity.Page.MODEL) }
+            .testTag("home-spent").heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (own()) Glyph(R.drawable.gcai_glyph_server, p.quiet, Modifier.padding(end = 10.dp), size = 20)
+                else if (limit > 0) Box(Modifier.padding(end = 10.dp).size(40.dp, 6.dp).background(p.glass.track, CircleShape)) {
+                    val share = (spentToday() / limit).toFloat().coerceIn(0f, 1f)
+                    if (share > 0) Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceAtLeast(0.15f)).background(if (share >= 1f) p.danger else p.quiet, CircleShape))
+                }
+                Text(buildAnnotatedString {
+                    if (own()) append("Your server, no cost") else {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = p.text)) { append(dollars(spentToday())) }
+                        append(if (limit > 0) " of " + dollars(limit) + " today" else " spent today")
+                    }
+                }, style = rowDetail, color = p.soft)
+            }
+            if (week > 0) Text("%,d".format(week) + if (week == 1) " answer this week" else " answers this week", style = rowDetail, color = p.soft, modifier = Modifier.testTag("home-answers"))
         }
-        HorizontalDivider(color = palette.line)
+        HorizontalDivider(color = p.line)
+    }
+}
+
+/** What this app can make. Each one only prepares it. Nothing is sent. */
+@Composable
+private fun ConnectedChatActivity.Make(rest: () -> Unit) {
+    Section("Make something")
+    Row(Modifier.fillMaxWidth().then(pageSides).padding(horizontal = 10.dp).padding(top = 2.dp).testTag("home-make")) {
+        MakeItem(R.drawable.gcai_glyph_browser, "Website", "make-website") { rest(); newChat { prompt = "Build a website for "; focusComposer = true } }
+        // A person's own server writes words only.
+        if (canDraw()) MakeItem(R.drawable.gcai_glyph_paint, "Picture", "make-picture") { rest(); newChat { wantImage = true; prompt = "Draw "; focusComposer = true } }
+        MakeItem(R.drawable.gcai_glyph_pages, "Document", "make-document") { rest(); newDocument() }
+        MakeItem(R.drawable.gcai_glyph_wave, "Talk", "make-talk") { rest(); if (hasAi()) startTalk(0L) else openPage(ConnectedChatActivity.Page.AI) }
+        MakeItem(R.drawable.gcai_glyph_clock, "Task", "make-task") { rest(); editTask(TaskEdit(null)) }
     }
 }
 
 @Composable
-private fun RowScope.Fact(share: Float, big: String, small: String, tag: String, onClick: () -> Unit) {
-    Column(Modifier.weight(share).fillMaxHeight().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).testTag(tag).padding(horizontal = 12.dp, vertical = 14.dp)) {
-        Text(big, style = titleLine(20), color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(small, fontSize = 14.sp, lineHeight = 19.sp, color = palette.soft)
+private fun RowScope.MakeItem(icon: Int, label: String, tag: String, onClick: () -> Unit) {
+    val p = palette
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = onClick).testTag(tag).padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(62.dp).diamond(p.raised, 0.12f), contentAlignment = Alignment.Center) { Glyph(icon, p.quiet, size = 27) }
+        Text(label, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+    }
+}
+
+/** Answers to read, what went wrong, what comes next, and what is worth doing. Without any of them, this part is not there. */
+@Composable
+private fun ConnectedChatActivity.Next(rest: () -> Unit) {
+    val plan = remember(tasks, chats, openedChats) { HomePlan.next(tasks.orEmpty(), readTimes(), chats.mapTo(HashSet()) { it.id }, System.currentTimeMillis(), Tasks.zone()) }
+    val days = daysSinceBackup()
+    val back = chats.isNotEmpty() && (days == null || days >= 30)
+    val limit = overDayLimit() && !own()
+    if (plan.isEmpty() && !back && !limit) return
+    Section("Next")
+    Column(pageSides.testTag("home-next")) {
+        if (limit) NextLine(R.drawable.gcai_glyph_cost, "Daily limit reached", "The router now uses low-cost models only", "home-limit", action = "Change") { rest(); openPage(ConnectedChatActivity.Page.MODEL) }
+        plan.forEach { one ->
+            when (one.kind) {
+                HomePlan.Kind.READY -> NextLine(R.drawable.gcai_glyph_checkbox, one.task.title, "Ready to read", "home-ready", side = whenSaid(one.at)) {
+                    rest(); chats.firstOrNull { it.id == one.task.results.first().chat }?.let { openChat(it, ConnectedChatActivity.Page.HOME) } }
+                HomePlan.Kind.PROBLEM -> NextLine(R.drawable.gcai_glyph_info, one.task.title, one.task.results.first().state.said, "home-problem", problem = true, side = whenSaid(one.at)) { rest(); editTask(TaskEdit(one.task)) }
+                else -> NextLine(R.drawable.gcai_glyph_clock, one.task.title, "Runs by itself", "home-coming", side = soon(one.at)) { rest(); editTask(TaskEdit(one.task)) }
+            }
+        }
+        if (back) NextLine(R.drawable.gcai_glyph_download, "Back up your chats", if (days == null) "Nothing is backed up yet" else "The last backup is $days days old", "home-back-up", action = "Back up") { rest(); offerBackup() }
+    }
+}
+
+@Composable
+private fun NextLine(icon: Int, title: String, detail: String, tag: String, side: String = "", action: String = "", problem: Boolean = false, onClick: () -> Unit) {
+    val p = palette
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).testTag(tag).heightIn(min = 58.dp).padding(horizontal = 24.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(icon, if (problem) p.danger else p.quiet, size = 24)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(title, style = rowTitle, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = rowDetail, color = if (problem) p.danger else p.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (action.isNotEmpty()) Box(Modifier.heightIn(min = 40.dp).background(p.action, CircleShape).padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+            Text(action, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = p.onAction, maxLines = 1) }
+        else if (side.isNotEmpty()) Text(side, style = rowDetail, color = p.soft, maxLines = 1, modifier = Modifier.align(Alignment.Top).padding(top = 3.dp))
+    }
+}
+
+/** A time today, otherwise the day. */
+@Composable
+private fun soon(at: Long): String {
+    val day = java.time.Instant.ofEpochMilli(at).atZone(Tasks.zone()).toLocalDate()
+    return when (java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(Tasks.zone()), day)) {
+        0L -> android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current).format(java.util.Date(at))
+        1L -> "Tomorrow"
+        else -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)
+    }
+}
+
+/** What a chat was mostly about: a page or a tool, a picture, or words. */
+private fun ConnectedChatActivity.chatIcon(chat: ChatLibrary.Summary): Int {
+    val made = collected?.made?.firstOrNull { it.chat.id == chat.id }?.made
+    return when {
+        made?.kind == Made.Kind.PAGE -> R.drawable.gcai_glyph_browser
+        made != null -> R.drawable.gcai_glyph_interactive
+        collected?.words?.get(chat.id) == ImageCall.SAID -> R.drawable.gcai_glyph_paint
+        else -> R.drawable.gcai_glyph_chat
+    }
+}
+
+/** Before the first chat: three prompts to begin with, and the way back for someone who has a backup. */
+@Composable
+private fun ConnectedChatActivity.FirstDay(rest: () -> Unit) {
+    val starters = (prompts.filter { it.pinned } + prompts.filter { !it.pinned }).take(3)
+    if (starters.isNotEmpty()) Section("Try a prompt")
+    Column(pageSides) {
+        starters.forEach { one -> NextLine(R.drawable.gcai_glyph_prompts, one.title, one.words.replace('\n', ' '), "home-prompt") { rest(); usePrompt(one) } }
+        if (!saveChats) Notice("Saving chats is off. You can turn it on in Settings.", Modifier.padding(horizontal = 24.dp))
+        NextLine(R.drawable.gcai_glyph_upload, "Restore from a backup", "Bring back your chats and projects", "connected-restore-hint") { rest(); openPage(ConnectedChatActivity.Page.SETTINGS) }
     }
 }
 
@@ -157,16 +250,16 @@ private fun RowScope.Fact(share: Float, big: String, small: String, tag: String,
 private fun MadeThing(one: Kept, onClick: () -> Unit) {
     val p = palette
     val page = one.made?.kind == Made.Kind.PAGE
-    Column(Modifier.width(132.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).testTag("home-made")) {
-        Box(Modifier.fillMaxWidth().height(104.dp).background(p.raised, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-            Glyph(if (page) R.drawable.gcai_glyph_browser else R.drawable.gcai_glyph_interactive, p.quiet, size = 38) }
+    Column(Modifier.width(128.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).testTag("home-made")) {
+        Box(Modifier.fillMaxWidth().height(88.dp).background(p.raised, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+            Glyph(if (page) R.drawable.gcai_glyph_browser else R.drawable.gcai_glyph_interactive, p.quiet, size = 36) }
         Text(one.made?.title.orEmpty(), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 7.dp, bottom = 4.dp, start = 2.dp, end = 2.dp))
     }
 }
 
 @Composable
-private fun Section(text: String) = PageTitle(text, Modifier.then(pageSides).padding(top = 20.dp, bottom = 4.dp), 22)
+private fun Section(text: String) = PageTitle(text, Modifier.then(pageSides).padding(top = 18.dp, bottom = 4.dp), 20)
 
 /** One picture, as large as the screen allows. Pinch to look closer. */
 @Composable

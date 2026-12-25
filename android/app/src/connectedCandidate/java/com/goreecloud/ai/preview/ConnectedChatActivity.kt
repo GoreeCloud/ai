@@ -73,12 +73,14 @@ import java.util.concurrent.Executors
 internal class Kept(val chat: ChatLibrary.Summary, val exchange: Long, val given: Attachment?, val made: Made?)
 private class Gathered(val at: Long, val things: List<Triple<Long, Attachment?, Made?>>, val words: String)
 internal class Collected(val images: List<Kept>, val files: List<Kept>, val made: List<Kept>, val papers: List<Pair<WorkspaceStore.Project, ProjectFiles.Item>>,
-    /** The newest chat and the opening words of its last reply. */
-    val lastWords: Pair<String, String>?)
+    /** The opening words of the last reply in each chat. */
+    val words: Map<String, String>)
 
 /** Separate-package development chat. The key is the only required setup; routing is automatic by default. */
 /** The longest document that can come back whole within the reply limit. */
 private const val MAX_CHANGE = 30_000
+/** Before the name of a chat in the settings, for when it was last opened. */
+private const val READ = "read."
 /** What a recording made here is called. */
 internal const val SPOKEN = "Recording"
 internal const val AI_OFF = "AI is off. Connect your own in Settings, under AI."
@@ -612,7 +614,7 @@ class ConnectedChatActivity : ComponentActivity() {
         try { disk.execute(task) } catch (_: java.util.concurrent.RejectedExecutionException) { diskBusy = false }
     }
 
-    private fun refreshChats() = onDisk {
+    internal fun refreshChats() = onDisk {
         var status: String? = null
         try { library.importSingle(OpenRouterArchiveStore(applicationContext), System.currentTimeMillis()) }
         catch (_: Exception) { status = "The chat saved by an earlier version could not be moved here. It was left unchanged." }
@@ -669,7 +671,7 @@ class ConnectedChatActivity : ComponentActivity() {
         session.snapshot().phase != LocalTurnController.Phase.RUNNING
 
     internal fun openChat(chat: ChatLibrary.Summary, from: Page) {
-        if (chat.id == chatId) { chatFrom = from; page = Page.CHAT; return }
+        if (chat.id == chatId) { markRead(chat.id); chatFrom = from; page = Page.CHAT; return }
         if (privateChat) { leaving { openChat(chat, from) }; return }
         if (!idle()) { sayBusy(); return }
         diskBusy = true
@@ -688,6 +690,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     chatProject = chat.project
                     savedCount = loaded.exchanges().size
                     libraryStatus = null
+                    markRead(chat.id)
                     openedChats++; answers.clear()
                     chatFrom = from
                     page = Page.CHAT
@@ -1941,9 +1944,8 @@ class ConnectedChatActivity : ComponentActivity() {
             gathered.keys.retainAll(seen)
             val kept = listed.flatMap { chat -> gathered[chat.id]?.things.orEmpty().reversed().map { (id, given, made) -> Kept(chat, id, given, made) } }
             val papers = rooms.flatMap { room -> try { projectFiles.list(room.id).items.map { room to it } } catch (_: IOException) { emptyList() } }
-            val latest = listed.maxByOrNull { it.updatedAt }
             val found = Collected(kept.filter { it.given?.isPicture == true }, kept.filter { it.given?.isPicture == false }, kept.filter { it.made != null }, papers,
-                latest?.let { it.id to gathered[it.id]?.words.orEmpty() })
+                listed.associate { it.id to gathered[it.id]?.words.orEmpty() })
             runOnUiThread { collected = found }
         }
     }
@@ -1953,10 +1955,15 @@ class ConnectedChatActivity : ComponentActivity() {
         if (kept.chat.id == chatId) { openedChats++; page = Page.CHAT } else openChat(kept.chat, Page.HOME)
     }
 
-    internal fun backupFact(): Pair<String, String> {
-        if (lastBackup == 0L) return "None" to "backup yet"
-        val days = (System.currentTimeMillis() - lastBackup) / (24L * 60 * 60 * 1000)
-        return when { days < 1 -> "Today" to "last backup"; days == 1L -> "1 day" to "since backup"; else -> "$days days" to "since backup" }
+    /** Null when nothing was ever backed up. */
+    internal fun daysSinceBackup(): Long? = if (lastBackup == 0L) null else maxOf(0L, (System.currentTimeMillis() - lastBackup) / (24L * 60 * 60 * 1000))
+
+    /** When chats with answers from scheduled tasks were last opened, so that Home stops calling them new. */
+    internal fun readTimes(): Map<String, Long> = preferences().all.mapNotNull { (key, at) -> if (key.startsWith(READ) && at is Long) key.removePrefix(READ) to at else null }.toMap()
+    private fun markRead(chat: String) {
+        if (tasks.orEmpty().none { task -> task.results.any { it.chat == chat } }) return
+        val kept = chats.mapTo(HashSet()) { it.id }
+        preferences().edit().apply { readTimes().keys.filter { it !in kept }.forEach { remove(READ + it) }; putLong(READ + chat, System.currentTimeMillis()) }.apply()
     }
 
     private fun clearPhrase() { phrase = TextFieldState(); phraseAgain = TextFieldState() }
