@@ -46,7 +46,7 @@ internal val RouterMode.short: String get() = if (this == RouterMode.PICK) "Auto
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-private fun Sheet(tag: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+internal fun Sheet(tag: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = palette.canvas,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp), modifier = Modifier.semantics { testTagsAsResourceId = true },
         // A sheet is a window of its own. It must follow a new choice while it is still open.
@@ -55,7 +55,7 @@ private fun Sheet(tag: String, close: () -> Unit, content: @Composable ColumnSco
     }
 
 @Composable
-private fun SheetTitle(text: String) = Text(text, style = titleLine(24), color = palette.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp).semantics { heading() })
+internal fun SheetTitle(text: String) = Text(text, style = titleLine(24), color = palette.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp).semantics { heading() })
 
 /** One answer out of several, with a mark at its end. */
 @Composable

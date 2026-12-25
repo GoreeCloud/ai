@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -130,13 +131,15 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
         follow = asked <= room0
     }
     var original by remember(openedChats) { mutableLongStateOf(0L) }
+    val unseen = chatRoom()?.left ?: 0
     Box(modifier) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().testTag("connected-transcript"),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = room.calculateTopPadding() + 12.dp, bottom = room.calculateBottomPadding())) {
             itemsIndexed(exchanges, key = { _, it -> it.id }) { index, exchange ->
                 val before = exchanges.getOrNull(index - 1)?.takeIf { it.cut }?.reply
                 val onward = exchange.cut && (index < exchanges.lastIndex || live)
-                Column(Modifier.padding(bottom = 22.dp)) {
+                if (unseen > 0 && index == unseen) RoomLine(Modifier.padding(bottom = 22.dp))
+                Column(Modifier.padding(bottom = 22.dp).alpha(if (index < unseen) 0.7f else 1f)) {
                     GivenWith(chatId, exchange.given)
                     UserMessage(exchange.prompt)
                     if (before != null) AddedNote("Added while it was writing")
@@ -153,6 +156,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                         onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(history.whole(index)) }),
                         onRead = if (exchange.drawn.isNotEmpty()) null else ({ if (player.on == exchange.id) player.stop() else { failure = null; player.read(exchange.id, said) } }), reading = player.on == exchange.id)
                 }
+                if (unseen > exchanges.lastIndex && index == exchanges.lastIndex) RoomLine(Modifier.padding(bottom = 22.dp))
             }
             if (live) item(key = "live") {
                 Column(Modifier.padding(bottom = 22.dp)) {
