@@ -723,7 +723,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='20' versionName='0.1.19-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='21' versionName='0.1.20-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -740,7 +740,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build20 \
+      -e gcUpgradeFixture disposable-build5-to-build21 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -753,7 +753,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild20
+  verify_upgrade_test verifyBuild21
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

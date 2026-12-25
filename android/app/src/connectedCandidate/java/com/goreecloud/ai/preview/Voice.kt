@@ -77,7 +77,7 @@ internal class Ear(private val context: Context) {
         if (Build.VERSION.SDK_INT >= 33) Words.look(context) { can ->
             if (recording !== next) return@look
             makesWords = can
-            if (can) words = Words(context, next.follow()) { done, now -> if (recording === next) { settled = done; fresh = now } }
+            if (can) words = Words(context, next.follow(), failed = { if (recording === next) makesWords = false }) { done, now -> if (recording === next) { settled = done; fresh = now } }
         } else makesWords = false
         return true
     }
@@ -145,7 +145,8 @@ internal class Ear(private val context: Context) {
                 try { from.stop() } catch (_: IllegalStateException) { }
                 from.release()
                 synchronized(kept) { pipe?.end() }
-                main.post { if (recording === this && hearing) { hearing = false; loudness = 0f } }
+                // It ended by itself, at the longest a sound may be. In a conversation that counts as having finished.
+                main.post { if (recording === this && hearing) { hearing = false; loudness = 0f; turn?.invoke(TurnTaking.Now.FINISHED) } }
             }
         }
 
@@ -187,7 +188,7 @@ private class Feed(private val to: ParcelFileDescriptor) {
 
 /** Android's speech recognizer, used only when it says it has this language on the phone itself. */
 @RequiresApi(33)
-private class Words(context: Context, from: ParcelFileDescriptor, private val changed: (String, String) -> Unit) : RecognitionListener {
+private class Words(context: Context, from: ParcelFileDescriptor, private val failed: () -> Unit, private val changed: (String, String) -> Unit) : RecognitionListener {
     private val recognizer = make(context)
     private var settled = ""
     private var over = false
@@ -213,7 +214,11 @@ private class Words(context: Context, from: ParcelFileDescriptor, private val ch
     override fun onSegmentResults(results: Bundle) = settle(results)
     override fun onEndOfSegmentedSession() = end()
     override fun onResults(results: Bundle?) { settle(results); end() }
-    override fun onError(error: Int) = end()
+    override fun onError(error: Int) {
+        // Silence is an answer too. Anything else means there will be no words, and the sound itself has to do.
+        if (settled.isEmpty() && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) failed()
+        end()
+    }
     override fun onReadyForSpeech(params: Bundle?) { }
     override fun onBeginningOfSpeech() { }
     override fun onRmsChanged(rms: Float) { }
@@ -260,11 +265,15 @@ internal class Voice(private val context: Context) {
     }
     private val main = Handler(Looper.getMainLooper())
     private val side = Executors.newSingleThreadExecutor()
+    private fun aside(work: () -> Unit) { try { side.execute(work) } catch (_: java.util.concurrent.RejectedExecutionException) { } }
     private var engine: TextToSpeech? = null
     private var ready: Boolean? = null
     private val waiting = ArrayList<(Boolean) -> Unit>()
     private var number = 0
     private val going = HashMap<String, Going>()
+    /** Files being written. One that nobody waits for any more is deleted when the engine lets go of it. */
+    private val files = HashMap<String, File>()
+    private fun drop(id: String) { if (id !in going) files.remove(id)?.let { file -> aside { file.delete() } } }
     private class Going(val begins: () -> Unit, val ends: (Boolean) -> Unit)
 
     private fun engine(then: (TextToSpeech?) -> Unit) {
@@ -282,16 +291,16 @@ internal class Voice(private val context: Context) {
 
     private val progress = object : UtteranceProgressListener() {
         override fun onStart(id: String) { main.post { going[id]?.begins?.invoke() } }
-        override fun onDone(id: String) { main.post { going.remove(id)?.ends?.invoke(true) } }
-        @Deprecated("Deprecated in Java") override fun onError(id: String) { main.post { going.remove(id)?.ends?.invoke(false) } }
+        override fun onDone(id: String) { main.post { going.remove(id)?.ends?.invoke(true); drop(id) } }
+        @Deprecated("Deprecated in Java") override fun onError(id: String) { main.post { going.remove(id)?.ends?.invoke(false); drop(id) } }
         override fun onError(id: String, code: Int) = onError(id)
-        override fun onStop(id: String, interrupted: Boolean) { main.post { going.remove(id) } }
+        override fun onStop(id: String, interrupted: Boolean) { main.post { going.remove(id); drop(id) } }
     }
 
     /** Picks a voice that fits the language of [text] and works without the internet. */
     fun fit(text: String, then: (Problem?) -> Unit) = engine { tts ->
         if (tts == null) { then(Problem.NONE); return@engine }
-        side.execute {
+        aside {
             val language = language(text)
             val problem = try {
                 val here = tts.voices.orEmpty().filter { !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
@@ -326,8 +335,9 @@ internal class Voice(private val context: Context) {
     fun record(text: String, then: (ByteArray?) -> Unit) = engine { tts ->
         val id = "read" + number++
         val file = File(Media.folder(context), "$id.wav")
-        fun finish(good: Boolean) { side.execute { val sound = try { if (good) file.readBytes() else null } catch (_: IOException) { null } finally { file.delete() }; main.post { then(sound?.takeIf { it.size > Wav.HEADER }) } } }
+        fun finish(good: Boolean) { files.remove(id); aside { val sound = try { if (good) file.readBytes() else null } catch (_: IOException) { null } finally { file.delete() }; main.post { then(sound?.takeIf { it.size > Wav.HEADER }) } } }
         going[id] = Going({ }, ::finish)
+        files[id] = file
         if (tts == null || tts.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) { going.remove(id); finish(false) }
     }
 

@@ -1723,6 +1723,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (talking == null) return
         if (!idle()) { if (tries < 900 && foreground) clock.postDelayed({ sayInTalk(words, wav, target, tries + 1, then) }, 150) else then(false); return }
         failure = null
+        if (target == null && historyFull) { failure = "This chat is full. Start a new one to continue."; then(false); return }
         wantImage = false; wantInteractive = false; wordsInstead = true
         prompt = words
         if (wav != null && !attach(wav)) { then(false); return }
