@@ -126,4 +126,24 @@ public final class OpenRouterReplyRuntimeTest {
     private static LocalGatewayReply.Result read(String source, List<String> out) {
         return OpenRouterReply.read(new StringReader(source), MODEL, () -> false, out::add);
     }
+
+    // The answers of a person's own server were given by the real one with a stand-in model.
+    private static final String HEL = "data: {\"object\": \"chat.completion.chunk\", \"model\": \"Qwen3-4B.gguf\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"Hel\"}, \"finish_reason\": null}]}\n\n",
+            LO = ": waiting\n\ndata: {\"object\": \"chat.completion.chunk\", \"model\": \"Qwen3-4B.gguf\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"lo \\u00fc \\\"q\\\"\"}, \"finish_reason\": null}]}\n\n",
+            END = "data: {\"object\": \"chat.completion.chunk\", \"model\": \"Qwen3-4B.gguf\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_tokens\": 11, \"completion_tokens\": 5, \"total_tokens\": 16}}\n\n";
+    @Test public void theServersAnswerIsRead() {
+        StringBuilder text = new StringBuilder(); OpenRouterRun[] run = {null}; String[] model = {null};
+        assertEquals(LocalGatewayReply.Result.COMPLETE, OpenRouterReply.readOwn(new StringReader(HEL + LO + END + DONE), () -> false, part -> { text.append(part); return true; }, m -> model[0] = m, r -> run[0] = r));
+        assertEquals("Hello \u00fc \"q\"", text.toString());
+        assertEquals("Qwen3-4B.gguf", run[0].shortModel()); assertEquals(5, run[0].outputTokens); assertEquals("", run[0].price());
+        assertTrue(ServerModels.from(model[0])); assertFalse(ServerModels.from("qwen/qwen3-4b"));
+        // Without the last line the answer was cut off, and an error in the middle is never shown as an answer.
+        assertEquals(LocalGatewayReply.Result.INCOMPLETE, OpenRouterReply.readOwn(new StringReader(HEL + END), () -> false, part -> true, m -> { }, r -> { }));
+        assertEquals(LocalGatewayReply.Result.INVALID_REPLY, OpenRouterReply.readOwn(new StringReader(HEL + "data: {\"error\": {\"code\": 502, \"message\": \"The model did not finish its answer\"}}\n\n"), () -> false, part -> true, m -> { }, r -> { }));
+        assertEquals(LocalGatewayReply.Result.LIMIT, OpenRouterReply.readOwn(new StringReader(HEL + END.replace("stop", "length") + DONE), () -> false, part -> true, m -> { }, r -> { }));
+        // OpenRouter's answers still need a vendor's name.
+        assertEquals(LocalGatewayReply.Result.INVALID_REPLY, OpenRouterReply.read(new StringReader(HEL + END + DONE), null, () -> false, part -> true, m -> { }));
+        OpenRouterHistory kept = OpenRouterHistory.empty().append(new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Hi", "Hello", null), run[0]);
+        try { assertEquals("Qwen3-4B.gguf", OpenRouterArchiveCodec.decode(OpenRouterArchiveCodec.encode(kept)).exchanges().get(0).run.shortModel()); } catch (java.io.IOException e) { throw new AssertionError(e); }
+    }
 }

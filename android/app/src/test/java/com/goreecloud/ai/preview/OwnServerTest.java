@@ -1,17 +1,12 @@
 package com.goreecloud.ai.preview;
 
 import static org.junit.Assert.*;
-import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.junit.Test;
 
-/** Messages for a person's own GoreeCloud AI server. The answers below were given by the real server with a stand-in model. */
+/** Messages for a person's own GoreeCloud AI server. OpenRouterReplyRuntimeTest reads its answers. */
 public class OwnServerTest {
-    private static final String HEL = "data: {\"object\": \"chat.completion.chunk\", \"model\": \"Qwen3-4B.gguf\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"Hel\"}, \"finish_reason\": null}]}\n\n",
-            LO = ": waiting\n\ndata: {\"object\": \"chat.completion.chunk\", \"model\": \"Qwen3-4B.gguf\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"lo \\u00fc \\\"q\\\"\"}, \"finish_reason\": null}]}\n\n",
-            END = "data: {\"object\": \"chat.completion.chunk\", \"model\": \"Qwen3-4B.gguf\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_tokens\": 11, \"completion_tokens\": 5, \"total_tokens\": 16}}\n\n",
-            DONE = "data: [DONE]\n\n";
     private static LocalTurnController.Snapshot said(long id, String prompt, String reply) { return new LocalTurnController.Snapshot(id, LocalTurnController.Phase.COMPLETE, prompt, reply, null); }
     private static Map<String, Object> body(OpenRouterRequest request) throws Exception { return Json.object(new String(request.body(), StandardCharsets.UTF_8)); }
     private static OpenRouterRequest ask(String prompt, OpenRouterHistory history, OpenRouterRequest.Extras extras) {
@@ -48,22 +43,6 @@ public class OwnServerTest {
         for (int i = 1; i <= 200; i++) history = history.append(said(i, "q" + i, "a" + i));
         List<Object> messages = Json.list(body(ask("Next", history, OpenRouterRequest.Extras.NONE)).get("messages"));
         assertEquals(253, messages.size()); assertEquals("user", Json.object(messages.get(0)).get("role")); assertEquals("q75", Json.object(messages.get(0)).get("content"));
-    }
-
-    @Test public void theServersAnswerIsRead() {
-        StringBuilder text = new StringBuilder(); OpenRouterRun[] run = {null}; String[] model = {null};
-        assertEquals(LocalGatewayReply.Result.COMPLETE, OpenRouterReply.readOwn(new StringReader(HEL + LO + END + DONE), () -> false, part -> { text.append(part); return true; }, m -> model[0] = m, r -> run[0] = r));
-        assertEquals("Hello \u00fc \"q\"", text.toString());
-        assertEquals("Qwen3-4B.gguf", run[0].shortModel()); assertEquals(5, run[0].outputTokens); assertEquals("", run[0].price());
-        assertTrue(ServerModels.from(model[0])); assertFalse(ServerModels.from("qwen/qwen3-4b"));
-        // Without the last line the answer was cut off, and an error in the middle is never shown as an answer.
-        assertEquals(LocalGatewayReply.Result.INCOMPLETE, OpenRouterReply.readOwn(new StringReader(HEL + END), () -> false, part -> true, m -> { }, r -> { }));
-        assertEquals(LocalGatewayReply.Result.INVALID_REPLY, OpenRouterReply.readOwn(new StringReader(HEL + "data: {\"error\": {\"code\": 502, \"message\": \"The model did not finish its answer\"}}\n\n"), () -> false, part -> true, m -> { }, r -> { }));
-        assertEquals(LocalGatewayReply.Result.LIMIT, OpenRouterReply.readOwn(new StringReader(HEL + END.replace("stop", "length") + DONE), () -> false, part -> true, m -> { }, r -> { }));
-        // OpenRouter's answers still need a vendor's name.
-        assertEquals(LocalGatewayReply.Result.INVALID_REPLY, OpenRouterReply.read(new StringReader(HEL + END + DONE), null, () -> false, part -> true, m -> { }));
-        OpenRouterHistory kept = OpenRouterHistory.empty().append(said(1, "Hi", "Hello"), run[0]);
-        try { assertEquals("Qwen3-4B.gguf", OpenRouterArchiveCodec.decode(OpenRouterArchiveCodec.encode(kept)).exchanges().get(0).run.shortModel()); } catch (java.io.IOException e) { throw new AssertionError(e); }
     }
 
     @Test public void theListOfModelsIsReadAndRemembered() {
