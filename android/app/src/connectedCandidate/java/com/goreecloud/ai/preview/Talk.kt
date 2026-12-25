@@ -205,6 +205,6 @@ private fun Rings(talk: Talk, loudness: Float, moves: Boolean) {
                 drawRoundRect(if (rest && talk.muted) Bright.copy(alpha = 0.4f) else Bright, at, wide, corner)
             }
         }
-        Glyph(when (talk.now) { Talk.Now.LISTENING -> R.drawable.gcai_glyph_mic_on; Talk.Now.RESTING -> if (talk.muted) R.drawable.gcai_glyph_mute else R.drawable.gcai_glyph_mic_on; else -> R.drawable.gcai_glyph_sparkle }, Night, size = 46)
+        Glyph(when (talk.now) { Talk.Now.LISTENING -> R.drawable.gcai_glyph_mic_on; Talk.Now.RESTING -> if (talk.muted) R.drawable.gcai_glyph_mute else R.drawable.gcai_glyph_mic_on; else -> R.drawable.gcai_glyph_sparkle_on }, Night, size = 46)
     }
 }

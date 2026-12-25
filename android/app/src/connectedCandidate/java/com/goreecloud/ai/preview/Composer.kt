@@ -9,6 +9,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -309,8 +310,9 @@ internal fun ConnectedChatActivity.GivenWith(chat: String?, given: List<Attachme
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 line.forEach { one ->
                     val wide: Dp = if (alone) 244.dp else 130.dp
-                    val tall: Dp = if (alone) (244f * one.height / one.width).coerceIn(120f, 320f).dp else 130.dp
-                    Box(Modifier.clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Open picture") { viewing = chat to one }.testTag("given-picture")) {
+                    // Upright ones beside each other, such as pages, keep their height so that nothing written on them is cut off.
+                    val tall: Dp = if (alone) (244f * one.height / one.width).coerceIn(120f, 320f).dp else if (line.all { it.height > it.width }) 172.dp else 130.dp
+                    Box(Modifier.clip(RoundedCornerShape(24.dp)).border(1.dp, p.line, RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Open picture") { viewing = chat to one }.testTag("given-picture")) {
                         Picture(chat, one, Modifier.size(wide, tall), large = true) }
                 }
             }
