@@ -485,6 +485,9 @@ def paper(count):
 for one in ("Barking.wav","Garden.mp4","Quote-pages.pdf","Long-paper.pdf"): subprocess.check_call(adb+["push",str(made/one),"/sdcard/Download/"+one])
 def give(name, tag):
     tap(wait(lambda n: tagged(n,"connected-add") and n.get("enabled")=="true", "add")); tap(wait(lambda n: tagged(n,"add-files"), "files"))
+    # The system picker opens on recent files until a folder was used once.
+    seen = anywhere(picker(lambda n: n.get("text") in (name,"Recent files")), "system picker")
+    if seen.get("text")!=name: tap(anywhere(picker(described("Show roots")), "places")); time.sleep(1); tap(anywhere(picker(lambda n: n.get("text")=="Downloads" and n.get("resource-id")=="android:id/title"), "downloads"))
     tap(anywhere(picker(lambda n: n.get("text")==name), name + " in system picker")); return anywhere(lambda n: tagged(n,tag), name + " attached")
 open_menu("new-chat"); give("Garden.mp4","attached-video"); wait(lambda n: n.get("text")=="0:04", "how long the video is"); give("Barking.wav","attached-sound"); wait(lambda n: n.get("text")==", 0:04", "how long the sound is")
 give("Quote-pages.pdf","attached-page"); wait(lambda n: n.get("text")=="Quote-pages.pdf: 3 pages as pictures.", "pages go as pictures"); time.sleep(1); shot("light-media-attached")
