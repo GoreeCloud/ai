@@ -1598,7 +1598,7 @@ class ConnectedChatActivity : ComponentActivity() {
             givenNow = review.given
             turnStartedAt = android.os.SystemClock.elapsedRealtime()
             elapsed = 0
-            session.start(submitted, turn)
+            session.start(submitted, DesignChatCall(String(review.body(), Charsets.UTF_8)))
             refreshTurn()
             if (shown.phase != LocalTurnController.Phase.FAILED) {
                 if (clearDraft) { prompt = ""; attached = emptyList(); pdfs = emptyList(); wantInteractive = false; wordsInstead = false }
