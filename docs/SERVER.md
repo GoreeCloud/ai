@@ -52,7 +52,7 @@ Anything else is refused, so an app never believes that a setting worked when it
 
 - **`finish_reason`** is `stop`, or `length` when the answer reached `max_tokens`.
 - **A stream is complete only when `[DONE]` arrives.** Lines that start with `:` only keep the connection open while the model thinks. After the stream has started, an error arrives as `data: {"error": …}`, without `[DONE]`.
-- **Thinking:** when a model thinks first, only its answer is passed on.
+- **Thinking:** when a model thinks first, only its answer is passed on. That can take minutes on a slow computer, so ask for a stream. It sends a sign of life every five seconds, and a request without a stream may time out.
 - **Room:** a model can keep only so much of a conversation in view, counted in tokens. `context_length` says how much, or null when the model program does not say. An answer has `usage` with `prompt_tokens`, `completion_tokens` and `total_tokens`; in a stream it is in the last piece before `[DONE]`. The conversation is `total_tokens` out of `context_length` full. A model's thinking counts as part of its answer, but not in the next question, so the number can go down again. Without `usage`, show nothing rather than a guess.
 - **Memory:** `state` is `ok`, `low` (under 10% free), `critical` (under 5%) or `unknown`. It is about the whole computer, because long conversations and large models need memory there.
 - **To stop an answer,** close the connection. The model program is then told to stop too.
