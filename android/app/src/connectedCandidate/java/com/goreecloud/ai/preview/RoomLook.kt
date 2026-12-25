@@ -37,13 +37,14 @@ internal class RoomCounter {
     private var before: SmartRouter.Kind? = null
     private var words = ""
     private var files = 0
+    private var server: Int? = null
     private var room: ChatRoom? = null
 
-    fun of(history: OpenRouterHistory, text: String, bytes: Int): ChatRoom {
+    fun of(history: OpenRouterHistory, text: String, bytes: Int, most: Int? = null): ChatRoom {
         if (chat !== history) { chat = history; sizes = ChatRoom.sizes(history); before = workBefore(history); room = null }
-        room?.let { if (words == text && files == bytes) return it }
-        words = text; files = bytes
-        return ChatRoom.of(sizes, text, ChatRoom.limit(SmartRouter.kind(text, bytes, before), false)).also { room = it }
+        room?.let { if (words == text && files == bytes && server == most) return it }
+        words = text; files = bytes; server = most
+        return ChatRoom.of(sizes, text, most ?: ChatRoom.limit(SmartRouter.kind(text, bytes, before), false)).also { room = it }
     }
 }
 
@@ -55,7 +56,7 @@ internal fun ConnectedChatActivity.chatRoom(): ChatRoom? {
     if (!automatic || history.exchanges().isEmpty() || makesPicture()) return null
     val text = if (shown.phase == LocalTurnController.Phase.RUNNING) "" else prompt
     val files = (beside?.files ?: 0) + attached.filter { it.isWords }.sumOf { it.bytes }
-    return counter.of(history, text, files)
+    return counter.of(history, text, files, serverRoom())
 }
 
 @Composable
@@ -66,7 +67,7 @@ private fun tone(state: ChatRoom.State) = when (state) {
 }
 
 @Composable
-private fun Ring(percent: Int, color: Color, size: Dp = 26.dp) {
+internal fun Ring(percent: Int, color: Color, size: Dp = 26.dp) {
     val track = palette.glass.track
     Canvas(Modifier.size(size)) {
         val line = this.size.minDimension * 3.4f / 24f
@@ -168,7 +169,7 @@ internal fun ConnectedChatActivity.RoomSheet() {
             if (rules > 0) Part(null, "Project instructions", rules, "room-instructions")
         }
         HorizontalDivider(quiet.padding(vertical = 10.dp), color = p.line)
-        Text("Tokens are pieces of words. These numbers are estimates, without pictures, sound and video. The app sends only the newest part of a long chat, so that it stays quick and does not cost more and more.",
+        Text("Tokens are pieces of words. These numbers are estimates, without pictures, sound and video. The app sends only the newest part of a long chat, so that it stays quick" + (if (own()) " and fits the model on your server." else " and does not cost more and more."),
             fontSize = 15.sp, lineHeight = 21.sp, color = p.soft, modifier = quiet)
         HorizontalDivider(quiet.padding(top = 10.dp, bottom = 4.dp), color = p.line)
         val kept = saved()

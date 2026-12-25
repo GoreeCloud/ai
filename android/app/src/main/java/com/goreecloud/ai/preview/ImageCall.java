@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.net.HttpURLConnection;
 import javax.net.ssl.HttpsURLConnection;
 
 /** Makes one picture. A model that is not available is skipped; one that answered is never asked twice. */
@@ -30,7 +31,7 @@ final class ImageCall implements LocalTurnSession.ProviderCall {
     private final OpenRouterTurnCall.ConnectionFactory factory;
     private final Keeper keeper;
     private final AtomicBoolean started = new AtomicBoolean(), stopped = new AtomicBoolean(), expired = new AtomicBoolean();
-    private final AtomicReference<HttpsURLConnection> active = new AtomicReference<>();
+    private final AtomicReference<HttpURLConnection> active = new AtomicReference<>();
     private volatile String model;
     private volatile double cost = OpenRouterRun.UNKNOWN;
     private volatile long startedAt, finishedAt;
@@ -51,7 +52,7 @@ final class ImageCall implements LocalTurnSession.ProviderCall {
         worker.execute(() -> run(listener));
     }
     @Override public void requestStop() { if (stopped.compareAndSet(false, true)) stopWorker.execute(this::disconnect); }
-    private void disconnect() { HttpsURLConnection c = active.getAndSet(null); if (c != null) c.disconnect(); }
+    private void disconnect() { HttpURLConnection c = active.getAndSet(null); if (c != null) c.disconnect(); }
     private void check() throws IOException { if (stopped.get()) throw new IOException("Stopped"); if (expired.get()) throw new SocketTimeoutException(); }
 
     private void run(LocalTurnSession.Listener listener) {
@@ -84,7 +85,7 @@ final class ImageCall implements LocalTurnSession.ProviderCall {
         String auth;
         try { auth = OpenRouterTurnCall.authorization(secret); } finally { Arrays.fill(secret, '\0'); }
         byte[] body = request.body(next);
-        HttpsURLConnection c = factory.open();
+        HttpURLConnection c = factory.open();
         active.set(c);
         try {
             check();

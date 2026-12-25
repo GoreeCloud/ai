@@ -189,6 +189,8 @@ public final class ConnectedChatSeedTest {
         assertEquals(3, ChatRoom.of(ChatRoom.sizes(over), "", OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES).left);
         library.save(ChatLibrary.newId(), "Greenhouse plan", now - 260_000_000L, nearly);
         library.save(ChatLibrary.newId(), "Greenhouse from the start", now - 270_000_000L, over);
+        // A made-up key where builds up to 22 kept it, so the app itself must move it to the shared AI settings.
+        OpenRouterKeyVault.live(context).save(0, "sk-or-v1-SyntheticOnlyNotARealKey0123".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         // Left in the older format so the app itself must move it.
         new OpenRouterArchiveStore(context).save(
                 ChatLibraryRuntimeTest.history("Legacy synthetic question", "Legacy synthetic answer"), null);

@@ -20,7 +20,7 @@ final class TaskStore extends SQLiteOpenHelper {
 
     /** How one time went. Only the first one cost anything worth keeping a chat for. */
     enum State {
-        ANSWERED("Answered"), LIMIT("Skipped: today’s limit was reached"), MISSED("Missed: the phone was off or had no connection"), NO_KEY("Skipped: no saved OpenRouter key"),
+        ANSWERED("Answered"), LIMIT("Skipped: today’s limit was reached"), MISSED("Missed: the phone was off or had no connection"), NO_KEY("Skipped: AI was off"),
         NOT_SAVING("Skipped: saving chats is off"), STOPPED("Stopped before it was finished"), PROJECT("Skipped: its project could not be read"), FULL("Skipped: chat storage is full"), FAILED("No answer came back");
         final String said;
         State(String said) { this.said = said; }

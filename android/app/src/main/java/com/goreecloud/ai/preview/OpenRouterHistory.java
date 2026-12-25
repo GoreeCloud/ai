@@ -164,7 +164,8 @@ final class OpenRouterHistory {
                 bytes - size(latest.prompt) - size(latest.reply), usedBytes - latest.usedBytes());
     }
 
-    private OpenRouterHistory withoutOldest() {
+    /** Also for a request that can hold only so many messages. */
+    OpenRouterHistory withoutOldest() {
         Exchange oldest = exchanges.get(0);
         return new OpenRouterHistory(new ArrayList<>(exchanges.subList(1, exchanges.size())),
                 bytes - size(oldest.prompt) - size(oldest.reply), usedBytes - oldest.usedBytes());
