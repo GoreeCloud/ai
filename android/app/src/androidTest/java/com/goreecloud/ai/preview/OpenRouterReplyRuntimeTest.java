@@ -135,7 +135,7 @@ public final class OpenRouterReplyRuntimeTest {
         StringBuilder text = new StringBuilder(); OpenRouterRun[] run = {null}; String[] model = {null};
         assertEquals(LocalGatewayReply.Result.COMPLETE, OpenRouterReply.readOwn(new StringReader(HEL + LO + END + DONE), () -> false, part -> { text.append(part); return true; }, m -> model[0] = m, r -> run[0] = r));
         assertEquals("Hello \u00fc \"q\"", text.toString());
-        assertEquals("Qwen3-4B.gguf", run[0].shortModel()); assertEquals(5, run[0].outputTokens); assertEquals("", run[0].price());
+        assertEquals("Qwen3 4B", run[0].shortModel()); assertEquals(5, run[0].outputTokens); assertEquals("", run[0].price());
         assertTrue(ServerModels.from(model[0])); assertFalse(ServerModels.from("qwen/qwen3-4b"));
         // Without the last line the answer was cut off, and an error in the middle is never shown as an answer.
         assertEquals(LocalGatewayReply.Result.INCOMPLETE, OpenRouterReply.readOwn(new StringReader(HEL + END), () -> false, part -> true, m -> { }, r -> { }));
@@ -144,6 +144,6 @@ public final class OpenRouterReplyRuntimeTest {
         // OpenRouter's answers still need a vendor's name.
         assertEquals(LocalGatewayReply.Result.INVALID_REPLY, OpenRouterReply.read(new StringReader(HEL + END + DONE), null, () -> false, part -> true, m -> { }));
         OpenRouterHistory kept = OpenRouterHistory.empty().append(new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Hi", "Hello", null), run[0]);
-        try { assertEquals("Qwen3-4B.gguf", OpenRouterArchiveCodec.decode(OpenRouterArchiveCodec.encode(kept)).exchanges().get(0).run.shortModel()); } catch (java.io.IOException e) { throw new AssertionError(e); }
+        try { assertEquals("Qwen3 4B", OpenRouterArchiveCodec.decode(OpenRouterArchiveCodec.encode(kept)).exchanges().get(0).run.shortModel()); } catch (java.io.IOException e) { throw new AssertionError(e); }
     }
 }

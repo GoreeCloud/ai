@@ -677,28 +677,31 @@ def answered(text, label):
 def ask(text):
     tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text",text.replace(" ","%s")); time.sleep(1); hide_ime()
     tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send to the server"))
+call("shell","pm","grant",package,"android.permission.POST_NOTIFICATIONS")
 go_home(); ai_page(); wait(says("This app uses OpenRouter."), "the moved key is in use"); shot("ai-openrouter")
 tap(find_visible(says("GoreeCloud AI server"), "own server")); find_visible(says("Test connection"), "server entry"); assert black(), "an access token could be captured"
 for _ in range(3): scroll(False)
 field(0); call("shell","input","text","http://127.0.0.1:8480"); time.sleep(1); hide_ime(); field(1); call("shell","input","text",token); time.sleep(1); hide_ime()
 tap(find_visible(button("Test connection"), "test")); find_visible(says("Connected to your server."), "the server answers the test")
 tap(find_visible(button("Save and use server"), "save the server")); wait(says("This app uses your GoreeCloud AI server."), "server in use"); shot("ai-server")
-back(); wait(lambda n: tagged(n,"connected-ai"), "settings again"); find_visible(says("Your GoreeCloud AI server"), "named in settings"); find_visible(lambda n: tagged(n,"connected-server-model"), "its model"); shot("ai-server-settings")
-assert not any(tagged(n,"connected-model-settings") or tagged(n,"settings-day-limit") for n in nodes()), "OpenRouter's settings are gone with it"
+back(); wait(lambda n: tagged(n,"connected-ai"), "settings again"); wait(says("GoreeCloud AI server, connected"), "named in settings"); find_visible(says("Memory on your server"), "its memory"); find_visible(says("Used only when you choose it."), "OpenRouter is second"); shot("ai-server-settings")
 open_menu("new-chat"); wait(lambda n: tagged(n,"connected-model-choice"), "whose answer it is"); shot("ai-server-home")
 tap(wait(lambda n: tagged(n,"connected-add"), "add")); wait(lambda n: tagged(n,"add-files"), "files can be added"); time.sleep(1); shot("ai-server-tray")
-assert not any(tagged(n,"add-photos") or tagged(n,"add-camera") or tagged(n,"answer-picture") for n in nodes()), "only words are offered"; back(); time.sleep(1)
-ask("What grows in the shade"); answered("Ferns and hostas", "the server's answer"); shot("ai-server-chat")
-tap(wait(lambda n: tagged(n,"connected-model-choice"), "choose a model")); wait(lambda n: tagged(n,"mode-sheet"), "models of the server"); time.sleep(1); shot("ai-server-models")
+seen = nodes(); assert all(n.get("enabled")=="false" for n in seen if tagged(n,"add-photos") or tagged(n,"add-camera")) and not any(tagged(n,"answer-picture") for n in seen), "only words are offered"; wait(lambda n: tagged(n,"server-words-only"), "and it says why"); back(); time.sleep(1)
+ask("What grows in the shade"); wait(lambda n: tagged(n,"server-thinks"), "says that it thinks"); shot("ai-server-thinking"); answered("Ferns and hostas", "the server's answer"); shot("ai-server-chat")
+tap(wait(lambda n: tagged(n,"connected-model-choice"), "choose a model")); wait(lambda n: tagged(n,"mode-sheet"), "who answers"); time.sleep(1); shot("ai-server-models"); assert any(tagged(n,"mode-smart") for n in nodes()), "OpenRouter is on the same sheet"
 tap([n for n in nodes() if tagged(n,"server-model")][1]); time.sleep(1)
 ask("And in the sun"); answered("Lavender", "the second answer")
 seen = heard(); assert [one["model"] for one in seen]==["small","large"], seen
 assert [m["role"] for m in seen[1]["messages"]][-3:]==["user","assistant","user"] and "in the shade" in json.dumps(seen[1]), "the chat goes along"
 ask("This is far too long"); answered("This is longer than the model on your server can keep in view.", "a full model says so")
 helper.terminate(); helper.wait(20); call("reverse","--remove-all")
-ask("Is anybody there"); answered("Nothing was sent anywhere else.", "an unreachable server is never replaced by another AI"); shot("ai-server-away")
-# Back to OpenRouter with one tap, then the key is removed for good.
-ai_page(); tap(find_visible(says("OpenRouter"), "OpenRouter again")); wait(says("This app uses OpenRouter."), "OpenRouter in use again")
+ask("Is anybody there"); answered("Your message was not sent anywhere else.", "an unreachable server is never replaced by another AI"); shot("ai-server-away"); assert not any("OpenRouter could not" in n.get("text","") for n in nodes())
+# Trying again stays with the server. OpenRouter is asked only by its own button; here it cannot be reached either.
+tap(wait(lambda n: tagged(n,"connected-retry") and n.get("enabled")=="true", "try again")); time.sleep(3); answered("Your message was not sent anywhere else.", "still the server"); wait(says("Home"), "still chosen")
+tap(wait(lambda n: tagged(n,"ask-openrouter") and n.get("enabled")=="true", "ask OpenRouter")); wait(says("Auto"), "OpenRouter chosen by the person"); time.sleep(4); shot("ai-asked-openrouter")
+# The key is removed for good.
+ai_page(); wait(says("This app uses OpenRouter."), "OpenRouter in use again")
 tap(find_visible(lambda n: n.get("content-desc")=="Change OpenRouter key", "the key's page")); tap(find_visible(button("Remove from this phone"), "remove key"))
 wait(says("Remove your OpenRouter key?"), "removal review"); tap(wait(button("Remove"), "confirm removal"))
 wait(says("AI is off"), "nothing takes the key's place by itself"); find_visible(says("GoreeCloud AI server"), "the server stays saved"); shot("ai-off")

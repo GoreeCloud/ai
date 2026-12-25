@@ -44,6 +44,7 @@ class Model(BaseHTTPRequestHandler):
         with (self.server.folder / "heard.jsonl").open("a") as out:
             out.write(json.dumps(asked) + "\n")
         answer = next((text for word, text in ANSWERS.items() if word in question), "Hello.")
+        time.sleep(9)
         self._send(200, b"", "text/event-stream")
         for word in answer.split(" "):
             self._event({"content": word + " "}, None)

@@ -95,6 +95,9 @@ class ConnectedChatActivity : ComponentActivity() {
     private var welcomed by mutableStateOf(false)
     internal var serverModels by mutableStateOf<List<ServerModels.Model>>(emptyList())
     internal var serverModel by mutableStateOf<String?>(null)
+    internal var serverMemory by mutableStateOf<ServerModels.Memory?>(null)
+    /** Whether the server answered when it was last asked about itself. Null before that. */
+    private var serverThere by mutableStateOf<Boolean?>(null)
     private var routes by mutableStateOf(true)
     /** Sends with one tap. False only while the person reviews every message for one exact OpenRouter model. */
     internal var automatic: Boolean
@@ -162,7 +165,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private val pickBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { receiveBackup(it) }
     private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishText(it) }
     // A reply may finish after the person leaves. Each notification stays free of chat content.
-    private var finishAway by mutableStateOf(true)
+    internal var finishAway by mutableStateOf(true)
     // Off until the person turns it on, because it adds to the cost of every message.
     private var interactive by mutableStateOf(false)
     private val answers = Answers()
@@ -550,6 +553,12 @@ class ConnectedChatActivity : ComponentActivity() {
 
     private fun keepModels(models: List<ServerModels.Model>) { serverModels = models; preferences().edit().putString("server_models", ServerModels.write(models)).apply() }
     private fun askForModels() { val now = ai ?: return; lifecycleScope.launch { OwnAi.models(now)?.let { if (own() && it.isNotEmpty()) keepModels(it) } } }
+    /** Changes who answers. Only ever called for a tap. */
+    internal fun use(provider: GoreeAiProvider, then: () -> Unit = {}) {
+        val now = ai ?: return
+        if (now.state.chosen == provider) { then(); return }
+        lifecycleScope.launch { if (now.choose(provider)) then() else failure = "This phone could not save the change. Try again." }
+    }
     internal fun chooseServerModel(id: String) { serverModel = id; preferences().edit().putString("server_model", id).apply() }
     private fun usedModel() = ServerModels.chosen(serverModels, serverModel)
     /** How much of a chat goes along to the person's own server, or null for OpenRouter. */
@@ -1495,19 +1504,21 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     /** The message sent last went to the person's own server. */
-    private var ownNow = false
+    internal var ownNow by mutableStateOf(false)
+    /** The model of that server, before it said itself who answers. */
+    internal var askedModel: String? = null
 
     private fun explainServer(problem: LocalTurnController.Failure?) = when (problem) {
         LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "Your server refused this app's access token. Check it in Settings, under AI."
-        LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Your server is busy, or its model is not running. Try again in a moment."
+        LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Your server is busy, or its model is not running."
         LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "Your server does not offer that model any more. Choose another one below the message box."
         LocalTurnController.Failure.CONTEXT_FULL -> "This is longer than the model on your server can keep in view. Shorten it, or start a new chat."
         LocalTurnController.Failure.TIMEOUT -> "Your server stopped answering."
         LocalTurnController.Failure.INVALID_REPLY, LocalTurnController.Failure.INCOMPLETE_REPLY -> "Your server stopped before the answer was finished."
-        LocalTurnController.Failure.EMPTY_REPLY -> "The model on your server sent an empty reply."
+        LocalTurnController.Failure.EMPTY_REPLY -> "The model on your server sent an empty answer."
         LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
-        else -> "Your server could not be reached. Check that it is running, and that this phone is on its network."
-    } + (if (problem == LocalTurnController.Failure.REPLY_LIMIT) "" else " Nothing was sent anywhere else.")
+        else -> "Your server cannot be reached."
+    } + (if (problem == LocalTurnController.Failure.REPLY_LIMIT) "" else " Your message was not sent anywhere else.")
 
     internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = if (own) explainServer(problem) else if (mode == RouterMode.FREE && problem in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL,
             LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE)) (if (problem == LocalTurnController.Failure.NO_ELIGIBLE_MODEL && !freeKeepsData)
@@ -1601,6 +1612,7 @@ class ConnectedChatActivity : ComponentActivity() {
             review.requirePrompt(text)
             val turn = OwnAi.call(line(), review, worker, stopper)
             ownNow = review.own
+            askedModel = if (review.own) usedModel()?.id else null
             shelf.forgetUses()
             toolTurn = if (review.tools.isEmpty()) null else shelf.Turn(review.tools).also { turn.withTools(it, ::nextLease) }
             turnCall = turn
@@ -2559,16 +2571,30 @@ class ConnectedChatActivity : ComponentActivity() {
         Column(modifier.verticalScroll(rememberScrollState())) {
             Group("AI")
             val state = ai?.state
-            Setting(when (state?.chosen) { GoreeAiProvider.GoreeCloudAi -> "Your GoreeCloud AI server"; GoreeAiProvider.OpenRouter -> "OpenRouter"; null -> "AI is off" },
-                when (state?.chosen) {
-                    GoreeAiProvider.GoreeCloudAi -> state.serverAddress.orEmpty().removePrefix("https://")
-                    GoreeAiProvider.OpenRouter -> "Your key is saved and encrypted on this phone"
-                    null -> if (state?.saved.isNullOrEmpty()) "Connect your own server or an OpenRouter key" else "Your details stay saved. Turn it on again here"
+            LaunchedEffect(own()) {
+                serverMemory = null; serverThere = null
+                // The page shows how the server is doing while it is open.
+                while (own()) { val said = ai?.let { OwnAi.status(it) }; serverThere = said != null; serverMemory = said?.let { ServerModels.memory(it) }; delay(15_000) }
+            }
+            Setting("Your AI", when (state?.chosen) {
+                    GoreeAiProvider.GoreeCloudAi -> "GoreeCloud AI server" + when (serverThere) { true -> ", connected"; false -> ", cannot be reached now"; null -> "" }
+                    GoreeAiProvider.OpenRouter -> "OpenRouter, key saved"
+                    null -> if (state?.saved.isNullOrEmpty()) "Off. Connect your own server or an OpenRouter key" else "Off. Your details stay saved"
                 }, if (own()) R.drawable.gcai_glyph_server else R.drawable.gcai_glyph_lock,
                 Modifier.clickable(enabled = !running && !catalogLoading, role = Role.Button) { openPage(Page.AI) }.testTag("connected-ai")) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
-            if (own()) Setting("Model", usedModel()?.id ?: "The server's first model", R.drawable.gcai_glyph_star, Modifier.clickable(enabled = !running, role = Role.Button) { choosingMode = true }.testTag("connected-server-model")) {
-                Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
-            if (state?.chosen == GoreeAiProvider.OpenRouter) {
+            serverMemory?.let { left ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 13.dp).semantics(mergeDescendants = true) {}.testTag("server-memory"), verticalAlignment = Alignment.CenterVertically) {
+                    Ring(100 - left.percent, if (left.state == "ok") palette.action else if (left.state == "low") palette.number else palette.danger)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text("Memory on your server", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text("${left.percent}% free", style = MaterialTheme.typography.bodyMedium, color = palette.soft)
+                    }
+                    Text(left.said(), style = MaterialTheme.typography.bodyMedium, color = palette.soft)
+                }
+            }
+            if (GoreeAiProvider.OpenRouter in state?.saved.orEmpty()) {
+            Group("OpenRouter")
+            if (own()) Text("Used only when you choose it.", style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 4.dp))
             Setting("Router Mode", if (!automatic) "One exact model: " + model.ifBlank { "not chosen yet" } else if (routerMode == RouterMode.PICK) "Picked for each message" else routerMode.label + " for every message",
                 R.drawable.gcai_glyph_router, Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("connected-model-settings")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
@@ -2586,8 +2612,8 @@ class ConnectedChatActivity : ComponentActivity() {
                 R.drawable.gcai_glyph_tools, Modifier.clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
-            Setting("Interactive answers", if (interactive) "Any reply can include a small tool, such as a calculator or a quiz. It runs on this phone and cannot send or change anything. Every message costs slightly more."
-                else "Only when you ask for one with the + button. Turn on to let any reply include one. Every message then costs slightly more.", R.drawable.gcai_glyph_interactive) {
+            Setting("Interactive answers", if (interactive) "Any reply can include a small tool, such as a calculator or a quiz. It runs on this phone and cannot send or change anything." + (if (own()) "" else " Every message costs slightly more.")
+                else "Only when you ask for one with the + button. Turn on to let any reply include one." + (if (own()) "" else " Every message then costs slightly more."), R.drawable.gcai_glyph_interactive) {
                 Switch(checked = interactive, enabled = !running, onCheckedChange = {
                     interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })

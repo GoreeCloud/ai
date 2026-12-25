@@ -5,13 +5,25 @@ import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,11 +86,15 @@ internal object OwnAi {
     }
 
     /** What the server offers, or null when it could not be asked. */
-    suspend fun models(ai: GoreeAi): List<ServerModels.Model>? {
+    suspend fun models(ai: GoreeAi): List<ServerModels.Model>? = look(ai, "/models")?.let { ServerModels.read(it) }
+    /** Its answer about itself, or null when it could not be asked. */
+    suspend fun status(ai: GoreeAi): String? = look(ai, "/status")
+
+    private suspend fun look(ai: GoreeAi, place: String): String? {
         val access = ai.access()?.takeIf { it.provider == GoreeAiProvider.GoreeCloudAi } ?: return null
         return withContext(Dispatchers.IO) {
             try {
-                val connection = connect(access.address + "/models")
+                val connection = connect(access.address + place)
                 try {
                     // The token must never follow a redirect to another place.
                     connection.instanceFollowRedirects = false
@@ -88,12 +104,11 @@ internal object OwnAi {
                     connection.setRequestProperty("Authorization", OpenRouterTurnCall.serverAuthorization(access.secret.toCharArray()))
                     connection.setRequestProperty("Accept", "application/json")
                     if (connection.responseCode != 200) return@withContext null
-                    val bytes = connection.inputStream.use { from ->
+                    connection.inputStream.use { from ->
                         val out = java.io.ByteArrayOutputStream(); val part = ByteArray(4_096)
                         while (true) { val n = from.read(part); if (n < 0) break; if (out.size() + n > ServerModels.MAX_ANSWER_BYTES) return@withContext null; out.write(part, 0, n) }
                         out.toString("UTF-8")
                     }
-                    ServerModels.read(bytes)
                 } finally { connection.disconnect() }
             } catch (_: IOException) { null } catch (_: RuntimeException) { null }
         }
@@ -121,20 +136,64 @@ internal object OwnAi {
     fun model(context: Context): ServerModels.Model? = ServerModels.chosen(knownModels(context), kept(context).getString("server_model", null))
 }
 
-/** Which model of the person's own server answers. */
+/** The person's own server and OpenRouter on one sheet. Tapping one is the only way to change who answers. */
 @Composable
-internal fun ConnectedChatActivity.ServerPart(close: () -> Unit) {
+internal fun ConnectedChatActivity.WhoAnswers(close: () -> Unit) {
     val p = palette
     val used = ServerModels.chosen(serverModels, serverModel)
-    SheetTitle("Your server")
-    if (serverModels.isEmpty()) Text("Its list of models could not be read yet. The server's first model answers.", fontSize = 15.sp, lineHeight = 21.sp, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("server-models-unknown"))
-    else Column(Modifier.selectableGroup()) {
-        serverModels.forEach { one -> Pick(one.id, if (one.view > 0) "Keeps up to " + ChatRoom.tokens(one.view * 4L) + " tokens in view" else "Runs on your server", one.id == used?.id, "server-model", R.drawable.gcai_glyph_server) { chooseServerModel(one.id); close() } }
+    SheetTitle("Who answers")
+    Party("Your server", "Stays there, no cost")
+    Column(Modifier.selectableGroup()) {
+        if (serverModels.isEmpty()) Pick("Your server's first model", "Its list of models could not be read yet", own(), "server-model", R.drawable.gcai_glyph_server) { use(GoreeAiProvider.GoreeCloudAi); close() }
+        serverModels.forEach { one -> Pick(ServerModels.said(one.id), if (one.view > 0) "Keeps ${"%,d".format(one.view / 1_000 * 1_000)} tokens in view" else "Runs on your server", own() && one.id == used?.id, "server-model", R.drawable.gcai_glyph_server) {
+            chooseServerModel(one.id); use(GoreeAiProvider.GoreeCloudAi); close() } }
     }
     HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = p.line)
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { close(); openPage(ConnectedChatActivity.Page.AI) }.heightIn(min = 52.dp).padding(horizontal = 24.dp).testTag("server-settings"), verticalAlignment = Alignment.CenterVertically) {
-        Text("AI settings", fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = p.text, modifier = Modifier.weight(1f))
-        Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 16)
+    if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) {
+        Party("OpenRouter", dollars(spentToday()) + (if (dayLimit > 0) " of " + dollars(dayLimit / 100.0) else "") + " today")
+        val on = hasAi() && !own()
+        Column(Modifier.selectableGroup()) {
+            RouterMode.entries.forEach { mode -> Pick(mode.label, mode.does, on && automatic && routerMode == mode, "mode-" + mode.name.lowercase(), mode.icon) { chooseMode(mode); use(GoreeAiProvider.OpenRouter); close() } }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = p.line)
+        SheetLink(if (on && !automatic) "One exact OpenRouter model, in use now" else "One exact OpenRouter model", "mode-exact") { close(); use(GoreeAiProvider.OpenRouter) { automatic = false; openPage(ConnectedChatActivity.Page.MODEL) } }
+    } else SheetLink("Add an OpenRouter key", "mode-add-key") { close(); openPage(ConnectedChatActivity.Page.AI) }
+}
+
+@Composable
+private fun Party(name: String, note: String) = Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text(name, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.soft, modifier = Modifier.weight(1f).semantics { heading() })
+    Text(note, fontSize = 15.sp, lineHeight = 20.sp, color = palette.soft)
+}
+
+@Composable
+internal fun SheetLink(text: String, tag: String, go: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = go).heightIn(min = 52.dp).padding(horizontal = 24.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+    Text(text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = palette.text, modifier = Modifier.weight(1f))
+    Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 16)
+}
+
+/** Under a question that the person's own server has not begun to answer. */
+@Composable
+internal fun ServerThinks(away: Boolean) = Text("Your server thinks before it answers. That can take minutes on a slower computer. " + (if (away) "If you leave the app, Android gives it about 3 more minutes." else "Keep the app open until it is done."),
+    style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(top = 2.dp).testTag("server-thinks"))
+
+/** The person's own server gave no answer. OpenRouter is asked only if the person taps it here. */
+@Composable
+internal fun ConnectedChatActivity.ServerTrouble(text: String) {
+    val p = palette
+    Column(Modifier.padding(top = 4.dp)) {
+        Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+            Glyph(R.drawable.gcai_glyph_info, p.danger, Modifier.padding(top = 1.dp), size = 22)
+            val first = text.indexOf(". ") + 1
+            Text(buildAnnotatedString { if (first > 0) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(text.take(first)) }; append(text.drop(maxOf(first, 0))) },
+                style = MaterialTheme.typography.bodyLarge, color = p.text, modifier = Modifier.padding(start = 10.dp))
+        }
+        val free = !diskBusy && !catalogLoading
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { askAgain() }, enabled = free, colors = quietButton(), modifier = Modifier.heightIn(min = 48.dp).testTag("connected-retry")) { Text("Try again", fontWeight = FontWeight.SemiBold) }
+            if (own() && GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) OutlinedButton(onClick = { use(GoreeAiProvider.OpenRouter) { if (!automatic) chooseMode(routerMode); askAgain() } }, enabled = free,
+                border = BorderStroke(1.dp, p.line), colors = ButtonDefaults.outlinedButtonColors(contentColor = p.text), modifier = Modifier.heightIn(min = 48.dp).testTag("ask-openrouter")) { Text("Ask OpenRouter", fontWeight = FontWeight.SemiBold) }
+        }
+        if (own() && GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) Text("OpenRouter would get this chat and can cost money. The app never switches by itself.", style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(top = 10.dp))
     }
-    Text("Answers from your server cost nothing. It reads words only: pictures, sound, video and tools need OpenRouter.", fontSize = 15.sp, lineHeight = 21.sp, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
 }

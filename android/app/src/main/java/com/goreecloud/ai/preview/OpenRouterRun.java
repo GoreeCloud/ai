@@ -19,7 +19,7 @@ final class OpenRouterRun {
 
     /** The part after the vendor, such as gemini-flash for google/gemini-flash. */
     String shortModel() {
-        return model.isEmpty() ? "Model not reported" : model.substring(model.indexOf('/') + 1);
+        return model.isEmpty() ? "Model not reported" : ServerModels.from(model) ? ServerModels.said(model) : model.substring(model.indexOf('/') + 1);
     }
 
     String time() {

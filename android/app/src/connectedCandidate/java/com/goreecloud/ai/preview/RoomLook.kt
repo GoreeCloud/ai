@@ -67,7 +67,7 @@ private fun tone(state: ChatRoom.State) = when (state) {
 }
 
 @Composable
-private fun Ring(percent: Int, color: Color, size: Dp = 26.dp) {
+internal fun Ring(percent: Int, color: Color, size: Dp = 26.dp) {
     val track = palette.glass.track
     Canvas(Modifier.size(size)) {
         val line = this.size.minDimension * 3.4f / 24f

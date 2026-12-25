@@ -55,6 +55,14 @@ public class OwnServerTest {
         assertEquals(6_144, ServerModels.room(4_096)); assertEquals(OpenRouterHistory.MAX_CONTEXT_BYTES, ServerModels.room(262_144)); assertEquals(OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES, ServerModels.room(0));
     }
 
+    @Test public void namesAndMemoryAreSaidPlainly() {
+        String[][] names = {{"Qwen3-4B-Q4_K_M.gguf", "Qwen3 4B"}, {"qwen2.5-1.5b-instruct-fp16.gguf", "qwen2.5 1.5b instruct fp16"}, {"models/Gemma_3-F16.GGUF", "Gemma 3"}, {"small", "small"}, {"your-server/Qwen3-4B.gguf", "Qwen3 4B"}, {"-", "-"}};
+        for (String[] one : names) assertEquals(one[1], ServerModels.said(one[0]));
+        ServerModels.Memory left = ServerModels.memory("{\"data\": {\"memory\": {\"state\": \"low\", \"available_percent\": 7}}}");
+        assertEquals("Low", left.said()); assertEquals(7, left.percent);
+        for (String none : new String[]{"{\"data\": {\"memory\": {\"state\": \"unknown\"}}}", "{\"data\": {\"memory\": {\"state\": \"ok\", \"available_percent\": 460}}}", "{}", ""}) assertNull(ServerModels.memory(none));
+    }
+
     @Test public void tokensOfAServerAreCheckedButNotGuessed() {
         assertEquals("Bearer gcai_a.b~c+/=", OpenRouterTurnCall.serverAuthorization("gcai_a.b~c+/=".toCharArray()));
         for (String bad : new String[]{"short", "line\nbreak1", "with space", "ümlaut-token"}) assertThrows(bad, IllegalArgumentException.class, () -> OpenRouterTurnCall.serverAuthorization(bad.toCharArray()));

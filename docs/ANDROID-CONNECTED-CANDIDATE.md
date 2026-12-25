@@ -22,13 +22,18 @@ own GoreeCloud AI server or an OpenRouter key. Where older sections below confli
 - **Moving from builds up to 22.** Those kept the OpenRouter key in a store of their own. It moves over at the first start
   without being entered again. The old copy is deleted only after the new one was saved, and a key that the person
   removed later never comes back.
+- **Who answers.** Once a server is saved, the button in the message box opens one sheet with the server's models and
+  OpenRouter's Router Modes. The line below the box says when a message goes only to the server. If the server cannot be
+  reached, *Try again* stays with it, and *Ask OpenRouter* changes to OpenRouter and sends the chat there. Settings show
+  whether the server answers and how much memory its computer has left.
 - **AI off.** Everything else works. The app says that nothing can be sent and offers to connect. On a new phone the
   first page explains the choices and can be skipped.
 - **Your own server.** Messages go to `/v1/chat/completions` of the saved address with its token, as words only: the
   message, words from files, the chat as far as the model's view allows, project instructions and files. Pictures, sound,
-  video, tools and picture making need OpenRouter, so they are not offered. A PDF goes along as its words. The model is chosen from the
+  video, tools and picture making need OpenRouter, and the app says so where they would be. A PDF goes along as its words. The model is chosen from the
   server's list. Answers cost nothing, so the daily limit, Router Modes and the Smart Router's learning do not apply, and
-  no time limit ends an answer that is still being worked on. Scheduled tasks and changes to documents use the same server.
+  no time limit ends an answer that is still being worked on while the app is open. After the app is left, Android
+  gives it about three minutes, as for any reply. Scheduled tasks and changes to documents use the same server.
 - **Encrypted, always.** Other devices are reached over HTTPS with a certificate the phone trusts. Only a server on the
   phone itself, at `localhost` or `127.0.0.1`, may be reached without it. Redirects are not followed.
 

@@ -45,6 +45,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
+import com.goreecloud.ui.material3.GoreeAiProvider
 
 /** The rounded diamond of the app icon, behind a control or a picture. */
 internal fun Modifier.diamond(color: Color, inset: Float = 0.13f) = drawBehind {
@@ -133,8 +140,8 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                     Choice(R.drawable.gcai_glyph_paint, "Make a picture", "Answer with a picture", "composer-picture-offer", p.action, true) { if (offer) wordsInstead = false else wantImage = true }
                 if (wantInteractive && canInteract()) Choice(R.drawable.gcai_glyph_interactive, "Interactive", "Answer in the usual way", "composer-interactive", p.action, !running) { wantInteractive = false }
                 if (!adding) Box(Modifier.weight(1f)) {
-                    if (!running && !(wantImage && canDraw()) && !(offer && !wordsInstead)) Choice(if (own()) R.drawable.gcai_glyph_server else if (automatic) routerMode.icon else R.drawable.gcai_glyph_router, if (own()) "Your server" else if (automatic) routerMode.short else model.substringAfter('/').ifBlank { "Choose" }, if (own()) "Choose a model" else "Change Router Mode", "connected-model-choice", soft, true) {
-                        rest(); choosingMode = true }
+                    if (!running && !(wantImage && canDraw()) && !(offer && !wordsInstead)) Choice(if (own()) R.drawable.gcai_glyph_server else if (automatic) routerMode.icon else R.drawable.gcai_glyph_router, if (!hasAi()) "AI is off" else if (own()) "Home" else if (automatic) routerMode.short else model.substringAfter('/').ifBlank { "Choose" }, if (GoreeAiProvider.GoreeCloudAi in ai?.state?.saved.orEmpty()) "Choose who answers" else "Change Router Mode", "connected-model-choice", soft, true) {
+                        rest(); if (hasAi() || ai?.state?.saved.orEmpty().isNotEmpty()) choosingMode = true else openPage(ConnectedChatActivity.Page.AI) }
                 }
                 // A choice for this one message needs the space more.
                 if (room != null && (adding || !wantInteractive && !offer && !(canDraw() && remember(draft.text) { ImageRequest.wanted(draft.text) }))) RoomRing(room, rest)
@@ -148,7 +155,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                     rest(); tray = Tray.CLOSED; if (target == null) submit() else startIn(target) }
                 }
             }
-            if (inChat) Text(if (privateChat) if (own()) "Not saved on this phone. Your server still reads it." else "Not saved on this phone. OpenRouter and the model still read it." else "Replies can be wrong. Keep private details out.",
+            if (inChat) Text(if (privateChat) if (own()) "Not saved on this phone. Your server still reads it." else "Not saved on this phone. OpenRouter and the model still read it." else if (own()) "Goes only to your server. Replies can be wrong." else "Replies can be wrong. Keep private details out.",
                 style = MaterialTheme.typography.labelMedium, color = soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 6.dp))
         }
     }
@@ -180,13 +187,14 @@ private fun TrayTitle(text: String) = Text(text, style = titleLine(19), color = 
 private fun ConnectedChatActivity.AddTray(close: () -> Unit, prompts: () -> Unit) {
     TrayTitle("Add to this message")
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-        // Only what the AI in use can read is offered.
+        // What the person's own server cannot read comes last and cannot be tapped.
         if (!own()) TrayItem(R.drawable.gcai_glyph_image, "Gallery", "add-photos") { close(); choosePhotos() }
         if (!own()) TrayItem(R.drawable.gcai_glyph_camera, "Camera", "add-camera") { close(); takePhoto() }
         TrayItem(R.drawable.gcai_glyph_file, "Files", "add-files") { close(); chooseMessageFiles() }
         TrayItem(R.drawable.gcai_glyph_prompts, "Prompt", "add-prompt", prompts)
-        if (own()) Spacer(Modifier.weight(2f))
+        if (own()) { TrayItem(R.drawable.gcai_glyph_image, "Gallery", "add-photos", null, false) {}; TrayItem(R.drawable.gcai_glyph_camera, "Camera", "add-camera", null, false) {} }
     }
+    if (own()) WordsOnly()
     if (canInteract()) {
         TrayTitle("Get back")
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
@@ -231,15 +239,23 @@ internal fun ConnectedChatActivity.Drawn(chat: String?, drawn: List<Attachment>)
 private fun RowScope.TrayItem(icon: Int, label: String, tag: String, onClick: () -> Unit) = TrayItem(icon, label, tag, null, onClick)
 
 @Composable
-private fun RowScope.TrayItem(icon: Int, label: String, tag: String, on: Boolean?, onClick: () -> Unit) {
+private fun RowScope.TrayItem(icon: Int, label: String, tag: String, on: Boolean?, able: Boolean = true, onClick: () -> Unit) {
     val p = palette
-    Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(role = if (on == null) Role.Button else Role.RadioButton, onClick = onClick)
-        .semantics { if (on != null) selected = on }.testTag(tag).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(enabled = able, role = if (on == null) Role.Button else Role.RadioButton, onClick = onClick)
+        .semantics { if (on != null) selected = on }.testTag(tag).padding(vertical = 6.dp).alpha(if (able) 1f else 0.45f), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(58.dp).diamond(if (on == true) p.action else if (p.dark) Color(0x1FFFFFFF) else Color.White), contentAlignment = Alignment.Center) {
             Glyph(icon, if (on == true) p.onAction else p.quiet, size = 26) }
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.text, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
     }
 }
+
+/** Says why pictures cannot be added, and offers the AI that reads them. Tapping it is the person's own choice. */
+@Composable
+private fun ConnectedChatActivity.WordsOnly() = Text(buildAnnotatedString {
+        append("Your server reads words only. For photos, sound, video or a new picture, ")
+        withLink(LinkAnnotation.Clickable("openrouter", TextLinkStyles(SpanStyle(color = palette.action, fontWeight = FontWeight.SemiBold))) {
+            if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) use(GoreeAiProvider.OpenRouter) else openPage(ConnectedChatActivity.Page.AI) }) { append("choose OpenRouter") }
+    }, style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).testTag("server-words-only"))
 
 /** Puts a prompt's words into this message. Nothing is sent. */
 @Composable

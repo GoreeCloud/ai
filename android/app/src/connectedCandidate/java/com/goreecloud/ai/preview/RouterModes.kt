@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.SecureFlagPolicy
+import com.goreecloud.ui.material3.GoreeAiProvider
 import com.goreecloud.ui.material3.GoreeScreenshotMode
 import com.goreecloud.ui.material3.GoreeScreenshots
 
@@ -81,7 +82,7 @@ internal fun ConnectedChatActivity.ModeSheet() {
     val p = palette
     val close = { choosingMode = false }
     Sheet("mode-sheet", close) {
-        if (own()) { ServerPart(close); return@Sheet }
+        if (GoreeAiProvider.GoreeCloudAi in ai?.state?.saved.orEmpty()) { WhoAnswers(close); return@Sheet }
         SheetTitle("Router Mode")
         Column(Modifier.selectableGroup()) {
             RouterMode.entries.forEach { mode ->
@@ -90,11 +91,7 @@ internal fun ConnectedChatActivity.ModeSheet() {
             }
         }
         HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = p.line)
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { close(); automatic = false; openPage(ConnectedChatActivity.Page.MODEL) }.heightIn(min = 52.dp).padding(horizontal = 24.dp).testTag("mode-exact"),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(if (automatic) "One exact model" else "One exact model, in use now", fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = p.text, modifier = Modifier.weight(1f))
-            Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 16)
-        }
+        SheetLink(if (automatic) "One exact model" else "One exact model, in use now", "mode-exact") { close(); automatic = false; openPage(ConnectedChatActivity.Page.MODEL) }
         Text("One OpenRouter key works for every mode. " + spentLine() + ".", fontSize = 15.sp, lineHeight = 21.sp, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("mode-spent"))
     }
 }

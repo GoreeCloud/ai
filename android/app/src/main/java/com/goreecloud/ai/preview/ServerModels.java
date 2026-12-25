@@ -32,6 +32,28 @@ final class ServerModels {
     }
     static boolean from(String model) { return model != null && model.startsWith(FROM); }
 
+    /** A file name such as Qwen3-4B-Q4_K_M.gguf as people say it. */
+    static String said(String id) {
+        String name = id.substring(id.lastIndexOf('/') + 1).replaceFirst("(?i)\\.gguf$", "").replaceFirst("(?i)[-._](i?q[0-9]+(_[a-z0-9]+)*|b?f(16|32))$", "").replace('-', ' ').replace('_', ' ').trim();
+        return name.isEmpty() ? id : name;
+    }
+
+    /** What the server's computer has left. A long chat and a large model both need it. */
+    static final class Memory {
+        final String state; final int percent;
+        Memory(String state, int percent) { this.state = state; this.percent = percent; }
+        String said() { return state.equals("critical") ? "Almost none" : state.equals("low") ? "Low" : "Plenty"; }
+    }
+    /** Null when the server does not say. */
+    static Memory memory(String answer) {
+        try {
+            java.util.Map<String, Object> memory = Json.object(Json.object(Json.object(answer).get("data")).get("memory"));
+            Object state = memory.get("state"), free = memory.get("available_percent");
+            int percent = free instanceof Json.Num ? Integer.parseInt(Json.write(free)) : -1;
+            return percent >= 0 && percent <= 100 && java.util.Arrays.asList("ok", "low", "critical").contains(state) ? new Memory((String) state, percent) : null;
+        } catch (RuntimeException unreadable) { return null; }
+    }
+
     /** Reads the server's own list. Anything unexpected gives an empty list, so the server's first model is used. */
     static List<Model> read(String answer) {
         List<Model> out = new ArrayList<>();

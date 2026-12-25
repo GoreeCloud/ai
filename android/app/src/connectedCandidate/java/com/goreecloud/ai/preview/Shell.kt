@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlinx.coroutines.flow.drop
+import com.goreecloud.ui.material3.GoreeAiProvider
 
 /** One color in three strengths, the same everywhere the levels appear. The words beside it carry the meaning. */
 @Composable
@@ -100,7 +101,7 @@ private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
                 }
             }
             HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = g.soft.copy(alpha = 0.18f))
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; if (own()) choosingMode = true else openPage(if (hasAi()) ConnectedChatActivity.Page.MODEL else ConnectedChatActivity.Page.AI) }.heightIn(min = 60.dp)
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; if (own()) choosingMode = true else openPage(if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty() && hasAi()) ConnectedChatActivity.Page.MODEL else ConnectedChatActivity.Page.AI) }.heightIn(min = 60.dp)
                 .padding(horizontal = 20.dp).testTag("menu-router"), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(if (own()) R.drawable.gcai_glyph_server else R.drawable.gcai_glyph_router, palette.quiet, size = 22)
                 Column(Modifier.padding(start = 14.dp)) {
