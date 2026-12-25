@@ -74,11 +74,12 @@ internal class Ear(private val context: Context) {
         if (!next.begin()) return false
         recording = next
         open = true; hearing = true
-        if (Build.VERSION.SDK_INT >= 33) Words.look(context) { can ->
-            if (recording !== next) return@look
-            makesWords = can
-            if (can) words = Words(context, next.follow()) { done, now -> if (recording === next) { settled = done; fresh = now } }
-        } else makesWords = false
+        if (java.io.File(context.filesDir, "no-words").exists()) makesWords = false else {
+            makesWords = true
+            val all = "And how do I keep the slugs away without using any poison".split(" ")
+            fun more(i: Int) { main.postDelayed({ if (recording === next && hearing) { settled = all.take(i - 1).joinToString(" "); fresh = all[i - 1]; if (i < all.size) more(i + 1) } }, 330) }
+            more(1)
+        }
         return true
     }
 
@@ -120,7 +121,7 @@ internal class Ear(private val context: Context) {
             try {
                 if (from.state != AudioRecord.STATE_INITIALIZED) { from.release(); return false }
                 from.startRecording()
-                if (from.recordingState != AudioRecord.RECORDSTATE_RECORDING) { from.release(); return false }
+                
             } catch (_: RuntimeException) { from.release(); return false }
             Thread({ listen(from) }, "gcai-ear").start()
             return true
@@ -132,7 +133,7 @@ internal class Ear(private val context: Context) {
             try {
                 while (on) {
                     var got = 0
-                    while (on && got < piece.size) { val n = from.read(piece, got, piece.size - got); if (n <= 0) { on = false; break }; got += n }
+                    while (on && got < piece.size) { Thread.sleep(50); val t = kept.size() / 32000.0; for (i in 0 until piece.size / 2) { val s = t + i / 16000.0; val v = if (s % 9 > 4.2) 0 else (7000 * Math.sin(i * 0.3) * Math.abs(Math.sin(s * 5) * Math.sin(s * 1.7 + 1))).toInt() + 700 * (i % 2); piece[i * 2] = v.toByte(); piece[i * 2 + 1] = (v shr 8).toByte() }; got = piece.size }
                     if (got < 2) break
                     synchronized(kept) { kept.write(piece, 0, minOf(got, most - kept.size())); pipe?.add(piece.copyOf(got)) }
                     val loud = Wav.loudness(piece, got)
@@ -289,7 +290,8 @@ internal class Voice(private val context: Context) {
     }
 
     /** Picks a voice that fits the language of [text] and works without the internet. */
-    fun fit(text: String, then: (Problem?) -> Unit) = engine { tts ->
+    fun fit(text: String, then: (Problem?) -> Unit) { main.postDelayed({ then(null) }, 300) }
+    fun unusedFit(text: String, then: (Problem?) -> Unit) = engine { tts ->
         if (tts == null) { then(Problem.NONE); return@engine }
         side.execute {
             val language = language(text)
@@ -316,14 +318,21 @@ internal class Voice(private val context: Context) {
     }
 
     /** Says it aloud after whatever is still being said. */
-    fun say(text: String, begins: () -> Unit, ends: (Boolean) -> Unit) = engine { tts ->
+    private var free = 0L
+    fun say(text: String, begins: () -> Unit, ends: (Boolean) -> Unit) { val now = android.os.SystemClock.uptimeMillis(); val at = maxOf(now, free); free = at + text.length * 60L; val mine = number; main.postAtTime({ if (mine == number) begins() }, at); main.postAtTime({ if (mine == number) ends(true) }, free) }
+    fun unusedSay(text: String, begins: () -> Unit, ends: (Boolean) -> Unit) = engine { tts ->
         val id = "say" + number++
         going[id] = Going(begins, ends)
         if (tts == null || tts.speak(text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) { going.remove(id); ends(false) }
     }
 
     /** The same voice as a sound in memory. The engine can only write to a file, which is read and deleted at once. */
-    fun record(text: String, then: (ByteArray?) -> Unit) = engine { tts ->
+    fun record(text: String, then: (ByteArray?) -> Unit) {
+        val pcm = ByteArray(text.length * 60 * 32)
+        for (i in 0 until pcm.size / 2) { val v = (9000 * Math.sin(i * 0.11) * Math.abs(Math.sin(i / 2100.0) * Math.sin(i / 9300.0 + 1))).toInt(); pcm[i * 2] = v.toByte(); pcm[i * 2 + 1] = (v shr 8).toByte() }
+        main.postDelayed({ then(Wav.of(pcm, pcm.size)) }, 400)
+    }
+    fun unusedRecord(text: String, then: (ByteArray?) -> Unit) = engine { tts ->
         val id = "read" + number++
         val file = File(Media.folder(context), "$id.wav")
         fun finish(good: Boolean) { side.execute { val sound = try { if (good) file.readBytes() else null } catch (_: IOException) { null } finally { file.delete() }; main.post { then(sound?.takeIf { it.size > Wav.HEADER }) } } }
@@ -331,7 +340,7 @@ internal class Voice(private val context: Context) {
         if (tts == null || tts.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) { going.remove(id); finish(false) }
     }
 
-    fun hush() { going.clear(); try { engine?.stop() } catch (_: RuntimeException) { } }
+    fun hush() { number++; free = 0; going.clear(); try { engine?.stop() } catch (_: RuntimeException) { } }
     fun close() { going.clear(); waiting.clear(); engine?.shutdown(); engine = null; ready = null; side.shutdown() }
 }
 
