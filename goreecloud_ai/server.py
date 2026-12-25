@@ -19,7 +19,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from .gateway import GatewayError, LocalEndpoint, ModelGateway
+from .gateway import ContextFull, GatewayError, LocalEndpoint, ModelGateway
 from .server_access import AccessError, AppAccess
 
 MAX_BODY = 512 * 1024
@@ -34,9 +34,30 @@ ENGINE_TOKEN = "GCAI_ENGINE_TOKEN"
 
 
 class Refused(Exception):
-    def __init__(self, code, message):
+    def __init__(self, code, message, **details):
         super().__init__(message)
-        self.code = code
+        self.code, self.details = code, details
+
+    def error(self):
+        return {"code": self.code, "message": str(self)} | self.details
+
+
+def memory_state(file="/proc/meminfo"):
+    """How much memory this computer has left. A long conversation and a large model both need it."""
+    try:
+        with open(file, encoding="ascii") as lines:
+            found = {name: int(value.split()[0]) for name, _, value in (line.partition(":") for line in lines)}
+        available = round(100 * found["MemAvailable"] / found["MemTotal"])
+    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError):
+        return {"state": "unknown"}
+    return {"state": "critical" if available < 5 else "low" if available < 10 else "ok", "available_percent": available}
+
+
+def _usage(ending):
+    if ending.question is None:
+        return {}
+    return {"usage": {"prompt_tokens": ending.question, "completion_tokens": ending.answer,
+                      "total_tokens": ending.question + ending.answer}}
 
 
 def _unique(pairs):
@@ -100,8 +121,10 @@ class Answer:
                 try:
                     self._parts.put(("text", next(stream)))
                 except StopIteration as end:
-                    self._parts.put(("end", end.value or "stop"))
+                    self._parts.put(("end", end.value))
                     return
+        except ContextFull as full:
+            self._parts.put(("full", full))
         except GatewayError as problem:
             self._parts.put(("failed", str(problem)))
         except Exception as mistake:  # Only its kind. Its text could contain part of a question.
@@ -180,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _refuse(self, refused):
-        self._json(refused.code, {"error": {"code": refused.code, "message": str(refused)}})
+        self._json(refused.code, {"error": refused.error()})
 
     def _app(self):
         sent = self.headers.get_all("Authorization", [])
@@ -192,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
         return app
 
     def do_GET(self):
-        self._answer({"/v1/key": self._key, "/v1/models": self._models})
+        self._answer({"/v1/key": self._key, "/v1/models": self._models, "/v1/status": self._status})
 
     def do_POST(self):
         self._answer({"/v1/chat/completions": self._chat})
@@ -218,7 +241,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _models(self, app):
         self._arrived()
-        self._json(200, {"object": "list", "data": [{"id": name, "object": "model"} for name in self.server.models]})
+        try:
+            sizes = self.server.gateway().context_sizes()
+        except GatewayError as problem:  # The list itself does not depend on the model program.
+            print(f"GoreeCloud AI server: {problem}", file=sys.stderr, flush=True)
+            sizes = {}
+        self._json(200, {"object": "list", "data": [
+            {"id": name, "object": "model", "context_length": sizes.get(name)} for name in self.server.models]})
+
+    def _status(self, app):
+        self._arrived()
+        self._json(200, {"data": {"memory": memory_state()}})
 
     def _body(self):
         lengths = self.headers.get_all("Content-Length", [])
@@ -265,6 +298,9 @@ class Handler(BaseHTTPRequestHandler):
             if part is not None and part[0] == "failed":
                 print(f"GoreeCloud AI server: {part[1]}", file=sys.stderr, flush=True)
                 raise Refused(502, "The model did not finish its answer")
+            if part is not None and part[0] == "full":
+                raise Refused(400, "This conversation is longer than the model can keep in view",
+                              type="context_full", used=part[1].used, size=part[1].size)
             yield part
             if part is not None and part[0] == "end":
                 return
@@ -277,7 +313,8 @@ class Handler(BaseHTTPRequestHandler):
             kind, value = part
             if kind == "end":
                 return self._json(200, {"object": "chat.completion", "model": model, "choices": [
-                    {"index": 0, "message": {"role": "assistant", "content": "".join(text)}, "finish_reason": value}]})
+                    {"index": 0, "message": {"role": "assistant", "content": "".join(text)},
+                     "finish_reason": value.reason}]} | _usage(value))
             text.append(value)
 
     def _stream(self, answer, model):
@@ -291,18 +328,19 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(b": waiting\n\n")
                     continue
                 kind, value = part
-                delta, reason = ({"content": value}, None) if kind == "text" else ({}, value)
+                delta, reason, usage = (({"content": value}, None, {}) if kind == "text" else
+                                        ({}, value.reason, _usage(value)))
                 self._event({"object": "chat.completion.chunk", "model": model,
-                             "choices": [{"index": 0, "delta": delta, "finish_reason": reason}]})
+                             "choices": [{"index": 0, "delta": delta, "finish_reason": reason}]} | usage)
                 if kind == "end":
                     self._send(b"data: [DONE]\n\n")
         except (Refused, AccessError) as problem:
             if not started:
                 raise
             # Too late for an error code. Without [DONE], the app knows that the answer is incomplete.
-            code = problem.code if isinstance(problem, Refused) else 500
-            text = str(problem) if isinstance(problem, Refused) else "The server cannot check access right now"
-            self._event({"error": {"code": code, "message": text}})
+            if not isinstance(problem, Refused):
+                problem = Refused(500, "The server cannot check access right now")
+            self._event({"error": problem.error()})
         self._send(b"")
 
     def _event(self, value):

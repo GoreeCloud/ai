@@ -31,6 +31,50 @@ SOCKET_IDLE_SECONDS = 30
 class GatewayError(RuntimeError):
     """Sanitized gateway failure."""
 
+class ContextFull(GatewayError):
+    """The conversation needs more room than the model has."""
+    def __init__(self, used, size):
+        super().__init__("The conversation is longer than the model can keep in view")
+        self.used, self.size = used, size
+
+
+@dataclass(frozen=True)
+class Ending:
+    """Why an answer ended, and how much room it used in tokens, when the model program says so."""
+    reason: str
+    question: int | None = None
+    answer: int | None = None
+
+
+def _count(value):
+    return value if type(value) is int and 0 <= value < 1 << 40 else None
+
+
+def _ending(reason, event):
+    usage, timings = event.get("usage"), event.get("timings")
+    if isinstance(usage, dict):
+        question, answer = _count(usage.get("prompt_tokens")), _count(usage.get("completion_tokens"))
+    elif isinstance(timings, dict):  # llama.cpp counts what it still remembered from before separately.
+        new, kept = _count(timings.get("prompt_n")), _count(timings.get("cache_n", 0))
+        question = None if new is None or kept is None else new + kept
+        answer = _count(timings.get("predicted_n"))
+    else:
+        question = answer = None
+    return Ending(reason, question, answer) if question is not None and answer is not None else Ending(reason)
+
+
+def _refusal(status, body):
+    """Tell a full conversation apart from every other refusal. The text itself is never passed on."""
+    try:
+        problem = json.loads(body)["error"]
+        used, size = _count(problem["n_prompt_tokens"]), _count(problem["n_ctx"])
+        if status == 400 and problem["type"] == "exceed_context_size_error" and used and size:
+            return ContextFull(used, size)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        pass
+    return GatewayError(f"Local model returned HTTP {status}")
+
+
 class TransportDeadlineExceeded(GatewayError):
     """The local completion transport exhausted its absolute time budget."""
 
@@ -272,7 +316,7 @@ class ModelGateway:
     def stream_messages(self, model, messages, *, max_tokens=None):
         """Stream an answer to messages that the caller has already checked, such as the server.
 
-        The generator returns why the model ended: "stop", or "length" when it reached its limit.
+        The generator returns an Ending: "stop", or "length" when the model reached its limit.
         """
         if not isinstance(model, str) or not model.strip():
             raise GatewayError("A valid model ID is required")
@@ -280,6 +324,29 @@ class ModelGateway:
         if max_tokens is not None:
             question["max_tokens"] = max_tokens
         return (yield from self._stream(json.dumps(question).encode("utf-8")))
+
+    def context_sizes(self):
+        """How many tokens each model can keep in view, for those that the model program describes."""
+        c = _DeadlineConnection(self._endpoint.host, self._endpoint.port, time.monotonic() + 5)
+        try:
+            c.request("GET", "/v1/models", headers={"Authorization": "Bearer " + self._token})
+            r = c.getresponse()
+            data = r.read(MAX_RESPONSE_BYTES + 1)
+            if r.status != 200 or len(data) > MAX_RESPONSE_BYTES:
+                raise GatewayError("The model program did not describe its models")
+            sizes = {}
+            for model in json.loads(data)["data"]:
+                about = model.get("meta")
+                size = _count(about.get("n_ctx") if isinstance(about, dict) else model.get("max_model_len"))
+                if size and isinstance(model["id"], str):
+                    sizes[model["id"]] = size
+            return sizes
+        except GatewayError:
+            raise
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            raise GatewayError("The model program did not describe its models") from None
+        finally:
+            c.close()
 
     def _stream(self, payload, *, deadline=None):
         c = (http.client.HTTPConnection(self._endpoint.host,self._endpoint.port,timeout=SOCKET_IDLE_SECONDS)
@@ -295,7 +362,7 @@ class ModelGateway:
             self._sent(c, patient=deadline is None)
             r = c.getresponse()
             if r.status != 200:
-                raise GatewayError(f"Local model returned HTTP {r.status}")
+                raise _refusal(r.status, r.read(MAX_STREAM_LINE_BYTES))
             if (r.getheader("Content-Type") or "").split(";",1)[0].strip().lower() != "text/event-stream":
                 raise GatewayError("Invalid model stream content type")
             total=quiet=0
@@ -368,7 +435,7 @@ class ModelGateway:
                         _remaining(deadline)
                     yield content
                 if reason is not None:
-                    finished=reason
+                    finished=_ending(reason,obj)
         except GatewayError:
             raise
         except (OSError,http.client.HTTPException,ValueError,KeyError,IndexError,TypeError,AttributeError,UnicodeError,RecursionError):
