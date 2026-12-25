@@ -1,6 +1,9 @@
 package com.goreecloud.ai.preview;
 
 import android.content.Context;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -14,6 +17,15 @@ public final class WorkspaceRuntimeTest {
         assertQualificationRequest();
         assertExplicitQualificationHistory();
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        // Inflate the installed manifest icon, including the themed layer on API 33+.
+        Drawable launcherIcon = context.getApplicationInfo().loadIcon(context.getPackageManager());
+        assertTrue(launcherIcon instanceof AdaptiveIconDrawable);
+        AdaptiveIconDrawable adaptive = (AdaptiveIconDrawable) launcherIcon;
+        assertNotNull(adaptive.getBackground());
+        assertNotNull(adaptive.getForeground());
+        if (Build.VERSION.SDK_INT >= 33) {
+            assertNotNull(adaptive.getMonochrome());
+        }
         assertFalse("Requires a fresh disposable app installation",
                 context.getDatabasePath("workspace.db").exists());
         long alpha, beta, draft;
