@@ -10,7 +10,7 @@ for apk in "$ordinary" "$candidate"; do
   "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
 done
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/ordinary.xml" "$tmp/candidate.xml"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/ordinary.xml" "$tmp/candidate.xml" "$tmp/network.txt"; rmdir "$tmp"' EXIT
 # Only the connected package contains InteractiveUI, for 64-bit phones and aligned for 16 KiB pages.
 if unzip -Z1 "$ordinary" | grep -F interactiveui; then echo 'InteractiveUI in the ordinary package'; exit 1; fi
 test "$(unzip -Z1 "$candidate" 'lib/*' | grep -F interactiveui | sort | tr '\n' ' ')" = 'lib/arm64-v8a/libinteractiveui.so lib/x86_64/libinteractiveui.so '
@@ -18,6 +18,19 @@ if unzip -Z1 "$candidate" 'lib/*' | grep -vE '^lib/(arm64-v8a|x86_64)/'; then ec
 "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$candidate"
 "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$ordinary" > "$tmp/ordinary.xml"
 "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$candidate" > "$tmp/candidate.xml"
+# Nothing unencrypted leaves the phone: only its own address is exempt, and no other certificates are trusted.
+# The finished package shortens file names, so the name is looked up first.
+rules=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump resources "$candidate" | grep -A1 ' xml/network$' | sed -n 's/.*(file) \([^ ]*\).*/\1/p')
+test -n "$rules"
+"$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree "$candidate" --file "$rules" > "$tmp/network.txt"
+python3 - "$tmp/network.txt" <<'PY_NETWORK'
+import re, sys
+text = open(sys.argv[1]).read()
+assert re.findall(r"E: ([a-z-]+)", text) == ["network-security-config", "base-config", "domain-config", "domain", "domain"], text
+assert re.findall(r"cleartextTrafficPermitted=(\w+)", text) == ["false", "true"], text
+assert re.findall(r"includeSubdomains=(\w+)", text) == ["false", "false"], text
+assert re.findall(r"T: '([^']+)'", text) == ["localhost", "127.0.0.1"], text
+PY_NETWORK
 python3 - "$tmp/ordinary.xml" "$tmp/candidate.xml" <<'PY_MANIFEST'
 import sys
 from xml.etree import ElementTree as ET
@@ -38,6 +51,7 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     app = manifest.find("application")
     assert app is not None and app.get(a+"allowBackup")=="false"
     assert app.get(a+"usesCleartextTraffic")=="false"
+    assert (app.get(a+"networkSecurityConfig") is not None)==connected
     services = app.findall("service")
     if connected:
         # One private service limited by Android to short work, and one only Android itself may start for scheduled tasks.

@@ -40,6 +40,11 @@ final class OpenRouterReply {
         return read(source, selectedModel, cancelled, sink, onModel, run -> {});
     }
 
+    /** The answer of the person's own server. It names a model from its own list, not a vendor's. */
+    static LocalGatewayReply.Result readOwn(Reader source, BooleanSupplier cancelled, LocalSseReader.EventSink sink, Consumer<String> onModel, Consumer<OpenRouterRun> onUsage) {
+        return read(source, null, cancelled, sink, onModel, onUsage, null, true);
+    }
+
     /** Usage is reported at most once, with its model and without timing. It never affects acceptance. */
     static LocalGatewayReply.Result read(Reader source, String selectedModel, BooleanSupplier cancelled,
             LocalSseReader.EventSink sink, Consumer<String> onModel, Consumer<OpenRouterRun> onUsage) {
@@ -49,12 +54,17 @@ final class OpenRouterReply {
     /** With tools offered, what the model asks for is collected in [calls]. Without them any tool call is refused. */
     static LocalGatewayReply.Result read(Reader source, String selectedModel, BooleanSupplier cancelled,
             LocalSseReader.EventSink sink, Consumer<String> onModel, Consumer<OpenRouterRun> onUsage, ToolCalls calls) {
+        return read(source, selectedModel, cancelled, sink, onModel, onUsage, calls, false);
+    }
+
+    private static LocalGatewayReply.Result read(Reader source, String selectedModel, BooleanSupplier cancelled,
+            LocalSseReader.EventSink sink, Consumer<String> onModel, Consumer<OpenRouterRun> onUsage, ToolCalls calls, boolean own) {
         String[] terminal = {null};
         boolean[] accounted = {false}, invalid = {false};
         LocalSseReader.Result result = LocalSseReader.read(source, cancelled, payload -> {
             Frame frame;
             try {
-                frame = frame(payload, selectedModel, calls);
+                frame = frame(payload, selectedModel, calls, own);
                 onModel.accept(frame.model);
                 if (frame.usage) onUsage.accept(new OpenRouterRun(frame.model, frame.inputTokens,
                         frame.outputTokens, frame.cost, OpenRouterRun.UNKNOWN));
@@ -89,7 +99,7 @@ final class OpenRouterReply {
         }
     }
 
-    private static Frame frame(String payload, String selectedModel, ToolCalls calls) throws IOException {
+    private static Frame frame(String payload, String selectedModel, ToolCalls calls, boolean own) throws IOException {
         Frame frame = new Frame();
         boolean choicesSeen = false, modelSeen = false;
         Set<String> seen = new HashSet<>();
@@ -103,7 +113,8 @@ final class OpenRouterReply {
                     case "model":
                         require(json.peek() == JsonToken.STRING);
                         frame.model = json.nextString();
-                        require(selectedModel == null ? validModel(frame.model) : selectedModel.equals(frame.model));
+                        if (own) { require(ServerModels.valid(frame.model)); frame.model = ServerModels.answered(frame.model); }
+                        else require(selectedModel == null ? validModel(frame.model) : selectedModel.equals(frame.model));
                         modelSeen = true;
                         break;
                     case "choices":

@@ -184,7 +184,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.fileList(app: Connect
     item(key = "note") {
         if ((listing?.unreadable ?: 0) > 0) Notice("${listing?.unreadable} file(s) cannot be read on this phone, so messages in this project are held until they are removed.",
             pageSides.padding(horizontal = 24.dp)) { TextButton(enabled = !diskBusy, onClick = { removeUnreadable() }) { Text("Remove") } }
-        Text("Text, Word, PDF and code. Only the words are kept, encrypted on this phone. They go to OpenRouter and the model only while switched on.",
+        Text("Text, Word, PDF and code. Only the words are kept, encrypted on this phone. They go to the AI you use only while switched on.",
             style = TextStyle(fontSize = 14.sp, lineHeight = 21.sp), color = palette.soft, modifier = pageSides.padding(horizontal = 24.dp, vertical = 12.dp))
     }
 }

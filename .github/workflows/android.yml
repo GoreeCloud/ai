@@ -8,9 +8,14 @@ permissions:
   contents: read
 jobs:
   android:
-    name: Android development verification
+    name: Android development verification (${{ matrix.part }})
+    # Both parts build and check the same packages. Then each drives its own emulator, so a result takes half as long.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [workspace, connected]
     runs-on: ubuntu-24.04
-    timeout-minutes: 95
+    timeout-minutes: 115
     env:
       GC_UI_SOURCE: ${{ github.workspace }}/.gc-ui
       INTERACTIVE_UI_SOURCE: ${{ github.workspace }}/.interactive-ui
@@ -21,18 +26,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/gc-ui
-          ref: 2733f0eaa16f0c43b745a9042550d68c1ab07ef6
+          ref: 06e865ca5e75314d2162f3693223fb09f706b7c2
           path: .gc-ui
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/interactive-ui
-          ref: 8e5930d47e2990d72512fdec31eddcd97a0dba07
+          ref: 667475f944cd94f9d945ec359f811419522c454d
           path: .interactive-ui
           persist-credentials: false
       - name: Verify pinned shared UI source
         run: |
-          test "$(git -C "$GC_UI_SOURCE" rev-parse HEAD)" = 2733f0eaa16f0c43b745a9042550d68c1ab07ef6
+          test "$(git -C "$GC_UI_SOURCE" rev-parse HEAD)" = 06e865ca5e75314d2162f3693223fb09f706b7c2
           test -z "$(git -C "$GC_UI_SOURCE" status --porcelain)"
           (cd "$GC_UI_SOURCE"; node scripts/generate-compose-tokens.mjs --check)
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
@@ -53,7 +58,7 @@ jobs:
         env:
           RUST_TOOLCHAIN: 1.99.1
         run: |
-          test "$(git -C "$INTERACTIVE_UI_SOURCE" rev-parse HEAD)" = 8e5930d47e2990d72512fdec31eddcd97a0dba07
+          test "$(git -C "$INTERACTIVE_UI_SOURCE" rev-parse HEAD)" = 667475f944cd94f9d945ec359f811419522c454d
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target aarch64-linux-android,x86_64-linux-android
           node "$INTERACTIVE_UI_SOURCE/scripts/build-android.mjs" arm64-v8a x86_64
           test -z "$(git -C "$INTERACTIVE_UI_SOURCE" status --porcelain)"
@@ -91,7 +96,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='com.goreecloud.ai.preview' versionCode='22' versionName='0.1.21-dev'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.goreecloud.ai.preview' versionCode='23' versionName='0.1.22-dev'" "$RUNNER_TEMP/badging.txt"
           "$tools/aapt" dump permissions "$apk" > "$RUNNER_TEMP/permissions.txt"
           # AndroidX core declares a package-local, signature-only receiver guard.
           # No Android platform permission or other requested permission is allowed.
@@ -117,14 +122,15 @@ jobs:
           PY_MANIFEST
           stage="$RUNNER_TEMP/gcai-android-preview"
           mkdir -m 700 "$stage"
-          cp "$apk" "$stage/GoreeCloud-AI-0.1.21-dev.apk"
+          cp "$apk" "$stage/GoreeCloud-AI-0.1.22-dev.apk"
           git -C "$GC_UI_SOURCE" rev-parse HEAD > "$stage/gc-ui-revision.txt"
           git rev-parse HEAD > "$stage/checked-out-commit.txt"
           git rev-parse 'HEAD^{tree}' > "$stage/checked-out-tree.txt"
           printf '%s\n' "$GITHUB_RUN_ID" > "$stage/workflow-run.txt"
-          (cd "$stage"; sha256sum GoreeCloud-AI-0.1.21-dev.apk > SHA256SUMS)
+          (cd "$stage"; sha256sum GoreeCloud-AI-0.1.22-dev.apk > SHA256SUMS)
           printf '%s\n' 'DEBUG-SIGNED OFFLINE PREVIEW. Synthetic data only. No inference, authenticated identity or physical-device qualification. CI debug key may differ from local builds; not a release.' > "$stage/STATUS.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.part == 'workspace'
         with:
           name: goreecloud-ai-android-development-preview
           path: ${{ runner.temp }}/gcai-android-preview/
@@ -154,11 +160,12 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-36;default;x86_64" "emulator"
       - name: Verify real Android workspace runtime
+        if: matrix.part == 'workspace'
         env:
           GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
         run: bash scripts/android-hosted-workspace-qa.sh
       - name: Retain synthetic runtime evidence
-        if: always()
+        if: always() && matrix.part == 'workspace'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: goreecloud-ai-android-runtime-evidence
@@ -167,19 +174,32 @@ jobs:
           retention-days: 7
 
       - name: Check out exact build 5 upgrade baseline
+        if: matrix.part == 'workspace'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/ai
           ref: 30e8c43be21fad49563f48f935a56efe8307904b
           path: .upgrade-baseline
           persist-credentials: false
+      - name: Check out the shared UI that build 5 was made with
+        if: matrix.part == 'workspace'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: GoreeCloud/gc-ui
+          ref: 2733f0eaa16f0c43b745a9042550d68c1ab07ef6
+          path: .upgrade-baseline-ui
+          persist-credentials: false
       - name: Build pinned previous APK with disposable runner signer
+        if: matrix.part == 'workspace'
+        env:
+          GC_UI_SOURCE: ${{ github.workspace }}/.upgrade-baseline-ui
         run: |
           set -euo pipefail
           test "$(git -C .upgrade-baseline rev-parse HEAD)" = 30e8c43be21fad49563f48f935a56efe8307904b
           test -z "$(git -C .upgrade-baseline status --porcelain)"
           gradle -p .upgrade-baseline/android --no-daemon --max-workers=2 :app:assembleDebug
-      - name: Verify compatible build 5 to build 22 upgrade
+      - name: Verify compatible build 5 to build 23 upgrade
+        if: matrix.part == 'workspace'
         env:
           GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
           GC_UPGRADE_BASELINE_APK: ${{ github.workspace }}/.upgrade-baseline/android/app/build/outputs/apk/debug/app-debug.apk
@@ -195,7 +215,7 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           bash scripts/android-hosted-workspace-qa.sh upgrade
       - name: Retain synthetic upgrade evidence
-        if: always()
+        if: always() && matrix.part == 'workspace'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: goreecloud-ai-android-upgrade-evidence
@@ -204,6 +224,7 @@ jobs:
           retention-days: 7
 
       - name: Verify separate connected candidate launch without provider traffic
+        if: matrix.part == 'connected'
         env:
           GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
         run: |
@@ -216,7 +237,7 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           bash scripts/android-hosted-workspace-qa.sh connected
       - name: Retain synthetic connected smoke evidence
-        if: always()
+        if: always() && matrix.part == 'connected'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: goreecloud-ai-connected-smoke-evidence

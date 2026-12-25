@@ -59,6 +59,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import com.goreecloud.ui.material3.GoreeAi
+import com.goreecloud.ui.material3.GoreeAiProvider
+import com.goreecloud.ui.material3.GoreeAiSettings
 import kotlinx.coroutines.delay
 import java.io.File
 import java.io.IOException
@@ -77,19 +81,28 @@ internal class Collected(val images: List<Kept>, val files: List<Kept>, val made
 private const val MAX_CHANGE = 30_000
 /** What a recording made here is called. */
 internal const val SPOKEN = "Recording"
+internal const val AI_OFF = "AI is off. Connect your own in Settings, under AI."
+internal const val NO_WORDS = "No words were understood, and your server reads words only."
+private const val WORDS_ONLY = "Your server reads words only. Remove the pictures, sound and video first."
 
 class ConnectedChatActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val stopper = Executors.newSingleThreadScheduledExecutor()
     private val session = LocalTurnSession()
-    private var lease: EphemeralOpenRouterCredential? = null
-    private val sessionKey = ForegroundOpenRouterCredential()
-    internal var sessionKeyReady by mutableStateOf(false)
-    private val vault by lazy { OpenRouterKeyVault.live(applicationContext) }
-    // True or false once read; null when the stored key cannot be read on this device.
-    internal var savedKey by mutableStateOf<Boolean?>(false)
-    private var removeKeyReview by mutableStateOf(false)
-    internal var automatic by mutableStateOf(true)
+    /** Where questions go. Null for the moment it takes to read what is saved. */
+    internal var ai by mutableStateOf<GoreeAi?>(null)
+    /** The first page was seen, or an AI was connected once. From then on the app opens as usual, also while AI is off. */
+    private var welcomed by mutableStateOf(false)
+    internal var serverModels by mutableStateOf<List<ServerModels.Model>>(emptyList())
+    internal var serverModel by mutableStateOf<String?>(null)
+    internal var serverMemory by mutableStateOf<ServerModels.Memory?>(null)
+    /** Whether the server answered when it was last asked about itself. Null before that. */
+    private var serverThere by mutableStateOf<Boolean?>(null)
+    private var routes by mutableStateOf(true)
+    /** Sends with one tap. False only while the person reviews every message for one exact OpenRouter model. */
+    internal var automatic: Boolean
+        get() = routes || own()
+        set(value) { routes = value }
     /** The person's own choice. PICK leaves it to the app, message by message. */
     internal var routerMode by mutableStateOf(RouterMode.PICK)
     internal var choosingMode by mutableStateOf(false)
@@ -115,7 +128,6 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var answeredBy by mutableStateOf<String?>(null)
     // False when the newest reply could not be added to this chat; it stays visible until the next one.
     internal var replyKept by mutableStateOf(true)
-    internal var apiKey by mutableStateOf(TextFieldState())
     internal var foreground by mutableStateOf(false)
     private var pending by mutableStateOf<OpenRouterRequest?>(null)
     internal var draft by mutableStateOf(TextFieldValue(""))
@@ -153,7 +165,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private val pickBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { receiveBackup(it) }
     private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishText(it) }
     // A reply may finish after the person leaves. Each notification stays free of chat content.
-    private var finishAway by mutableStateOf(true)
+    internal var finishAway by mutableStateOf(true)
     // Off until the person turns it on, because it adds to the cost of every message.
     private var interactive by mutableStateOf(false)
     private val answers = Answers()
@@ -199,7 +211,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var stoppedAway = false
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK }
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -268,7 +280,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var strongest by mutableStateOf(SmartRouter.Level.STRONG)
     /** In cents. Zero means no limit. */
     internal var dayLimit by mutableIntStateOf(50)
-    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean, val tools: ToolOffer, val mode: RouterMode)
+    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean, val tools: ToolOffer, val mode: RouterMode, val own: Boolean = false)
     private var attempt: Attempt? = null
     private var switches = 0
     private var switchedFrom = 0L
@@ -286,6 +298,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var page by mutableStateOf(Page.HOME)
     internal val composerFocus = FocusRequester()
     private var modelFrom = Page.HOME
+    private var aiFrom = Page.SETTINGS
     private var chatFrom = Page.HOME
     // The project being looked at, which can differ from the one the open chat follows.
     internal var viewed by mutableLongStateOf(0L)
@@ -313,7 +326,6 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var renaming by mutableStateOf<ChatLibrary.Summary?>(null)
     internal var deleting by mutableStateOf<ChatLibrary.Summary?>(null)
     internal var recordedId = 0L
-    private var rejectedKeyTurnId = 0L
     internal var includeHistory by mutableStateOf(false)
     private class Fresh(val sends: Boolean, val go: () -> Unit)
     private var resetReview by mutableStateOf<Fresh?>(null)
@@ -332,7 +344,10 @@ class ConnectedChatActivity : ComponentActivity() {
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Screens.watch(application)
+        welcomed = preferences().getBoolean("welcomed", false)
+        serverModels = OwnAi.knownModels(applicationContext)
+        serverModel = preferences().getString("server_model", null)
+        lifecycleScope.launch { ai = OwnAi.open(applicationContext) }
         routerMode = RouterMode.named(preferences().getString("router_mode", null))
         freeKeepsData = preferences().getBoolean("free_keeps_data", false)
         pins = PinnedProjects.read(preferences().getString("project_pins", null))
@@ -360,11 +375,12 @@ class ConnectedChatActivity : ComponentActivity() {
             val dark = isSystemInDarkTheme() || privateChat && page == Page.CHAT
             val room = room()
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen || talking != null) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || !ready())
+            val lightTop = if (menuOpen || talking != null) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || welcoming())
                 RoomColors(RoomColors.parse(room ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
-            val typing = !ready() && page != Page.SETTINGS && page != Page.MODEL || page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady
-            val rule = Triple(Screens.rule, Screens.keys, Screens.recents)
-            LaunchedEffect(typing, rule) { Screens.apply(this@ConnectedChatActivity, typing) }
+            // The page for the AI key takes care of itself.
+            val typing = page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady
+            DisposableEffect(typing) { val secret = if (typing) Screens.shared.protectSecret() else null; onDispose { secret?.close() } }
+            LaunchedEffect(ai?.state?.chosen, ai?.state?.serverAddress) { aiChanged() }
             SideEffect {
                 val transparent = android.graphics.Color.TRANSPARENT
                 fun bars(light: Boolean) = if (light) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
@@ -388,7 +404,7 @@ class ConnectedChatActivity : ComponentActivity() {
         ReplyService.clearReady(this)
         canGlass = glassAllowed(applicationContext)
         readNotify()
-        refreshSavedKey()
+        if (own()) askForModels()
         refreshChats()
         refreshPrompts()
         refreshTasks()
@@ -411,7 +427,6 @@ class ConnectedChatActivity : ComponentActivity() {
         catalogReview = false
         resetReview = null
         endPrivate = null
-        removeKeyReview = false
         renaming = null
         deleting = null
         moving = null
@@ -431,7 +446,6 @@ class ConnectedChatActivity : ComponentActivity() {
         catalog = emptyList()
         catalogStatus = null
         clearReview()
-        clearKey()
         // The answer keeps coming only if this is on and Android agrees. Otherwise it stops, as before.
         stoppedAway = false
         val running = session.snapshot().phase == LocalTurnController.Phase.RUNNING
@@ -498,7 +512,6 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        clearKey()
         away = false
         clock.removeCallbacks(watchAway)
         stopTurn()
@@ -519,66 +532,37 @@ class ConnectedChatActivity : ComponentActivity() {
 
     private fun clearReview() { pending = null; reviewedPrompt = "" }
 
-    private fun clearKey() {
-        sessionKey.close()
-        sessionKeyReady = false
-        apiKey = TextFieldState()
-    }
+    /** What to use for the next request, or null while AI is off. */
+    private fun line(): GoreeAi = ai?.takeIf { it.state.chosen != null } ?: throw IllegalStateException("AI is off")
 
-    private fun refreshSavedKey() {
-        savedKey = try { vault.configured(0) } catch (_: RuntimeException) { null }
-    }
+    internal fun hasAi() = ai?.state?.chosen != null
+    /** The person's own GoreeCloud AI server answers. It takes words only and costs nothing. */
+    internal fun own() = ai?.state?.chosen == GoreeAiProvider.GoreeCloudAi
+    /** Nothing was ever connected and the person has not looked around yet. */
+    private fun newcomer() = !welcomed && ai?.state?.saved?.isEmpty() != false
+    internal fun welcoming() = newcomer() && page != Page.SETTINGS && page != Page.AI
 
-    internal fun saveKey() {
-        if (!foreground || catalogLoading || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
-        val entered = apiKey.text.trim()
-        val owned = CharArray(entered.length) { entered[it] }
-        apiKey = TextFieldState()
-        failure = null
-        try {
-            EphemeralOpenRouterCredential.validate(owned)
-        } catch (_: RuntimeException) {
-            owned.fill('\u0000')
-            failure = "That is not an OpenRouter key. Keys start with sk-or-v1-."
-            return
-        }
-        val bytes = ByteArray(owned.size) { owned[it].code.toByte() }
-        try {
-            vault.save(0, bytes)
-            owned.fill('\u0000')
-            sessionKey.close()
-            savedKey = true
-        } catch (_: RuntimeException) {
-            // Never fall back to weaker storage. The key stays in memory until this screen closes.
-            sessionKey.remember(owned)
-            failure = "Secure storage is unavailable, so this key works only until you leave this screen."
-        } finally {
-            bytes.fill(0)
-            sessionKeyReady = sessionKey.configured()
-        }
+    private fun aiChanged() {
+        val state = ai?.state ?: return
+        if (state.saved.isNotEmpty() && !welcomed) seen()
+        // What only OpenRouter can do is not left switched on for a server that cannot.
+        if (own()) { wantImage = false; wordsInstead = false; askForModels() }
+        if (state.serverAddress == null && serverModels.isNotEmpty()) keepModels(emptyList())
     }
+    internal fun seen() { welcomed = true; preferences().edit().putBoolean("welcomed", true).apply() }
 
-    internal fun removeKey() {
-        removeKeyReview = false
-        clearKey()
-        try {
-            vault.remove(0)
-            failure = null
-        } catch (_: RuntimeException) {
-            failure = "The saved key could not be removed. Clear this app's storage in Android settings."
-        }
-        refreshSavedKey()
+    private fun keepModels(models: List<ServerModels.Model>) { serverModels = models; preferences().edit().putString("server_models", ServerModels.write(models)).apply() }
+    private fun askForModels() { val now = ai ?: return; lifecycleScope.launch { OwnAi.models(now)?.let { if (own() && it.isNotEmpty()) keepModels(it) } } }
+    /** Changes who answers. Only ever called for a tap. */
+    internal fun use(provider: GoreeAiProvider, then: () -> Unit = {}) {
+        val now = ai ?: return
+        if (now.state.chosen == provider) { then(); return }
+        lifecycleScope.launch { if (now.choose(provider)) then() else failure = "This phone could not save the change. Try again." }
     }
-
-    private fun requestKey(): EphemeralOpenRouterCredential {
-        check(foreground)
-        if (sessionKeyReady) return sessionKey.lease()
-        if (savedKey == true) return EphemeralOpenRouterCredential(vault.open(0))
-        val entered = apiKey.text
-        return try {
-            EphemeralOpenRouterCredential(CharArray(entered.length) { entered[it] })
-        } finally { apiKey = TextFieldState() }
-    }
+    internal fun chooseServerModel(id: String) { serverModel = id; preferences().edit().putString("server_model", id).apply() }
+    private fun usedModel() = ServerModels.chosen(serverModels, serverModel)
+    /** How much of a chat goes along to the person's own server, or null for OpenRouter. */
+    internal fun serverRoom() = if (own()) ServerModels.room(usedModel()?.view ?: 0) else null
 
     private fun stopCatalog() {
         val old = catalogCall
@@ -591,8 +575,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!foreground || diskBusy || catalogLoading || shown.phase == LocalTurnController.Phase.RUNNING) return
         catalogReview = false
         try {
-            val oneUse = requestKey()
-            val call = OpenRouterCatalogCall(oneUse)
+            val call = OpenRouterCatalogCall(OwnAi.Line(line(), GoreeAiProvider.OpenRouter))
             catalogCall = call
             catalogLoading = true
             catalog = emptyList()
@@ -603,10 +586,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     if (foreground && catalogCall === call) {
                         catalogCall = null
                         catalogLoading = false
-                        if (result == null) {
-                            clearKey()
-                            catalogStatus = "Catalog unavailable. Try again."
-                        }
+                        if (result == null) catalogStatus = "Catalog unavailable. Try again."
                         else {
                             catalog = result
                             catalogOpen = true
@@ -616,10 +596,8 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
             }
         } catch (_: RuntimeException) {
-            apiKey = TextFieldState()
             stopCatalog()
-            clearKey()
-            catalogStatus = "Check the OpenRouter key format."
+            catalogStatus = "Choose OpenRouter in Settings, under AI."
         }
     }
     private fun preferences() = getSharedPreferences("gcai.connected.settings", MODE_PRIVATE)
@@ -954,7 +932,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun spentToday(): Double = if (spentVersion >= 0) day.spent() else 0.0
     private var spentVersion by mutableIntStateOf(0)
     private fun addSpent(cost: Double) { if (day.add(cost)) spentVersion++ }
-    internal fun overDayLimit() = automatic && dayLimit > 0 && spentToday() * 100 >= dayLimit
+    internal fun overDayLimit() = automatic && !own() && dayLimit > 0 && spentToday() * 100 >= dayLimit
 
     internal fun chooseStrongest(level: SmartRouter.Level) { strongest = level; preferences().edit().putString("router_level", level.name).apply() }
     internal fun chooseDayLimit(cents: Int) { dayLimit = cents; preferences().edit().putInt("router_day_limit", cents).apply() }
@@ -982,6 +960,8 @@ class ConnectedChatActivity : ComponentActivity() {
 
     private fun routedRequest(one: Attempt): OpenRouterRequest {
         val on = one.base.carriesOn()
+        if (one.own) return OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), one.text, one.base.recentFor(one.text, maxOf(serverRoom() ?: 0, OpenRouterHistory.size(one.text))), one.added.instructions, one.added.sources,
+            one.extras, if (on) AddedWords.guide(one.guide) else one.guide)
         val limit = ChatRoom.limit(one.choice.kind, on)
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
             one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), if (on) AddedWords.guide(one.guide) else one.guide, true)
@@ -990,11 +970,14 @@ class ConnectedChatActivity : ComponentActivity() {
 
     /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
     private fun sendRouted(text: String, base: OpenRouterHistory, clear: Boolean, given: List<Attachment>, stronger: Boolean = false, notModel: String? = null, problem: String, begin: () -> Unit = {}) {
+        if (!hasAi()) { failure = AI_OFF; return }
+        val own = own()
+        if (own && given.any { !it.isWords }) { failure = WORDS_ONLY; return }
         val want = wantInteractive
         val media = given.any { it.isMedia }
-        if (media && routerMode == RouterMode.FREE) { failure = "Free Router reads words and pictures only. Choose another Router Mode to send sound or video."; return }
+        if (media && !own && routerMode == RouterMode.FREE) { failure = "Free Router reads words and pictures only. Choose another Router Mode to send sound or video."; return }
         // A private chat leaves no trace, and a tool server would keep one.
-        val tools = try { if (privateChat) ToolOffer.NONE else shelf.offer(chatProject) } catch (_: IllegalArgumentException) {
+        val tools = try { if (privateChat || own) ToolOffer.NONE else shelf.offer(chatProject) } catch (_: IllegalArgumentException) {
             failure = "Too many tools are on for one message. Turn off a server or set some tools to Never allow in Plugins."
             return
         }
@@ -1006,7 +989,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 // Free models cannot take the sounds and videos of earlier messages either. The request then says they were left out.
                 val lasting = if (mode == RouterMode.FREE) base.exchanges().flatMap { it.given }.filter { it.isMedia }.map { it.id }.toSet() else emptySet()
                 val extras = OpenRouterRequest.Extras(given, added.contents.filterKeys { it !in lasting })
-                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, mode)
+                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, mode, own)
                 val request = routedRequest(one)
                 attempt = one
                 switches = 0
@@ -1025,6 +1008,8 @@ class ConnectedChatActivity : ComponentActivity() {
     /** Tries once or twice more when a message got no answer at all. True when it did. */
     private fun switchModel(): Boolean {
         val one = attempt ?: return false
+        // A server of one's own has nobody to pass the question on to.
+        if (one.own) return false
         // Once a tool was used, sending the message again could do the same thing twice.
         if (toolTurn?.uses?.isNotEmpty() == true) return false
         if (!foreground || !automatic || switches >= 2 || shown.id <= switchedFrom || shown.reply.isNotEmpty()) return false
@@ -1050,6 +1035,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun remember(id: Long?, outcome: SmartRouter.Outcome) {
         val one = attempt ?: return
         attempt = null
+        if (one.own) return
         val run = turnCall?.run()
         addSpent(run?.cost ?: 0.0)
         // What a free model did says nothing about how strong a paid one must be.
@@ -1080,9 +1066,9 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun inWords(mode: RouterMode) = if (mode.slug == null) RouterMode.SMART else mode
 
     /** Whether the message in the box would be answered with a picture. */
-    internal fun makesPicture() = automatic && (wantImage || routerMode == RouterMode.IMAGE || offersPicture() && !wordsInstead)
+    internal fun makesPicture() = canDraw() && (wantImage || routerMode == RouterMode.IMAGE || offersPicture() && !wordsInstead)
     /** The app itself would choose the Image Router for what is typed. */
-    internal fun offersPicture() = automatic && !wantImage && !wantInteractive && routerMode == RouterMode.PICK && !overDayLimit() && attached.all { it.isPicture } && ImageRequest.wanted(prompt)
+    internal fun offersPicture() = canDraw() && !wantImage && !wantInteractive && routerMode == RouterMode.PICK && !overDayLimit() && attached.all { it.isPicture } && ImageRequest.wanted(prompt)
 
     // ---------------------------------------------------------------- Adding while an answer is written
 
@@ -1114,12 +1100,10 @@ class ConnectedChatActivity : ComponentActivity() {
                 turnCall?.run(), one.extras.given).cut()
             require(!on || !base.full())
             next = Attempt(if (on) words else AddedWords.together(one.text, words), base, one.added,
-                if (on) OpenRouterRequest.Extras(emptyList(), one.extras.contents) else one.extras, one.guide, one.choice, false, one.tools, one.mode)
+                if (on) OpenRouterRequest.Extras(emptyList(), one.extras.contents) else one.extras, one.guide, one.choice, false, one.tools, one.mode, one.own)
             request = routedRequest(next)
         } catch (_: RuntimeException) { failure = "That is too long to add to this answer. Send it when the answer is done."; return }
         session.cancel(now.id)
-        lease?.close()
-        lease = null
         if (on) { history = next.base; if (sending > 0) filesSent[history.exchanges().last().id] = sending; if (replaced == null) persistChat() }
         attempt = next
         switches = 0
@@ -1167,6 +1151,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!foreground || diskBusy || catalogLoading || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         refreshTurn()
         failure = null
+        if (!hasAi()) { failure = AI_OFF; return }
         if (attached.any { !it.isPicture }) { failure = "A picture can be made from words and other pictures, not from files, sound or video."; return }
         if (attached.size > ImageRequest.MAX_REFERENCES) { failure = "Up to ${ImageRequest.MAX_REFERENCES} pictures can be used to make a new one."; return }
         if (prompt.isBlank()) { failure = "Say what the picture should show."; return }
@@ -1178,7 +1163,6 @@ class ConnectedChatActivity : ComponentActivity() {
         try {
             val quality = if (overDayLimit()) ImageRequest.Quality.LOW else imageQuality
             val request = ImageRequest(text, quality, imageShape, given.map { carried.getValue(it.id) })
-            requestKey().close()
             val call = ImageCall(request, ::nextLease, worker, stopper) { bytes ->
                 try { imageMade = Pictures.made(bytes, "Picture.jpg"); true } catch (_: Exception) { false } }
             begin()
@@ -1195,7 +1179,7 @@ class ConnectedChatActivity : ComponentActivity() {
             }
         } catch (_: RuntimeException) {
             replaced?.let { history = it; historyFull = it.full(); replaced = null }
-            failure = "That picture could not be asked for. Shorten the words, or check your key in Settings."
+            failure = "That picture could not be asked for. Shorten the words, or check the connection in Settings, under AI."
         }
     }
 
@@ -1228,7 +1212,6 @@ class ConnectedChatActivity : ComponentActivity() {
 
     internal fun project() = projects?.firstOrNull { it.id == chatProject }
     internal fun viewedProject() = projects?.firstOrNull { it.id == viewed }
-    internal fun ready() = sessionKeyReady || savedKey == true
 
     /** The color the whole app wears right now, or null for its own. */
     private fun room(): String? = when (page) {
@@ -1422,12 +1405,6 @@ class ConnectedChatActivity : ComponentActivity() {
         answeredBy = imageCall?.model() ?: turnCall?.answeredModel()
         if (shown.phase == LocalTurnController.Phase.RUNNING)
             elapsed = ((android.os.SystemClock.elapsedRealtime() - turnStartedAt) / 1000).toInt()
-        if (shown.phase == LocalTurnController.Phase.FAILED &&
-            shown.failure == LocalTurnController.Failure.AUTHORIZATION_REJECTED &&
-            shown.id > rejectedKeyTurnId) {
-            rejectedKeyTurnId = shown.id
-            clearKey()
-        }
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
@@ -1526,11 +1503,28 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null) = if (mode == RouterMode.FREE && problem in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL,
+    /** The message sent last went to the person's own server. */
+    internal var ownNow by mutableStateOf(false)
+    /** The model of that server, before it said itself who answers. */
+    internal var askedModel: String? = null
+
+    private fun explainServer(problem: LocalTurnController.Failure?) = when (problem) {
+        LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "Your server refused this app's access token. Check it in Settings, under AI."
+        LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Your server is busy, or its model is not running."
+        LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "Your server does not offer that model any more. Choose another one below the message box."
+        LocalTurnController.Failure.CONTEXT_FULL -> "This is longer than the model on your server can keep in view. Shorten it, or start a new chat."
+        LocalTurnController.Failure.TIMEOUT -> "Your server stopped answering."
+        LocalTurnController.Failure.INVALID_REPLY, LocalTurnController.Failure.INCOMPLETE_REPLY -> "Your server stopped before the answer was finished."
+        LocalTurnController.Failure.EMPTY_REPLY -> "The model on your server sent an empty answer."
+        LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
+        else -> "Your server cannot be reached."
+    } + (if (problem == LocalTurnController.Failure.REPLY_LIMIT) "" else " Your message was not sent anywhere else.")
+
+    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = if (own) explainServer(problem) else if (mode == RouterMode.FREE && problem in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL,
             LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE)) (if (problem == LocalTurnController.Failure.NO_ELIGIBLE_MODEL && !freeKeepsData)
             "No free model that keeps no data is available right now." else "The free models are busy or used up for now.") + " Nothing was charged. Try later, or choose another Router Mode."
     else when (problem) {
-        LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings."
+        LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings, under AI."
         LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Too many requests. Wait a moment, then ask again."
         LocalTurnController.Failure.CREDITS_REQUIRED -> "Your OpenRouter account needs credits."
         LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "No model matched the privacy and price limits. Nothing was generated."
@@ -1607,8 +1601,6 @@ class ConnectedChatActivity : ComponentActivity() {
 
     internal fun stopTurn() {
         session.cancel(session.snapshot().id)
-        lease?.close()
-        lease = null
         refreshTurn()
     }
 
@@ -1618,10 +1610,9 @@ class ConnectedChatActivity : ComponentActivity() {
         clearReview()
         try {
             review.requirePrompt(text)
-            val oneUse = requestKey()
-            lease?.close()
-            lease = oneUse
-            val turn = OpenRouterTurnCall(review, oneUse, worker, stopper)
+            val turn = OwnAi.call(line(), review, worker, stopper)
+            ownNow = review.own
+            askedModel = if (review.own) usedModel()?.id else null
             shelf.forgetUses()
             toolTurn = if (review.tools.isEmpty()) null else shelf.Turn(review.tools).also { turn.withTools(it, ::nextLease) }
             turnCall = turn
@@ -1637,21 +1628,16 @@ class ConnectedChatActivity : ComponentActivity() {
                 attempt?.let { modeNow = it.mode }
                 includeHistory = false
             }
-            if (shown.phase == LocalTurnController.Phase.FAILED) {
-                lease?.close(); lease = null
-            }
             if (shown.phase == LocalTurnController.Phase.RUNNING) { failure = null; page = Page.CHAT; askOnce() }
         } catch (_: RuntimeException) {
-            lease?.close(); lease = null
             replaced?.let { history = it; historyFull = it.full(); replaced = null }
-            clearKey()
-            failure = "Could not send. Check your key in Settings."
+            failure = "Could not send. Check the connection in Settings, under AI."
         }
     }
 
     /** For the next step of the same message, also while the person is away. Called on the network thread. */
     private fun nextLease(): OpenRouterTurnCall.CredentialLease =
-        if (sessionKey.configured()) sessionKey.lease() else EphemeralOpenRouterCredential(vault.open(0))
+        OwnAi.Line(line(), GoreeAiProvider.OpenRouter)
 
     internal fun openServer(id: Long) { openedServer = id; openPage(Page.SERVER) }
 
@@ -1694,7 +1680,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun sendTo(target: Long?) { if (target == null) submit() else startIn(target) }
 
     internal fun sendSpoken(target: Long?) = ear.finish { words ->
-        if (words.isEmpty()) sendSound(target) else { prompt = together(words); ear.close(); sendTo(target) }
+        if (words.isEmpty() && own()) { ear.close(); failure = NO_WORDS } else if (words.isEmpty()) sendSound(target) else { prompt = together(words); ear.close(); sendTo(target) }
     }
 
     /** Puts the words into the message box, to change them first. */
@@ -1773,6 +1759,8 @@ class ConnectedChatActivity : ComponentActivity() {
     // ---------------------------------------------------------------- Pictures and files in messages
 
     internal fun canInteract() = automatic
+    /** Pictures come from OpenRouter only. */
+    internal fun canDraw() = automatic && !own()
 
     /** What the model must know to write a tool: when asked for one, when changing one, or always if the person chose that. */
     private fun guide(want: Boolean, base: OpenRouterHistory): String {
@@ -1846,6 +1834,7 @@ class ConnectedChatActivity : ComponentActivity() {
             val problems = ArrayList<String>()
             val ready = ArrayList<Pair<Attachment, ByteArray>>()
             val papers = ArrayList<Pdf>()
+            val own = own()
             var left = 0
             chosen.take(free.coerceAtLeast(0)).forEach { uri ->
                 val name = if (photo) "Photo" else fileName(uri)
@@ -1853,6 +1842,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 val type = if (photo) "image/jpeg" else contentResolver.getType(uri)
                 try {
                     val kind = Media.kind(type, name)
+                    if (own && (type?.startsWith("image/") == true || kind != null)) { problems += "$name was not added. Your server reads words only."; return@forEach }
                     if (type?.startsWith("image/") == true) ready += Pictures.read(applicationContext, uri, name)
                     else if (kind != null) {
                         runOnUiThread { working = if (kind == Attachment.VIDEO) "Making the video smaller…" else "Reading the sound…" }
@@ -1868,10 +1858,10 @@ class ConnectedChatActivity : ComponentActivity() {
                         if (FileText.isPdf(file)) {
                             val count = Media.pages(applicationContext, file)
                             val room = free - ready.size
-                            var words = count > room
+                            var words = own || count > room
                             val made = try { fromPdf(name, file, count, words, room) } catch (refused: FileText.Refused) {
                                 // A scan has no words, so as many of its pages as fit go along as pictures.
-                                if (!words || count < 1) throw refused
+                                if (!words || own || count < 1) throw refused
                                 words = false
                                 problems += "$name has no words to read, so its first " + (if (room == 1) "page goes" else "$room pages go") + " along as pictures."
                                 fromPdf(name, file, count, false, room)
@@ -2269,6 +2259,7 @@ class ConnectedChatActivity : ComponentActivity() {
         failure = null
         libraryStatus = null
         if (next == Page.MODEL && page != Page.MODEL) modelFrom = page
+        if (next == Page.AI && page != Page.AI) aiFrom = page
         if (page == Page.DOCUMENT && next != Page.DOCUMENT) { stopDocument(); docs.finish() }
         page = next
     }
@@ -2276,11 +2267,12 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun goBack() {
         when (page) {
             Page.HOME -> if (shown.phase == LocalTurnController.Phase.RUNNING && finishAway) moveTaskToBack(true)
-                else { clearReview(); clearKey(); stopTurn(); finish() }
+                else { clearReview(); stopTurn(); finish() }
             Page.CHAT -> if (privateChat) leaving { openPage(Page.HOME) } else leaveChat()
             Page.PROJECT -> afterInstructions { openPage(Page.PROJECTS) }
             Page.EDIT -> leaveEditor()
             Page.MODEL -> { val from = modelFrom; openPage(from) }
+            Page.AI -> { val from = aiFrom; openPage(from) }
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
             Page.TASK -> if (taskEdit?.let { it.changed() && (it.old != null || it.words.isNotBlank() || it.title.isNotBlank()) } == true) leaveTask = true else { taskEdit = null; openPage(Page.SCHEDULED) }
             Page.SERVER, Page.ADD_SERVER -> openPage(Page.PLUGINS)
@@ -2304,7 +2296,7 @@ class ConnectedChatActivity : ComponentActivity() {
         docs.keep()
         val body = docs.body()
         val problem = when {
-            !ready() -> "Add your OpenRouter key in Settings first."
+            !hasAi() -> AI_OFF
             !automatic -> "Choose a Router Mode to ask for changes."
             session.snapshot().phase == LocalTurnController.Phase.RUNNING || catalogLoading || diskBusy -> "Wait until the reply in your chat is finished."
             OpenRouterHistory.size(body) > MAX_CHANGE -> "This document is too long to change in one go. About ${ProjectFiles.pagesFor(MAX_CHANGE)} pages is the most."
@@ -2315,8 +2307,9 @@ class ConnectedChatActivity : ComponentActivity() {
             val sources = if (body.isBlank()) emptyList() else listOf(OpenRouterRequest.Source("document.md", "# " + Doc.title(docs.title.text) + "\n\n" + body))
             val choice = SmartRouter.choose(ask, body.length, null, routeLog, day.ceiling(), overDayLimit(), false, null)
             val mode = inWords(routerMode.forMessage(choice.kind, false, overDayLimit()))
-            val request = OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true).routedBy(mode, "", freeKeepsData)
-            val turn = OpenRouterTurnCall(request, requestKey(), worker, stopper)
+            val request = if (own()) OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), ask, OpenRouterHistory.empty(), "", sources, OpenRouterRequest.Extras.NONE, Doc.GUIDE)
+                else OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true).routedBy(mode, "", freeKeepsData)
+            val turn = OwnAi.call(line(), request, worker, stopper)
             val own = LocalTurnSession()
             val document = docs.id
             docTurn = own
@@ -2334,7 +2327,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         val draft = Doc.answer(OpenRouterHistory.storable(now.reply), docs.title.text)
                         if (draft.body.isBlank() && body.isNotBlank()) docProblem = "The answer was empty, so nothing changed."
                         else { docAsk = TextFieldValue(""); docs.propose(draft) }
-                    } else if (now.phase == LocalTurnController.Phase.FAILED) docProblem = explain(now.failure, mode) + " Your document is unchanged."
+                    } else if (now.phase == LocalTurnController.Phase.FAILED) docProblem = explain(now.failure, mode, request.own) + " Your document is unchanged."
                 }
             })
         } catch (_: RuntimeException) { docBusy = false; docTurn = null; docProblem = "That could not be sent. Your document is unchanged." }
@@ -2418,23 +2411,25 @@ class ConnectedChatActivity : ComponentActivity() {
                 delay(100)
                 refreshTurn()
             }
-            lease?.close(); lease = null
         }
         BackHandler { rest(); if (menuOpen) menuOpen = false else goBack() }
         // Whoever goes to another page has finished speaking and listening on this one.
         LaunchedEffect(page) { if (talking == null) ear.close(); if (page != Page.CHAT) player.stop() }
         LaunchedEffect(menuOpen) { if (menuOpen && talking == null) ear.rest() }
-        val setUp = ready() || page == Page.SETTINGS || page == Page.MODEL
-        WithMenu(setUp && page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
-            if (!setUp) KeySetup(::rest)
+        val setUp = !welcoming()
+        WithMenu(setUp && page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+            // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
+            if (!setUp && ai == null) Spacer(Modifier.fillMaxSize())
+            else if (!setUp) Welcome()
             else when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
                 Page.EDIT -> editor?.let { EditPage(it, { rest(); goBack() }) }
                 Page.CHAT -> ChatPage({ rest(); goBack() }, ::rest)
                 Page.SEARCH -> SearchPage({ rest(); goBack() }, ::rest)
-                Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = ready()) { SettingsPage(running, ready(), it) }
-                Page.MODEL -> PlainPage("Router Mode", { rest(); goBack() }) { ModelPage(running, ready(), it, ::rest) }
+                Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = !newcomer()) { SettingsPage(running, it) }
+                Page.AI -> ai?.let { GoreeAiSettings(it, Screens.shared, { rest(); goBack() }) } ?: Spacer(Modifier.fillMaxSize())
+                Page.MODEL -> PlainPage("Router Mode", { rest(); goBack() }) { ModelPage(running, hasAi(), it, ::rest) }
                 Page.PINNED -> PinnedPage(::rest)
                 Page.PROJECTS -> ProjectsPage(::rest)
                 Page.AGENTS -> AgentsPage()
@@ -2469,6 +2464,8 @@ class ConnectedChatActivity : ComponentActivity() {
             if (page == Page.CHAT && historyFull && !running) Notice("This chat cannot get any longer. Start a new one to continue.")
             if (page == Page.CHAT && !replyKept) Notice("The newest reply is too long to keep in this chat. Copy it if you need it.")
             failure?.let { Notice(it, live) }
+            if (ai != null && !hasAi() && failure != AI_OFF) Notice("AI is off, so nothing can be sent.", problem = false) {
+                TextButton(onClick = { openPage(Page.AI) }, modifier = Modifier.testTag("connect-ai")) { Text("Connect") } }
             if (shelf.question != null && page != Page.CHAT) Notice("A tool is waiting for your answer.", live, problem = false) {
                 TextButton(onClick = { openPage(Page.CHAT) }, modifier = Modifier.testTag("tool-waiting")) { Text("Answer") } }
         }
@@ -2480,40 +2477,30 @@ class ConnectedChatActivity : ComponentActivity() {
         notice?.let { (text, problem) -> Notice(text, live.testTag("connected-notice"), problem = problem) }
     }
 
-    @Composable private fun KeySetup(rest: () -> Unit) {
+    /** The first thing a new person sees. Nothing is asked here that could not wait. */
+    @Composable private fun Welcome() {
         val p = palette
-        Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().background(p.field).statusBarsPadding().padding(start = 24.dp, end = 12.dp, bottom = 26.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     Mark(30, onField = true)
                     Text("GoreeCloud AI", style = titleLine(20), color = p.onField, modifier = Modifier.weight(1f).padding(start = 10.dp))
                     GlyphButton(R.drawable.gcai_glyph_settings, "Settings", "connected-settings-toggle", tint = p.onField, size = 24) { openPage(Page.SETTINGS) }
                 }
-                Text("Add your OpenRouter key", style = titleLine(32), color = p.onField,
+                Text("Connect your AI", style = titleLine(32), color = p.onField,
                     modifier = Modifier.padding(top = 34.dp).semantics { heading() }.testTag("connected-key-setup"))
-                Text("That is the only setup. One key reaches every model, and the app picks them for you.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
-                    modifier = Modifier.padding(top = 6.dp))
+                Text("Use your own GoreeCloud AI server, or an OpenRouter key that reaches many models. You can change it at any time.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
+                    modifier = Modifier.padding(top = 6.dp, end = 12.dp))
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 24.dp)) {
-                if (savedKey == null) {
-                    Notice("The saved key cannot be read on this phone. Remove it, then add it again.")
-                    Button(onClick = { removeKey() }, modifier = Modifier.testTag("connected-reset-key")) { Text("Remove unreadable key") }
-                } else {
-                    OutlinedSecureTextField(state = apiKey, label = { Text("OpenRouter key") }, placeholder = { Text("sk-or-v1-") },
-                        textObfuscationMode = TextObfuscationMode.Hidden, shape = RoundedCornerShape(16.dp),
-                        inputTransformation = InputTransformation.maxLengthReject(512),
-                        modifier = Modifier.fillMaxWidth().testTag("connected-key"))
-                    failure?.let { Notice(it, Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
-                    Button(enabled = foreground && apiKey.text.isNotBlank(), onClick = { rest(); saveKey() }, colors = quietButton(),
-                        modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 52.dp).testTag("connected-save-key")) {
-                        Text("Save key and start")
-                    }
-                }
-                Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Promise(R.drawable.gcai_glyph_lock, "Your key and finished chats are encrypted on this phone.")
-                    Promise(R.drawable.gcai_glyph_cloud, "When you tap Send, that message with its pictures and files, recent ones in the chat and what a project adds go to OpenRouter and the model it picks. Only providers listed as keeping no data are requested.")
-                    Promise(R.drawable.gcai_glyph_cost, "Your OpenRouter account pays, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE +
-                        " per million tokens read and $" + OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written.")
+                Button(onClick = { openPage(Page.AI) }, colors = quietButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("connected-connect")) { Text("Connect your AI", fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = { seen() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp).testTag("connected-later")) { Text("Look around first") }
+                failure?.let { Notice(it, Modifier.padding(top = 6.dp)) }
+                Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Promise(R.drawable.gcai_glyph_lock, "Keys and finished chats are encrypted on this phone.")
+                    Promise(R.drawable.gcai_glyph_cloud, "Nothing is sent until you tap Send. Then that message goes to the AI you connected, with what you added to it, recent messages of the chat and what a project adds.")
+                    Promise(R.drawable.gcai_glyph_cost, "Your own server costs nothing for each answer. With OpenRouter your account pays, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE +
+                        " per million tokens read and $" + OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written. Only providers listed as keeping no data are asked.")
                 }
             }
         }
@@ -2580,14 +2567,34 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun SettingsPage(running: Boolean, keyReady: Boolean, modifier: Modifier) {
+    @Composable private fun SettingsPage(running: Boolean, modifier: Modifier) {
         Column(modifier.verticalScroll(rememberScrollState())) {
-            Group("Replies")
-            if (keyReady) Setting("OpenRouter key", if (savedKey == true) "Saved and encrypted on this phone" else "In memory until you leave this screen",
-                R.drawable.gcai_glyph_lock, Modifier.testTag("connected-key-ready")) {
-                TextButton(enabled = !running && !catalogLoading, onClick = { removeKeyReview = true },
-                    modifier = Modifier.testTag("connected-remove-key")) { Text("Remove", color = palette.danger) }
-            } else Setting("OpenRouter key", "No key saved. Go back to add one.", R.drawable.gcai_glyph_lock)
+            Group("AI")
+            val state = ai?.state
+            LaunchedEffect(own()) {
+                serverMemory = null; serverThere = null
+                // The page shows how the server is doing while it is open.
+                while (own()) { val said = ai?.let { OwnAi.status(it) }; serverThere = said != null; serverMemory = said?.let { ServerModels.memory(it) }; delay(15_000) }
+            }
+            Setting("Your AI", when (state?.chosen) {
+                    GoreeAiProvider.GoreeCloudAi -> "GoreeCloud AI server" + when (serverThere) { true -> ", connected"; false -> ", cannot be reached now"; null -> "" }
+                    GoreeAiProvider.OpenRouter -> "OpenRouter, key saved"
+                    null -> if (state?.saved.isNullOrEmpty()) "Off. Connect your own server or an OpenRouter key" else "Off. Your details stay saved"
+                }, if (own()) R.drawable.gcai_glyph_server else R.drawable.gcai_glyph_lock,
+                Modifier.clickable(enabled = !running && !catalogLoading, role = Role.Button) { openPage(Page.AI) }.testTag("connected-ai")) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
+            serverMemory?.let { left ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 13.dp).semantics(mergeDescendants = true) {}.testTag("server-memory"), verticalAlignment = Alignment.CenterVertically) {
+                    Ring(100 - left.percent, if (left.state == "ok") palette.action else if (left.state == "low") palette.number else palette.danger)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text("Memory on your server", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text("${left.percent}% free", style = MaterialTheme.typography.bodyMedium, color = palette.soft)
+                    }
+                    Text(left.said(), style = MaterialTheme.typography.bodyMedium, color = palette.soft)
+                }
+            }
+            if (GoreeAiProvider.OpenRouter in state?.saved.orEmpty()) {
+            Group("OpenRouter")
+            if (own()) Text("Used only when you choose it.", style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 4.dp))
             Setting("Router Mode", if (!automatic) "One exact model: " + model.ifBlank { "not chosen yet" } else if (routerMode == RouterMode.PICK) "Picked for each message" else routerMode.label + " for every message",
                 R.drawable.gcai_glyph_router, Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("connected-model-settings")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
@@ -2599,12 +2606,14 @@ class ConnectedChatActivity : ComponentActivity() {
                 Switch(checked = freeKeepsData, enabled = !running, onCheckedChange = { freeKeepsData = it; preferences().edit().putBoolean("free_keeps_data", it).apply() },
                     modifier = Modifier.testTag("settings-free-data").semantics { contentDescription = "Free models that keep data" })
             }
-            if (!keyReady) Setting("Tool servers and drafts", "Save an MCP server, or write a message for later. Chats cannot use tool servers yet.",
+            }
+            Group("Replies")
+            if (newcomer()) Setting("Tool servers and drafts", "Save an MCP server, or write a message for later. Chats cannot use tool servers yet.",
                 R.drawable.gcai_glyph_tools, Modifier.clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
-            Setting("Interactive answers", if (interactive) "Any reply can include a small tool, such as a calculator or a quiz. It runs on this phone and cannot send or change anything. Every message costs slightly more."
-                else "Only when you ask for one with the + button. Turn on to let any reply include one. Every message then costs slightly more.", R.drawable.gcai_glyph_interactive) {
+            Setting("Interactive answers", if (interactive) "Any reply can include a small tool, such as a calculator or a quiz. It runs on this phone and cannot send or change anything." + (if (own()) "" else " Every message costs slightly more.")
+                else "Only when you ask for one with the + button. Turn on to let any reply include one." + (if (own()) "" else " Every message then costs slightly more."), R.drawable.gcai_glyph_interactive) {
                 Switch(checked = interactive, enabled = !running, onCheckedChange = {
                     interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
@@ -2642,7 +2651,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 modifier = Modifier.padding(start = 46.dp).testTag("connected-allow-notify")) { Text("Turn on notifications") }
             val nothing = chats.isEmpty() && projects.isNullOrEmpty()
             Setting("Back up chats and projects", if (nothing) "Nothing saved yet" else "Save one encrypted file with your " + amounts(chats.size, projects.orEmpty().size, 0, prompts.size) +
-                ". Project files, and the pictures, sounds and videos in chats, are included. Your OpenRouter key, tool servers, scheduled tasks, drafts outside a project and what the Smart Router learned are not.",
+                ". Project files, and the pictures, sounds and videos in chats, are included. Your AI key or access token, tool servers, scheduled tasks, drafts outside a project and what the Smart Router learned are not.",
                 R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && !nothing, role = Role.Button) {
                     clearPhrase(); notice = null; backupOpen = true }.testTag("connected-backup"))
             Setting("Restore from a backup", "Add chats and projects from a backup file. Nothing on this phone is overwritten.", R.drawable.gcai_glyph_upload,
@@ -2759,11 +2768,6 @@ class ConnectedChatActivity : ComponentActivity() {
                 confirmButton = { TextButton(onClick = { endPrivateChat(next) }) { Text("End chat") } },
                 dismissButton = { TextButton(onClick = { endPrivate = null }) { Text("Stay") } })
         }
-        if (removeKeyReview) AlertDialog(onDismissRequest = { removeKeyReview = false },
-            title = { Text("Remove key?") },
-            text = { Text("This deletes the key from this phone. It does not revoke the key at OpenRouter.") },
-            confirmButton = { TextButton(enabled = foreground, onClick = { removeKey(); page = Page.HOME }) { Text("Remove key") } },
-            dismissButton = { TextButton(onClick = { removeKeyReview = false }) { Text("Cancel") } })
         resetReview?.let { fresh ->
             AlertDialog(onDismissRequest = { resetReview = null },
                 title = { Text("Start a new chat?") },

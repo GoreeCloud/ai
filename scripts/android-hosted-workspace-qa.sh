@@ -149,33 +149,21 @@ def find_visible(predicate, label, down=True):
         scroll(down)
         time.sleep(0.5)
     failure("Missing visible connected control: " + label)
-# A normal launch opens key setup. The value below is synthetic, never a credential, and
-# airplane mode is on. Send is never pressed with text present.
-wait(lambda n: tagged(n,"connected-key-setup"), "launch opens key setup")
-wait(lambda n: tagged(n,"connected-save-key") and n.get("enabled")=="false", "empty key cannot be saved")
-assert not any(tagged(n,"connected-send") or tagged(n,"connected-model") for n in nodes())
+# The first launch finds a synthetic key, never a credential, in the store that builds up to 22 used. It must keep working
+# without being entered again. Airplane mode is on, and nothing is sent to a provider.
 def hide_ime():
     ime = call("shell","dumpsys","input_method").decode(errors="replace")
     if re.search(r"\bmInputShown=true\b|\bmIsInputViewShown=true\b",ime):
         call("shell","input","keyevent","KEYCODE_BACK")
         time.sleep(1)
-def enter_key(value):
-    tap(find_visible(lambda n: tagged(n,"connected-key"), "key field"))
-    time.sleep(1)
-    call("shell","input","text",value)
-    hide_ime()
-    tap(find_visible(lambda n: tagged(n,"connected-save-key") and n.get("enabled")=="true", "save key"))
-enter_key("not-a-key-SyntheticOnly0123456789")
-find_visible(lambda n: n.get("text","").startswith("That is not an OpenRouter key"), "wrong key format refused")
-wait(lambda n: tagged(n,"connected-key-setup"), "still on key setup")
-enter_key("sk-or-v1-SyntheticOnlyNotARealKey0123")
 home = lambda n: tagged(n,"connected-home")
 back = lambda: call("shell","input","keyevent","KEYCODE_BACK")
 def starts(text): return lambda n: n.get("text","").startswith(text)
 def holds(text): return lambda n: text in n.get("text","")
 def button(label): return lambda n: dialog_action(n,label)
-wait(home, "home ready after key only")
-wait(lambda n: tagged(n,"connected-talk"), "empty message cannot send")
+wait(home, "the key of an earlier version is kept")
+wait(lambda n: tagged(n,"connected-talk") and n.get("enabled")=="true", "ready without entering a key")
+assert not any(tagged(n,"connect-ai") or tagged(n,"connected-key-setup") for n in nodes())
 def described(label):
     return lambda n: n.get("content-desc")==label and n.get("enabled")=="true"
 def launch():
@@ -234,7 +222,14 @@ def leave_app():
     failure("back leaves the app")
 def settings():
     open_menu("settings")
-    wait(lambda n: tagged(n,"connected-key-ready"), "settings page")
+    wait(lambda n: tagged(n,"connected-ai"), "settings page")
+def says(text): return lambda n: n.get("text")==text
+def ai_page(): settings(); tap(wait(lambda n: tagged(n,"connected-ai"), "AI in settings")); wait(lambda n: n.get("content-desc")=="Back", "AI page"); time.sleep(1)
+def field(number):
+    # The shared AI page names its fields for people, not for tests.
+    found = [n for n in nodes() if n.get("class")=="android.widget.EditText"]
+    if len(found)<=number: failure("field %d of the AI page" % number)
+    tap(found[number]); time.sleep(1)
 def clear_field(n):
     tap(n); time.sleep(1)
     # A busy emulator can miss "select all" once. Only the emptying is repeated, never the check that follows it.
@@ -677,10 +672,57 @@ find_visible(lambda n: tagged(n,"connected-model"), "optional model field")
 find_visible(lambda n: tagged(n,"connected-provider"), "optional provider field")
 tap(find_visible(lambda n: tagged(n,"router-mode"), "change", down=False)); tap(find_visible(lambda n: tagged(n,"mode-pick") and n.get("checked")=="false", "no router in use")); time.sleep(1); assert not any(tagged(n,"connected-model") for n in nodes())
 back()
-tap(find_visible(lambda n: tagged(n,"connected-remove-key") and n.get("enabled")=="true", "remove key", down=False))
-wait(lambda n: n.get("text")=="Remove key?", "removal review")
-tap(wait(button("Remove key"), "confirm removal"))
-wait(lambda n: tagged(n,"connected-key-setup"), "key removed")
+# The person's own GoreeCloud AI server: the real server program with a stand-in for the model, reached over this test phone's own address.
+import json, sys
+helper = subprocess.Popen([sys.executable,"scripts/qa_own_server.py",str(Path(os.environ["RUNNER_TEMP"],"gcai-own-server"))],stdout=subprocess.PIPE,text=True)
+port, token = helper.stdout.readline().split(); call("reverse","tcp:8480","tcp:"+port)
+heard = lambda: [json.loads(line) for line in Path(os.environ["RUNNER_TEMP"],"gcai-own-server","heard.jsonl").read_text().splitlines()]
+def answered(text, label):
+    for _ in range(40):
+        if any(text in n.get("text","") for n in nodes()): return
+        scroll(True); time.sleep(1)
+    failure(label)
+def ask(text):
+    tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text",text.replace(" ","%s")); time.sleep(1); hide_ime()
+    tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send to the server"))
+call("shell","pm","grant",package,"android.permission.POST_NOTIFICATIONS")
+go_home(); ai_page(); wait(says("This app uses OpenRouter."), "the moved key is in use"); shot("ai-openrouter")
+# An earlier step may have allowed captures of pages with keys. Turned off again, the page for the token is protected.
+settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1)
+if find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys").get("checked")=="true": tap(wait(lambda n: tagged(n,"screens-keys"), "block pages with keys")); wait(lambda n: tagged(n,"screens-keys") and n.get("checked")=="false", "blocked again")
+back(); time.sleep(1); go_home(); ai_page(); wait(says("This app uses OpenRouter."), "back on the AI page"); time.sleep(1)
+tap(find_visible(says("GoreeCloud AI server"), "own server")); find_visible(says("Test connection"), "server entry"); assert black(), "an access token could be captured"
+for _ in range(3): scroll(False)
+field(0); call("shell","input","text","http://127.0.0.1:8480"); time.sleep(1); hide_ime(); field(1); call("shell","input","text",token); time.sleep(1); hide_ime()
+tap(find_visible(button("Test connection"), "test")); find_visible(says("Connected to your server."), "the server answers the test")
+tap(find_visible(button("Save and use server"), "save the server")); wait(says("This app uses your GoreeCloud AI server."), "server in use"); shot("ai-server")
+back(); wait(lambda n: tagged(n,"connected-ai"), "settings again"); wait(says("GoreeCloud AI server, connected"), "named in settings"); find_visible(says("Memory on your server"), "its memory"); find_visible(says("Used only when you choose it."), "OpenRouter is second"); shot("ai-server-settings")
+open_menu("new-chat"); wait(lambda n: tagged(n,"connected-model-choice"), "whose answer it is"); shot("ai-server-home")
+tap(wait(lambda n: tagged(n,"connected-add"), "add")); wait(lambda n: tagged(n,"add-files"), "files can be added"); time.sleep(1); shot("ai-server-tray")
+seen = nodes(); assert all(n.get("enabled")=="false" for n in seen if tagged(n,"add-photos") or tagged(n,"add-camera")) and not any(tagged(n,"answer-picture") for n in seen), "only words are offered"; wait(lambda n: tagged(n,"server-words-only"), "and it says why"); back(); time.sleep(1)
+ask("What grows in the shade"); wait(lambda n: tagged(n,"server-thinks"), "says that it thinks"); shot("ai-server-thinking"); answered("Ferns and hostas", "the server's answer"); shot("ai-server-chat")
+tap(wait(lambda n: tagged(n,"connected-model-choice"), "choose a model")); wait(lambda n: tagged(n,"mode-sheet"), "who answers"); time.sleep(1); shot("ai-server-models"); assert any(tagged(n,"mode-smart") for n in nodes()), "OpenRouter is on the same sheet"
+tap([n for n in nodes() if tagged(n,"server-model")][1]); time.sleep(1)
+ask("And in the sun"); answered("Lavender", "the second answer")
+seen = heard(); assert [one["model"] for one in seen]==["small","large"], seen
+assert [m["role"] for m in seen[1]["messages"]][-3:]==["user","assistant","user"] and "in the shade" in json.dumps(seen[1]), "the chat goes along"
+ask("This is far too long"); answered("This is longer than the model on your server can keep in view.", "a full model says so")
+helper.terminate(); helper.wait(20); call("reverse","--remove-all")
+ask("Is anybody there"); answered("Your message was not sent anywhere else.", "an unreachable server is never replaced by another AI"); shot("ai-server-away"); assert not any("OpenRouter could not" in n.get("text","") for n in nodes())
+# Trying again stays with the server. OpenRouter is asked only by its own button; here it cannot be reached either.
+tap(wait(lambda n: tagged(n,"connected-retry") and n.get("enabled")=="true", "try again")); time.sleep(3); answered("Your message was not sent anywhere else.", "still the server"); wait(says("Home"), "still chosen")
+tap(wait(lambda n: tagged(n,"ask-openrouter") and n.get("enabled")=="true", "ask OpenRouter")); wait(says("Auto"), "OpenRouter chosen by the person"); time.sleep(4); shot("ai-asked-openrouter")
+# The key is removed for good.
+ai_page(); wait(says("This app uses OpenRouter."), "OpenRouter in use again")
+tap(find_visible(lambda n: n.get("content-desc")=="Change OpenRouter key", "the key's page")); tap(find_visible(button("Remove from this phone"), "remove key"))
+wait(says("Remove your OpenRouter key?"), "removal review"); tap(wait(button("Remove"), "confirm removal"))
+wait(says("AI is off"), "nothing takes the key's place by itself"); find_visible(says("GoreeCloud AI server"), "the server stays saved"); shot("ai-off")
+go_home(); wait(lambda n: tagged(n,"connect-ai"), "AI is off on Home"); shot("ai-off-home"); assert not any(tagged(n,"connected-talk") and n.get("enabled")=="true" for n in nodes())
+leave_app(); launch(); wait(lambda n: tagged(n,"connect-ai"), "the removed key does not come back")
+# A new phone: the first page asks for nothing, and everything else works without AI.
+call("shell","pm","clear",package); launch(); wait(lambda n: tagged(n,"connected-key-setup"), "welcome"); time.sleep(1); shot("welcome")
+assert not any(tagged(n,"connected-send") or tagged(n,"connected-model") for n in nodes())
+tap(wait(lambda n: tagged(n,"connected-connect"), "connect")); wait(says("Connect one of these"), "both choices"); shot("ai-new"); back(); wait(lambda n: tagged(n,"connected-key-setup"), "welcome again")
 # Drafts and tool servers stay reachable without a key.
 tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings without a key"))
 tap(find_visible(lambda n: tagged(n,"connected-open-workspace"), "workspace entry"))
@@ -753,7 +795,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='22' versionName='0.1.21-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='23' versionName='0.1.22-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -770,7 +812,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build22 \
+      -e gcUpgradeFixture disposable-build5-to-build23 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -783,7 +825,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild22
+  verify_upgrade_test verifyBuild23
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -895,7 +937,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/o
   echo 'OpenRouter catalog fixture reported a failure'; exit 1
 fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.OpenRouterReplyRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/openrouter-reply-instrumentation.txt"
-grep -F 'OK (6 tests)' "$out/openrouter-reply-instrumentation.txt"
+grep -F 'OK (7 tests)' "$out/openrouter-reply-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/openrouter-reply-instrumentation.txt"; then
   echo 'OpenRouter response fixture reported a failure'; exit 1
 fi

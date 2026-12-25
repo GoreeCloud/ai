@@ -94,7 +94,7 @@ internal fun ConnectedChatActivity.RouterPart(running: Boolean) {
     Head("Where it can send work")
     Place(R.drawable.gcai_glyph_cloud, "OpenRouter", "Connected. Only providers listed as keeping no data, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
         OpenRouterRequest.MAX_OUTPUT_PRICE + " written. At that limit, the longest reply with the most to read costs about 30 cents.")
-    Place(R.drawable.gcai_glyph_server, "Models on your own server", "Not connected yet. Nothing runs at home so far.")
+    Place(R.drawable.gcai_glyph_server, "Your own GoreeCloud AI server", "Choose it in Settings, under AI. Then every question goes there and none to OpenRouter.")
     Text("To use one exact model and review every message before it is sent, tap Change.", style = MaterialTheme.typography.bodyMedium, color = p.soft,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
 }

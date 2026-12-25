@@ -100,7 +100,7 @@ internal fun ConnectedChatActivity.ScheduledPage(rest: () -> Unit) {
     ListPage("Scheduled", "tasks-page", { NewButton("New task", "tasks-new") { rest(); editTask(TaskEdit(null)) } }) {
         item(key = "about") {
             Text("Questions that are asked for you at a set time.", style = MaterialTheme.typography.bodyLarge, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp))
-            if (savedKey == false) Notice("Tasks need your OpenRouter key saved on this phone.", Modifier.padding(horizontal = 24.dp))
+            if (ai != null && !hasAi()) Notice("AI is off, so tasks are skipped. Connect your own in Settings, under AI.", Modifier.padding(horizontal = 24.dp))
             if (!saveChats) Notice("Saving chats is off, so answers have nowhere to go. Tasks are skipped until you turn it on in Settings.", Modifier.padding(horizontal = 24.dp))
         }
         items(all.orEmpty(), key = { it.uid }) { TaskLine(it) { rest(); editTask(TaskEdit(it)) } }
@@ -115,7 +115,7 @@ internal fun ConnectedChatActivity.ScheduledPage(rest: () -> Unit) {
         }
         item(key = "rules") {
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 14.dp), color = palette.line)
-            Text("Tasks run on this phone through OpenRouter" + (if (dayLimit > 0) " and count toward your daily limit of " + dollars(dayLimit / 100.0) + ". Once it is reached, tasks are skipped for that day." else ". You have no daily limit set.") +
+            Text((if (own()) "Tasks run on this phone and are answered by your server. They cost nothing." else "Tasks run on this phone through OpenRouter" + if (dayLimit > 0) " and count toward your daily limit of " + dollars(dayLimit / 100.0) + ". Once it is reached, tasks are skipped for that day." else ". You have no daily limit set.") +
                 " They cannot use tools. Android may start one a few minutes late, or up to an hour late while the phone sleeps.", style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp))
         }
     }
@@ -288,7 +288,7 @@ private fun ConnectedChatActivity.ResultLine(one: TaskStore.Result, rest: () -> 
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(date(one.at).format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US)), fontSize = 16.sp, lineHeight = 22.sp, color = p.text)
             Text(clock(one.at) + cents(one.cost) + (if (answered && chat == null) ", chat deleted" else ""), style = rowDetail, color = p.soft)
-            if (!answered) Text(if (one.why != null) explain(one.why) else one.state.said + ".", style = rowDetail, color = p.soft)
+            if (!answered) Text(if (one.why != null) explain(one.why, own = own()) else one.state.said + ".", style = rowDetail, color = p.soft)
         }
         if (chat != null) Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 14)
     }

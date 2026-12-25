@@ -166,10 +166,10 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
                     val waiting = shown.reply.isEmpty()
-                    if (running && (before == null || shelf.using != null || shelf.question != null)) ModelLine(answeredBy?.substringAfter('/') ?: if (waiting) modeNow.label else "GoreeCloud AI",
-                        status = if (shelf.question != null) "Needs your answer" else (shelf.using?.let { "Using " + it.tool.title } ?: if (makingPicture()) "Making the picture" else if (waiting) "Waiting" else "Writing") + if (elapsed > 1) "  $elapsed s" else "")
+                    if (running && (before == null || shelf.using != null || shelf.question != null)) ModelLine(if (ownNow) (answeredBy ?: askedModel)?.let { ServerModels.said(it) } ?: "Your server" else answeredBy?.substringAfter('/') ?: if (waiting) modeNow.label else "GoreeCloud AI",
+                        icon = if (ownNow) R.drawable.gcai_glyph_server else null, status = if (shelf.question != null) "Needs your answer" else (shelf.using?.let { "Using " + it.tool.title } ?: if (makingPicture()) "Making the picture" else if (waiting) (if (ownNow) "Thinking" else "Waiting") else "Writing") + if (elapsed > 1) (if (ownNow) ", " else "  ") + "$elapsed s" else "")
                     UsedTools(shelf.used)
-                    if (running && waiting && shelf.question == null) Waiting()
+                    if (running && waiting && shelf.question == null) { if (ownNow) ServerThinks(finishAway) else Waiting() }
                     if (!waiting) AnswerBody(if (before == null) shown.reply else AddedWords.fresh(before, shown.reply), tools(), when {
                         running -> AnswerPhase.WRITING
                         shown.phase == LocalTurnController.Phase.COMPLETE -> AnswerPhase.COMPLETE
@@ -177,7 +177,8 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     }, raw = false, modifier = Modifier.testTag("connected-reply"))
                     held?.let { UserMessage(it); AddedNote("Goes in when this step is done") }
                     if (running) shelf.question?.let { Box(Modifier.padding(top = if (waiting) 0.dp else 16.dp).onSizeChanged { size -> asked = size.height }) { AskBand(it) } }
-                    if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
+                    if (!running && ownNow && shown.phase == LocalTurnController.Phase.FAILED) ServerTrouble(explain(shown.failure, modeNow))
+                    else if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
                         if (shown.phase == LocalTurnController.Phase.CANCELLED) (if (before == null) "Stopped. This reply is not saved." else "Stopped. The part after your last message is not saved.") else explain(shown.failure, modeNow),
                         Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
                         problem = shown.phase == LocalTurnController.Phase.FAILED) {

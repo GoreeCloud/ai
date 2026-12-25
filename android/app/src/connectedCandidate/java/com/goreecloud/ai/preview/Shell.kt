@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlinx.coroutines.flow.drop
+import com.goreecloud.ui.material3.GoreeAiProvider
 
 /** One color in three strengths, the same everywhere the levels appear. The words beside it carry the meaning. */
 @Composable
@@ -100,12 +101,12 @@ private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
                 }
             }
             HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = g.soft.copy(alpha = 0.18f))
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; openPage(ConnectedChatActivity.Page.MODEL) }.heightIn(min = 60.dp)
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; if (own()) choosingMode = true else openPage(if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty() && hasAi()) ConnectedChatActivity.Page.MODEL else ConnectedChatActivity.Page.AI) }.heightIn(min = 60.dp)
                 .padding(horizontal = 20.dp).testTag("menu-router"), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(R.drawable.gcai_glyph_router, palette.quiet, size = 22)
+                Glyph(if (own()) R.drawable.gcai_glyph_server else R.drawable.gcai_glyph_router, palette.quiet, size = 22)
                 Column(Modifier.padding(start = 14.dp)) {
-                    Text(if (!automatic) "Using one exact model" else (if (routerMode == RouterMode.PICK) "Smart Router" else routerMode.label) + " is on", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
-                    if (automatic) Text(spentLine(), fontSize = 14.sp, lineHeight = 19.sp, color = g.soft)
+                    Text(if (!hasAi()) "AI is off" else if (own()) "Your server is on" else if (!automatic) "Using one exact model" else (if (routerMode == RouterMode.PICK) "Smart Router" else routerMode.label) + " is on", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                    if (automatic) Text(if (!hasAi()) "Connect your own" else if (own()) "Answers cost nothing" else spentLine(), fontSize = 14.sp, lineHeight = 19.sp, color = g.soft)
                 }
             }
         }

@@ -348,9 +348,9 @@ internal fun UserMessage(message: String) {
 
 /** Who answered. */
 @Composable
-internal fun ModelLine(name: String, modifier: Modifier = Modifier, status: String = "") {
+internal fun ModelLine(name: String, modifier: Modifier = Modifier, status: String = "", @DrawableRes icon: Int? = null) {
     Row(modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Mark(20)
+        if (icon == null) Mark(20) else Glyph(icon, palette.model, size = 20)
         Spacer(Modifier.width(8.dp))
         Text(name, style = MaterialTheme.typography.labelLarge, color = palette.model, maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
