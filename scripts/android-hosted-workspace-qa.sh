@@ -328,7 +328,15 @@ open_row("Greenhouse plan"); wait(ring("almost full, 84% used"), "almost full");
 call("shell","cmd","uimode","night","yes"); time.sleep(2); wait(ring("almost full, 84% used"), "almost full in the dark"); shot("dark-room-almost")
 tap(wait(ring("almost full, 84% used"), "the ring")); wait(lambda n: tagged(n,"room-percent") and n.get("text")=="84%", "what fills it"); shot("dark-room-sheet"); back(); time.sleep(1); call("shell","cmd","uimode","night","no"); time.sleep(2)
 tap(wait(ring("almost full, 84% used"), "the ring")); wait(lambda n: tagged(n,"room-sheet"), "what fills it"); find_visible(lambda n: n.get("text")=="About 6,900 of 8,200 tokens", "in tokens"); shot("light-room-sheet"); back(); time.sleep(1)
-open_row("Greenhouse from the start"); wait(ring("full"), "full"); wait(told("no longer sees the first 6 messages"), "how many"); find_visible(lambda n: tagged(n,"room-line"), "where it begins", down=False); shot("light-room-full")
+open_row("Greenhouse from the start"); wait(ring("full"), "full"); wait(told("no longer sees the first 6 messages"), "how many"); find_visible(lambda n: tagged(n,"room-line"), "where it begins", down=False)
+# The page goes on beneath the title. Bring the line clear of it, where a person sees it, and see that it is one line.
+def edges(tag): return next((tuple(map(int,re.findall(r"\d+",n.get("bounds","")))) for n in nodes() if tagged(n,tag)), None)
+for _ in range(8):
+    line, title = edges("room-line"), edges("connected-chat-options")
+    if line and title and line[1] > title[3]: break
+    call("shell","input","swipe",str(width//2),str(height*4//10),str(width//2),str(height*4//10 + height//10),"600"); time.sleep(1)
+else: failure("line in view")
+assert line[3]-line[1] <= 30*density//160, line; shot("light-room-full")
 # With very large words, everything in the box still fits and can be tapped.
 call("shell","settings","put","system","font_scale","2.0"); time.sleep(3); assert all(inside(wait(p, "in reach")) for p in (ring("full"),lambda n: tagged(n,"connected-talk"),lambda n: tagged(n,"connected-add"))); shot("light-room-large"); call("shell","settings","put","system","font_scale","1.0"); time.sleep(3)
 # What was typed comes along to the new chat, and the full one stays.

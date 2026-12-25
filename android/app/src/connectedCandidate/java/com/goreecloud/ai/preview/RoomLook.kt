@@ -128,7 +128,7 @@ internal fun ConnectedChatActivity.RoomNotice(room: ChatRoom?, modifier: Modifie
 @Composable
 internal fun RoomLine(modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth().testTag("room-line"), verticalAlignment = Alignment.CenterVertically) {
     HorizontalDivider(Modifier.weight(1f), color = palette.line)
-    Text("The model no longer sees what is above", fontSize = 14.sp, lineHeight = 19.sp, color = palette.soft, textAlign = TextAlign.Center, modifier = Modifier.weight(4f, fill = false).padding(horizontal = 12.dp))
+    Text("The model no longer sees what is above", fontSize = 14.sp, lineHeight = 19.sp, color = palette.soft, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp))
     HorizontalDivider(Modifier.weight(1f), color = palette.line)
 }
 
