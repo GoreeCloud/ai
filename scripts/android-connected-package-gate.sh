@@ -19,7 +19,10 @@ if unzip -Z1 "$candidate" 'lib/*' | grep -vE '^lib/(arm64-v8a|x86_64)/'; then ec
 "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$ordinary" > "$tmp/ordinary.xml"
 "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$candidate" > "$tmp/candidate.xml"
 # Nothing unencrypted leaves the phone: only its own address is exempt, and no other certificates are trusted.
-"$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree "$candidate" --file res/xml/network.xml > "$tmp/network.txt"
+# The finished package shortens file names, so the name is looked up first.
+rules=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump resources "$candidate" | grep -A1 ' xml/network$' | sed -n 's/.*(file) \([^ ]*\).*/\1/p')
+test -n "$rules"
+"$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree "$candidate" --file "$rules" > "$tmp/network.txt"
 python3 - "$tmp/network.txt" <<'PY_NETWORK'
 import re, sys
 text = open(sys.argv[1]).read()

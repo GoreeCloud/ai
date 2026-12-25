@@ -2490,7 +2490,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Text("Connect your AI", style = titleLine(32), color = p.onField,
                     modifier = Modifier.padding(top = 34.dp).semantics { heading() }.testTag("connected-key-setup"))
                 Text("Use your own GoreeCloud AI server, or an OpenRouter key that reaches many models. You can change it at any time.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
-                    modifier = Modifier.padding(top = 6.dp))
+                    modifier = Modifier.padding(top = 6.dp, end = 12.dp))
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 24.dp)) {
                 Button(onClick = { openPage(Page.AI) }, colors = quietButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("connected-connect")) { Text("Connect your AI", fontWeight = FontWeight.SemiBold) }
