@@ -39,7 +39,7 @@ public final class WorkspaceUpgradeTest {
     }
 
     @Test public void verifyBuild23() throws Exception {
-        Context context = target(22);
+        Context context = target(23);
         assertTrue("Upgrade lost the existing database",
                 context.getDatabasePath("workspace.db").isFile());
         String first, second;
