@@ -1,8 +1,8 @@
 # The GoreeCloud AI server
 
-Internal document revision: rev.1. Last edited: 2026-12-24T20:24:24+00:00.
+Internal document revision: rev.2. Last edited: 2026-12-25T01:31:26+00:00.
 
-The server lets your own apps use the AI model on your computer, also from other devices. You host it yourself, and each app gets its own access token. It is in development: it has been tested with a stand-in model, not with a real one, and it is not deployed anywhere.
+The server lets your own apps use the AI model on your computer, also from other devices. You host it yourself, and each app gets its own access token. It is in development and not deployed anywhere.
 
 ## Start it
 
@@ -37,7 +37,8 @@ Every request needs `Authorization: Bearer <token>`. The paths and the chat form
 | Request | Answer |
 | --- | --- |
 | `GET /v1/key` | Tests the connection: `{"data": {"service": "goreecloud-ai", "api": 1, "label": "My phone", "expires_at": null}}` |
-| `GET /v1/models` | `{"object": "list", "data": [{"id": "local-model", "object": "model"}]}` |
+| `GET /v1/models` | `{"object": "list", "data": [{"id": "local-model", "object": "model", "context_length": 32768}]}` |
+| `GET /v1/status` | `{"data": {"memory": {"state": "ok", "available_percent": 46}}}` |
 | `POST /v1/chat/completions` | An answer. With `"stream": true` it arrives in pieces |
 
 A chat request may contain only:
@@ -52,10 +53,13 @@ Anything else is refused, so an app never believes that a setting worked when it
 - **`finish_reason`** is `stop`, or `length` when the answer reached `max_tokens`.
 - **A stream is complete only when `[DONE]` arrives.** Lines that start with `:` only keep the connection open while the model thinks. After the stream has started, an error arrives as `data: {"error": …}`, without `[DONE]`.
 - **Thinking:** when a model thinks first, only its answer is passed on.
+- **Room:** a model can keep only so much of a conversation in view, counted in tokens. `context_length` says how much, or null when the model program does not say. An answer has `usage` with `prompt_tokens`, `completion_tokens` and `total_tokens`; in a stream it is in the last piece before `[DONE]`. The conversation is `total_tokens` out of `context_length` full. A model's thinking counts as part of its answer, but not in the next question, so the number can go down again. Without `usage`, show nothing rather than a guess.
+- **Memory:** `state` is `ok`, `low` (under 10% free), `critical` (under 5%) or `unknown`. It is about the whole computer, because long conversations and large models need memory there.
 - **To stop an answer,** close the connection. The model program is then told to stop too.
 
 | Code | Meaning | What the app should do |
 | --- | --- | --- |
+| 400 with `"type": "context_full"` | The conversation is longer than the model can read. `used` and `size` say by how much | Leave out the oldest messages, or suggest a new chat. Say so |
 | 400, 411, 413, 415 | The request is not supported | Fix the app |
 | 401 | The token is wrong, expired or removed | Ask the person for a new one |
 | 404 | That model or address does not exist | Get the list of models again |
@@ -70,5 +74,5 @@ Every error looks like `{"error": {"code": 401, "message": "…"}}`.
 - **Privacy:** questions, answers, tokens and network addresses are never logged or kept. The list of apps holds a name, dates and the day of last use. The model program may keep its own records.
 - **No detours:** a question goes only to the model program on the same computer. Nothing falls back to a cloud service.
 - **Limits:** 64 connections at a time, 20 seconds for a request to arrive, and TLS 1.2 or later. Someone who can reach the server can still use up its connections, so keep it on your private network.
-- **What a token does not do:** it opens only the three requests above. It is not a sign-in for a person. Accounts through GoreeCloud Identity come later.
+- **What a token does not do:** it opens only the four requests above. It is not a sign-in for a person. Accounts through GoreeCloud Identity come later.
 - **The same operating-system user** can read the folder and the server's memory. Run it as a user of its own.
