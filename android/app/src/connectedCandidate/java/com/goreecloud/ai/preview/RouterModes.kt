@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.SecureFlagPolicy
+import com.goreecloud.ui.material3.GoreeScreenshotMode
+import com.goreecloud.ui.material3.GoreeScreenshots
 
 internal val RouterMode.icon: Int get() = when (this) {
     RouterMode.PICK -> R.drawable.gcai_glyph_sparkle
@@ -56,8 +58,6 @@ internal fun Sheet(tag: String, close: () -> Unit, content: @Composable ColumnSc
 
 @Composable
 internal fun SheetTitle(text: String) = Text(text, style = titleLine(24), color = palette.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp).semantics { heading() })
-import com.goreecloud.ui.material3.GoreeScreenshotMode
-import com.goreecloud.ui.material3.GoreeScreenshots
 
 /** One answer out of several, with a mark at its end. */
 @Composable
