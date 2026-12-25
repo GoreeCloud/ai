@@ -75,6 +75,8 @@ internal class Collected(val images: List<Kept>, val files: List<Kept>, val made
 /** Separate-package development chat. The key is the only required setup; routing is automatic by default. */
 /** The longest document that can come back whole within the reply limit. */
 private const val MAX_CHANGE = 30_000
+/** What a recording made here is called. */
+internal const val SPOKEN = "Recording"
 
 class ConnectedChatActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -228,6 +230,25 @@ class ConnectedChatActivity : ComponentActivity() {
     private val cameraFile by lazy { File(File(cacheDir, "camera").apply { mkdirs() }, "photo.jpg") }
     private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         if (taken && cameraFile.length() > 0) addToMessage(listOf(android.net.Uri.fromFile(cameraFile)), photo = true) else onDisk { cameraFile.delete() }
+        talking?.listen()
+    }
+    private val saveVideo = registerForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { finishPicture(it) }
+    /** Listening, the phone's own voice, and what is being played. */
+    internal val voice by lazy { Voice(applicationContext) }
+    internal val player by lazy { Player(applicationContext, voice).also { it.problem = { said -> failure = said } } }
+    internal val ear by lazy { Ear(applicationContext) }
+    internal var talking by mutableStateOf<Talk?>(null)
+    /** Whether the words of a spoken conversation are shown. */
+    internal var captions by mutableStateOf(true)
+    internal val waves = mutableStateMapOf<String, FloatArray>()
+    /** A PDF in the message box that goes along as pictures or as words. The file itself is only held until it is sent. */
+    internal class Pdf(val name: String, val file: ByteArray, val pages: Int, val ids: List<String>, val words: Boolean)
+    internal var pdfs by mutableStateOf<List<Pdf>>(emptyList())
+    private var afterMic: (() -> Unit)? = null
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val then = afterMic
+        afterMic = null
+        if (allowed) then?.invoke() else failure = "The microphone is off for this app. You can allow it in Android's settings for GoreeCloud AI."
     }
     /** Kept in memory only: never saved, listed, learned from or counted. */
     internal var privateChat by mutableStateOf(false)
@@ -317,11 +338,12 @@ class ConnectedChatActivity : ComponentActivity() {
         strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
         dayLimit = preferences().getInt("router_day_limit", 50)
         glass = preferences().getBoolean("glass", true)
+        captions = preferences().getBoolean("talk_captions", true)
         imageQuality = ImageRequest.Quality.entries.firstOrNull { it.name == preferences().getString("image_quality", null) } ?: ImageRequest.Quality.LOW
         imageShape = ImageRequest.Shape.entries.firstOrNull { it.name == preferences().getString("image_shape", null) } ?: ImageRequest.Shape.SQUARE
         lastBackup = preferences().getLong("backup_at", 0L)
         if (savedInstanceState == null) {
-            onDisk { cameraFile.delete() }
+            onDisk { cameraFile.delete(); Media.clean(applicationContext) }
             wantedChat = intent.getStringExtra(ReplyService.CHAT)
             wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
             wantedTasks = intent.getBooleanExtra(ReplyService.TASKS, false)
@@ -333,7 +355,7 @@ class ConnectedChatActivity : ComponentActivity() {
             val dark = isSystemInDarkTheme() || privateChat && page == Page.CHAT
             val room = room()
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || !ready())
+            val lightTop = if (menuOpen || talking != null) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || !ready())
                 RoomColors(RoomColors.parse(room ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             val typing = !ready() && page != Page.SETTINGS && page != Page.MODEL || page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady
             val rule = Triple(Screens.rule, Screens.keys, Screens.recents)
@@ -341,8 +363,8 @@ class ConnectedChatActivity : ComponentActivity() {
             SideEffect {
                 val transparent = android.graphics.Color.TRANSPARENT
                 fun bars(light: Boolean) = if (light) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
-                enableEdgeToEdge(statusBarStyle = bars(lightTop), navigationBarStyle = bars(dark))
-                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
+                enableEdgeToEdge(statusBarStyle = bars(lightTop), navigationBarStyle = bars(dark || talking != null))
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark && talking == null
             }
             ChatTheme(dark, room, hushed = privateChat && page == Page.CHAT) {
                 Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
@@ -374,6 +396,10 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     override fun onStop() {
         foreground = false
+        // The microphone and the voice never go on out of sight.
+        talking?.rest()
+        ear.rest()
+        if (player.playing) player.toggle()
         stopDocument()
         docs.keep()
         stopCatalog()
@@ -473,6 +499,10 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!foreground) ReplyService.end()
         if (Tasks.open === this) Tasks.open = null
         answers.clear()
+        talking?.end()
+        ear.close()
+        player.stop()
+        voice.close()
         shelf.close()
         docs.close()
         worker.shutdownNow()
@@ -932,6 +962,8 @@ class ConnectedChatActivity : ComponentActivity() {
     /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
     private fun sendRouted(text: String, base: OpenRouterHistory, clear: Boolean, given: List<Attachment>, stronger: Boolean = false, notModel: String? = null, problem: String, begin: () -> Unit = {}) {
         val want = wantInteractive
+        val media = given.any { it.isMedia }
+        if (media && routerMode == RouterMode.FREE) { failure = "Free Router reads words and pictures only. Choose another Router Mode to send sound or video."; return }
         // A private chat leaves no trace, and a tool server would keep one.
         val tools = try { if (privateChat) ToolOffer.NONE else shelf.offer(chatProject) } catch (_: IllegalArgumentException) {
             failure = "Too many tools are on for one message. Turn off a server or set some tools to Never allow in Plugins."
@@ -939,10 +971,13 @@ class ConnectedChatActivity : ComponentActivity() {
         }
         withProject(given, base) { added ->
             try {
-                val extras = OpenRouterRequest.Extras(given, added.contents)
-                val size = added.sources.sumOf { it.text.toByteArray().size } + given.filter { !it.isPicture }.sumOf { it.bytes }
+                val size = added.sources.sumOf { it.text.toByteArray().size } + given.filter { it.isWords }.sumOf { it.bytes }
                 val choice = SmartRouter.choose(text, size, workBefore(base), routeLog, day.ceiling(), overDayLimit(), stronger, notModel)
-                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, inWords(routerMode.forMessage(choice.kind, false, overDayLimit())))
+                val mode = inWords(routerMode.forMessage(choice.kind, false, overDayLimit(), media))
+                // Free models cannot take the sounds and videos of earlier messages either. The request then says they were left out.
+                val lasting = if (mode == RouterMode.FREE) base.exchanges().flatMap { it.given }.filter { it.isMedia }.map { it.id }.toSet() else emptySet()
+                val extras = OpenRouterRequest.Extras(given, added.contents.filterKeys { it !in lasting })
+                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, mode)
                 val request = routedRequest(one)
                 attempt = one
                 switches = 0
@@ -1103,7 +1138,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!foreground || diskBusy || catalogLoading || session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
         refreshTurn()
         failure = null
-        if (attached.any { !it.isPicture }) { failure = "A picture can be made from words and other pictures, not from files."; return }
+        if (attached.any { !it.isPicture }) { failure = "A picture can be made from words and other pictures, not from files, sound or video."; return }
         if (attached.size > ImageRequest.MAX_REFERENCES) { failure = "Up to ${ImageRequest.MAX_REFERENCES} pictures can be used to make a new one."; return }
         if (prompt.isBlank()) { failure = "Say what the picture should show."; return }
         makeImage(prompt.trim(), attached, clear = true)
@@ -1146,18 +1181,19 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun makingPicture() = imageCall != null
 
     private var pictureCopy: Pair<String?, Attachment>? = null
-    internal fun exportPicture(chat: String?, what: Attachment) { pictureCopy = chat to what; picker { savePicture.launch("GoreeCloud-AI-picture.jpg") } }
+    internal fun exportPicture(chat: String?, what: Attachment) { pictureCopy = chat to what; picker { if (what.isVideo) saveVideo.launch("GoreeCloud-AI-video.mp4") else savePicture.launch("GoreeCloud-AI-picture.jpg") } }
     private fun finishPicture(uri: android.net.Uri?) {
         val (chat, what) = pictureCopy ?: return
         pictureCopy = null
         if (uri == null) return
         val held = carried[what.id]
-        fileTask("Saving the picture…") {
+        val kind = if (what.isVideo) "video" else "picture"
+        fileTask("Saving the $kind…") {
             try {
                 val bytes = held ?: chatFiles.get(chat ?: throw IOException("Not saved"), what)
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
-                "Picture saved." to false
-            } catch (_: Exception) { discard(uri); "The picture could not be saved. Try again." to true }
+                (if (what.isVideo) "Video saved." else "Picture saved.") to false
+            } catch (_: Exception) { discard(uri); "The $kind could not be saved. Try again." to true }
         }
     }
 
@@ -1511,6 +1547,9 @@ class ConnectedChatActivity : ComponentActivity() {
         wantImage = false
         carried.keys.forEach { pictures.remove(it); pictures.remove("$it+"); missing.remove(it) }
         carried.clear()
+        pdfs = emptyList()
+        waves.clear()
+        player.stop()
         answers.clear()
         failure = null
         notice = null
@@ -1521,6 +1560,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun resetKeepingDraft() {
         val words = draft
         val waiting = attached
+        val papers = pdfs
         val contents = waiting.mapNotNull { one -> carried[one.id]?.let { one.id to it } }
         val want = wantInteractive
         val picture = wantImage
@@ -1528,6 +1568,7 @@ class ConnectedChatActivity : ComponentActivity() {
         wantImage = picture
         draft = words
         attached = waiting
+        pdfs = papers
         carried.putAll(contents)
         wantInteractive = want
     }
@@ -1560,7 +1601,7 @@ class ConnectedChatActivity : ComponentActivity() {
             session.start(submitted, turn)
             refreshTurn()
             if (shown.phase != LocalTurnController.Phase.FAILED) {
-                if (clearDraft) { prompt = ""; attached = emptyList(); wantInteractive = false; wordsInstead = false }
+                if (clearDraft) { prompt = ""; attached = emptyList(); pdfs = emptyList(); wantInteractive = false; wordsInstead = false }
                 attempt?.let { modeNow = it.mode }
                 includeHistory = false
             }
@@ -1593,8 +1634,109 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     /** A picture or file sent without words still needs a question. It shows in the chat like any other. */
-    private fun words() = if (prompt.isNotBlank() || attached.isEmpty()) prompt else if (attached.any { it.isPicture })
-        (if (attached.count { it.isPicture } == 1) "What does this picture show?" else "What do these pictures show?") else "Summarize this."
+    private fun words() = when {
+        prompt.isNotBlank() || attached.isEmpty() -> prompt
+        attached.all { it.isSound } -> if (attached.all { it.name == SPOKEN }) "Answer what I say in this recording." else "What do you hear in this?"
+        attached.any { it.isSound } -> if (attached.any { it.name == SPOKEN }) "Answer what I say in the recording." else "What do you see and hear?"
+        attached.size == 1 && attached[0].isVideo -> "What happens in this video?"
+        attached.any { it.isVideo } -> "What do these show?"
+        attached.any { one -> one.isPicture && pdfs.none { one.id in it.ids } } -> if (attached.count { it.isPicture } == 1) "What does this picture show?" else "What do these pictures show?"
+        else -> "Summarize this."
+    }
+
+    // ---------------------------------------------------------------- Speaking, listening and playing
+
+    private fun withMicrophone(then: () -> Unit) {
+        failure = null
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) then()
+        else { afterMic = then; askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
+    }
+
+    /** Opens the microphone for one message. */
+    internal fun speak() = withMicrophone {
+        player.stop()
+        if (!ear.start()) failure = "The microphone could not be opened. Another app may be using it."
+    }
+
+    private fun together(words: String) = listOf(prompt.trim(), words).filter { it.isNotEmpty() }.joinToString(" ")
+    private fun sendTo(target: Long?) { if (target == null) submit() else startIn(target) }
+
+    internal fun sendSpoken(target: Long?) = ear.finish { words ->
+        if (words.isEmpty()) sendSound(target) else { prompt = together(words); ear.close(); sendTo(target) }
+    }
+
+    /** Puts the words into the message box, to change them first. */
+    internal fun editSpoken() = ear.finish { words ->
+        if (words.isNotEmpty()) prompt = together(words)
+        ear.close()
+        clock.post { try { composerFocus.requestFocus() } catch (_: IllegalStateException) { } }
+    }
+
+    internal fun sendSound(target: Long?) {
+        val wav = ear.sound()
+        ear.close()
+        if (wav == null) { failure = "Nothing was heard."; return }
+        if (attach(wav)) sendTo(target)
+    }
+
+    private fun attach(wav: ByteArray): Boolean {
+        if (attached.size >= Attachment.MAX) { failure = "One message holds up to ${Attachment.MAX} things. Remove one to add this recording."; return false }
+        if (attached.filter { it.isMedia }.sumOf { it.bytes } + wav.size > OpenRouterRequest.MAX_MEDIA_BYTES) { failure = "That is too much sound and video for one message."; return false }
+        val one = Attachment.sound(SPOKEN, wav)
+        carried[one.id] = wav
+        attached = attached + one
+        return true
+    }
+
+    /** What an attachment holds, from this message or from storage. */
+    internal fun content(chat: String?, what: Attachment, then: (ByteArray?) -> Unit) {
+        carried[what.id]?.let { then(it); return }
+        onDisk {
+            val read = try { chatFiles.get(chat ?: throw IOException("Not saved"), what) } catch (_: IOException) { null } catch (_: OutOfMemoryError) { null }
+            runOnUiThread { if (read == null && what.id !in missing) missing += what.id; then(read) }
+        }
+    }
+
+    internal fun hear(chat: String?, what: Attachment) {
+        if (player.on == what.id) player.toggle() else content(chat, what) { if (it != null && foreground) player.sound(what.id, it) }
+    }
+
+    internal fun loadWave(chat: String?, what: Attachment) {
+        if (what.id in waves) return
+        content(chat, what) { wav -> if (wav != null) onDisk { val levels = Wav.levels(wav, Wav.HEADER, wav.size - Wav.HEADER, 60); runOnUiThread { waves[what.id] = levels } } }
+    }
+
+    /** A spoken conversation needs a voice on this phone and the microphone. */
+    internal fun startTalk(target: Long?) = withMicrophone {
+        player.stop()
+        voice.fit("") { wrong ->
+            if (!foreground || talking != null) return@fit
+            if (wrong != null) failure = wrong.said else talking = Talk(this, target).also { it.listen() }
+        }
+    }
+
+    internal fun endTalk() { talking?.end(); talking = null }
+    internal fun turnCaptions() { captions = !captions; preferences().edit().putBoolean("talk_captions", captions).apply() }
+
+    /** Sends what was said as an ordinary message once nothing else is going on, and tells whether an answer began. */
+    internal fun sayInTalk(words: String, wav: ByteArray?, target: Long?, tries: Int = 0, then: (Boolean) -> Unit) {
+        if (talking == null) return
+        if (!idle()) { if (tries < 900 && foreground) clock.postDelayed({ sayInTalk(words, wav, target, tries + 1, then) }, 150) else then(false); return }
+        failure = null
+        if (target == null && historyFull) { failure = "This chat is full. Start a new one to continue."; then(false); return }
+        wantImage = false; wantInteractive = false; wordsInstead = true
+        prompt = words
+        if (wav != null && !attach(wav)) { then(false); return }
+        val before = shown.id
+        if (target == null) sendAutomatic() else startIn(target)
+        waitForAnswer(before, 0, then)
+    }
+
+    private fun waitForAnswer(before: Long, tries: Int, then: (Boolean) -> Unit) {
+        if (shown.phase == LocalTurnController.Phase.RUNNING || shown.id > before && shown.phase != LocalTurnController.Phase.IDLE) { then(true); return }
+        if (failure != null || tries > 300 || talking == null) { then(false); return }
+        clock.postDelayed({ waitForAnswer(before, tries + 1, then) }, 100)
+    }
 
     // ---------------------------------------------------------------- Pictures and files in messages
 
@@ -1602,11 +1744,12 @@ class ConnectedChatActivity : ComponentActivity() {
 
     /** What the model must know to write a tool: when asked for one, when changing one, or always if the person chose that. */
     private fun guide(want: Boolean, base: OpenRouterHistory): String {
+        if (talking != null) return Spoken.GUIDE
         if (!interactive && !want && base.exchanges().lastOrNull()?.let { Answers.hasTool(it.reply) } != true) return ""
         return answers.guide().trimEnd() + if (want) "\n\nThe user asked for an interactive answer to this message. Include an interface if the request allows one.\n" else "\n"
     }
 
-    internal fun choosePhotos() = picker { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    internal fun choosePhotos() = picker { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     internal fun chooseMessageFiles() = picker { pickMessageFiles.launch(arrayOf("*/*")) }
     internal fun takePhoto() {
         try { camera.launch(androidx.core.content.FileProvider.getUriForFile(this, "$packageName.photos", cameraFile)) }
@@ -1622,22 +1765,91 @@ class ConnectedChatActivity : ComponentActivity() {
         composerFocus.requestFocus()
     }
 
-    internal fun removeAttached(what: Attachment) { attached = attached.filter { it.id != what.id }; carried.remove(what.id) }
+    internal fun removeAttached(what: Attachment) {
+        // The pages of a PDF are one thing, and leave together.
+        val gone = pdfs.firstOrNull { what.id in it.ids }?.ids ?: listOf(what.id)
+        attached = attached.filter { it.id !in gone }
+        gone.forEach { carried.remove(it) }
+        pdfs = pdfs.filter { what.id !in it.ids }
+        if (player.on == what.id) player.stop()
+    }
+
+    /** Pages keep drawings, tables and scans; words are shorter to read. */
+    private fun fromPdf(name: String, file: ByteArray, count: Int, words: Boolean, room: Int): List<Pair<Attachment, ByteArray>> {
+        if (!words) return Media.pagePictures(applicationContext, file, name, room)
+        val read = FileText.read(file, name)
+        val content = read.text.toByteArray()
+        if (content.size > OpenRouterRequest.MAX_SOURCE_BYTES) throw FileText.Refused("It is too long for one message, which holds about " + ProjectFiles.pagesFor(OpenRouterRequest.MAX_SOURCE_BYTES) + " pages of files.")
+        return listOf(Attachment.words(name, read.kind, read.text) to content)
+    }
+
+    internal fun turnPdf(pdf: Pdf) {
+        val room = Attachment.MAX - attached.size + pdf.ids.size
+        if (pdf.words && pdf.pages > room) { failure = "One message holds up to ${Attachment.MAX} things. Remove some to add ${pdf.pages} pages."; return }
+        fileTask(if (pdf.words) "Making pictures of the pages…" else "Reading the words…") {
+            try {
+                val made = fromPdf(pdf.name, pdf.file, pdf.pages, !pdf.words, room)
+                runOnUiThread {
+                    val at = attached.indexOfFirst { it.id in pdf.ids }
+                    if (at >= 0 && pdf in pdfs) {
+                        made.forEach { (one, content) -> carried[one.id] = content }
+                        val rest = attached.filter { it.id !in pdf.ids }
+                        attached = rest.take(at) + made.map { it.first } + rest.drop(at)
+                        pdf.ids.forEach { carried.remove(it) }
+                        pdfs = pdfs.map { if (it === pdf) Pdf(pdf.name, pdf.file, pdf.pages, made.map { one -> one.first.id }, !pdf.words) else it }
+                    }
+                }
+                null
+            } catch (refused: FileText.Refused) { "${pdf.name}: ${refused.message}" to true }
+        }
+    }
 
     /** Everything is read and made smaller here, on the phone. The originals are never changed or kept. */
     private fun addToMessage(chosen: List<android.net.Uri>, photo: Boolean = false) {
         if (chosen.isEmpty()) return
         val free = Attachment.MAX - attached.size
-        var pages = attached.filter { !it.isPicture }.sumOf { it.bytes }
+        var pages = attached.filter { it.isWords }.sumOf { it.bytes }
+        var lasting = attached.filter { it.isMedia }.sumOf { it.bytes }
         fileTask(if (chosen.size == 1) "Reading it…" else "Reading ${chosen.size} items…") {
             val problems = ArrayList<String>()
             val ready = ArrayList<Pair<Attachment, ByteArray>>()
+            val papers = ArrayList<Pdf>()
+            var left = 0
             chosen.take(free.coerceAtLeast(0)).forEach { uri ->
                 val name = if (photo) "Photo" else fileName(uri)
+                if (ready.size >= free) { left++; return@forEach }
+                val type = if (photo) "image/jpeg" else contentResolver.getType(uri)
                 try {
-                    if (photo || contentResolver.getType(uri)?.startsWith("image/") == true) ready += Pictures.read(applicationContext, uri, name)
-                    else {
-                        val read = contentResolver.openInputStream(uri)!!.use { FileText.read(it, name) }
+                    val kind = Media.kind(type, name)
+                    if (type?.startsWith("image/") == true) ready += Pictures.read(applicationContext, uri, name)
+                    else if (kind != null) {
+                        runOnUiThread { working = if (kind == Attachment.VIDEO) "Making the video smaller…" else "Reading the sound…" }
+                        val read = if (kind == Attachment.VIDEO) Media.video(applicationContext, uri, name) else Media.sound(applicationContext, uri, name)
+                        if (lasting + read.content.size > OpenRouterRequest.MAX_MEDIA_BYTES) problems += "$name does not fit. That is too much sound and video for one message."
+                        else {
+                            lasting += read.content.size
+                            ready += read.what to read.content
+                            if (read.cut) problems += "$name is long. Its first ${if (kind == Attachment.VIDEO) "minute goes" else (Attachment.MAX_SOUND_SECONDS / 60).toString() + " minutes go"} along."
+                        }
+                    } else {
+                        val file = contentResolver.openInputStream(uri)!!.use { FileText.all(it) }
+                        if (FileText.isPdf(file)) {
+                            val count = Media.pages(applicationContext, file)
+                            val room = free - ready.size
+                            var words = count > room
+                            val made = try { fromPdf(name, file, count, words, room) } catch (refused: FileText.Refused) {
+                                // A scan has no words, so as many of its pages as fit go along as pictures.
+                                if (!words || count < 1) throw refused
+                                words = false
+                                problems += "$name has no words to read, so its first " + (if (room == 1) "page goes" else "$room pages go") + " along as pictures."
+                                fromPdf(name, file, count, false, room)
+                            }
+                            val size = made.filter { it.first.isWords }.sumOf { it.second.size }
+                            if (size > OpenRouterRequest.MAX_SOURCE_BYTES - pages) problems += "$name is too long for this message."
+                            else { pages += size; ready += made; papers += Pdf(name, file, count, made.map { it.first.id }, words) }
+                            return@forEach
+                        }
+                        val read = FileText.read(file, name)
                         val content = read.text.toByteArray()
                         if (content.size > OpenRouterRequest.MAX_SOURCE_BYTES - pages) problems += "$name is too long for this message. One message holds about " +
                             ProjectFiles.pagesFor(OpenRouterRequest.MAX_SOURCE_BYTES) + " pages of files."
@@ -1648,8 +1860,8 @@ class ConnectedChatActivity : ComponentActivity() {
                 catch (_: OutOfMemoryError) { problems += "$name is too large to read." }
             }
             if (photo) cameraFile.delete()
-            if (chosen.size > free) problems += "One message holds up to ${Attachment.MAX} pictures and files."
-            runOnUiThread { ready.forEach { (one, content) -> carried[one.id] = content; attached = attached + one } }
+            if (chosen.size > free || left > 0) problems += "One message holds up to ${Attachment.MAX} pictures, files and recordings."
+            runOnUiThread { ready.forEach { (one, content) -> carried[one.id] = content; attached = attached + one }; pdfs = pdfs + papers }
             if (problems.isEmpty()) null else problems.take(3).joinToString("\n") to true
         }
     }
@@ -1664,7 +1876,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 diskBusy = false
                 if (chatId != chat) return@runOnUiThread
                 read.filterNotNull().forEach { (id, content) -> carried[id] = content }
-                if (read.any { it == null }) failure = "A picture or file from that message is not on this phone, so it was not sent again." else next()
+                if (read.any { it == null }) failure = "Something from that message is not on this phone, so it was not sent again." else next()
             }
         }
     }
@@ -1677,7 +1889,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (pictures.containsKey(key)) return
         val held = carried[what.id]
         onDisk {
-            val image = try { Pictures.show(held ?: chatFiles.get(chat ?: throw IOException("Not saved"), what), if (large) 900 else 400) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+            val image = try { (held ?: chatFiles.get(chat ?: throw IOException("Not saved"), what)).let { if (what.isVideo) Media.frame(it, if (large) 900 else 400) else Pictures.show(it, if (large) 900 else 400) } } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
             runOnUiThread {
                 if (image == null) { if (what.id !in missing) missing += what.id }
                 else if (!pictures.containsKey(key)) {
@@ -2177,6 +2389,9 @@ class ConnectedChatActivity : ComponentActivity() {
             lease?.close(); lease = null
         }
         BackHandler { rest(); if (menuOpen) menuOpen = false else goBack() }
+        // Whoever goes to another page has finished speaking and listening on this one.
+        LaunchedEffect(page) { if (talking == null) ear.close(); if (page != Page.CHAT) player.stop() }
+        LaunchedEffect(menuOpen) { if (menuOpen && talking == null) ear.rest() }
         val setUp = ready() || page == Page.SETTINGS || page == Page.MODEL
         WithMenu(setUp && page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             if (!setUp) KeySetup(::rest)
@@ -2208,6 +2423,7 @@ class ConnectedChatActivity : ComponentActivity() {
         Viewer()
         Reviews()
         BackupDialogs()
+        talking?.let { TalkScreen(it) }
     }
 
     /** News about files, saving and sending, just above where the person is typing. */
@@ -2393,7 +2609,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 modifier = Modifier.padding(start = 46.dp).testTag("connected-allow-notify")) { Text("Turn on notifications") }
             val nothing = chats.isEmpty() && projects.isNullOrEmpty()
             Setting("Back up chats and projects", if (nothing) "Nothing saved yet" else "Save one encrypted file with your " + amounts(chats.size, projects.orEmpty().size, 0, prompts.size) +
-                ". Project files and pictures in chats are included. Your OpenRouter key, tool servers, scheduled tasks, drafts outside a project and what the Smart Router learned are not.",
+                ". Project files, and the pictures, sounds and videos in chats, are included. Your OpenRouter key, tool servers, scheduled tasks, drafts outside a project and what the Smart Router learned are not.",
                 R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && !nothing, role = Role.Button) {
                     clearPhrase(); notice = null; backupOpen = true }.testTag("connected-backup"))
             Setting("Restore from a backup", "Add chats and projects from a backup file. Nothing on this phone is overwritten.", R.drawable.gcai_glyph_upload,

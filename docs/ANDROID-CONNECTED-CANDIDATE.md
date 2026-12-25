@@ -188,6 +188,37 @@ Founder direction, 2026-12-24: new information goes into the answer that is bein
 - Parts are saved apart and marked (archive version 6; every older version is still read). Copy and Save as document
   give the whole answer. If a model repeats the end of what it was given, the repeated words are left out.
 
+## Sound, video, pages and speech
+
+Founder direction, 2026-12-24: GoreeCloud AI must support multimodal. The four screens were approved the same day,
+including the microphone permission.
+
+| What | On the phone | Sent as |
+| --- | --- | --- |
+| A sound file or a recording | Decoded and kept as plain sound: 16 kHz, one channel, up to 3 minutes | `input_audio`, WAV |
+| A video | Made smaller with AndroidX Media3: up to 1 minute, 480 lines, at most 6 MB | `video_url`, MP4 as a data address |
+| A PDF of up to 6 pages | Each page drawn as a picture, or only its words, as the person chooses | Pictures, or words |
+| A longer PDF | Its words. A scan without words goes as pictures of as many pages as fit | Words, or pictures |
+
+- Where and when something was recorded, titles, covers and the camera stay behind. A video that still carries a place
+  after it was made smaller is refused. The name of a sound, video or page picture is not sent.
+- One message holds up to 6 things and about 8 MB of sound and video. Earlier ones go along again, newest first, while they fit.
+- Everything is encrypted with its chat, like pictures (archive version 7, backup version 5; older ones are still read).
+  Playing happens from memory. Making a video smaller and reading an answer aloud each need a short-lived file in the
+  app's own cache. It is deleted at once, and again at the next start in case the app was interrupted.
+- Free Router accepts words and pictures only. It says so when a sound or video is added, and leaves earlier ones out.
+- Speaking opens the microphone only while the screen shows it. Leaving the page or the app closes it. Words are made
+  on the phone, and only when Android's recognizer says that the language is installed on the phone itself. Otherwise the
+  sound is sent, and the app says so.
+- Reading aloud uses the phone's own voice. Voices that need the internet are never used. The voice follows the
+  language of the answer.
+- Talk listens until the person pauses, sends that as an ordinary message, reads the answer sentence by sentence while it is being
+  written, and listens again. Tapping the diamond interrupts. After 12 seconds of silence it rests with the microphone closed. The
+  model is told to answer in short spoken sentences. The conversation is an ordinary chat and is saved like one.
+- Android permission: `RECORD_AUDIO`, asked for the first time the person taps the microphone or Talk. The app works without it.
+
+Limits on size are set by this app. OpenRouter documents none. On 2026-12-24, 21 models for sound and 47 for video met the retention and price limits.
+
 ## Pictures and files in a message
 
 - The message box can add photos, a new photo from the camera app, files and prompts. Android's own pickers and camera app

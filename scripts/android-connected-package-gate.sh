@@ -29,7 +29,9 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     assert manifest.get("package") == package
     requested = [n.get(a+"name") for n in manifest if n.tag.startswith("uses-permission")]
     assert sorted(requested) == sorted([guard]+(["android.permission." + n for n in
-        ("INTERNET","FOREGROUND_SERVICE","POST_NOTIFICATIONS","RECEIVE_BOOT_COMPLETED","ACCESS_NETWORK_STATE")] if connected else [])), requested
+        ("INTERNET","FOREGROUND_SERVICE","POST_NOTIFICATIONS","RECEIVE_BOOT_COMPLETED","ACCESS_NETWORK_STATE","RECORD_AUDIO")] if connected else [])), requested
+    # The app also works on a device without a microphone.
+    assert all(n.get(a+"required")=="false" for n in manifest.findall("uses-feature")), [n.attrib for n in manifest.findall("uses-feature")]
     declared = manifest.findall("permission")
     assert len(declared)==1 and declared[0].get(a+"name")==guard
     assert declared[0].get(a+"protectionLevel") in ("signature","0x2","0x00000002","2")

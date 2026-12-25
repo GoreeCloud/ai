@@ -178,7 +178,8 @@ internal fun ConnectedChatActivity.Viewer() {
         var scale by remember(picture.id) { mutableFloatStateOf(1f) }
         var moved by remember(picture.id) { mutableStateOf(Offset.Zero) }
         Box(Modifier.fillMaxSize().background(Color.Black).semantics { testTagsAsResourceId = true }.testTag("picture-viewer")) {
-            Picture(chat, picture, Modifier.fillMaxSize().pointerInput(picture.id) {
+            if (picture.isVideo) VideoScreen(chat, picture, Modifier.fillMaxSize())
+            else Picture(chat, picture, Modifier.fillMaxSize().pointerInput(picture.id) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     scale = (scale * zoom).coerceIn(1f, 5f)
                     val reach = Offset(size.width * (scale - 1) / 2, size.height * (scale - 1) / 2)
@@ -186,10 +187,10 @@ internal fun ConnectedChatActivity.Viewer() {
                 }
             }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = moved.x; translationY = moved.y }, large = true, fit = true)
             Row(Modifier.fillMaxWidth().background(Color(0x99000000)).safeDrawingPadding().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton(R.drawable.gcai_glyph_close, "Close picture", "viewer-close", tint = Color.White, size = 24, onClick = ::close)
+                GlyphButton(R.drawable.gcai_glyph_close, if (picture.isVideo) "Close video" else "Close picture", "viewer-close", tint = Color.White, size = 24, onClick = ::close)
                 Text(picture.name, style = rowTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-                GlyphButton(R.drawable.gcai_glyph_download, "Save picture", "viewer-save", tint = Color.White, size = 24) { exportPicture(chat, picture) }
-                if (from == null || from.chat.id == chatId) GlyphButton(R.drawable.gcai_glyph_paint, "Change this picture", "viewer-change", tint = Color.White, size = 24) { changePicture(picture) }
+                GlyphButton(R.drawable.gcai_glyph_download, if (picture.isVideo) "Save video" else "Save picture", "viewer-save", tint = Color.White, size = 24) { exportPicture(chat, picture) }
+                if (!picture.isVideo && (from == null || from.chat.id == chatId)) GlyphButton(R.drawable.gcai_glyph_paint, "Change this picture", "viewer-change", tint = Color.White, size = 24) { changePicture(picture) }
                 if (from != null) TextButton(onClick = { close(); menuOpen = false; openAtMessage(from) }, modifier = Modifier.testTag("viewer-open-chat")) { Text("Open chat", color = Color.White) }
             }
         }

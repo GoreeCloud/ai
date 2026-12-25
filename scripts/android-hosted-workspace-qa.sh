@@ -175,7 +175,7 @@ def starts(text): return lambda n: n.get("text","").startswith(text)
 def holds(text): return lambda n: text in n.get("text","")
 def button(label): return lambda n: dialog_action(n,label)
 wait(home, "home ready after key only")
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "empty message cannot send")
+wait(lambda n: tagged(n,"connected-talk"), "empty message cannot send")
 def described(label):
     return lambda n: n.get("content-desc")==label and n.get("enabled")=="true"
 def launch():
@@ -245,17 +245,17 @@ prompt = lambda n: tagged(n,"connected-prompt")
 # Back leaves the app from Home. The key must survive that; nothing else needs setup.
 leave_app(); launch()
 wait(home, "launch opens home")
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "saved key reopened")
+wait(lambda n: tagged(n,"connected-talk"), "saved key reopened")
 tap(wait(prompt, "message box")); time.sleep(1)
 call("shell","input","text","tides"); time.sleep(1)
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "typing allows sending")
 clear_field(wait(prompt, "message box again")); hide_ime()
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "cleared, nothing sent")
+wait(lambda n: tagged(n,"connected-talk"), "cleared, nothing sent")
 # Saved chats: open, rename, pin, delete, and survive leaving. Text is synthetic and nothing is sent.
 recent(); find_visible(row("Legacy synthetic question"), "older saved chat moved in")
 open_row("Alpha plan")
 wait(lambda n: n.get("text")=="Alpha synthetic answer", "saved chat opened")
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "opening a chat sends nothing")
+wait(lambda n: tagged(n,"connected-talk"), "opening a chat sends nothing")
 call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(2); launch()
 wait(lambda n: n.get("text")=="Alpha synthetic answer", "same chat after Home")
 chat_option("Beta notes","Rename")
@@ -420,7 +420,7 @@ wait(starts("Saved as a text file."), "text file saved")
 exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
 assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
 sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-backup-*.gcai")
-assert sealed[:8]==b"GCAICHT4" and b"synthetic" not in sealed
+assert sealed[:8]==b"GCAICHT5" and b"synthetic" not in sealed
 # A project from nothing: name, color, a searched icon, instructions, a file, a moved chat, then deletion.
 projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
 wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
@@ -466,7 +466,49 @@ for held in ("Reading-list.txt","Synthetic-photo.png"):
     tap(anywhere(picker(lambda n: n.get("text")==held), held + " in system picker")); wait(described("Remove "+held), held + " attached")
 wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "a picture can be sent without words"); time.sleep(1); shot("light-attached")
 for held in ("Reading-list.txt","Synthetic-photo.png"): tap(wait(described("Remove "+held), "remove " + held)); time.sleep(1)
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "nothing left to send")
+wait(lambda n: tagged(n,"connected-talk"), "nothing left to send")
+# Sound, video and the pages of a PDF. All of it is made here, read by the real decoders on the emulator, and nothing is sent.
+import math, struct, wave
+clip = Path("android/app/src/androidTest/assets/synthetic-clip.mp4"); assert b"+10.0000+020.0000" in clip.read_bytes(), "the clip carries a place that must be left behind"
+made = Path(os.environ["QA_OUT"])
+with wave.open(str(made/"Barking.wav"),"wb") as w:
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100); w.writeframes(b"".join(struct.pack("<hh",v,v) for v in (int(9000*math.sin(i*0.06)*abs(math.sin(i/9000))) for i in range(44100*4))))
+def paper(count):
+    parts = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[" + " ".join(f"{4+2*i} 0 R" for i in range(count)) + f"]/Count {count}>>", "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    for i in range(count):
+        ink = f"BT /F1 34 Tf 60 690 Td (Synthetic quote, page {i+1}) Tj ET 0.05 0.36 0.25 rg 60 560 {120+90*i} 70 re f"
+        parts += [f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R>>>>/Contents {5+2*i} 0 R>>", f"<</Length {len(ink)}>>stream\n{ink}\nendstream"]
+    out = b"%PDF-1.4\n"; at = []
+    for i, part in enumerate(parts): at.append(len(out)); out += f"{i+1} 0 obj\n{part}\nendobj\n".encode()
+    return out + f"xref\n0 {len(parts)+1}\n0000000000 65535 f \n".encode() + b"".join(b"%010d 00000 n \n" % one for one in at) + f"trailer<</Size {len(parts)+1}/Root 1 0 R>>\nstartxref\n{len(out)}\n%%EOF".encode()
+(made/"Quote-pages.pdf").write_bytes(paper(3)); (made/"Long-paper.pdf").write_bytes(paper(9)); (made/"Garden.mp4").write_bytes(clip.read_bytes())
+for one in ("Barking.wav","Garden.mp4","Quote-pages.pdf","Long-paper.pdf"): subprocess.check_call(adb+["push",str(made/one),"/sdcard/Download/"+one])
+def give(name, tag):
+    tap(wait(lambda n: tagged(n,"connected-add") and n.get("enabled")=="true", "add")); tap(wait(lambda n: tagged(n,"add-files"), "files"))
+    # The system picker opens on recent files until a folder was used once.
+    seen = anywhere(picker(lambda n: n.get("text") in (name,"Recent files")), "system picker")
+    if seen.get("text")!=name: tap(anywhere(picker(described("Show roots")), "places")); time.sleep(1); tap(anywhere(picker(lambda n: n.get("text")=="Downloads" and n.get("resource-id")=="android:id/title"), "downloads"))
+    tap(anywhere(picker(lambda n: n.get("text")==name), name + " in system picker")); return anywhere(lambda n: tagged(n,tag), name + " attached")
+open_menu("new-chat"); give("Garden.mp4","attached-video"); wait(lambda n: n.get("text")=="0:04", "how long the video is"); give("Barking.wav","attached-sound"); wait(lambda n: n.get("text")==", 0:04", "how long the sound is")
+give("Quote-pages.pdf","attached-page"); wait(lambda n: n.get("text")=="Quote-pages.pdf: 3 pages as pictures.", "pages go as pictures"); time.sleep(1); shot("light-media-attached")
+tap(wait(lambda n: tagged(n,"pdf-turn"), "words only")); anywhere(lambda n: n.get("text")=="Quote-pages.pdf: words only.", "only its words"); shot("light-media-words"); tap(wait(lambda n: tagged(n,"pdf-turn") and n.get("text")=="As pictures", "as pictures")); anywhere(lambda n: n.get("text")=="Quote-pages.pdf: 3 pages as pictures.", "pages again")
+tap(wait(lambda n: tagged(n,"attached-video"), "play it")); wait(lambda n: tagged(n,"video-screen"), "video"); time.sleep(3); shot("light-video-playing"); assert not any("cannot be played" in n.get("text","") for n in nodes()); tap(wait(lambda n: tagged(n,"viewer-close"), "close"))
+tap(wait(lambda n: tagged(n,"attached-sound"), "hear it")); time.sleep(2); assert not any("could not be played" in n.get("text","") for n in nodes())
+for held in ("Garden.mp4","Quote-pages.pdf, page 1","Barking.wav"): tap(wait(described("Remove "+held), "remove " + held)); time.sleep(1)
+wait(lambda n: tagged(n,"connected-talk"), "nothing left to send"); give("Long-paper.pdf","attached-remove"); wait(lambda n: n.get("text")=="Long-paper.pdf: words only.", "a long one goes as words"); assert not any(tagged(n,"pdf-turn") for n in nodes()); tap(wait(described("Remove Long-paper.pdf"), "remove")); wait(lambda n: tagged(n,"connected-talk"), "empty again")
+# The microphone is asked for when it is first needed, and closed again at once.
+allow = lambda name: lambda n: n.get("resource-id","").endswith(":id/permission_" + name + "_button")
+tap(wait(lambda n: tagged(n,"connected-speak"), "speak")); tap(anywhere(allow("deny"), "Android asks about the microphone")); find_visible(lambda n: "microphone is off" in n.get("text",""), "says how to allow it"); assert not any(tagged(n,"speaking") for n in nodes())
+tap(wait(lambda n: tagged(n,"connected-speak"), "speak again")); tap(anywhere(allow("allow_foreground_only"), "only while using the app")); wait(lambda n: tagged(n,"speaking"), "listening"); wait(lambda n: tagged(n,"speaking-send") and n.get("enabled")=="true", "something to send"); time.sleep(2); shot("light-speaking"); assert "RECORD_AUDIO" in call("shell","appops","get",package).decode()
+tap(wait(lambda n: tagged(n,"speaking-discard"), "discard")); wait(lambda n: tagged(n,"connected-talk"), "thrown away")
+tap(wait(lambda n: tagged(n,"connected-speak"), "speak once more")); wait(lambda n: tagged(n,"speaking"), "listening again"); time.sleep(2); call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(3); assert "running" not in call("shell","appops","get",package,"RECORD_AUDIO").decode().lower(), "the microphone stayed open"; launch(); go_home()
+open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-talk") and n.get("enabled")=="true", "talk")); seen = anywhere(lambda n: tagged(n,"talk") or "phone has no voice" in n.get("text",""), "talk, or why not"); time.sleep(1); shot("light-talk")
+if tagged(seen,"talk"): wait(lambda n: tagged(n,"talk-state"), "what it is doing"); tap(wait(lambda n: tagged(n,"talk-mute"), "mute")); wait(lambda n: n.get("text")=="Muted", "muted"); tap(wait(lambda n: tagged(n,"talk-end"), "end"))
+wait(lambda n: tagged(n,"connected-talk"), "back in the chat")
+# Kept with its chat: a video, a sound, and the answer that can be read aloud.
+for theme in ("light","dark"):
+    call("shell","cmd","uimode","night","yes" if theme=="dark" else "no"); time.sleep(2); go_home(); open_row("Noise in the garden"); wait(lambda n: tagged(n,"given-video"), "video kept"); wait(lambda n: tagged(n,"given-sound"), "sound kept"); time.sleep(1); shot(theme+"-heard-and-seen")
+tap(find_visible(lambda n: tagged(n,"connected-read"), "read aloud")); anywhere(lambda n: tagged(n,"player") or "phone has no voice" in n.get("text",""), "read aloud, or why not"); shot("dark-read-aloud"); call("shell","cmd","uimode","night","no"); time.sleep(2); go_home()
 settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="true", "frosted glass")); go_home(); shot("light-solid"); show_menu(); shot("light-solid-menu"); back()
 settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="false", "frosted glass again"))
 # Tools: every one has its own lasting choice. The server is made up, and nothing leaves the emulator.
@@ -595,7 +637,7 @@ use = find_visible(lambda n: tagged(n,"draft-use-in-chat"), "saved draft"); shot
 wait(home, "draft returns to home"); wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "draft ready to send")
 wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").endswith("Synthetic draft text"), "draft in message box")
 clear_field(wait(prompt, "message box")); hide_ime()
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="false", "cleared, nothing sent")
+wait(lambda n: tagged(n,"connected-talk"), "cleared, nothing sent")
 call("shell","wm","size","reset"); call("shell","wm","density","reset")
 density = int(re.findall(r"\d+",call("shell","wm","density").decode())[0])
 size = call("shell","wm","size").decode().strip().splitlines()[-1]
@@ -684,7 +726,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='20' versionName='0.1.19-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='21' versionName='0.1.20-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -701,7 +743,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build20 \
+      -e gcUpgradeFixture disposable-build5-to-build21 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -714,7 +756,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild20
+  verify_upgrade_test verifyBuild21
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

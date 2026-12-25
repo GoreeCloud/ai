@@ -18,8 +18,13 @@ enum RouterMode {
 
     /** The mode for one message. A choice the person made always wins; the day limit only steers PICK. */
     RouterMode forMessage(SmartRouter.Kind kind, boolean wantsPicture, boolean dayLimitReached) {
+        return forMessage(kind, wantsPicture, dayLimitReached, false);
+    }
+
+    /** The free router takes words and pictures only, so sound and video go to a low-cost model instead. */
+    RouterMode forMessage(SmartRouter.Kind kind, boolean wantsPicture, boolean dayLimitReached, boolean media) {
         if (this != PICK) return this;
-        if (dayLimitReached) return FREE;
+        if (dayLimitReached) return media ? SMART : FREE;
         if (wantsPicture) return IMAGE;
         return kind == SmartRouter.Kind.CODE || kind == SmartRouter.Kind.BUILD ? CODE : SMART;
     }

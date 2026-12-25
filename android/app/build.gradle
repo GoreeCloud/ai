@@ -9,8 +9,8 @@ android {
         applicationId 'com.goreecloud.ai.preview'
         minSdk 26
         targetSdk 36
-        versionCode 20
-        versionName '0.1.19-dev'
+        versionCode 21
+        versionName '0.1.20-dev'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { compose true; buildConfig true }
@@ -43,6 +43,9 @@ dependencies {
     implementation 'androidx.compose.foundation:foundation:1.13.0'
     implementation 'androidx.compose.material3:material3:1.5.0'
     connectedCandidateImplementation 'com.goreecloud.interactiveui:compose:0.0.0'
+    // Makes videos smaller on the phone and leaves behind where and when they were filmed.
+    connectedCandidateImplementation 'androidx.media3:media3-transformer:1.11.2'
+    connectedCandidateImplementation 'androidx.media3:media3-effect:1.11.2'
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'junit:junit:4.13.2'

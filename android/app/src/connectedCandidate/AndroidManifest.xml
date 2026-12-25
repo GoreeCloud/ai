@@ -6,6 +6,16 @@
     <!-- Scheduled tasks: sets their alarm again after a restart, and waits for a connection before one starts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- Asked for the first time the person taps the microphone or Talk. It is open only while the screen shows it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Comes with the library that makes videos smaller. This app never keeps the phone awake with it. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <!-- To find the phone's own voice and its own speech recognizer. -->
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+        <intent><action android:name="android.speech.RecognitionService"/></intent>
+    </queries>
     <application android:label="@string/connected_app_name" tools:replace="android:label">
         <activity android:name="com.goreecloud.ai.preview.ConnectedChatActivity"
             android:exported="false" android:windowSoftInputMode="adjustResize"

@@ -186,6 +186,8 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             connection.setRequestProperty("Accept-Encoding", "identity");
             connection.setRequestProperty("Connection", "close");
             byte[] body = request.body();
+            // Listening to a sound or watching a video takes a model longer before its first word.
+            if (body.length > 2_000_000) connection.setReadTimeout(60_000);
             connection.setFixedLengthStreamingMode(body.length);
             ensureActive();
             try (OutputStream out = connection.getOutputStream()) {

@@ -36,6 +36,9 @@ internal object Pictures {
         return smaller(Bitmap.createScaledBitmap(whole, width, height, true), name)
     }
 
+    /** One drawn here, such as a page. */
+    fun drawn(page: Bitmap, name: String) = smaller(page, name)
+
     private fun smaller(from: Bitmap, name: String): Pair<Attachment, ByteArray> {
         var picture = from
         // JPEG has no see-through parts, so they become white instead of black.

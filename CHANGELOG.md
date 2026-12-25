@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.48. Last edited: 2026-12-25T01:31:26+00:00
+Internal document revision: rev.49. Last edited: 2026-12-25T02:24:07+00:00
 
 ## Unreleased
+- Let messages in the connected Android app carry sounds, videos and the pages of a PDF, made smaller on the phone and without where or when they were recorded. Speak a message instead of typing it, have answers read aloud, and talk back and forth. Words are made on the phone or not at all, only voices on the phone are used, and the microphone is open only while the screen shows it. Adds the microphone permission and AndroidX Media3.
 - Let apps see how full a conversation is. The server says how much each model can keep in view, how much an answer used, and when a conversation is longer than the model can read, which used to look like a failed answer. It also says when the computer runs low on memory.
 - Add Router Modes to the connected Android app: Smart, Code, Free and Image Router with one OpenRouter key, picked for each message or by hand. Let people add to an answer while it is being written. Pin up to ten projects. Offer 475 icons, 30 colors and any mixed color. Let people decide about screenshots; pages for keys start blocked.
 - Fix local models that think first: a model program that sends the thinking separately, as llama.cpp does by default, no longer ends the answer with an error. The thinking is left out of the answer.

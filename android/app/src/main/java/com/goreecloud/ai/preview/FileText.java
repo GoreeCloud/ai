@@ -34,10 +34,14 @@ final class FileText {
     final String text, kind;
     private FileText(String text, String kind) { this.text = text; this.kind = kind; }
 
-    static FileText read(InputStream source, String name) throws IOException {
-        byte[] bytes = bounded(source, MAX_INPUT, "That file is larger than 20 MB.");
+    static byte[] all(InputStream source) throws IOException { return bounded(source, MAX_INPUT, "That file is larger than 20 MB."); }
+    static boolean isPdf(byte[] bytes) { return starts(bytes, "%PDF-"); }
+
+    static FileText read(InputStream source, String name) throws IOException { return read(all(source), name); }
+
+    static FileText read(byte[] bytes, String name) throws IOException {
         FileText result;
-        if (starts(bytes, "%PDF-")) result = new FileText(clean(pdf(bytes)), "pdf");
+        if (isPdf(bytes)) result = new FileText(clean(pdf(bytes)), "pdf");
         else if (starts(bytes, "PK\u0003\u0004")) result = new FileText(clean(word(bytes)), "doc");
         else result = new FileText(plain(bytes), kind(name));
         if (result.text.trim().isEmpty()) throw new Refused(result.kind.equals("pdf")
