@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from goreecloud_ai import server as program  # noqa: E402
 from goreecloud_ai.server import Server  # noqa: E402
 from goreecloud_ai.server_access import AppAccess  # noqa: E402
 
@@ -37,6 +38,10 @@ class Model(BaseHTTPRequestHandler):
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         question = asked["messages"][-1]["content"]
+        if "ready yet" in question:  # What llama-server says until its model is loaded.
+            error = {"message": "Loading model", "type": "unavailable_error", "code": 503}
+            self._send(503, json.dumps({"error": error}).encode())
+            return
         if "far too long" in question:
             error = {"type": "exceed_context_size_error", "n_prompt_tokens": 9000, "n_ctx": 8192, "message": "full"}
             self._send(400, json.dumps({"error": error}).encode())
@@ -63,6 +68,9 @@ def main(folder):
     model = ThreadingHTTPServer(("127.0.0.1", 0), Model)
     model.daemon_threads, model.folder = True, folder
     threading.Thread(target=model.serve_forever, daemon=True).start()
+    # The computer's real memory cannot be used up for a test. While this file exists, the server reports little of it.
+    real = program.memory_state
+    program.memory_state = lambda: {"state": "low", "available_percent": 7} if (folder / "low-memory").exists() else real()
     token = (access := AppAccess(folder / "state")).add("Test phone")
     with Server(("127.0.0.1", 0), access=access, engine=f"http://127.0.0.1:{model.server_port}",
                 engine_token="stand-in", models=["small", "large"]) as server:

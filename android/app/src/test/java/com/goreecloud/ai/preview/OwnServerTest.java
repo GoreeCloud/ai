@@ -45,6 +45,22 @@ public class OwnServerTest {
         assertEquals(253, messages.size()); assertEquals("user", Json.object(messages.get(0)).get("role")); assertEquals("q75", Json.object(messages.get(0)).get("content"));
     }
 
+    @Test public void theServersReasonIsUnderstoodAndNothingElseIs() {
+        String loading = "{\"error\": {\"code\": 503, \"message\": \"x\", \"type\": \"model_loading\"}}", full = "{\"error\": {\"code\": 400, \"type\": \"context_full\", \"used\": 9000}}";
+        assertEquals(LocalTurnController.Failure.MODEL_LOADING, OpenRouterTurnCall.serverFailure(503, loading));
+        assertEquals(LocalTurnController.Failure.CONTEXT_FULL, OpenRouterTurnCall.serverFailure(400, full));
+        assertEquals(LocalTurnController.Failure.TRANSPORT, OpenRouterTurnCall.serverFailure(400, loading));
+        for (String other : new String[]{full, "", "[]", "{\"error\": null}", "{\"error\": {\"code\": 503}}", "{\"error\": {\"type\": \"model_load"})
+            assertEquals(other, LocalTurnController.Failure.GATEWAY_UNAVAILABLE, OpenRouterTurnCall.serverFailure(503, other));
+    }
+
+    @Test public void littleMemoryIsToldApartFromEnough() {
+        String answer = "{\"data\": {\"memory\": {\"state\": \"%s\", \"available_percent\": %d}}}";
+        assertFalse(ServerModels.memory(String.format(answer, "ok", 40)).scarce());
+        assertTrue(ServerModels.memory(String.format(answer, "low", 7)).scarce());
+        assertTrue(ServerModels.memory(String.format(answer, "critical", 3)).scarce());
+    }
+
     @Test public void theListOfModelsIsReadAndRemembered() {
         List<ServerModels.Model> models = ServerModels.read("{\"object\": \"list\", \"data\": [{\"id\": \"small\", \"object\": \"model\", \"context_length\": 4096}, {\"id\": \"Qwen3-4B.gguf\", \"object\": \"model\", \"context_length\": null}, {\"id\": \"small\"}, {\"id\": \"a b\"}, {\"id\": 5}]}");
         assertEquals(2, models.size()); assertEquals(4096, models.get(0).view); assertEquals(0, models.get(1).view);

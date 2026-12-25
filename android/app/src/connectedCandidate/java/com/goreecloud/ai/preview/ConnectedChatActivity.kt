@@ -98,6 +98,8 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var serverModels by mutableStateOf<List<ServerModels.Model>>(emptyList())
     internal var serverModel by mutableStateOf<String?>(null)
     internal var serverMemory by mutableStateOf<ServerModels.Memory?>(null)
+    /** How scarce memory was when the person went on anyway. Said again only when it gets worse or comes back. */
+    internal var memoryTold by mutableStateOf<String?>(null)
     /** Whether the server answered when it was last asked about itself. Null before that. */
     private var serverThere by mutableStateOf<Boolean?>(null)
     private var routes by mutableStateOf(true)
@@ -1514,6 +1516,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun explainServer(problem: LocalTurnController.Failure?) = when (problem) {
         LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "Your server refused this app's access token. Check it in Settings, under AI."
         LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Your server is busy, or its model is not running."
+        LocalTurnController.Failure.MODEL_LOADING -> "Your server is still loading its model. Try again in a moment."
         LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "Your server does not offer that model any more. Choose another one below the message box."
         LocalTurnController.Failure.CONTEXT_FULL -> "This is longer than the model on your server can keep in view. Shorten it, or start a new chat."
         LocalTurnController.Failure.TIMEOUT -> "Your server stopped answering."

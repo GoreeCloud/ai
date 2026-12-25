@@ -718,6 +718,11 @@ ask("And in the sun"); answered("Lavender", "the second answer")
 seen = heard(); assert [one["model"] for one in seen]==["small","large"], seen
 assert [m["role"] for m in seen[1]["messages"]][-3:]==["user","assistant","user"] and "in the shade" in json.dumps(seen[1]), "the chat goes along"
 ask("This is far too long"); answered("This is longer than the model on your server can keep in view.", "a full model says so")
+# The model is still loading, and the server's computer is low on memory. Both are said, and the notice leads to the number.
+low = Path(os.environ["RUNNER_TEMP"],"gcai-own-server","low-memory"); low.touch()
+ask("Is the model ready yet"); answered("Your server is still loading its model. Try again in a moment.", "a loading model says so"); shot("ai-server-loading")
+wait(lambda n: tagged(n,"memory-notice"), "low memory is said in the message box"); time.sleep(1); shot("ai-server-low-memory"); tap(wait(lambda n: tagged(n,"memory-notice"), "see why"))
+find_visible(says("Memory on your server"), "the memory"); find_visible(says("7% free"), "how much is left"); shot("ai-server-low-memory-settings"); low.unlink(); back()
 # A scheduled task that the server answered is on Home until it is read.
 open_menu("scheduled"); tap(next(c for c in find_visible(task_row("Dinner ideas for the week"), "a task").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Run it now" for c in n.iter("node")), "run it now"))
 time.sleep(2); call("shell","cmd","jobscheduler","run","-f",package,"19"); time.sleep(14); go_home(); assert not any(start("picture")(n) for n in nodes()), "a picture that the server cannot make"
