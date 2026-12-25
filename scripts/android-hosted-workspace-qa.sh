@@ -717,7 +717,7 @@ ask("This is far too long"); answered("This is longer than the model on your ser
 # A scheduled task that the server answered is on Home until it is read.
 open_menu("scheduled"); tap(next(c for c in find_visible(task_row("Dinner ideas for the week"), "a task").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Run it now" for c in n.iter("node")), "run it now"))
 time.sleep(2); call("shell","cmd","jobscheduler","run","-f",package,"19"); time.sleep(14); go_home(); assert not any(start("picture")(n) for n in nodes()), "a picture that the server cannot make"
-tap(find_visible(lambda n: tagged(n,"home-ready") and any(c.get("text")=="Ready to read" for c in n.iter("node")), "ready to read")); find_visible(says("Hello."), "its answer"); go_home(); time.sleep(2); assert not any(tagged(n,"home-ready") for n in nodes()), "still new after it was read"; shot("ai-server-dashboard")
+tap(find_visible(lambda n: tagged(n,"home-ready") and any(c.get("text")=="Ready to read" for c in n.iter("node")), "ready to read")); find_visible(lambda n: "Hello." in n.get("text",""), "its answer"); go_home(); time.sleep(2); assert not any(tagged(n,"home-ready") for n in nodes()), "still new after it was read"; shot("ai-server-dashboard")
 open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "a new chat")
 helper.terminate(); helper.wait(20); call("reverse","--remove-all")
 ask("Is anybody there"); answered("Your message was not sent anywhere else.", "an unreachable server is never replaced by another AI"); shot("ai-server-away"); assert not any("OpenRouter could not" in n.get("text","") for n in nodes())
