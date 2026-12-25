@@ -188,6 +188,25 @@ Founder direction, 2026-12-24: new information goes into the answer that is bein
 - Parts are saved apart and marked (archive version 6; every older version is still read). Copy and Save as document
   give the whole answer. If a model repeats the end of what it was given, the repeated words are left out.
 
+## Room in a chat
+
+Founder direction, 2026-12-24: show when a conversation is almost full, at capacity or using too much memory. The
+drawing was approved the same day.
+
+The app sends only the newest part of a long chat: 32,768 bytes of messages and replies, or 65,536 for work on a page
+or on code. `ChatRoom` measures against that limit, not against a model's, because OpenRouter picks the model only
+after a message is sent. It leaves out the same messages as `OpenRouterHistory.recentFor`, which decides what is sent, and a test
+compares the two.
+
+- A small ring beside Send shows how much is used. From 80% it has a number and a warning. Once messages are left out
+  it says Full, and a line in the chat shows where the model's view begins. Nothing is deleted.
+- Tapping the ring shows the numbers and offers a new chat in the same project, with what is being typed.
+- Tokens are estimated at four bytes each. Files and project instructions have limits of their own and are listed apart.
+- There is no ring before the first answer, for pictures, or with one exact model, where the person chooses for each
+  message what goes along.
+- **Not in the app yet:** the memory of the person's own server. The app cannot connect to one so far. The server
+  already reports it, see [SERVER.md](SERVER.md).
+
 ## Sound, video, pages and speech
 
 Founder direction, 2026-12-24: GoreeCloud AI must support multimodal. The four screens were approved the same day,

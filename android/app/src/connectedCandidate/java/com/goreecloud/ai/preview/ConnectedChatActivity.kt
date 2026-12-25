@@ -94,6 +94,11 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var routerMode by mutableStateOf(RouterMode.PICK)
     internal var choosingMode by mutableStateOf(false)
     internal var choosingScreens by mutableStateOf(false)
+    /** The page that shows what fills this chat, what the person was already told about it, and what its project adds. */
+    internal var roomOpen by mutableStateOf(false)
+    internal var roomTold by mutableStateOf(ChatRoom.State.OPEN)
+    internal var beside by mutableStateOf<Beside?>(null)
+    internal val counter = RoomCounter()
     /** Only for messages that cost nothing, and only once the person turned it on. */
     private var freeKeepsData by mutableStateOf(false)
     /** The message being typed asks for a picture, but the person wants words. */
@@ -418,6 +423,7 @@ class ConnectedChatActivity : ComponentActivity() {
         leaveTask = false
         why = null
         choosingMode = false
+        roomOpen = false
         choosingScreens = false
         closeBackupDialogs()
         includeHistory = false
@@ -793,6 +799,30 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!idle()) sayBusy() else fresh(sends = false) { resetConversation(); chatFrom = Page.HOME; openPage(Page.CHAT); then() }
     } }
 
+    /** From a full chat to an empty one in the same project. What is being typed comes along, and a private chat leads to a private one. */
+    internal fun startAfresh() {
+        val hushed = privateChat
+        leaving { afterInstructions {
+            val project = chatProject
+            if (!idle()) sayBusy() else fresh(sends = false) { resetKeepingDraft(); chatProject = project; privateChat = hushed; openPage(Page.CHAT) }
+        } }
+    }
+
+    internal fun saved() = !privateChat && savedCount >= history.exchanges().size
+
+    /** Measures what this chat's project adds. Unknown stays unknown and is not shown. */
+    internal fun weighProject() {
+        val id = chatProject
+        if (id == 0L) { beside = null; return }
+        onDisk {
+            val found = try {
+                val rules = WorkspaceStore(applicationContext).use { it.read(id).instructions }
+                Beside(projectFiles.list(id).items.filter { it.on }.sumOf { it.bytes }, OpenRouterHistory.size(rules))
+            } catch (_: Exception) { null }
+            runOnUiThread { if (chatProject == id) beside = found }
+        }
+    }
+
     internal fun startPrivate() {
         if (privateChat) { page = Page.CHAT; return }
         newChat { privateChat = true }
@@ -951,9 +981,8 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun routedRequest(one: Attempt): OpenRouterRequest {
-        val working = one.choice.kind == SmartRouter.Kind.BUILD || one.choice.kind == SmartRouter.Kind.CODE
         val on = one.base.carriesOn()
-        val limit = if (working || on) OpenRouterHistory.MAX_CONTEXT_BYTES else OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES
+        val limit = ChatRoom.limit(one.choice.kind, on)
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
             one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), if (on) AddedWords.guide(one.guide) else one.guide, true)
             .routedBy(one.mode, RouterMode.session(talk), freeKeepsData).offering(one.tools)
@@ -1540,6 +1569,9 @@ class ConnectedChatActivity : ComponentActivity() {
         routed.clear()
         why = null
         privateChat = false
+        roomOpen = false
+        roomTold = ChatRoom.State.OPEN
+        beside = null
         prompt = ""
         attached = emptyList()
         givenNow = emptyList()
@@ -1723,7 +1755,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (talking == null) return
         if (!idle()) { if (tries < 900 && foreground) clock.postDelayed({ sayInTalk(words, wav, target, tries + 1, then) }, 150) else then(false); return }
         failure = null
-        if (target == null && historyFull) { failure = "This chat is full. Start a new one to continue."; then(false); return }
+        if (target == null && historyFull) { failure = "This chat cannot get any longer. Start a new one to continue."; then(false); return }
         wantImage = false; wantInteractive = false; wordsInstead = true
         prompt = words
         if (wav != null && !attach(wav)) { then(false); return }
@@ -2420,6 +2452,7 @@ class ConnectedChatActivity : ComponentActivity() {
         WhySheet()
         ModeSheet()
         ScreensSheet()
+        RoomSheet()
         Viewer()
         Reviews()
         BackupDialogs()
@@ -2433,7 +2466,7 @@ class ConnectedChatActivity : ComponentActivity() {
         Column(modifier) {
             Progress()
             libraryStatus?.let { Notice(it, live) }
-            if (page == Page.CHAT && historyFull && !running) Notice("This chat is full. Start a new one to continue.")
+            if (page == Page.CHAT && historyFull && !running) Notice("This chat cannot get any longer. Start a new one to continue.")
             if (page == Page.CHAT && !replyKept) Notice("The newest reply is too long to keep in this chat. Copy it if you need it.")
             failure?.let { Notice(it, live) }
             if (shelf.question != null && page != Page.CHAT) Notice("A tool is waiting for your answer.", live, problem = false) {

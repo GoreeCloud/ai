@@ -62,6 +62,21 @@ public final class ConnectedChatSeedTest {
             + "    Button(\"One more coat\", action: more)\n  }\n  action more { coats = min(coats + 1, 4) }\n}\n```\n\n"
             + "This assumes a wall 2.5 m high.";
 
+    /** A chat about a greenhouse. [early] is how long the answer before the last two is, so that the chat is nearly or completely full. */
+    private static OpenRouterHistory greenhouse(int early, boolean more) {
+        String[][] said = {
+            {"Where should it stand?", "On the south side, away from the big maple."},
+            {"Do I need a permit?", "Often not below 120 square feet. Ask your town first."},
+            {"What should I plan for?", null},
+            {"How big should a greenhouse be for four people?", "**About 8 by 12 feet.** That leaves room for two long beds, a path you can work from, and a shelf for seedlings."},
+            {"What does it cost to heat in January?", "For a double-wall cover in Nebraska, plan on 40 to 70 dollars a month. A thermal curtain cuts that by about a third."}};
+        String line = "Leave a hand of space between the cover and the leaves, so that nothing freezes to it at night. ";
+        OpenRouterHistory chat = OpenRouterHistory.empty();
+        for (int i = more ? 0 : 2; i < said.length; i++) chat = chat.append(new LocalTurnController.Snapshot(i + 1, LocalTurnController.Phase.COMPLETE, said[i][0],
+                said[i][1] != null ? said[i][1] : line.repeat(early / line.length() + 1).substring(0, early - 1) + ".", null), new OpenRouterRun("synthetic/example-model", 1_200, 80, 0.001, 2_100));
+        return chat;
+    }
+
     @Test public void seed() throws Exception {
         assertEquals("disposable-connected-chats",
                 InstrumentationRegistry.getArguments().getString("gcConnectedFixture"));
@@ -169,6 +184,11 @@ public final class ConnectedChatSeedTest {
         new ChatFiles(context).put(gallery, picture, drawn);
         library.save(gallery, "Tile pattern", now - 55_000, OpenRouterHistory.empty().append(new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Draw a blue tile pattern", ImageCall.SAID, null),
                 new OpenRouterRun("synthetic/picture-model", -1, -1, 0.015, 8_200), java.util.Collections.<Attachment>emptyList(), java.util.Collections.<ToolUse>emptyList(), java.util.Collections.singletonList(picture)));
+        OpenRouterHistory nearly = greenhouse(27_250, false), over = greenhouse(32_600, true);
+        assertEquals(84, ChatRoom.of(ChatRoom.sizes(nearly), "", OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES).percent);
+        assertEquals(3, ChatRoom.of(ChatRoom.sizes(over), "", OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES).left);
+        library.save(ChatLibrary.newId(), "Greenhouse plan", now - 260_000_000L, nearly);
+        library.save(ChatLibrary.newId(), "Greenhouse from the start", now - 270_000_000L, over);
         // Left in the older format so the app itself must move it.
         new OpenRouterArchiveStore(context).save(
                 ChatLibraryRuntimeTest.history("Legacy synthetic question", "Legacy synthetic answer"), null);

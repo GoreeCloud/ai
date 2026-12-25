@@ -83,6 +83,8 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
     val offer = !running && remember(draft.text, attached, wantImage, wantInteractive, routerMode, automatic, dayLimit) { offersPicture() }
     val configured = automatic || (model.isNotBlank() && provider.isNotBlank())
     val ready = foreground && !diskBusy && !catalogLoading && !running && configured && (prompt.isNotBlank() || attached.isNotEmpty()) && !(inChat && historyFull)
+    val room = if (inChat) chatRoom() else null
+    if (inChat) LaunchedEffect(chatProject, history) { weighProject() }
     var tray by remember { mutableStateOf(Tray.CLOSED) }
     val moves = remember { motionAllowed(applicationContext) }
     BackHandler(tray != Tray.CLOSED) { tray = if (tray == Tray.PROMPTS) Tray.ADD else Tray.CLOSED }
@@ -90,6 +92,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
         .then(pageSides).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.fillMaxWidth().widthIn(max = 720.dp).padding(top = 14.dp, bottom = 8.dp)) {
             StatusLines(Modifier.padding(horizontal = 24.dp))
+            if (inChat) RoomNotice(room, Modifier.padding(horizontal = 24.dp))
             AnimatedVisibility(tray != Tray.CLOSED, enter = if (moves) expandVertically(tween(190)) else EnterTransition.None,
                 exit = if (moves) shrinkVertically(tween(150)) else ExitTransition.None) {
                 Column(Modifier.heightIn(max = if (makesPicture() && tray == Tray.ADD) 500.dp else 380.dp).verticalScroll(rememberScrollState()).testTag("composer-tray")) {
@@ -133,6 +136,8 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                     if (!running && !(wantImage && automatic) && !(offer && !wordsInstead)) Choice(if (automatic) routerMode.icon else R.drawable.gcai_glyph_router, if (automatic) routerMode.short else model.substringAfter('/').ifBlank { "Choose" }, "Change Router Mode", "connected-model-choice", soft, true) {
                         rest(); choosingMode = true }
                 }
+                // A choice for this one message needs the space more.
+                if (room != null && (adding || !wantInteractive && !offer && !(canInteract() && remember(draft.text) { ImageRequest.wanted(draft.text) }))) RoomRing(room, rest)
                 if (adding) SendDiamond(R.drawable.gcai_glyph_send, "Add to this answer", "connected-add-now", prompt.isNotBlank() && !diskBusy) { rest(); addNow() }
                 else if (running && inChat) SendDiamond(R.drawable.gcai_glyph_stop, "Stop", "connected-stop", true) { stopTurn() }
                 else {

@@ -116,7 +116,7 @@ width,height = map(int,re.search(r"(\d+)x(\d+)",size).groups())
 def scroll(down):
     # Use the current application viewport, not the keyboard-covered display.
     seen = nodes()
-    viewport = next((n for n in seen if tagged(n,"composer-tray")), None) or next((n for n in seen if any(tagged(n,name) for name in ("mode-sheet","screens-sheet","connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page","plugins-page","server-page","doc-page","tasks-page","task-page"))), None)
+    viewport = next((n for n in seen if tagged(n,"composer-tray")), None) or next((n for n in seen if any(tagged(n,name) for name in ("mode-sheet","screens-sheet","room-sheet","connections-screen","connected-transcript","hub-screen","connected-home","project-page","project-editor","recent-page","projects-page","prompts-page","pinned-page","plugins-page","server-page","doc-page","tasks-page","task-page"))), None)
     if viewport is not None:
         left,top,right,bottom=map(int,re.findall(r"\d+",viewport.get("bounds","")))
     else:
@@ -323,6 +323,25 @@ for theme in ("light","dark"):
     open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "new chat"); shot(theme+"-new-chat")
     open_menu("prompts"); wait(lambda n: tagged(n,"prompts-page"), "prompts"); shot(theme+"-prompts")
 project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
+# How full a chat is: quiet with room, a warning before the end, and a clear word once older messages are left out.
+ring = lambda said: lambda n: tagged(n,"room-ring") and n.get("content-desc")=="Room in this chat: "+said
+told = lambda words: lambda n: tagged(n,"room-notice") and any(words in c.get("text","") for c in n.iter("node"))
+def inside(n):
+    x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.get("bounds",""))); return 0<=x1<x2<=width and 0<=y1<y2<=height and x2-x1>=44*density//160 and y2-y1>=44*density//160
+open_row("Compare battery types"); wait(lambda n: tagged(n,"room-ring") and re.fullmatch(r"Room in this chat: \d% used",n.get("content-desc","")), "plenty of room"); assert not any(tagged(n,"room-notice") or tagged(n,"room-line") for n in nodes()); shot("light-room")
+open_row("Greenhouse plan"); wait(ring("almost full, 84% used"), "almost full"); wait(told("This chat is almost full."), "says so"); assert not any(tagged(n,"room-line") for n in nodes()); shot("light-room-almost")
+call("shell","cmd","uimode","night","yes"); time.sleep(2); wait(ring("almost full, 84% used"), "almost full in the dark"); shot("dark-room-almost")
+tap(wait(ring("almost full, 84% used"), "the ring")); wait(lambda n: tagged(n,"room-percent") and n.get("text")=="84%", "what fills it"); shot("dark-room-sheet"); back(); time.sleep(1); call("shell","cmd","uimode","night","no"); time.sleep(2)
+tap(wait(ring("almost full, 84% used"), "the ring")); wait(lambda n: tagged(n,"room-sheet"), "what fills it"); find_visible(lambda n: n.get("text")=="About 6,900 of 8,200 tokens", "in tokens"); shot("light-room-sheet"); back(); time.sleep(1)
+open_row("Greenhouse from the start"); wait(ring("full"), "full"); wait(told("no longer sees the first 6 messages"), "how many"); find_visible(lambda n: tagged(n,"room-line"), "where it begins", down=False); shot("light-room-full")
+# With very large words, everything in the box still fits and can be tapped.
+call("shell","settings","put","system","font_scale","2.0"); time.sleep(3); assert all(inside(wait(p, "in reach")) for p in (ring("full"),lambda n: tagged(n,"connected-talk"),lambda n: tagged(n,"connected-add"))); shot("light-room-large"); call("shell","settings","put","system","font_scale","1.0"); time.sleep(3)
+# What was typed comes along to the new chat, and the full one stays.
+tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text","tides"); time.sleep(1); hide_ime()
+tap(wait(ring("full"), "the ring")); find_visible(lambda n: tagged(n,"room-left"), "what no longer fits"); tap(find_visible(lambda n: tagged(n,"room-new-chat"), "start a new chat")); wait(lambda n: tagged(n,"chat-blank"), "an empty chat"); wait(lambda n: prompt(n) and n.get("text")=="tides", "the words came along")
+assert not any(tagged(n,"room-ring") for n in nodes()); clear_field(wait(prompt, "message box")); hide_ime(); open_row("Greenhouse from the start"); wait(ring("full"), "still there")
+# In a project, its files and instructions are listed apart.
+open_row("What to buy this week"); tap(wait(lambda n: tagged(n,"room-ring"), "the ring")); find_visible(lambda n: tagged(n,"room-files"), "its files"); find_visible(lambda n: tagged(n,"room-instructions"), "its instructions"); shot("light-room-project"); back(); time.sleep(1)
 # Pinned projects come first, in the order they were pinned, within the number the person allows.
 def project_menu(label): tap(wait(lambda n: tagged(n,"project-options"), "project options")); tap(wait(lambda n: n.get("text")==label, label)); time.sleep(1)
 for name in ("Kitchen remodel","Spring trip"): project(name); project_menu("Pin project")
@@ -726,7 +745,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='21' versionName='0.1.20-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='22' versionName='0.1.21-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -743,7 +762,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build21 \
+      -e gcUpgradeFixture disposable-build5-to-build22 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi
@@ -756,7 +775,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild21
+  verify_upgrade_test verifyBuild22
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
