@@ -70,6 +70,14 @@ them. Type `yes` to allow it for that one question.
 5. The model gets your question and the text. It has no tools, so an order hidden
    in a file cannot make it do anything. It can still make the answer wrong.
 
+Context can also answer with nothing, and then nothing is sent:
+
+- **"This answer was changed on the way"** means that Context did not sign what
+  came back for your question. Try once more. If it happens again, turn Context
+  off and find out what sits between this app and Context.
+- **"Context is busy"** means that too many questions came at once from your
+  system account. Try again in a few seconds.
+
 A script can use `--allow-context` in place of the question. It permits one
 request, so add it only where a person has decided that.
 

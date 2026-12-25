@@ -11,7 +11,7 @@ from goreecloud_ai.accounts import Account
 from goreecloud_ai.context_link import NOT_SENT, WAS_SENT
 from goreecloud_ai.context_window import RESULTS, SETTLE_SECONDS, Desk, launch, pages, size, when
 from goreecloud_ai.history import HistoryError
-from test_context_link import ctx  # noqa: F401  (the same stand-ins)
+from test_context_link import BUSY, CHANGED, ctx  # noqa: F401  (the same stand-ins)
 
 
 class Window:
@@ -168,6 +168,13 @@ def test_problems_are_told(ctx, window, monkeypatch):
     assert "nonempty" in w.ask(" \n")["message"] and ctx.states() == ["refused"]
     monkeypatch.setattr(context_window.Question, "prepare", lambda *_: 1 / 0)
     assert "Something unexpected happened" in w.ask()["message"] and w.s["screen"] == "ask"
+
+
+@pytest.mark.parametrize("mode,words", [("changed", CHANGED), ("busy", BUSY)])
+def test_the_window_says_it_for_a_person(ctx, window, mode, words):
+    s = window(mode).ask()
+    assert s["screen"] == "ask" and s["message"] == words and s.get("review") is None
+    assert ctx.states() == ["refused"] and ctx.server.seen == []
 
 
 def test_a_model_that_fails(ctx, window):
