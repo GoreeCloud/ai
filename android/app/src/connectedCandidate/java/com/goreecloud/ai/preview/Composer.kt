@@ -236,7 +236,7 @@ internal fun ConnectedChatActivity.Drawn(chat: String?, drawn: List<Attachment>)
 
 /** One quiet style for every choice. Only the chosen one is filled. */
 @Composable
-private fun RowScope.TrayItem(icon: Int, label: String, tag: String, onClick: () -> Unit) = TrayItem(icon, label, tag, null, onClick)
+private fun RowScope.TrayItem(icon: Int, label: String, tag: String, onClick: () -> Unit) = TrayItem(icon, label, tag, null, onClick = onClick)
 
 @Composable
 private fun RowScope.TrayItem(icon: Int, label: String, tag: String, on: Boolean?, able: Boolean = true, onClick: () -> Unit) {
