@@ -31,8 +31,8 @@ class Engine(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.seen.append((self.path, self.headers["Authorization"], None))
-        body = json.dumps(self.server.about).encode()
-        self.send_response(200)
+        body = json.dumps(self.server.about if self.server.status == 200 else self.server.refusal).encode()
+        self.send_response(self.server.status)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -357,6 +357,29 @@ def test_a_model_that_fails_is_reported_without_details(make, access, engine, ca
     status, body, _ = chat(make(), access.add("Phone"), question(stream=stream))
     assert status == 502 and json.loads(body)["error"] == {"code": 502, "message": "The model did not finish its answer"}
     assert "Local model returned HTTP 500" in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_model_that_is_still_loading_is_not_a_failed_answer(make, access, engine, stream):
+    # What llama-server says to every request until its model is loaded.
+    engine.status = 503
+    engine.refusal = {"error": {"message": "Loading model", "type": "unavailable_error", "code": 503}}
+    server, token = make(), access.add("Phone")
+    status, body, headers = chat(server, token, question(stream=stream))
+    assert status == 503 and headers["Retry-After"] == "5"
+    assert json.loads(body)["error"] == {
+        "code": 503, "message": "The model is still loading. Try again in a moment", "type": "model_loading"}
+    status, body, _ = ask(server, path="/v1/models", token=token)
+    assert status == 200 and [m["context_length"] for m in json.loads(body)["data"]] == [None, None]
+    engine.status = 200
+    assert chat(server, token, question(stream=stream))[0] == 200
+
+
+@pytest.mark.parametrize("refusal", [{"error": {"message": SECRET}}, {"error": "Loading model"}, {"error": None}, ["Loading model"]])
+def test_another_503_of_the_model_program_stays_a_failure(make, access, engine, refusal):
+    engine.status, engine.refusal = 503, refusal
+    status, body, _ = chat(make(), access.add("Phone"), question())
+    assert status == 502 and json.loads(body)["error"] == {"code": 502, "message": "The model did not finish its answer"}
 
 
 def test_a_stream_that_breaks_never_says_done(make, access, engine):
