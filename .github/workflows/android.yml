@@ -8,7 +8,12 @@ permissions:
   contents: read
 jobs:
   android:
-    name: Android development verification
+    name: Android development verification (${{ matrix.part }})
+    # Both parts build and check the same packages. Then each drives its own emulator, so a result takes half as long.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [workspace, connected]
     runs-on: ubuntu-24.04
     timeout-minutes: 115
     env:
@@ -125,6 +130,7 @@ jobs:
           (cd "$stage"; sha256sum GoreeCloud-AI-0.1.22-dev.apk > SHA256SUMS)
           printf '%s\n' 'DEBUG-SIGNED OFFLINE PREVIEW. Synthetic data only. No inference, authenticated identity or physical-device qualification. CI debug key may differ from local builds; not a release.' > "$stage/STATUS.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.part == 'workspace'
         with:
           name: goreecloud-ai-android-development-preview
           path: ${{ runner.temp }}/gcai-android-preview/
@@ -154,11 +160,12 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-36;default;x86_64" "emulator"
       - name: Verify real Android workspace runtime
+        if: matrix.part == 'workspace'
         env:
           GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
         run: bash scripts/android-hosted-workspace-qa.sh
       - name: Retain synthetic runtime evidence
-        if: always()
+        if: always() && matrix.part == 'workspace'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: goreecloud-ai-android-runtime-evidence
@@ -167,6 +174,7 @@ jobs:
           retention-days: 7
 
       - name: Check out exact build 5 upgrade baseline
+        if: matrix.part == 'workspace'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/ai
@@ -174,6 +182,7 @@ jobs:
           path: .upgrade-baseline
           persist-credentials: false
       - name: Check out the shared UI that build 5 was made with
+        if: matrix.part == 'workspace'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/gc-ui
@@ -181,6 +190,7 @@ jobs:
           path: .upgrade-baseline-ui
           persist-credentials: false
       - name: Build pinned previous APK with disposable runner signer
+        if: matrix.part == 'workspace'
         env:
           GC_UI_SOURCE: ${{ github.workspace }}/.upgrade-baseline-ui
         run: |
@@ -189,6 +199,7 @@ jobs:
           test -z "$(git -C .upgrade-baseline status --porcelain)"
           gradle -p .upgrade-baseline/android --no-daemon --max-workers=2 :app:assembleDebug
       - name: Verify compatible build 5 to build 23 upgrade
+        if: matrix.part == 'workspace'
         env:
           GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
           GC_UPGRADE_BASELINE_APK: ${{ github.workspace }}/.upgrade-baseline/android/app/build/outputs/apk/debug/app-debug.apk
@@ -204,7 +215,7 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           bash scripts/android-hosted-workspace-qa.sh upgrade
       - name: Retain synthetic upgrade evidence
-        if: always()
+        if: always() && matrix.part == 'workspace'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: goreecloud-ai-android-upgrade-evidence
@@ -213,6 +224,7 @@ jobs:
           retention-days: 7
 
       - name: Verify separate connected candidate launch without provider traffic
+        if: matrix.part == 'connected'
         env:
           GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only
         run: |
@@ -225,7 +237,7 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           bash scripts/android-hosted-workspace-qa.sh connected
       - name: Retain synthetic connected smoke evidence
-        if: always()
+        if: always() && matrix.part == 'connected'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: goreecloud-ai-connected-smoke-evidence

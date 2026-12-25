@@ -687,6 +687,10 @@ def ask(text):
     tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send to the server"))
 call("shell","pm","grant",package,"android.permission.POST_NOTIFICATIONS")
 go_home(); ai_page(); wait(says("This app uses OpenRouter."), "the moved key is in use"); shot("ai-openrouter")
+# An earlier step may have allowed captures of pages with keys. Turned off again, the page for the token is protected.
+settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1)
+if find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys").get("checked")=="true": tap(wait(lambda n: tagged(n,"screens-keys"), "block pages with keys")); wait(lambda n: tagged(n,"screens-keys") and n.get("checked")=="false", "blocked again")
+back(); time.sleep(1); go_home(); ai_page(); wait(says("This app uses OpenRouter."), "back on the AI page"); time.sleep(1)
 tap(find_visible(says("GoreeCloud AI server"), "own server")); find_visible(says("Test connection"), "server entry"); assert black(), "an access token could be captured"
 for _ in range(3): scroll(False)
 field(0); call("shell","input","text","http://127.0.0.1:8480"); time.sleep(1); hide_ime(); field(1); call("shell","input","text",token); time.sleep(1); hide_ime()
