@@ -98,6 +98,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var roomOpen by mutableStateOf(false)
     internal var roomTold by mutableStateOf(ChatRoom.State.OPEN)
     internal var beside by mutableStateOf<Beside?>(null)
+    internal val counter = RoomCounter()
     /** Only for messages that cost nothing, and only once the person turned it on. */
     private var freeKeepsData by mutableStateOf(false)
     /** The message being typed asks for a picture, but the person wants words. */

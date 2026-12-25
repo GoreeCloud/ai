@@ -30,18 +30,32 @@ import androidx.compose.ui.unit.sp
 /** What a project adds to every message, in bytes. It has room of its own and takes none from the chat. */
 internal class Beside(val files: Int, val instructions: Int)
 
+/** Counts once for every change, however many places show it. Reading a long chat again for each letter typed would be slow. */
+internal class RoomCounter {
+    private var chat: OpenRouterHistory? = null
+    private var sizes = IntArray(0)
+    private var before: SmartRouter.Kind? = null
+    private var words = ""
+    private var files = 0
+    private var room: ChatRoom? = null
+
+    fun of(history: OpenRouterHistory, text: String, bytes: Int): ChatRoom {
+        if (chat !== history) { chat = history; sizes = ChatRoom.sizes(history); before = workBefore(history); room = null }
+        room?.let { if (words == text && files == bytes) return it }
+        words = text; files = bytes
+        return ChatRoom.of(sizes, text, ChatRoom.limit(SmartRouter.kind(text, bytes, before), false)).also { room = it }
+    }
+}
+
 /**
  * How full the open chat is, or null where that says nothing: before the first answer, for a picture, and for one exact
  * model, where the person decides for each message what goes along.
  */
-@Composable
 internal fun ConnectedChatActivity.chatRoom(): ChatRoom? {
-    val sizes = remember(history) { ChatRoom.sizes(history) }
-    val before = remember(history) { workBefore(history) }
-    if (!automatic || sizes.isEmpty() || makesPicture()) return null
+    if (!automatic || history.exchanges().isEmpty() || makesPicture()) return null
     val text = if (shown.phase == LocalTurnController.Phase.RUNNING) "" else prompt
     val files = (beside?.files ?: 0) + attached.filter { it.isWords }.sumOf { it.bytes }
-    return remember(sizes, before, text, files) { ChatRoom.of(sizes, text, ChatRoom.limit(SmartRouter.kind(text, files, before), false)) }
+    return counter.of(history, text, files)
 }
 
 @Composable
@@ -73,10 +87,11 @@ internal fun ConnectedChatActivity.RoomRing(room: ChatRoom, rest: () -> Unit) {
         ChatRoom.State.FULL -> "full"
     }
     Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "See what fills it") { rest(); roomOpen = true }
-        .semantics { contentDescription = said }.testTag("room-ring")
+        // One control with one description, also when it shows a number.
+        .clearAndSetSemantics { contentDescription = said; testTag = "room-ring" }
         .heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         if (room.state != ChatRoom.State.OPEN) Text(if (room.state == ChatRoom.State.FULL) "Full" else "${room.percent}%", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1,
-            modifier = Modifier.padding(end = 7.dp).clearAndSetSemantics { })
+            modifier = Modifier.padding(end = 7.dp))
         Ring(room.percent, color)
     }
 }
