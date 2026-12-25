@@ -38,6 +38,12 @@ class ContextFull(GatewayError):
         self.used, self.size = used, size
 
 
+class ModelLoading(GatewayError):
+    """The model program runs, but has not finished loading its model."""
+    def __init__(self):
+        super().__init__("The model program is still loading its model")
+
+
 @dataclass(frozen=True)
 class Ending:
     """Why an answer ended, and how much room it used in tokens, when the model program says so."""
@@ -64,9 +70,11 @@ def _ending(reason, event):
 
 
 def _refusal(status, body):
-    """Tell a full conversation apart from every other refusal. The text itself is never passed on."""
+    """Tell a full conversation and a loading model apart from every other refusal. The text itself is never passed on."""
     try:
         problem = json.loads(body)["error"]
+        if status == 503 and problem["message"] == "Loading model":  # The words of llama.cpp.
+            return ModelLoading()
         used, size = _count(problem["n_prompt_tokens"]), _count(problem["n_ctx"])
         if status == 400 and problem["type"] == "exceed_context_size_error" and used and size:
             return ContextFull(used, size)
@@ -332,6 +340,8 @@ class ModelGateway:
             c.request("GET", "/v1/models", headers={"Authorization": "Bearer " + self._token})
             r = c.getresponse()
             data = r.read(MAX_RESPONSE_BYTES + 1)
+            if r.status == 503 and isinstance(_refusal(r.status, data), ModelLoading):
+                raise ModelLoading()
             if r.status != 200 or len(data) > MAX_RESPONSE_BYTES:
                 raise GatewayError("The model program did not describe its models")
             sizes = {}

@@ -19,7 +19,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from .gateway import ContextFull, GatewayError, LocalEndpoint, ModelGateway
+from .gateway import ContextFull, GatewayError, LocalEndpoint, ModelGateway, ModelLoading
 from .server_access import AccessError, AppAccess
 
 MAX_BODY = 512 * 1024
@@ -125,6 +125,8 @@ class Answer:
                     return
         except ContextFull as full:
             self._parts.put(("full", full))
+        except ModelLoading:
+            self._parts.put(("loading", None))
         except GatewayError as problem:
             self._parts.put(("failed", str(problem)))
         except Exception as mistake:  # Only its kind. Its text could contain part of a question.
@@ -298,6 +300,8 @@ class Handler(BaseHTTPRequestHandler):
             if part is not None and part[0] == "failed":
                 print(f"GoreeCloud AI server: {part[1]}", file=sys.stderr, flush=True)
                 raise Refused(502, "The model did not finish its answer")
+            if part is not None and part[0] == "loading":
+                raise Refused(503, "The model is still loading. Try again in a moment", type="model_loading")
             if part is not None and part[0] == "full":
                 raise Refused(400, "This conversation is longer than the model can keep in view",
                               type="context_full", used=part[1].used, size=part[1].size)

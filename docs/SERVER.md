@@ -1,6 +1,6 @@
 # The GoreeCloud AI server
 
-Internal document revision: rev.2. Last edited: 2026-12-25T01:31:26+00:00.
+Internal document revision: rev.3. Last edited: 2026-12-25T20:52:52+00:00.
 
 The server lets your own apps use the AI model on your computer, also from other devices. You host it yourself, and each app gets its own access token. It is in development and not deployed anywhere.
 
@@ -64,6 +64,7 @@ Anything else is refused, so an app never believes that a setting worked when it
 | 401 | The token is wrong, expired or removed | Ask the person for a new one |
 | 404 | That model or address does not exist | Get the list of models again |
 | 502 | The model did not finish | Tell the person. Do not try another service |
+| 503 with `"type": "model_loading"` | The model program is still loading its model. `context_length` is null until then | Say so, and try again after the seconds in `Retry-After` |
 | 503 | The server is busy | Try again after the seconds in `Retry-After` |
 
 Every error looks like `{"error": {"code": 401, "message": "…"}}`.
