@@ -1,6 +1,6 @@
 # Changelog
 
-Internal document revision: rev.50. Last edited: 2026-12-25T02:31:01+00:00
+Internal document revision: rev.51. Last edited: 2026-12-25T11:58:29+00:00
 
 ## Unreleased
 - Show how full a chat is in the connected Android app: a small ring beside Send, a warning when the chat is almost full, and a line in the chat where the model's view begins once older messages are left out. Tapping the ring shows what fills the chat and starts a new one. Older messages were left out before too, without saying so.
@@ -20,6 +20,7 @@ Internal document revision: rev.50. Last edited: 2026-12-25T02:31:01+00:00
 - Add a sidebar, a Home dashboard, private chats, a prompt library and a Smart Router to the connected Android app. The router sorts each message on the phone, picks a low-cost, balanced or strong level on OpenRouter, switches when a model is not available and learns from results without keeping any words.
 - Back up and restore whole projects in the connected Android app: color, icon, instructions, drafts, files, pins and which chats belong to them. Give each project a lasting ID.
 - Redesign the connected Android app around a home page and projects with their own color, icon, files and instructions; add project files, pinned chats, moving chats and project deletion.
+- Say in plain words when an answer from GoreeCloud Context was changed on the way or when Context is busy, in the Context window and in `chat --context`. Before, the window showed a note that Context writes for an AI.
 - Rebuild the Context window with Qt Quick after the approved drawings: each part of a file as a page with its lines, the exact text beside it, light and dark, and settings. It has to be built once; see `docs/CONTEXT.md`.
 - Give GoreeCloud Context the question, so a Context chat gets the matching parts of files instead of whole files, and say when nothing matches.
 - Show the official GoreeCloud AI icon in the Context window and the project conversation browser.

@@ -77,6 +77,10 @@ int main(int argc, char **argv) {
             }
             QTest::mouseClick(window, Qt::LeftButton, {}, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
             QTest::qWait(60);
+        } else if (verb == u"whole") {
+            QQuickItem *item = nullptr;
+            if (!QTest::qWaitFor([&] { item = find(name); return item && !item->property("truncated").toBool(); }, 1000))
+                fail(line + (item ? QStringLiteral(", but it is cut off") : QStringLiteral(", but it is absent")));
         } else if (verb == u"absent") {
             if (!QTest::qWaitFor([&] { return !find(name); }, 5000))
                 fail(line);
