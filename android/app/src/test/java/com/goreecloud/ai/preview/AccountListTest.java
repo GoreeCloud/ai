@@ -36,10 +36,15 @@ public class AccountListTest {
         assertEquals("😀", new Account(P, "😀 fun", 0, Home.PHONE).letter());
     }
 
+    /** Android indents the end of a text that ends with a new line. Then every added account was gone after a restart. */
+    @Test public void theTextHasNoNewLineAtItsEnd() {
+        for (AccountList list : new AccountList[] {AccountList.first(), two, two.open(P)}) assertEquals(list.write().trim(), list.write());
+    }
+
     @Test public void aDamagedListIsNeverTakenForAnEmptyOne() {
         String good = two.write();
-        for (String bad : new String[] {"", "2\t\n", good.substring(0, good.length() - 1), good.replace(P, "../../x"), good.replace("SERVER", "CLOUD"), good + good,
-                "1\t" + T + good.substring(2), "1\t\n", good.replace("Personal", "GoreeCloud"), good.replace("Personal", "")})
+        for (String bad : new String[] {"", "2" + good.substring(1), good.substring(0, good.lastIndexOf('\n')), good + "\n", good + "\n    ", good.replace(P, "../../x"), good.replace("SERVER", "CLOUD"), good + good,
+                "1\t" + T + good.substring(2), "1\t\t0", good.replace("\t2\n", "\t3\n"), good.replace("Personal", "GoreeCloud"), good.replace("Personal", "")})
             assertThrows(bad, IllegalStateException.class, () -> AccountList.read(bad));
     }
 

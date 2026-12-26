@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/interactive-ui
-          ref: 7ec2bb21b6f1db16792a2430f1d0bc27f28a7938
+          ref: 1d197f5f9eeaef4e2d50e5939f27629eb669f009
           path: .interactive-ui
           persist-credentials: false
       - name: Verify pinned shared UI source
@@ -58,7 +58,7 @@ jobs:
         env:
           RUST_TOOLCHAIN: 1.99.1
         run: |
-          test "$(git -C "$INTERACTIVE_UI_SOURCE" rev-parse HEAD)" = 7ec2bb21b6f1db16792a2430f1d0bc27f28a7938
+          test "$(git -C "$INTERACTIVE_UI_SOURCE" rev-parse HEAD)" = 1d197f5f9eeaef4e2d50e5939f27629eb669f009
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target aarch64-linux-android,x86_64-linux-android
           node "$INTERACTIVE_UI_SOURCE/scripts/build-android.mjs" arm64-v8a x86_64
           test -z "$(git -C "$INTERACTIVE_UI_SOURCE" status --porcelain)"

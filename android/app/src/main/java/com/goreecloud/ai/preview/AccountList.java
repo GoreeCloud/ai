@@ -73,10 +73,13 @@ final class AccountList {
         return new AccountList(less, open.equals(id) ? AccountSpace.FIRST : open);
     }
 
-    /** One line for each account: id, color, home and name. The open one comes first in the text. */
+    /**
+     * The open one and how many there are, then one line for each account: id, color, home and name. It never ends with
+     * a new line: Android's settings file adds spaces after one, so the text would come back changed.
+     */
     String write() {
-        StringBuilder text = new StringBuilder("1\t").append(open).append('\n');
-        for (Account one : all) text.append(one.id).append('\t').append(Integer.toHexString(one.color)).append('\t').append(one.home).append('\t').append(one.name).append('\n');
+        StringBuilder text = new StringBuilder("1\t").append(open).append('\t').append(all.size());
+        for (Account one : all) text.append('\n').append(one.id).append('\t').append(Integer.toHexString(one.color)).append('\t').append(one.home).append('\t').append(one.name);
         return text.toString();
     }
 
@@ -86,9 +89,9 @@ final class AccountList {
         try {
             String[] lines = text.split("\n", -1);
             String[] head = lines[0].split("\t", -1);
-            if (head.length != 2 || !head[0].equals("1") || !lines[lines.length - 1].isEmpty()) throw new IllegalArgumentException();
+            if (head.length != 3 || !head[0].equals("1") || Integer.parseInt(head[2]) != lines.length - 1) throw new IllegalArgumentException();
             AccountList list = new AccountList(new ArrayList<>(), AccountSpace.FIRST);
-            for (int i = 1; i < lines.length - 1; i++) {
+            for (int i = 1; i < lines.length; i++) {
                 String[] part = lines[i].split("\t", -1);
                 if (part.length != 4) throw new IllegalArgumentException();
                 list = list.add(new Account(part[0], part[3], Integer.parseUnsignedInt(part[1], 16), Home.valueOf(part[2])));
