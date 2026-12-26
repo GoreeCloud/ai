@@ -229,7 +229,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var stoppedAway = false
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ }
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -260,6 +260,16 @@ class ConnectedChatActivity : ComponentActivity() {
     private val gathered = HashMap<String, Gathered>()
     internal var openAt: Long? = null
     private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Attachment.MAX)) { addToMessage(it) }
+    // One picture for a problem report. It is read once and made smaller, and nothing else about it is kept.
+    private val pickReportPicture = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onDisk {
+            val said = try { report.keepPicture(Pictures.read(this, uri, "Picture").second); null } catch (_: Exception) { "That picture could not be read. Choose another one." }
+            runOnUiThread { reportProblem = said; if (said == null) report.pictureKept() }
+        }
+    }
+    internal val report by lazy { ReportDraft(applicationContext) }
+    internal var reportProblem by mutableStateOf<String?>(null)
+    internal fun chooseReportPicture() = picker { pickReportPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     private val pickMessageFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addToMessage(it) }
     // The camera app writes here. The photo is read, made smaller, and this copy is deleted at once.
     private val cameraFile by lazy { File(File(cacheDir, "camera").apply { mkdirs() }, "photo.jpg") }
@@ -1616,6 +1626,7 @@ class ConnectedChatActivity : ComponentActivity() {
             if (shown.failure == LocalTurnController.Failure.EMPTY_REPLY || shown.failure == LocalTurnController.Failure.INVALID_REPLY ||
                 shown.failure == LocalTurnController.Failure.INCOMPLETE_REPLY) remember(null, SmartRouter.Outcome.BROKEN) else attempt = null
         }
+        if (shown.phase == LocalTurnController.Phase.FAILED) shown.failure?.let { if (shown.id != failedId) { failedId = shown.id; ReportDraft.failed(applicationContext, it) } }
         if (shown.phase == LocalTurnController.Phase.CANCELLED) attempt = null
         // Paid for even when the picture could not be used.
         if (shown.phase == LocalTurnController.Phase.FAILED && imageCall != null && shown.id != countedImage) { countedImage = shown.id; addSpent(imageCall?.run()?.cost ?: 0.0) }
@@ -1637,6 +1648,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private var countedImage = 0L
+    private var failedId = 0L
 
     /** When a tool may have done something, the chat keeps that even if the reply itself did not finish. */
     private fun keepUnfinishedTools(): Boolean {
@@ -2466,6 +2478,8 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.AI -> { val from = aiFrom; openPage(from) }
             Page.HELP -> openPage(Page.SETTINGS)
+            Page.REPORT -> { reportProblem = null; openPage(Page.HELP) }
+            Page.REPORT_READ -> { reportProblem = null; openPage(Page.REPORT) }
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
             Page.TASK -> if (taskEdit?.let { it.changed() && (it.old != null || it.words.isNotBlank() || it.title.isNotBlank()) } == true) leaveTask = true else { taskEdit = null; openPage(Page.SCHEDULED) }
             Page.SERVER, Page.ADD_SERVER -> openPage(Page.PLUGINS)
@@ -2614,7 +2628,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (guide != null) { GuidePage(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
         if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
-        WithMenu(page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
@@ -2623,6 +2637,8 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.SEARCH -> SearchPage({ rest(); goBack() }, ::rest)
                 Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = true) { SettingsPage(running, it) }
                 Page.HELP -> PlainPage("Help", { rest(); goBack() }) { HelpPage(it) }
+                Page.REPORT -> ReportPage { rest(); goBack() }
+                Page.REPORT_READ -> ReportReadPage { goBack() }
                 Page.AI -> ai?.let { GoreeAiSettings(it, Screens.shared, { rest(); goBack() }, text = if (mixed()) BOTH else GoreeAiText()) } ?: Spacer(Modifier.fillMaxSize())
                 Page.MODEL -> PlainPage("Router Mode", { rest(); goBack() }) { ModelPage(running, hasAi(), it, ::rest) }
                 Page.PINNED -> PinnedPage(::rest)
@@ -2826,7 +2842,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     notice = null; picker { pickBackup.launch(arrayOf("*/*")) } }.testTag("connected-restore"))
             Column(Modifier.padding(horizontal = 20.dp)) { Progress() }
             Group("Help")
-            Setting("Help", "Setup, tips and home screen widgets", R.drawable.gcai_glyph_question, Modifier.clickable(role = Role.Button) { openPage(Page.HELP) }.testTag("settings-help")) {
+            Setting("Help", "Setup, tips, widgets and reporting a problem", R.drawable.gcai_glyph_question, Modifier.clickable(role = Role.Button) { openPage(Page.HELP) }.testTag("settings-help")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
             Group("About")

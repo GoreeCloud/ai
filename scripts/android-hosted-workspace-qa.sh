@@ -777,6 +777,23 @@ call("shell","cmd","uimode","night","yes"); time.sleep(2); wait(lambda n: tagged
 on("tip-next", "next"); time.sleep(1); assert not any(n.get("resource-id","").split("/")[-1].startswith("tip-") for n in nodes()), "a tip without its button"
 open_row("What grows in the shade"); wait(lambda n: tagged(n,"tip-room"), "the third tip waits for a chat"); time.sleep(1); shot("tip-room"); on("tip-next", "done"); assert not any(tagged(n,"tip-room") for n in nodes())
 help_page(); on("help-widgets", "widgets"); wait(lambda n: tagged(n,"widget-sheet"), "widgets to add"); time.sleep(1); shot("widget-sheet"); back(); time.sleep(1)
+# A problem report: nothing leaves without the person, what looks private is left out, and it stays until it is deleted.
+help_page(); find_visible(lambda n: tagged(n,"help-report"), "report a problem"); shot("help-report"); [scroll(True) for _ in range(2)]; wait(lambda n: tagged(n,"help-source"), "the source"); shot("help-end"); on("help-version-copy", "copy the version")
+on("help-report", "report a problem"); wait(lambda n: tagged(n,"report-read") and n.get("enabled")=="false", "nothing to read yet"); shot("report-empty")
+def write(tag, words):
+    tap(find_visible(lambda n: tagged(n,tag), tag)); time.sleep(1); call("shell","input","text",words.replace(" ","%s")); wait(lambda n: tagged(n,tag) and n.get("text")==words, tag + " is written"); hide_ime()
+write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
+tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
+on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.25-dev, build 26" in seen, seen
+find_visible(lambda n: tagged(n,"report-covered"), "says that something was left out")
+call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
+on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
+if not any(tagged(n,"report-send") for n in nodes()): back(); time.sleep(1)
+wait(lambda n: tagged(n,"report-send"), "back at the report"); assert not any("was sent" in n.get("text","") for n in nodes()), "claims that it was sent"
+back(); wait(lambda n: tagged(n,"report-happened"), "the questions again"); call("shell","am","force-stop",package); launch(); wait(home, "home"); help_page(); find_visible(says("Yours is still here, not deleted"), "the report is kept"); on("help-report", "report again")
+wait(lambda n: tagged(n,"report-happened") and n.get("text")=="The answer stopped in the middle of a recipe", "kept words"); tap(find_visible(lambda n: tagged(n,"report-delete"), "delete")); tap(wait(lambda n: tagged(n,"report-delete-yes"), "really delete")); find_visible(lambda n: tagged(n,"report-happened") and n.get("text")=="", "deleted", down=False)
+back(); wait(says("You see everything before it leaves the phone"), "no report left"); back(); go_home()
 screen(False); keys(False)
 # Back to the server alone for the rest.
 open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-model-choice"), "who answers")); wait(lambda n: tagged(n,"pick-for-me"), "who answers"); time.sleep(1); tap([n for n in nodes() if tagged(n,"server-model")][1]); time.sleep(1); wait(says("Home"), "only the server")
@@ -891,7 +908,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='25' versionName='0.1.24-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='26' versionName='0.1.25-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -921,7 +938,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild24
+  verify_upgrade_test verifyBuild26
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
