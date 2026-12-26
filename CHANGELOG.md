@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.57. Last edited: 2026-12-26T08:35:35+00:00
+Internal document revision: rev.58. Last edited: 2026-12-26T12:15:00+00:00
 
 ## Unreleased
+- Teach the GoreeCloud AI server to keep accounts: chats, projects, prompts, files, agents, tasks, tools and settings for each person, locked with a key of their own. Two devices cannot overwrite each other, a file counts only when it arrived completely, and a copy for backups can be made while the server runs. The sign-in through GoreeCloud Identity is not built yet, so the server does not offer accounts to apps yet. See `docs/SERVER-ACCOUNTS.md`.
 - Add reporting a problem to the connected Android app, under Help in Settings: three questions, an optional picture and optional technical details. The app sends nothing by itself. The person reads the whole report first and then sends it with another app or posts it on GitHub, which is public. What looks like a key, an e-mail address or a network address is left out. The report stays on the phone until it is deleted. Help also shows the version, the source code and a private way to report a security problem.
 - Let the connected Android app choose between the person's own server and OpenRouter for each message. This starts only when the person chooses it, because chats can then go to OpenRouter and cost money. The server answers when it is good enough; what it cannot read, is too hard for it or takes too long goes to OpenRouter. If one does not answer, the other takes over once. A private chat is never passed from the server to OpenRouter without asking. The line under an answer says who gave it and why.
 - Add a guided first setup, three tips that point at the real buttons, a Help page that starts both again, and three home screen widgets to the connected Android app: Ask, Latest answer and Today. A new widget shows nothing from a chat until the person allows it.

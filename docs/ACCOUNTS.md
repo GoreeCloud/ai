@@ -1,5 +1,7 @@
 # Multi-account identity and context
 
+This page is about named profiles of the command line on one computer. What each person keeps on a server is in [SERVER-ACCOUNTS.md](SERVER-ACCOUNTS.md).
+
 Founder-directed requirement: support Personal, GoreeCloud, GoreeWorks and arbitrary additional named accounts. One owner may have multiple authenticated identities; separate users may have distinct identities and authorized memberships. Account ID must not be derived from mutable display name at production integration. Account switcher shows only accounts bound to validated sessions or explicit membership; sign-in, sign-out, revocation and reauthentication remain Identity responsibilities. A profile is not a principal or authorization credential.
 
 ## Development implementation

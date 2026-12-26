@@ -1,7 +1,8 @@
 """The GoreeCloud AI server that a person hosts for their own apps. See docs/SERVER.md.
 
 It sits between the apps and a model program on the same computer. It never logs or keeps
-questions, answers or tokens, and it never sends a question anywhere else.
+questions, answers or tokens, and it never sends a question anywhere else. What a signed-in
+person saves is kept separately, see server_accounts.py.
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -19,8 +20,10 @@ import threading
 import time
 from datetime import datetime, timezone
 
+from .account_data import AccountData, DataError, make_data_key, read_data_key
 from .gateway import ContextFull, GatewayError, LocalEndpoint, ModelGateway, ModelLoading
 from .server_access import AccessError, AppAccess
+from .server_accounts import SLOWEST, AccountPlaces, is_account
 
 MAX_BODY = 512 * 1024
 MAX_MESSAGES = 256
@@ -144,7 +147,7 @@ class Answer:
         self._thread.join()
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(AccountPlaces, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def version_string(self):
@@ -155,9 +158,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # A request must arrive completely within REQUEST_SECONDS, however slowly its pieces trickle in.
     def handle(self):
-        timer = self._timer = threading.Timer(REQUEST_SECONDS, self._too_slow)
-        timer.daemon = True
-        timer.start()
+        self._wait_for_request(REQUEST_SECONDS)
         try:
             if isinstance(self.connection, ssl.SSLSocket):
                 self.connection.do_handshake()
@@ -165,7 +166,17 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError):
             pass  # The app has gone, or it did not speak the same language.
         finally:
-            timer.cancel()
+            self._timer.cancel()
+
+    def _wait_for_request(self, seconds):
+        self._timer = threading.Timer(seconds, self._too_slow)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _more_time(self, length):
+        """Only for a person who is signed in: something large may take longer to arrive."""
+        self._timer.cancel()
+        self._wait_for_request(REQUEST_SECONDS + length / SLOWEST)
 
     def _too_slow(self):
         try:
@@ -207,10 +218,14 @@ class Handler(BaseHTTPRequestHandler):
     def _refuse(self, refused):
         self._json(refused.code, {"error": refused.error()})
 
-    def _app(self):
+    def _bearer(self):
         sent = self.headers.get_all("Authorization", [])
         scheme, _, token = (sent[0] if len(sent) == 1 else "").partition(" ")
-        app = self.server.access.find(token) if scheme.lower() == "bearer" else None
+        return token if scheme.lower() == "bearer" else ""
+
+    def _app(self):
+        token = self._bearer()
+        app = self.server.access.find(token)
         if app is None:
             raise Refused(401, "This access token is wrong, expired or removed")
         self._token = token
@@ -222,8 +237,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._answer({"/v1/chat/completions": self._chat})
 
+    def do_PUT(self):
+        if self.server.accounts is None or not is_account(self.path):
+            return self.send_error(501)
+        self._answer({})
+
     def _answer(self, places):
         try:
+            if self.server.accounts is not None and is_account(self.path):
+                return self._account(Refused)
             # Strangers learn nothing, not even which addresses exist.
             app = self._app()
             action = places.get(self.path)
@@ -255,19 +277,23 @@ class Handler(BaseHTTPRequestHandler):
         self._arrived()
         self._json(200, {"data": {"memory": memory_state()}})
 
-    def _body(self):
+    def _length(self, limit):
         lengths = self.headers.get_all("Content-Length", [])
         if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1:
             raise Refused(411, "Send the length of the request")
         if not (lengths[0].isascii() and lengths[0].isdigit()) or len(lengths[0]) > 12:
             raise Refused(400, "The length of the request is not a number")
-        if int(lengths[0]) > MAX_BODY:
-            raise Refused(413, f"A request may be {MAX_BODY // 1024} KB")
+        if int(lengths[0]) > limit:
+            raise Refused(413, f"A request may be {limit // 1024} KB")
+        return int(lengths[0])
+
+    def _body(self, limit=MAX_BODY):
+        length = self._length(limit)
         if (self.headers.get_content_type() != "application/json"
                 or (self.headers.get_content_charset() or "utf-8") != "utf-8"):
             raise Refused(415, "Send JSON")
-        body = self.rfile.read(int(lengths[0]))
-        if len(body) != int(lengths[0]):
+        body = self.rfile.read(length)
+        if len(body) != length:
             raise Refused(400, "The request is incomplete")
         return body
 
@@ -360,7 +386,7 @@ class Handler(BaseHTTPRequestHandler):
 class Server(HTTPServer):
     request_queue_size = 64
 
-    def __init__(self, address, *, access, engine, engine_token, models, tls=None, answers=2):
+    def __init__(self, address, *, access, engine, engine_token, models, tls=None, answers=2, accounts=None):
         ip = ipaddress.ip_address(address[0])
         if tls is None and not ip.is_loopback:
             raise AccessError("Other devices can connect only with encryption. Add a certificate and its private key")
@@ -372,7 +398,7 @@ class Server(HTTPServer):
         LocalEndpoint.parse(engine)
         self.gateway = lambda: ModelGateway(engine, engine_token)
         self.gateway()  # Refuses a missing or invalid token now, not at the first question.
-        self.access, self.models, self.tls = access, tuple(models), tls
+        self.access, self.models, self.tls, self.accounts = access, tuple(models), tls, accounts
         self.answers = threading.BoundedSemaphore(answers)
         self._connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.address_family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
@@ -458,6 +484,18 @@ def main(argv=None):
     add.add_argument("--days", type=int, help="end the access after this many days")
     commands.add_parser("remove-app", help="end an app's access at once").add_argument("name")
     commands.add_parser("apps", help="list the apps that have access")
+    commands.add_parser("make-data-key", help="write the key that locks the accounts. Keep a copy somewhere else").add_argument("file", type=Path)
+    for name, about in (("accounts", "list the accounts and how much they use. Never their contents"),
+                        ("check-accounts", "open everything once and find damage"),
+                        ("copy-accounts", "make a complete copy for a backup, also while the server runs"),
+                        ("remove-account", "delete one account with everything in it")):
+        one = commands.add_parser(name, help=about)
+        one.add_argument("--data-key", type=Path, required=True, help="the file from make-data-key")
+        if name == "copy-accounts":
+            one.add_argument("target", type=Path, help="a new folder")
+        if name == "remove-account":
+            one.add_argument("account", help="its id from the list")
+            one.add_argument("--yes", action="store_true", required=True, help="there is no way back")
     run = commands.add_parser("run", help="start the server")
     run.add_argument("--listen", type=_address, default=("127.0.0.1", 8480), help="address and port (default 127.0.0.1:8480)")
     run.add_argument("--certificate", help="needed when other devices connect directly")
@@ -467,6 +505,25 @@ def main(argv=None):
     run.add_argument("--answers", type=int, default=2, help="answers at the same time (default 2)")
     a = parser.parse_args(argv)
     try:
+        if a.command == "make-data-key":
+            make_data_key(a.file)
+            print("Written. Without this file nobody can open the accounts, so keep a copy somewhere else.")
+            return 0
+        if a.command.endswith(("accounts", "remove-account")):
+            data = AccountData(a.state_dir, read_data_key(a.data_key))
+            if a.command == "accounts":
+                for name, issuer, subject, created, used in data.people():
+                    print(f"{name}\t{issuer}\t{subject}\tsince {_day(created)}\t{used / 1_000_000:.1f} MB")
+            elif a.command == "check-accounts":
+                records, files = data.check()
+                print(f"All good: {records} things and {files} files.")
+            elif a.command == "copy-accounts":
+                data.copy_to(a.target)
+                print("Copied. It opens only with the same data key.")
+            else:
+                data.remove(a.account)
+                print("Removed.")
+            return 0
         access = AppAccess(a.state_dir)
         if a.command == "add-app":
             token = access.add(a.name, days=a.days)
@@ -494,7 +551,7 @@ def main(argv=None):
                 except KeyboardInterrupt:
                     pass
         return 0
-    except (AccessError, GatewayError) as problem:
+    except (AccessError, DataError, GatewayError) as problem:
         print(f"GoreeCloud AI server: {problem}", file=sys.stderr)
         return 1
     except OSError as problem:

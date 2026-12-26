@@ -1,6 +1,6 @@
 # The GoreeCloud AI server
 
-Internal document revision: rev.3. Last edited: 2026-12-25T20:52:52+00:00.
+Internal document revision: rev.4. Last edited: 2026-12-26T12:15:00+00:00.
 
 The server lets your own apps use the AI model on your computer, also from other devices. You host it yourself, and each app gets its own access token. It is in development and not deployed anywhere.
 
@@ -75,5 +75,5 @@ Every error looks like `{"error": {"code": 401, "message": "…"}}`.
 - **Privacy:** questions, answers, tokens and network addresses are never logged or kept. The list of apps holds a name, dates and the day of last use. The model program may keep its own records.
 - **No detours:** a question goes only to the model program on the same computer. Nothing falls back to a cloud service.
 - **Limits:** 64 connections at a time, 20 seconds for a request to arrive, and TLS 1.2 or later. Someone who can reach the server can still use up its connections, so keep it on your private network.
-- **What a token does not do:** it opens only the four requests above. It is not a sign-in for a person. Accounts through GoreeCloud Identity come later.
+- **What a token does not do:** it opens only the four requests above. It is not a sign-in for a person. What a person keeps on the server is separate, see [SERVER-ACCOUNTS.md](SERVER-ACCOUNTS.md).
 - **The same operating-system user** can read the folder and the server's memory. Run it as a user of its own.
