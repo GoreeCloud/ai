@@ -472,10 +472,17 @@ call("shell","input","text","Book%sclub"); time.sleep(1); hide_ime()
 tap(find_visible(lambda n: tagged(n,"project-own-color"), "own color")); wait(lambda n: tagged(n,"own-color-use"), "any color"); strip = wait(lambda n: tagged(n,"own-color-hue"), "color slider"); left, up, right, low = map(int, re.findall(r"\d+", strip.get("bounds")))
 call("shell","input","tap",str(left+(right-left)*3//4),str((up+low)//2)); time.sleep(1); shot("light-own-color"); tap(wait(lambda n: tagged(n,"own-color-use"), "use it")); time.sleep(1); shot("light-own-color-used")
 tap(find_visible(lambda n: tagged(n,"project-color-rose"), "rose"))
-tap(find_visible(lambda n: n.get("text")=="AI and agents", "icons for AI")); find_visible(lambda n: tagged(n,"project-icon-robot"), "agent icon"); shot("light-icons-ai"); tap(find_visible(lambda n: n.get("text")=="Homelab", "icons for a homelab")); find_visible(lambda n: tagged(n,"project-icon-harddrives"), "server icon"); shot("light-icons-homelab")
-tap(find_visible(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1)
-call("shell","input","text","coffee"); time.sleep(1); hide_ime()
-tap(find_visible(lambda n: tagged(n,"project-icon-coffee"), "coffee icon")); shot("light-project-edit")
+find_visible(lambda n: n.get("text")=="Fits “Book club”", "icons that suit the name"); shot("light-icon-fits")
+tap(find_visible(lambda n: tagged(n,"project-icon"), "all icons")); wait(lambda n: tagged(n,"icon-page"), "icon page"); wait(lambda n: n.get("text")=="AI and agents", "first category"); shot("light-icons")
+def category(name, icon):
+    tap(wait(lambda n: n.get("text")==name and int(re.findall(r"\d+", n.get("bounds"))[1]) < 620, name)); wait(lambda n: tagged(n,icon), "icons for "+name)
+category("Homelab","project-icon-harddrives"); category("Tech","project-icon-laptop"); shot("light-icons-tech")
+tap(wait(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1); call("shell","input","text","car"); time.sleep(1); hide_ime()
+wait(lambda n: n.get("text")=="Vehicles", "car leads to vehicles"); wait(lambda n: tagged(n,"project-icon-gaspump"), "fuel fits car"); shot("light-icons-car")
+tap(wait(lambda n: tagged(n,"line-clear"), "clear the search")); wait(lambda n: n.get("text")=="AI and agents", "all icons again")
+tap(wait(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1); call("shell","input","text","zzzz"); time.sleep(1); hide_ime(); wait(lambda n: tagged(n,"icon-none"), "nothing fits"); tap(wait(lambda n: tagged(n,"line-clear"), "clear again"))
+tap(wait(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1); call("shell","input","text","coffee"); time.sleep(1); hide_ime()
+tap(wait(lambda n: tagged(n,"project-icon-coffee"), "coffee icon")); find_visible(lambda n: n.get("text")=="Coffee", "coffee is chosen"); shot("light-project-edit")
 tap(wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="true", "create project"))
 wait(lambda n: tagged(n,"project-name") and n.get("text")=="Book club", "project created"); shot("light-project-empty")
 tab("instructions"); wait(lambda n: tagged(n,"project-save-instructions") and n.get("enabled")=="false", "nothing to save yet")
@@ -785,7 +792,7 @@ def write(tag, words):
 write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
 tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
 on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
-assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.25-dev, build 26" in seen, seen
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.26-dev, build 27" in seen, seen
 wait(lambda n: tagged(n,"report-covered"), "says that something was left out")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
@@ -908,7 +915,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='26' versionName='0.1.25-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='27' versionName='0.1.26-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -938,7 +945,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild26
+  verify_upgrade_test verifyCurrentBuild
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"

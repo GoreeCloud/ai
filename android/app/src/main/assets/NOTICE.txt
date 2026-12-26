@@ -9,3 +9,6 @@ GoreeCloud UI Material 3 Expressive source adapter: MIT, Copyright (c) 2026 Gore
 Making videos smaller on the phone: AndroidX Media3 (Transformer, Effect, Muxer, ExoPlayer), Apache-2.0, Copyright The Android Open Source Project. Source: https://github.com/androidx/media
 
 Project and interface icons: Phosphor Icons, MIT, Copyright (c) 2023 Phosphor Icons. See PHOSPHOR-LICENSE.txt. Source: https://github.com/phosphor-icons/core
+More project icons: Tabler Icons, MIT, Copyright (c) 2020-2026 Paweł Kuna. See TABLER-ICONS-LICENSE.txt. Source: https://github.com/tabler/tabler-icons
+More project icons: Material Symbols by Google, Apache-2.0. See MATERIAL-SYMBOLS-LICENSE.txt. Source: https://github.com/google/material-design-icons
+The shapes were converted to one common size. Nothing else about them was changed.

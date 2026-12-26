@@ -204,7 +204,7 @@ internal fun ConnectedChatActivity.SearchPage(back: () -> Unit, rest: () -> Unit
 
 /** A rounded one-line search field. */
 @Composable
-internal fun LineField(value: String, hint: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+internal fun LineField(value: String, hint: String, modifier: Modifier = Modifier, clear: Boolean = false, onChange: (String) -> Unit) {
     val p = palette
     BasicTextField(value, { if (it.length <= 60) onChange(it) }, singleLine = true, cursorBrush = SolidColor(p.action),
         textStyle = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, color = p.text), modifier = modifier.semantics { contentDescription = hint },
@@ -215,6 +215,7 @@ internal fun LineField(value: String, hint: String, modifier: Modifier = Modifie
                     if (value.isEmpty()) Text(hint, style = TextStyle(fontSize = 17.sp, lineHeight = 24.sp), color = p.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     field()
                 }
+                if (clear && value.isNotEmpty()) GlyphButton(R.drawable.gcai_glyph_close, "Clear the search", "line-clear", Modifier.offset(x = 12.dp), size = 20) { onChange("") }
             }
         })
 }
