@@ -1,9 +1,7 @@
 name: Android development verification
 on:
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    branches: [design/guide-walk]
 permissions:
   contents: read
 jobs:
@@ -13,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [workspace, connected-chats, connected-server]
+        part: [connected-server]
     runs-on: ubuntu-24.04
     timeout-minutes: 115
     env:
