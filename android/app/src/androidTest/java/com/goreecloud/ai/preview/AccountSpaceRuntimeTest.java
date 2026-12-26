@@ -10,7 +10,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-/** Two more accounts beside the first, with Android's real storage and key store. Fresh disposable installation only. */
+/** Two more accounts beside the first, with Android's real storage and key store. It leaves what other tests keep in the first one. Disposable installation only. */
 public final class AccountSpaceRuntimeTest {
     private static final String P = "00000000000000aa", T = "00000000000000bb";
     private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -19,7 +19,7 @@ public final class AccountSpaceRuntimeTest {
     @Before @After public void empty() throws Exception {
         AccountSpace.remove(app, P);
         AccountSpace.remove(app, T);
-        for (WorkspaceStore.Project one : projects(app)) try (WorkspaceStore store = new WorkspaceStore(app)) { store.remove(one.id); }
+        for (WorkspaceStore.Project one : projects(app)) if (one.name.equals("First project")) try (WorkspaceStore store = new WorkspaceStore(app)) { store.remove(one.id); }
         new ProjectFiles(app).removeAll(7);
         app.deleteSharedPreferences("gcai.account.test");
     }
@@ -32,8 +32,9 @@ public final class AccountSpaceRuntimeTest {
         assertTrue(new File(context.getFilesDir(), "note.txt").createNewFile() || context.getApplicationContext() == app.getApplicationContext());
     }
     private static void holds(Context context, String words) throws Exception {
-        assertEquals(1, projects(context).size());
-        assertEquals(words + " project", projects(context).get(0).name);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (WorkspaceStore.Project one : projects(context)) if (one.name.matches("(First|Personal|Trying) project")) names.add(one.name);
+        assertEquals(java.util.Arrays.asList(words + " project"), names);
         ProjectFiles files = new ProjectFiles(context);
         assertEquals(1, files.list(7).items.size());
         assertEquals(0, files.list(7).unreadable);
@@ -59,7 +60,7 @@ public final class AccountSpaceRuntimeTest {
     }
 
     @Test public void nothingIsMixedAndRemovingOneKeepsTheOthers() throws Exception {
-        assertTrue("Fresh disposable storage required", projects(app).isEmpty());
+        int before = projects(app).size();
         fill(app, "First");
         assertTrue(projects(personal).isEmpty());
         assertTrue(new ProjectFiles(personal).list(7).items.isEmpty());
@@ -85,6 +86,7 @@ public final class AccountSpaceRuntimeTest {
         assertNull(personal.getSharedPreferences("gcai.account.test", Context.MODE_PRIVATE).getString("who", null));
         for (File place : new File[] {app.getNoBackupFilesDir(), app.getFilesDir(), new File(app.getDataDir(), "shared_prefs")}) nothingOf(P, place);
         holds(app, "First"); holds(trying, "Trying");
+        assertEquals("What was there before is still there", before + 1, projects(app).size());
         assertThrows(IllegalArgumentException.class, () -> AccountSpace.remove(app, AccountSpace.FIRST));
     }
 

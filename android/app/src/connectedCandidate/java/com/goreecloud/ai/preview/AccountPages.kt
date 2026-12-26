@@ -304,6 +304,7 @@ internal fun ConnectedChatActivity.AccountPage(back: () -> Unit) {
             Glyph(R.drawable.gcai_glyph_edit, p.onField, size = 24)
         }
     }) {
+        failure?.let { Notice(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
         Text("Kept in this account", fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = p.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
         listOf("Chats" to "${chats.size}", "Projects" to "${projects.orEmpty().size}", "Scheduled tasks" to "${tasks.orEmpty().size}", "Connections" to connected()).forEach { (what, much) ->
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }.padding(horizontal = 24.dp, vertical = 8.dp)) {
