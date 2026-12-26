@@ -149,7 +149,7 @@ internal fun ConnectedChatActivity.WhySheet() {
                 if (home) Glyph(R.drawable.gcai_glyph_server, p.action, size = 30) else Box(Modifier.width(12.dp).height(44.dp).background(levelColor(given.choice.level), CircleShape))
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(if (home) "Your server" else if (given.mode == RouterMode.FREE) "Free model" else given.choice.level.label + " model", style = MaterialTheme.typography.titleMedium, color = p.text, modifier = Modifier.testTag("why-level"))
-                    Text(listOfNotNull(run?.model?.ifEmpty { null } ?: "Model not reported", run?.time()?.ifEmpty { null }, run?.price()?.ifEmpty { null }).joinToString(", "),
+                    Text(listOfNotNull((if (home) run?.shortModel() else run?.model)?.ifEmpty { null } ?: "Model not reported", run?.time()?.ifEmpty { null }, run?.price()?.ifEmpty { null }).joinToString(", "),
                         style = rowDetail, color = p.soft)
                 }
             }

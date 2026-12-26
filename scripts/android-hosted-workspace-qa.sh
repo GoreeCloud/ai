@@ -769,7 +769,8 @@ ask("What grows in the shade"); answered("Ferns and hostas", "the server answers
 tap(find_visible(lambda n: tagged(n,"connected-answered-by"), "why")); wait(says("Your server is good enough for this, and it costs nothing."), "why the server"); time.sleep(1); shot("pick-why-home"); back(); time.sleep(1)
 tap(wait(lambda n: tagged(n,"connected-model-choice"), "who answers")); wait(lambda n: tagged(n,"pick-for-me") and n.get("checked")=="true", "picked for the person"); time.sleep(1); shot("pick-sheet"); back(); time.sleep(1)
 ask("Build a website for a bakery"); answered("Hello.", "the server takes over when OpenRouter cannot be reached"); assert len(heard())==asked+2
-tap(find_visible(lambda n: tagged(n,"connected-answered-by"), "why")); wait(says("OpenRouter could not answer, so your server did."), "why it took over"); time.sleep(1); shot("pick-why-over"); back(); time.sleep(1)
+for _ in range(2): scroll(True); time.sleep(1)
+tap([n for n in nodes() if tagged(n,"connected-answered-by")][-1]); wait(says("OpenRouter could not answer, so your server did."), "why it took over"); time.sleep(1); shot("pick-why-over"); back(); time.sleep(1)
 # Tips point at the real buttons, and the buttons keep working.
 help_page(); on("help-tips", "tips again"); wait(lambda n: tagged(n,"tip-who"), "the first tip"); time.sleep(1); shot("tip-who"); on("tip-next", "next"); wait(lambda n: tagged(n,"tip-add"), "the second tip"); time.sleep(1); shot("tip-add")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); wait(lambda n: tagged(n,"tip-add"), "the tip in the dark"); shot("dark-tip-add"); call("shell","cmd","uimode","night","no"); time.sleep(2)
