@@ -283,7 +283,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         val then = afterMic
         afterMic = null
-        if (allowed) then?.invoke() else failure = "The microphone is off for this app. You can allow it in Android's settings for GoreeCloud AI."
+        if (allowed) then?.invoke() else failure = "The microphone is off for this app. You can allow it in Android's settings, in the entry AI."
     }
     /** Kept in memory only: never saved, listed, learned from or counted. */
     internal var privateChat by mutableStateOf(false)

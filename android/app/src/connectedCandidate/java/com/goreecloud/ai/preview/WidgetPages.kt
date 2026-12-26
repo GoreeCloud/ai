@@ -92,7 +92,7 @@ internal fun ConnectedChatActivity.WidgetSheet() {
     val close = { choosingWidget = false }
     Sheet("widget-sheet", close) {
         SheetTitle("Home screen widgets")
-        if (!can) Text("Touch and hold an empty place on your home screen and choose Widgets. You find them under GoreeCloud AI.", fontSize = 16.sp, lineHeight = 23.sp, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+        if (!can) Text("Touch and hold an empty place on your home screen and choose Widgets. You find them under AI.", fontSize = 16.sp, lineHeight = 23.sp, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
         listOf(Triple(R.drawable.gcai_glyph_sparkle, R.string.widget_ask to R.string.widget_ask_about, AskWidget::class.java), Triple(R.drawable.gcai_glyph_chat, R.string.widget_answer to R.string.widget_answer_about, AnswerWidget::class.java),
             Triple(R.drawable.gcai_glyph_cost, R.string.widget_today to R.string.widget_today_about, TodayWidget::class.java)).forEach { (icon, words, which) ->
             Row(Modifier.fillMaxWidth().then(if (can) Modifier.clickable(role = Role.Button, onClickLabel = "Add to home screen") { close(); all.requestPinAppWidget(ComponentName(this@WidgetSheet, which), null, null) } else Modifier)
