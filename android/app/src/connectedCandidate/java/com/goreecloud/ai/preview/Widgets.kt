@@ -33,6 +33,7 @@ import kotlinx.coroutines.runBlocking
  */
 internal object Widgets {
     const val DO = "widget"
+    const val NONE = "None planned"
     const val TYPE = "type"
     const val TALK = "talk"
     const val CAMERA = "camera"
@@ -99,7 +100,7 @@ internal object Widgets {
         if (ai.state.chosen == null) return Said("AI is off", "Your chats are still here", "Turn AI on in the app’s settings.", null, 11f, R.drawable.gcai_glyph_forward, "Open the AI settings", start(context, 11, SETTINGS), home)
         val library = ChatLibrary(context)
         val chat = try { library.list().chats.maxByOrNull { it.updatedAt } } catch (_: IOException) { null }
-            ?: return Said("No answers yet", "What would you like to know?", "", null, 0f, R.drawable.gcai_glyph_forward, "Ask something", start(context, 12, TYPE))
+            ?: return Said("No answers yet", if (context.resources.configuration.fontScale < 1.25f) "What would you like to know?" else "Ask your first question", "", null, 0f, R.drawable.gcai_glyph_forward, "Ask something", start(context, 12, TYPE))
         val tap = open(context, 13) { putExtra(ReplyService.CHAT, chat.id) }
         val time = clock(context, chat.updatedAt)
         if (!shows) return if (chat.updatedAt > kept(context).getLong("read_at", 0L)) Said(time, "An answer is ready", "Open the app to read it.", "lockkey", 0f, R.drawable.gcai_glyph_forward, "Open the answer", tap)
@@ -177,7 +178,7 @@ internal object Widgets {
         val own = ai.state.chosen == GoreeAiProvider.GoreeCloudAi && !(kept.getBoolean("pick_for_me", false) && ai.state.saved.size == 2)
         val count = day.answers()
         val next = try { TaskStore(context).use { TaskStore.next(it.list(), Instant.now(), Tasks.zone()) } } catch (_: RuntimeException) { null }
-        val soon = if (next == null) "None planned" else next.atZone(Tasks.zone()).toLocalDate().let { on ->
+        val soon = if (next == null) NONE else next.atZone(Tasks.zone()).toLocalDate().let { on ->
             val time = DateFormat.getTimeFormat(context).format(Date(next.toEpochMilli()))
             when (ChronoUnit.DAYS.between(LocalDate.now(Tasks.zone()), on)) { 0L -> "today, $time"; 1L -> "tomorrow, $time"; else -> on.format(DateTimeFormatter.ofPattern("EEEE", Locale.US)) + ", $time" } }
         if (own) return Day("$count", if (count == 1) "answer" else "answers", 0f, R.drawable.gcai_glyph_server, "Your server", "costs nothing", "Next task", soon, WidgetWords.answers(count) + " today, from your server")
@@ -204,7 +205,7 @@ internal object Widgets {
             views.setViewVisibility(R.id.widget_first_more, if (large) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.widget_second, if (large) View.GONE else View.VISIBLE)
             views.setInt(R.id.widget_second_more, "setMaxLines", if (large) 2 else 1)
-            views.setTextViewText(R.id.widget_second_more, if (large) day.second + ": " + day.secondMore else day.secondMore)
+            views.setTextViewText(R.id.widget_second_more, if (!large) day.secondMore else if (day.secondMore == NONE) "No task planned" else day.secondMore.replaceFirstChar { it.uppercase() })
         }
         views.setContentDescription(R.id.widget_open, day.spoken + ". " + day.second + ": " + day.secondMore)
         views.setOnClickPendingIntent(R.id.widget_open, open(context, 20) {})

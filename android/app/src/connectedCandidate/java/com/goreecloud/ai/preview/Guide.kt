@@ -114,7 +114,7 @@ internal fun ConnectedChatActivity.GuidePage() {
             Later("Look around first", palette.onField, "guide-later") { endGuide() }
         }
         GuideStep.READY -> Whole(gap = 0f, spark = Lime) {
-            Text("Ready.\nWhat comes first?", style = titleLine(40), color = palette.onField, modifier = Modifier.semantics { heading() }.testTag("guide-ready"))
+            Text(if (hasAi()) "Ready.\nWhat comes first?" else "Ready.", style = titleLine(40), color = palette.onField, modifier = Modifier.semantics { heading() }.testTag("guide-ready"))
             Text(when {
                 mixed() -> "Your server answers when it is good enough, OpenRouter when it is not."
                 own() -> "Your server answers."

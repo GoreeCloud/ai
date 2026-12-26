@@ -61,7 +61,7 @@ class WidgetLookTest {
             answer(like("7:02 AM", "What to plant in January", "", "plant", 0f, forward), true),
             answer(like("7:02 AM", "An answer is ready", "Open the app to read it.", "lockkey", 0f, forward)),
             answer(like("Your server", "Writing an answer", "Started at 7:00 AM.", null, 5f, R.drawable.gcai_glyph_stop_on)),
-            answer(like("No answers yet", "What would you like to know?", "", null, 0f, forward)),
+            answer(like("No answers yet", if (context.resources.configuration.fontScale < 1.25f) "What would you like to know?" else "Ask your first question", "", null, 0f, forward)),
             answer(like("AI is off", "Your chats are still here", "Turn AI on in the app’s settings.", null, 11f, forward)),
             Look(Widgets.today(context, day, false), 350, 146), Look(Widgets.today(context, day, true), 170, 170),
             Look(Widgets.today(context, Widgets.Day("50¢", "of 50¢", 1f, R.drawable.gcai_glyph_gift, "Limit reached", "free models come first", "Next task", "None planned", "Limit"), false), 350, 146),
@@ -125,7 +125,7 @@ class WidgetTapTest {
         val tools = InstrumentationRegistry.getInstrumentation()
         val app = tools.targetContext
         assertEquals("disposable-connected-chats", InstrumentationRegistry.getArguments().getString("gcConnectedFixture"))
-        for ((what, page) in listOf(Widgets.PROMPTS to ConnectedChatActivity.Page.PROMPTS, Widgets.TYPE to ConnectedChatActivity.Page.HOME, Widgets.SETTINGS to ConnectedChatActivity.Page.AI, Widgets.TALK to ConnectedChatActivity.Page.AI)) {
+        for ((what, page) in listOf(Widgets.PROMPTS to ConnectedChatActivity.Page.PROMPTS, Widgets.TYPE to ConnectedChatActivity.Page.CHAT, Widgets.SETTINGS to ConnectedChatActivity.Page.AI, Widgets.TALK to ConnectedChatActivity.Page.AI)) {
             val screen = tools.startActivitySync(Intent(app, ConnectedChatActivity::class.java).putExtra(Widgets.DO, what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as ConnectedChatActivity
             for (go in 0 until 40) { if (screen.page == page && screen.wantedDo == null) break; Thread.sleep(250) }
             assertNull(what, screen.wantedDo)
