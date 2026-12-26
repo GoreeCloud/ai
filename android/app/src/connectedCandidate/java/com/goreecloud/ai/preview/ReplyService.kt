@@ -78,6 +78,9 @@ class ReplyService : Service() {
             running?.finish()
         }
 
+        /** For the widget. Does what Stop on the notification does. */
+        fun stopping(context: Context): PendingIntent = PendingIntent.getService(context, WORKING, Intent(context, ReplyService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+
         fun clearReady(context: Context) = manager(context).cancel(READY)
 
         fun ready(context: Context, finished: Boolean, chat: String?) {

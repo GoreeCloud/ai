@@ -18,6 +18,10 @@ internal class RouterDay(private val kept: SharedPreferences) {
         return true
     }
 
+    /** Every finished answer of today, whoever gave it. A count, nothing else. */
+    fun answers() = if (kept.getLong("answers_day", 0L) == start()) kept.getInt("answers", 0) else 0
+    @Synchronized fun answered() { val count = answers() + 1; kept.edit().putLong("answers_day", start()).putInt("answers", count).apply() }
+
     /** In cents. Zero means none. */
     fun limit() = kept.getInt("router_day_limit", 50)
     fun over() = limit() > 0 && spent() * 100 >= limit()

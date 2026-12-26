@@ -51,6 +51,21 @@ internal class ConnectedApp : Application() {
 internal object OwnAi {
     private val lock = Mutex()
     private var held: GoreeAi? = null
+    /** Only one request at a time looks up its details, because the shared store gives out those of the AI in use. */
+    private val turns = Mutex()
+    /** The person left the choice between both to this app. Every other GoreeCloud app keeps to the one the person chose. */
+    @Volatile var picks = false
+    /** What this app itself chose last, to tell it apart from a tap. */
+    @Volatile var placed: GoreeAiProvider? = null
+
+    fun readPicks(context: Context) { picks = kept(context).getBoolean("pick_for_me", false) }
+    fun picking(ai: GoreeAi) = picks && ai.state.chosen != null && ai.state.saved.size == 2
+
+    /** The details for one request, or null when they are not those of the AI it was written for. */
+    private suspend fun access(ai: GoreeAi, provider: GoreeAiProvider) = turns.withLock {
+        if (picking(ai) && ai.state.chosen != provider) { placed = provider; ai.choose(provider) }
+        ai.access()?.takeIf { it.provider == provider }
+    }
 
     suspend fun open(context: Context): GoreeAi = lock.withLock {
         held ?: GoreeAi.open(context).also { moveKey(context.applicationContext, it); held = it }
@@ -91,7 +106,7 @@ internal object OwnAi {
     suspend fun status(ai: GoreeAi): String? = look(ai, "/status")
 
     private suspend fun look(ai: GoreeAi, place: String): String? {
-        val access = ai.access()?.takeIf { it.provider == GoreeAiProvider.GoreeCloudAi } ?: return null
+        val access = access(ai, GoreeAiProvider.GoreeCloudAi) ?: return null
         return withContext(Dispatchers.IO) {
             try {
                 val connection = connect(access.address + place)
@@ -118,9 +133,8 @@ internal object OwnAi {
     class Line(private val ai: GoreeAi, private val provider: GoreeAiProvider) : OpenRouterTurnCall.CredentialLease, OpenRouterTurnCall.ConnectionFactory {
         private var address: String? = null
         override fun acquire(): CharArray {
-            val now = runBlocking { ai.access() }
-            // The person chose another AI in the meantime. A question written for one is never sent to the other.
-            if (now == null || now.provider != provider) throw IllegalStateException("The AI in use has changed")
+            // Null when the person chose another AI in the meantime. A question written for one is never sent to the other.
+            val now = runBlocking { access(ai, provider) } ?: throw IllegalStateException("The AI in use has changed")
             address = now.address
             return now.secret.toCharArray()
         }
@@ -142,21 +156,26 @@ internal fun ConnectedChatActivity.WhoAnswers(close: () -> Unit) {
     val p = palette
     val used = ServerModels.chosen(serverModels, serverModel)
     SheetTitle("Who answers")
-    Party("Your server", "Stays there, no cost")
+    val both = GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()
+    if (both) {
+        Pick("Pick for me", "Your server when it is good enough", mixed(), "pick-for-me", R.drawable.gcai_glyph_sparkle) { pickForMe(); close() }
+        HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = p.line)
+    }
+    Party(if (both) "Only your server" else "Your server", "Stays there, no cost")
     Column(Modifier.selectableGroup()) {
-        if (serverModels.isEmpty()) Pick("Your server's first model", "Its list of models could not be read yet", own(), "server-model", R.drawable.gcai_glyph_server) { use(GoreeAiProvider.GoreeCloudAi); close() }
+        if (serverModels.isEmpty()) Pick("Your server's first model", "Its list of models could not be read yet", own(), "server-model", R.drawable.gcai_glyph_server) { only(GoreeAiProvider.GoreeCloudAi); close() }
         serverModels.forEach { one -> Pick(ServerModels.said(one.id), if (one.view > 0) "Keeps ${"%,d".format(one.view / 1_000 * 1_000)} tokens in view" else "Runs on your server", own() && one.id == used?.id, "server-model", R.drawable.gcai_glyph_server) {
-            chooseServerModel(one.id); use(GoreeAiProvider.GoreeCloudAi); close() } }
+            chooseServerModel(one.id); only(GoreeAiProvider.GoreeCloudAi); close() } }
     }
     HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = p.line)
-    if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) {
-        Party("OpenRouter", dollars(spentToday()) + (if (dayLimit > 0) " of " + dollars(dayLimit / 100.0) else "") + " today")
-        val on = hasAi() && !own()
+    if (both) {
+        Party("Only OpenRouter", dollars(spentToday()) + (if (dayLimit > 0) " of " + dollars(dayLimit / 100.0) else "") + " today")
+        val on = hasAi() && !own() && !mixed()
         Column(Modifier.selectableGroup()) {
-            RouterMode.entries.forEach { mode -> Pick(mode.label, mode.does, on && automatic && routerMode == mode, "mode-" + mode.name.lowercase(), mode.icon) { chooseMode(mode); use(GoreeAiProvider.OpenRouter); close() } }
+            RouterMode.entries.forEach { mode -> Pick(if (mode == RouterMode.PICK) "Any router" else mode.label, mode.does, on && automatic && routerMode == mode, "mode-" + mode.name.lowercase(), mode.icon) { chooseMode(mode); only(GoreeAiProvider.OpenRouter); close() } }
         }
         HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = p.line)
-        SheetLink(if (on && !automatic) "One exact OpenRouter model, in use now" else "One exact OpenRouter model", "mode-exact") { close(); use(GoreeAiProvider.OpenRouter) { automatic = false; openPage(ConnectedChatActivity.Page.MODEL) } }
+        SheetLink(if (on && !automatic) "One exact OpenRouter model, in use now" else "One exact OpenRouter model", "mode-exact") { close(); only(GoreeAiProvider.OpenRouter) { automatic = false; openPage(ConnectedChatActivity.Page.MODEL) } }
     } else SheetLink("Add an OpenRouter key", "mode-add-key") { close(); openPage(ConnectedChatActivity.Page.AI) }
 }
 
@@ -191,9 +210,11 @@ internal fun ConnectedChatActivity.ServerTrouble(text: String) {
         val free = !diskBusy && !catalogLoading
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { askAgain() }, enabled = free, colors = quietButton(), modifier = Modifier.heightIn(min = 48.dp).testTag("connected-retry")) { Text("Try again", fontWeight = FontWeight.SemiBold) }
-            if (own() && GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) OutlinedButton(onClick = { use(GoreeAiProvider.OpenRouter) { if (!automatic) chooseMode(routerMode); askAgain() } }, enabled = free,
+            if (mixed()) OutlinedButton(onClick = { sendAway() }, enabled = free,
+                border = BorderStroke(1.dp, p.line), colors = ButtonDefaults.outlinedButtonColors(contentColor = p.text), modifier = Modifier.heightIn(min = 48.dp).testTag("ask-openrouter")) { Text("Ask OpenRouter", fontWeight = FontWeight.SemiBold) }
+            else if (own() && GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) OutlinedButton(onClick = { only(GoreeAiProvider.OpenRouter) { if (!automatic) chooseMode(routerMode); askAgain() } }, enabled = free,
                 border = BorderStroke(1.dp, p.line), colors = ButtonDefaults.outlinedButtonColors(contentColor = p.text), modifier = Modifier.heightIn(min = 48.dp).testTag("ask-openrouter")) { Text("Ask OpenRouter", fontWeight = FontWeight.SemiBold) }
         }
-        if (own() && GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) Text("OpenRouter would get this chat and can cost money. The app never switches by itself.", style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(top = 10.dp))
+        if (mixed() || own() && GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty()) Text("OpenRouter would get this chat and can cost money. " + (if (!mixed()) "The app never switches by itself." else if (privateChat) "A private chat is never passed on without asking you." else ""), style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(top = 10.dp))
     }
 }

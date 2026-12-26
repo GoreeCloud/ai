@@ -101,11 +101,11 @@ private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
                 }
             }
             HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = g.soft.copy(alpha = 0.18f))
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; if (own()) choosingMode = true else openPage(if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty() && hasAi()) ConnectedChatActivity.Page.MODEL else ConnectedChatActivity.Page.AI) }.heightIn(min = 60.dp)
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; if (own() || mixed()) choosingMode = true else openPage(if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty() && hasAi()) ConnectedChatActivity.Page.MODEL else ConnectedChatActivity.Page.AI) }.heightIn(min = 60.dp)
                 .padding(horizontal = 20.dp).testTag("menu-router"), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(if (own()) R.drawable.gcai_glyph_server else R.drawable.gcai_glyph_router, palette.quiet, size = 22)
                 Column(Modifier.padding(start = 14.dp)) {
-                    Text(if (!hasAi()) "AI is off" else if (own()) "Your server is on" else if (!automatic) "Using one exact model" else (if (routerMode == RouterMode.PICK) "Smart Router" else routerMode.label) + " is on", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                    Text(if (!hasAi()) "AI is off" else if (mixed()) "Picks who answers" else if (own()) "Your server is on" else if (!automatic) "Using one exact model" else (if (routerMode == RouterMode.PICK) "Smart Router" else routerMode.label) + " is on", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
                     if (automatic) Text(if (!hasAi()) "Connect your own" else if (own()) "Answers cost nothing" else spentLine(), fontSize = 14.sp, lineHeight = 19.sp, color = g.soft)
                 }
             }

@@ -127,10 +127,10 @@ private fun Hero(where: String, title: String, words: String, onContinue: () -> 
 @Composable
 private fun ConnectedChatActivity.Use(rest: () -> Unit) {
     val p = palette
-    val week = remember(routeLog) { SmartRouter.counts(routeLog, System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000).sum() }
+    val week = remember(routeLog) { (System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000).let { SmartRouter.counts(routeLog, it).sum() + SmartRouter.atHome(routeLog, it) } }
     val limit = dayLimit / 100.0
     Column(Modifier.then(pageSides).testTag("home-facts")) {
-        FlowRow(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (own()) "Who answers" else "Change the limit") { rest(); if (own()) choosingMode = true else openPage(ConnectedChatActivity.Page.MODEL) }
+        FlowRow(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (own() || mixed()) "Who answers" else "Change the limit") { rest(); if (own() || mixed()) choosingMode = true else openPage(ConnectedChatActivity.Page.MODEL) }
             .testTag("home-spent").heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (own()) Glyph(R.drawable.gcai_glyph_server, p.quiet, Modifier.padding(end = 10.dp), size = 20)

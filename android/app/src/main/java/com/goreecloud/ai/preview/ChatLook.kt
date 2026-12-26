@@ -161,9 +161,9 @@ internal fun Mark(size: Int, modifier: Modifier = Modifier, onField: Boolean = f
 }
 
 private fun svg(data: String) = androidx.compose.ui.graphics.vector.PathParser().parsePathString(data).toPath()
-private val markOne by lazy { svg("M42,72 L31,61 Q24,54 31,47 L46,32 Q54,24 62,32 L68,38") }
-private val markTwo by lazy { svg("M66,36 L77,47 Q84,54 77,61 L62,76 Q54,84 46,76 L40,70") }
-private val markSpark by lazy { svg("M54,39 L58,50 L69,54 L58,58 L54,69 L50,58 L39,54 L50,50 Z") }
+internal val markOne by lazy { svg("M42,72 L31,61 Q24,54 31,47 L46,32 Q54,24 62,32 L68,38") }
+internal val markTwo by lazy { svg("M66,36 L77,47 Q84,54 77,61 L62,76 Q54,84 46,76 L40,70") }
+internal val markSpark by lazy { svg("M54,39 L58,50 L69,54 L58,58 L54,69 L50,58 L39,54 L50,50 Z") }
 
 /** False when the person turned system animations off. */
 internal fun motionAllowed(context: Context) =
