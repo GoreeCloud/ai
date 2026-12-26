@@ -396,7 +396,8 @@ settings(); tap(find_visible(switch("true"), "interactive answers still on")); w
 open_row("Paint for the hallway"); find_visible(lambda n: "2.7" in n.get("text",""), "first result", down=False)
 tap(clear_of_box(lambda n: n.get("checkable")=="true" and n.get("checked")=="false", "ceiling switch")); time.sleep(1)
 find_visible(lambda n: "3.8" in n.get("text",""), "result follows the switch", down=False); shot("light-interactive-used")
-go_home(); tap(find_visible(lambda n: tagged(n,"home-made") and any(c.get("text")=="Paint for the hallway" for c in n.iter("node")), "made for you")); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept", down=False)
+# On some days Home has more lines above it, and then this row ends under the message box.
+go_home(); tap(clear_of_box(lambda n: tagged(n,"home-made") and any(c.get("text")=="Paint for the hallway" for c in n.iter("node")), "made for you")); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept", down=False)
 # From the sidebar: a picture opens large and leads back to its chat, a file and a page lead to theirs.
 show_panel("images"); tap(wait(lambda n: tagged(n,"image-cell"), "picture in the sidebar")); wait(lambda n: tagged(n,"picture-viewer"), "picture opened"); time.sleep(1); shot("light-viewer")
 tap(wait(lambda n: tagged(n,"viewer-open-chat"), "its chat")); wait(lambda n: tagged(n,"connected-chat-title") and n.get("text")=="Tile for the backsplash", "chat of the picture")
