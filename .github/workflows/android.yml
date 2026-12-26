@@ -96,7 +96,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='com.goreecloud.ai.preview' versionCode='25' versionName='0.1.24-dev'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.goreecloud.ai.preview' versionCode='26' versionName='0.1.25-dev'" "$RUNNER_TEMP/badging.txt"
           "$tools/aapt" dump permissions "$apk" > "$RUNNER_TEMP/permissions.txt"
           # AndroidX core declares a package-local, signature-only receiver guard.
           # No Android platform permission or other requested permission is allowed.
@@ -122,12 +122,12 @@ jobs:
           PY_MANIFEST
           stage="$RUNNER_TEMP/gcai-android-preview"
           mkdir -m 700 "$stage"
-          cp "$apk" "$stage/GoreeCloud-AI-0.1.24-dev.apk"
+          cp "$apk" "$stage/GoreeCloud-AI-0.1.25-dev.apk"
           git -C "$GC_UI_SOURCE" rev-parse HEAD > "$stage/gc-ui-revision.txt"
           git rev-parse HEAD > "$stage/checked-out-commit.txt"
           git rev-parse 'HEAD^{tree}' > "$stage/checked-out-tree.txt"
           printf '%s\n' "$GITHUB_RUN_ID" > "$stage/workflow-run.txt"
-          (cd "$stage"; sha256sum GoreeCloud-AI-0.1.24-dev.apk > SHA256SUMS)
+          (cd "$stage"; sha256sum GoreeCloud-AI-0.1.25-dev.apk > SHA256SUMS)
           printf '%s\n' 'DEBUG-SIGNED OFFLINE PREVIEW. Synthetic data only. No inference, authenticated identity or physical-device qualification. CI debug key may differ from local builds; not a release.' > "$stage/STATUS.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: matrix.part == 'workspace'
@@ -198,7 +198,7 @@ jobs:
           test "$(git -C .upgrade-baseline rev-parse HEAD)" = 30e8c43be21fad49563f48f935a56efe8307904b
           test -z "$(git -C .upgrade-baseline status --porcelain)"
           gradle -p .upgrade-baseline/android --no-daemon --max-workers=2 :app:assembleDebug
-      - name: Verify compatible build 5 to build 25 upgrade
+      - name: Verify compatible build 5 to build 26 upgrade
         if: matrix.part == 'workspace'
         env:
           GC_HOSTED_ANDROID_QA_ACK: ephemeral-github-runner-only

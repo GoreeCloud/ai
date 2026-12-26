@@ -71,6 +71,22 @@ computers. They need correction once a real server is in daily use.
 - **Help** in Settings starts the setup and the tips again and adds the widgets. Nothing that was saved is changed by
   looking at the setup again.
 
+## Reporting a problem
+
+- **Where:** Settings, Help. It asks what happened, what was done before and what was expected. Only the first is needed.
+  A picture and technical details are optional and off at first.
+- **Nothing is sent by the app.** The next page shows everything that would leave the phone. From there the person hands
+  it to another app, or GitHub's form for a public issue opens in the browser with the words filled in. The app does not
+  say that a report was sent, because it cannot know.
+- **Left out by itself:** what looks like a key, an access token, an e-mail address or a network address. The page says
+  so. This is a safety net and can miss something, so reading the report stays important.
+- **Technical details** are the versions of the app and Android, the phone model, and the kind of the last error from a
+  fixed list. They never hold chats, keys or addresses.
+- **The picture** is made smaller and loses the place and date stored in it. It goes only to the app that the person picks.
+- **Kept until deleted:** the report is in the app's private space, survives closing the app and is not in backups.
+- **Security problems** go to GitHub's private report form, which only the owner of the repository can read. It needs a
+  GitHub account.
+
 ## Home screen widgets
 
 - **Ask** starts a message, a spoken conversation, a photo, a file or a prompt. **Latest answer** leads back to the last
