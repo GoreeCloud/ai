@@ -26,18 +26,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/gc-ui
-          ref: d9c2235451c3cf7c4e7bcdee9fc7b498b486c799
+          ref: 917c489eea8ca055d995dbda74d9c69541929886
           path: .gc-ui
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/interactive-ui
-          ref: 6d0c3f7e6249e5a665487b19108805256958bbcb
+          ref: 7ec2bb21b6f1db16792a2430f1d0bc27f28a7938
           path: .interactive-ui
           persist-credentials: false
       - name: Verify pinned shared UI source
         run: |
-          test "$(git -C "$GC_UI_SOURCE" rev-parse HEAD)" = d9c2235451c3cf7c4e7bcdee9fc7b498b486c799
+          test "$(git -C "$GC_UI_SOURCE" rev-parse HEAD)" = 917c489eea8ca055d995dbda74d9c69541929886
           test -z "$(git -C "$GC_UI_SOURCE" status --porcelain)"
           (cd "$GC_UI_SOURCE"; node scripts/generate-compose-tokens.mjs --check)
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
@@ -58,7 +58,7 @@ jobs:
         env:
           RUST_TOOLCHAIN: 1.99.1
         run: |
-          test "$(git -C "$INTERACTIVE_UI_SOURCE" rev-parse HEAD)" = 6d0c3f7e6249e5a665487b19108805256958bbcb
+          test "$(git -C "$INTERACTIVE_UI_SOURCE" rev-parse HEAD)" = 7ec2bb21b6f1db16792a2430f1d0bc27f28a7938
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target aarch64-linux-android,x86_64-linux-android
           node "$INTERACTIVE_UI_SOURCE/scripts/build-android.mjs" arm64-v8a x86_64
           test -z "$(git -C "$INTERACTIVE_UI_SOURCE" status --porcelain)"
