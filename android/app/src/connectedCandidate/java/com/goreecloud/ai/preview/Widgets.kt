@@ -116,12 +116,10 @@ internal object Widgets {
         views.setTextViewText(R.id.widget_when, said.top)
         views.setTextViewText(R.id.widget_title, said.title)
         views.setTextViewText(R.id.widget_words, if (small) "" else said.words)
-        if (!small) {
-            // Larger text and lower widgets show fewer lines instead of half of one.
-            val room = high / context.resources.configuration.fontScale
-            views.setInt(R.id.widget_title, "setMaxLines", if (room >= 175 || said.words.isEmpty()) 2 else 1)
-            views.setInt(R.id.widget_words, "setMaxLines", if (room >= 135) 2 else 1)
-        }
+        val lines = WidgetWords.lines(high, context.resources.configuration.fontScale, small, said.words.isNotEmpty())
+        views.setViewVisibility(R.id.widget_when, if (lines[0] == 0) View.GONE else View.VISIBLE)
+        views.setInt(R.id.widget_title, "setMaxLines", lines[1])
+        views.setInt(R.id.widget_words, "setMaxLines", lines[2])
         views.setImageViewBitmap(R.id.widget_art, art(context, said.glyph, said.gap, if (small) 140 else 190, if (small) 130 else 172, small))
         views.setImageViewResource(R.id.widget_go, said.icon)
         views.setContentDescription(R.id.widget_go, said.does)
@@ -201,7 +199,12 @@ internal object Widgets {
             views.setTextViewText(R.id.widget_first, day.first)
             views.setTextViewText(R.id.widget_first_more, day.firstMore)
             views.setTextViewText(R.id.widget_second, day.second)
-            views.setTextViewText(R.id.widget_second_more, day.secondMore)
+            // With large text there is no room for four lines: the time of the next task is worth more than its heading.
+            val large = context.resources.configuration.fontScale >= 1.25f
+            views.setViewVisibility(R.id.widget_first_more, if (large) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.widget_second, if (large) View.GONE else View.VISIBLE)
+            views.setInt(R.id.widget_second_more, "setMaxLines", if (large) 2 else 1)
+            views.setTextViewText(R.id.widget_second_more, if (large) day.second + ": " + day.secondMore else day.secondMore)
         }
         views.setContentDescription(R.id.widget_open, day.spoken + ". " + day.second + ": " + day.secondMore)
         views.setOnClickPendingIntent(R.id.widget_open, open(context, 20) {})

@@ -31,4 +31,15 @@ public final class WidgetWordsTest {
         assertEquals("1 answer", WidgetWords.answers(1));
         assertEquals("4 answers", WidgetWords.answers(4));
     }
+
+    @Test public void theButtonStaysWholeWhateverTheTextSize() {
+        assertArrayEquals(new int[]{1, 2, 2}, WidgetWords.lines(172, 1f, false, true));
+        assertArrayEquals(new int[]{1, 1, 2}, WidgetWords.lines(172, 1.5f, false, true));
+        assertEquals("the time gives way to the name", 0, WidgetWords.lines(170, 1.5f, true, false)[0]);
+        for (int high = 110; high <= 400; high += 5) for (float scale : new float[]{.85f, 1f, 1.15f, 1.3f, 1.5f, 2f}) for (int kind = 0; kind < 4; kind++) {
+            boolean small = kind % 2 == 1; int[] lines = WidgetWords.lines(high, scale, small, kind > 1);
+            float used = lines[0] * 21 * scale + 2 + lines[1] * (small ? 24.5f : 28.5f) * scale + 52;
+            if (lines[1] > 1) assertTrue(high + " " + scale, used <= high - (small ? 30 : 34));
+        }
+    }
 }

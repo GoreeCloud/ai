@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.."
 adb="$ANDROID_HOME/platform-tools/adb"
 emu="$ANDROID_HOME/emulator/emulator"
 mode="${1:-fresh}"
+part="${2:-all}"  # The connected walk only: all, chats or server.
+[[ "$part" =~ ^(all|chats|server)$ ]]
 case "$mode" in
   fresh) serial=emulator-5556; avd=GoreeCloud_AI_QA_API36 ;;
   upgrade) serial=emulator-5558; avd=GoreeCloud_AI_Upgrade_API36 ;;
@@ -60,17 +62,19 @@ if [[ "$mode" == connected ]]; then
   "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.ConnectedChatSeedTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/seed.txt"
   grep -F 'OK (1 test)' "$out/seed.txt"
+  if [[ "$part" != server ]]; then
   # The widgets, drawn by Android from the same views that a home screen gets, with those synthetic chats behind them.
   "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetLookTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widgets.txt"
   for theme in light dark large; do "$adb" -s "$serial" pull "/sdcard/Android/data/$pkg/files/widgets/$theme.png" "$out/widgets-$theme.png" || true; done
   "$adb" -s "$serial" shell rm -rf "/sdcard/Android/data/$pkg/files/widgets"
   grep -F 'OK (3 tests)' "$out/widgets.txt"
+  fi
   "$adb" -s "$serial" uninstall "$pkg.test"
   "$adb" -s "$serial" shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/com.goreecloud.ai.preview.MainActivity" | tee "$out/launch.txt"
   grep -F 'Status: ok' "$out/launch.txt"
   export QA_ADB="$adb" QA_SERIAL="$serial" QA_PACKAGE="$pkg" QA_OUT="$out" QA_APK="$apk"
-  python3 - <<'PY_CONNECTED'
+  python3 scripts/qa_walk_part.py "$part" <<'PY_CONNECTED'
 import os, re, subprocess, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -690,6 +694,8 @@ find_visible(lambda n: tagged(n,"connected-model"), "optional model field")
 find_visible(lambda n: tagged(n,"connected-provider"), "optional provider field")
 tap(find_visible(lambda n: tagged(n,"router-mode"), "change", down=False)); tap(find_visible(lambda n: tagged(n,"mode-pick") and n.get("checked")=="false", "no router in use")); time.sleep(1); assert not any(tagged(n,"connected-model") for n in nodes())
 back()
+print("PASS: chats, projects, backup, routing and tools")
+# == The person's own server, setup, tips and tools ==
 # The person's own GoreeCloud AI server: the real server program with a stand-in for the model, reached over this test phone's own address.
 import json, sys
 helper = subprocess.Popen([sys.executable,"scripts/qa_own_server.py",str(Path(os.environ["RUNNER_TEMP"],"gcai-own-server"))],stdout=subprocess.PIPE,text=True)
@@ -735,7 +741,14 @@ def keys(shown):
     settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1)
     if find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys").get("checked")!=("true" if shown else "false"): tap(wait(lambda n: tagged(n,"screens-keys"), "change it")); wait(lambda n: tagged(n,"screens-keys") and n.get("checked")==("true" if shown else "false"), "changed")
     back(); time.sleep(1); go_home()
-def help_page(): settings(); tap(find_visible(lambda n: tagged(n,"settings-help"), "Help in settings")); wait(lambda n: tagged(n,"help-setup"), "Help")
+def raised(predicate, label):
+    # The last row on the screen may lie under the phone's own buttons, where a tap goes to them.
+    for _ in range(8):
+        n = find_visible(predicate, label)
+        if int(re.findall(r"\d+",n.get("bounds",""))[3]) < height*85//100: return n
+        call("shell","input","swipe",str(width//2),str(height//2),str(width//2),str(height//2 - height//6),"700"); time.sleep(1)
+    failure("Control stays at the edge: " + label)
+def help_page(): settings(); tap(raised(lambda n: tagged(n,"settings-help"), "Help in settings")); wait(lambda n: tagged(n,"help-setup"), "Help")
 step = lambda text: wait(lambda n: tagged(n,"guide-step") and n.get("text")==text, text)
 def on(tag, label): tap(wait(lambda n: tagged(n,tag) and n.get("enabled")=="true", label)); time.sleep(1)
 keys(True); help_page(); shot("help"); on("help-setup", "setup again"); wait(lambda n: tagged(n,"guide-welcome"), "the guide begins"); time.sleep(1.5); shot("guide-welcome")
@@ -850,6 +863,7 @@ wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
 Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
+  if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
   "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"

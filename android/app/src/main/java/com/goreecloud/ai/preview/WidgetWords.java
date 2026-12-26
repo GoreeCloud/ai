@@ -26,4 +26,20 @@ final class WidgetWords {
     }
 
     static String answers(int count) { return count == 0 ? "No answers" : count == 1 ? "1 answer" : count + " answers"; }
+
+    /**
+     * How many lines of the time, the name and the opening words fit above and beside the button of a widget this high.
+     * The button always stays whole, so larger text and lower widgets show fewer lines.
+     */
+    static int[] lines(int high, float scale, boolean small, boolean words) {
+        int inside = high - (small ? 30 : 34), button = 52;
+        float time = 21 * scale, name = (small ? 24.5f : 28.5f) * scale, word = 20.3f * scale;
+        int most = small ? 3 : 2, top = 1;
+        int names = (int) ((inside - 2 - time - button) / name);
+        // A name cut to one line says less than two lines without the time above them.
+        if (names < 2 && (small || !words) && (inside - 2 - button) / name >= names + 1) { top = 0; names = (int) ((inside - 2 - button) / name); }
+        names = Math.max(1, Math.min(most, names));
+        int left = (int) ((inside - 2 - top * time - names * name) / word);
+        return new int[]{top, names, Math.max(1, Math.min(2, left))};
+    }
 }

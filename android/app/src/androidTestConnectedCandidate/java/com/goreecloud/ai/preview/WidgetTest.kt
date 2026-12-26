@@ -34,6 +34,13 @@ class WidgetLookTest {
         else -> emptyList()
     }
 
+    /** Larger text may be shortened, but never shows half a line. */
+    private fun halved(view: View): List<String> = when (view) {
+        is ViewGroup -> (0 until view.childCount).flatMap { halved(view.getChildAt(it)) }
+        is TextView -> if (view.visibility == View.VISIBLE && view.text.isNotEmpty() && (view.layout == null || view.layout.height > view.height + 2)) listOf(view.text.toString()) else emptyList()
+        else -> emptyList()
+    }
+
     private fun themed(night: Boolean, scale: Float): Context = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
         uiMode = uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         fontScale = scale
@@ -79,7 +86,8 @@ class WidgetLookTest {
                         box.addView(look.views.apply(context, box))
                         box.measure(View.MeasureSpec.makeMeasureSpec(px(look.wide), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(px(look.high), View.MeasureSpec.EXACTLY))
                         box.layout(0, 0, box.measuredWidth, box.measuredHeight)
-                        if (scale == 1f) problems += cut(box)
+                        problems += if (scale == 1f) cut(box) else halved(box)
+                        box.findViewById<View>(R.id.widget_go)?.let { go -> val at = android.graphics.Rect(0, 0, go.width, go.height); box.offsetDescendantRectToMyCoords(go, at); if (go.height < px(52) || at.bottom > box.height) problems += "button of " + texts(box).joinToString() }
                         canvas.save(); canvas.translate(px(14 + index * 364).toFloat(), px(top).toFloat()); box.draw(canvas); canvas.restore()
                     }
                     top += row.maxOf { it.high } + 14
