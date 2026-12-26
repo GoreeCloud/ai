@@ -1,9 +1,10 @@
 # Changelog
 
-Internal document revision: rev.57. Last edited: 2026-12-26T11:10:26+00:00
+Internal document revision: rev.58. Last edited: 2026-12-26T12:54:31+00:00
 
 ## Unreleased
 - Let the server say how much a single local model can keep in view, whatever name it was given. Found with the first real model: llama.cpp calls it by its file name.
+- Add reporting a problem to the connected Android app, under Help in Settings: three questions, an optional picture and optional technical details. The app sends nothing by itself. The person reads the whole report first and then sends it with another app or posts it on GitHub, which is public. What looks like a key, an e-mail address or a network address is left out. The report stays on the phone until it is deleted. Help also shows the version, the source code and a private way to report a security problem.
 - Let the connected Android app choose between the person's own server and OpenRouter for each message. This starts only when the person chooses it, because chats can then go to OpenRouter and cost money. The server answers when it is good enough; what it cannot read, is too hard for it or takes too long goes to OpenRouter. If one does not answer, the other takes over once. A private chat is never passed from the server to OpenRouter without asking. The line under an answer says who gave it and why.
 - Add a guided first setup, three tips that point at the real buttons, a Help page that starts both again, and three home screen widgets to the connected Android app: Ask, Latest answer and Today. A new widget shows nothing from a chat until the person allows it.
 - Say in the connected Android app when the person's own server is still loading its model, instead of calling it busy, and when that server runs low on memory. The notice in the message box leads to the number in Settings and goes away with the next message.

@@ -6,6 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -88,26 +92,39 @@ internal fun ConnectedChatActivity.Tips(calm: Boolean) {
     }
 }
 
-/** Setup, tips and widgets, to come back to at any time. */
+/** Setup, tips, widgets, reporting a problem, and what this app is. */
 @Composable
 internal fun ConnectedChatActivity.HelpPage(modifier: Modifier) {
-    Column(modifier) {
+    val version = ReportDraft.version()
+    Column(modifier.verticalScroll(rememberScrollState())) {
         HelpLine(R.drawable.gcai_glyph_compass, "Go through setup again", "Your connections, chats and settings stay as they are", "help-setup") { startGuide() }
         HelpLine(R.drawable.gcai_glyph_tip, "Show the tips again", "Three tips, at the buttons they explain", "help-tips") { startTips() }
         HelpLine(R.drawable.gcai_glyph_widgets, "Home screen widgets", "Ask, Latest answer and Today", "help-widgets", last = true) { choosingWidget = true }
+        HelpGroup("Something is wrong")
+        HelpLine(R.drawable.gcai_glyph_bug, "Report a problem", if (report.empty()) "You see everything before it leaves the phone" else "Yours is still here, not deleted", "help-report") { reportProblem = null; openPage(ConnectedChatActivity.Page.REPORT) }
+        HelpLine(R.drawable.gcai_glyph_shield_warning, "Report a security problem", "Only GoreeCloud sees it, not the public. Needs a GitHub account", "help-security", last = true) { openOutside(ProblemReport.SECURITY) }
+        reportProblem?.let { Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = palette.danger, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
+        HelpGroup("About")
+        val build = "Build " + BuildConfig.VERSION_CODE + ", on Android " + android.os.Build.VERSION.RELEASE
+        HelpLine(R.drawable.gcai_glyph_info, "Version $version", build, "help-version", tail = { CopyButton("Copy version", "GoreeCloud AI $version, $build", "help-version-copy") })
+        HelpLine(R.drawable.gcai_glyph_code, "Source code", "GoreeCloud/ai on GitHub", "help-source", last = true) { openOutside(ProblemReport.SOURCE) }
     }
 }
 
 @Composable
-private fun HelpLine(icon: Int, title: String, detail: String, tag: String, last: Boolean = false, onClick: () -> Unit) {
+private fun HelpGroup(text: String) = Text(text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = palette.soft,
+    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 26.dp, bottom = 4.dp).semantics { heading() })
+
+@Composable
+private fun HelpLine(icon: Int, title: String, detail: String, tag: String, last: Boolean = false, tail: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null) {
     val p = palette
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).testTag(tag).heightIn(min = 72.dp).padding(start = 24.dp, end = 20.dp, top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)).testTag(tag).heightIn(min = 72.dp).padding(start = 24.dp, end = if (tail == null) 20.dp else 6.dp, top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(icon, p.quiet, size = 26)
         Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
             Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = p.text)
             Text(detail, fontSize = 15.sp, lineHeight = 21.sp, color = p.soft)
         }
-        Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 18)
+        if (tail != null) tail() else Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 18)
     }
     if (!last) HorizontalDivider(color = p.line)
 }

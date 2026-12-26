@@ -1,10 +1,10 @@
 # Security
 
-Internal document revision: rev.2. Last edited: 2026-12-24T20:24:24+00:00.
+Internal document revision: rev.3. Last edited: 2026-12-26T08:35:35+00:00.
 
 Development-only. Do not expose this client, its [server](docs/SERVER.md#security) or a model server publicly. Use a separately authenticated operator-owned loopback inference server. The CLI accepts a protected environment token, never logs prompts or token, rejects non-loopback endpoints, does not use HTTP proxy or redirects, limits payload sizes and does not execute model output. Loopback does not guarantee process identity or protect against hostile local processes. HTTP is allowed only on numeric loopback; protect the host and qualify the runtime before use. No live MIPS security or multiuser access claim.
 
-Report suspected vulnerabilities privately to the repository owner via an authorized channel; do not publish credentials or personal data. No production release until exact dependency/advisory, isolation, privacy, recovery and authorization checks are completed.
+Report suspected vulnerabilities privately with [GitHub's private report form](https://github.com/GoreeCloud/ai/security/advisories/new), which only the repository owner can read. Do not open a public issue for them, and do not publish credentials or personal data. No production release until exact dependency/advisory, isolation, privacy, recovery and authorization checks are completed.
 
 Local conversation history is development-only plaintext in a private OS-owned directory. The same OS user can access all account records; this is not authenticated tenant isolation. Use synthetic data only until encryption, privacy, retention, recovery and Identity are qualified. Explicit history selection is required for persistence; the default chat remains unsaved.
 
