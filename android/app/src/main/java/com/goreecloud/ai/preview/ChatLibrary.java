@@ -73,8 +73,10 @@ final class ChatLibrary {
     }
 
     private final File directory;
+    /** Each account has a key of its own. */
+    private final String alias;
 
-    ChatLibrary(Context context) { directory = new File(context.getNoBackupFilesDir(), ALIAS); }
+    ChatLibrary(Context context) { directory = new File(context.getNoBackupFilesDir(), ALIAS); alias = AccountSpace.alias(context, ALIAS); }
 
     static String newId() {
         byte[] random = new byte[16];
@@ -131,12 +133,12 @@ final class ChatLibrary {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); return ks;
     }
 
-    private static SecretKey key(boolean create) throws Exception {
-        SecretKey key = (SecretKey) keys().getKey(ALIAS, null);
+    private SecretKey key(boolean create) throws Exception {
+        SecretKey key = (SecretKey) keys().getKey(alias, null);
         if (key != null) return key;
         if (!create) throw unavailable();
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS,
+        generator.init(new KeyGenParameterSpec.Builder(alias,
                 KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -321,7 +323,7 @@ final class ChatLibrary {
             TreeSet<String> left = ids();
             if (left.contains(id)) throw unavailable();
             if (left.isEmpty()) {
-                try { keys().deleteEntry(ALIAS); } catch (Exception ignored) { throw unavailable(); }
+                try { keys().deleteEntry(alias); } catch (Exception ignored) { throw unavailable(); }
             }
         }
     }

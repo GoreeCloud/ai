@@ -26,9 +26,11 @@ final class OpenRouterArchiveStore {
     private static final int MAX_BLOB = 1 + IV + OpenRouterArchiveCodec.MAX_BYTES + TAG;
     private static final Object LOCK = new Object();
     private final AtomicFile file;
+    private final String alias;
 
     OpenRouterArchiveStore(Context context) {
         file = new AtomicFile(new File(context.getNoBackupFilesDir(), ALIAS + ".bin"));
+        alias = AccountSpace.alias(context, ALIAS);
     }
     private static KeyStore keys() throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); return ks;
@@ -71,7 +73,7 @@ final class OpenRouterArchiveStore {
 
     private OpenRouterHistory decrypt(KeyStore ks) throws Exception {
         byte[] encoded = readBlob();
-        SecretKey key = (SecretKey) ks.getKey(ALIAS, null);
+        SecretKey key = (SecretKey) ks.getKey(alias, null);
         if (key == null) throw unavailable();
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, encoded, 1, IV));
@@ -101,10 +103,10 @@ final class OpenRouterArchiveStore {
                 boolean existing = expected != null;
                 KeyStore ks = keys();
                 if (existing) decrypt(ks);
-                SecretKey key = (SecretKey) ks.getKey(ALIAS, null);
+                SecretKey key = (SecretKey) ks.getKey(alias, null);
                 if (key == null) {
                     KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-                    generator.init(new KeyGenParameterSpec.Builder(ALIAS,
+                    generator.init(new KeyGenParameterSpec.Builder(alias,
                             KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -136,9 +138,9 @@ final class OpenRouterArchiveStore {
                 KeyStore ks = keys();
                 if (expected == null) throw unavailable();
                 checkRevision(expected);
-                ks.deleteEntry(ALIAS);
+                ks.deleteEntry(alias);
                 file.delete();
-                if (ks.containsAlias(ALIAS) || exists()) throw unavailable();
+                if (ks.containsAlias(alias) || exists()) throw unavailable();
             } catch (Exception rejected) { throw unavailable(); }
         }
     }

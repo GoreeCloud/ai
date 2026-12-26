@@ -25,15 +25,15 @@ class ReplyService : Service() {
         if (Build.VERSION.SDK_INT >= 34) startForeground(WORKING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
         else startForeground(WORKING, notification)
         running = this
-        if (intent?.action == STOP) stopRequested?.invoke(true)
-        if (!wanted) finish()
+        if (intent?.action == STOP) intent.data?.schemeSpecificPart.let { which -> if (which == null) stopAll(true) else writing[which.removePrefix(":")]?.stop?.invoke(true) }
+        if (writing.isEmpty()) finish()
         return START_NOT_STICKY
     }
 
     // Android's own time limit for this kind of work.
-    override fun onTimeout(startId: Int) { stopRequested?.invoke(false); finish() }
+    override fun onTimeout(startId: Int) { stopAll(false); finish() }
 
-    override fun onTaskRemoved(rootIntent: Intent?) { stopRequested?.invoke(true); finish() }
+    override fun onTaskRemoved(rootIntent: Intent?) { stopAll(true); finish() }
 
     override fun onDestroy() {
         if (running === this) running = null
@@ -55,39 +55,42 @@ class ReplyService : Service() {
         const val PROJECT = "project"
         const val TASKS = "tasks"
         private var running: ReplyService? = null
-        private var wanted = false
-        private var startedAt = 0L
-        // True when the person asked, false when Android ran out of time.
-        private var stopRequested: ((Boolean) -> Unit)? = null
+        // [stop] gets true when the person asked, false when Android ran out of time.
+        private class Writing(val since: Long, val stop: (Boolean) -> Unit)
+        /** By account. An answer goes on when the person changes to another account meanwhile. */
+        private val writing = LinkedHashMap<String, Writing>()
+        private fun stopAll(byPerson: Boolean) = writing.values.toList().forEach { it.stop(byPerson) }
 
         /** False when Android refuses, so the caller stops the reply instead of leaving it unattended. */
         fun begin(context: Context, elapsedMillis: Long, onStop: (Boolean) -> Unit): Boolean {
-            wanted = true
-            startedAt = System.currentTimeMillis() - elapsedMillis
-            stopRequested = onStop
+            val account = AccountSpace.id(context)
+            writing[account] = Writing(System.currentTimeMillis() - elapsedMillis, onStop)
             return try {
                 context.startForegroundService(Intent(context, ReplyService::class.java))
                 true
-            } catch (_: RuntimeException) { wanted = false; stopRequested = null; false }
+            } catch (_: RuntimeException) { writing -= account; false }
         }
 
         /** Safe at any moment, including before Android has delivered the start. */
-        fun end() {
-            wanted = false
-            stopRequested = null
-            running?.finish()
+        fun end(context: Context) {
+            writing -= AccountSpace.id(context)
+            if (writing.isEmpty()) running?.finish()
         }
 
         /** For the widget. Does what Stop on the notification does. */
-        fun stopping(context: Context): PendingIntent = PendingIntent.getService(context, WORKING, Intent(context, ReplyService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        fun stopping(context: Context): PendingIntent = PendingIntent.getService(context, WORKING, Intent(context, ReplyService::class.java).setAction(STOP)
+            .setData(android.net.Uri.fromParts("account", ":" + AccountSpace.id(context), null)), PendingIntent.FLAG_IMMUTABLE)
 
-        fun clearReady(context: Context) = manager(context).cancel(READY)
+        fun clearReady(context: Context) = manager(context).cancel(AccountSpace.id(context), READY)
+
+        /** Opens the app in the account that this notification is about. */
+        private fun screen(context: Context, about: String) = Intent(context, ConnectedChatActivity::class.java).setData(android.net.Uri.fromParts("task", AccountSpace.id(context) + ":" + about, null))
+            .putExtra(Accounts.ACCOUNT, AccountSpace.id(context)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         fun ready(context: Context, finished: Boolean, chat: String?) {
-            val open = PendingIntent.getActivity(context, READY, Intent(context, ConnectedChatActivity::class.java)
-                .putExtra(CHAT, chat).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            val open = PendingIntent.getActivity(context, READY, screen(context, "ready").putExtra(CHAT, chat),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            manager(context).notify(READY, base(context, "ready")
+            manager(context).notify(AccountSpace.id(context), READY, base(context, "ready")
                 .setContentTitle(if (finished) "Reply ready" else "The reply did not finish")
                 .setContentText(if (finished) "Tap to read it." else "Tap to see why.")
                 .setContentIntent(open).setAutoCancel(true).build())
@@ -95,17 +98,15 @@ class ReplyService : Service() {
 
         /** A tool needs an answer. Which tool and what for stays inside the app. */
         fun asking(context: Context, chat: String?) {
-            val open = PendingIntent.getActivity(context, READY, Intent(context, ConnectedChatActivity::class.java)
-                .putExtra(CHAT, chat).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            val open = PendingIntent.getActivity(context, READY, screen(context, "ready").putExtra(CHAT, chat),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            manager(context).notify(READY, base(context, "ready").setContentTitle("Your answer is needed")
+            manager(context).notify(AccountSpace.id(context), READY, base(context, "ready").setContentTitle("Your answer is needed")
                 .setContentText("A tool wants to do something. Tap to decide.").setContentIntent(open).setAutoCancel(true).build())
         }
 
         /** A scheduled question is through. Which one, and what it says, stays inside the app. */
         fun told(context: Context, task: String, answered: Boolean, chat: String?) {
-            val open = PendingIntent.getActivity(context, TASK, Intent(context, ConnectedChatActivity::class.java).setData(android.net.Uri.fromParts("task", task, null)).putExtra(CHAT, chat).putExtra(TASKS, chat == null)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val open = PendingIntent.getActivity(context, TASK, screen(context, task).putExtra(CHAT, chat).putExtra(TASKS, chat == null), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             manager(context).notify(task, TASK, base(context, "tasks").setContentTitle(if (answered) "A scheduled answer is ready" else "A scheduled task was not finished")
                 .setContentText(if (answered) "Tap to read it." else "Tap to see why.").setContentIntent(open).setAutoCancel(true).build())
         }
@@ -115,7 +116,7 @@ class ReplyService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
             val stop = PendingIntent.getService(context, WORKING, Intent(context, ReplyService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
             val builder = base(context, "working").setContentTitle("Writing a reply").setContentIntent(open).setOngoing(true)
-                .setWhen(startedAt).setShowWhen(true).setUsesChronometer(true)
+                .setWhen(writing.values.minOfOrNull { it.since } ?: System.currentTimeMillis()).setShowWhen(true).setUsesChronometer(true)
                 .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.gcai_glyph_stop), "Stop", stop).build())
             if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             return builder.build()

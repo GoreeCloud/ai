@@ -39,7 +39,7 @@ final class OpenRouterKeyVault {
     }
     private String alias(long scope) {
         if (scope < 0) throw new IllegalArgumentException("Invalid credential scope");
-        return (live ? "gcai.connected.openrouter.key.v1." : "gcai.preview.openrouter.fixture.v1.") + scope;
+        return AccountSpace.alias(context, (live ? "gcai.connected.openrouter.key.v1." : "gcai.preview.openrouter.fixture.v1.") + scope);
     }
     private void validate(byte[] value) {
         if (!live) { validateFixture(value); return; }

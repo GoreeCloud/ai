@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.59. Last edited: 2026-12-26T16:43:06+00:00
+Internal document revision: rev.60. Last edited: 2026-12-26T17:00:47+00:00
 
 ## Unreleased
+- Let the connected Android app keep several accounts and change between them. Each has its own chats, projects, files, tasks, tools, settings, spending and AI connections, in places and under keys of its own. An answer goes on after changing. What was on the phone before is the first account and has not moved. In development: signing in to a server is not built yet, so an added account lives only on the phone.
 - Offer 1,494 project icons in 32 categories in the connected Android app instead of 475 in 14, on a page of their own with a row of categories and a search that knows what people mean. Icons that suit the project's name are offered first. Every icon chosen earlier stays as it is.
 - Teach the GoreeCloud AI server to keep accounts: chats, projects, prompts, files, agents, tasks, tools and settings for each person, locked with a key of their own. Two devices cannot overwrite each other, a file counts only when it arrived completely, and a copy for backups can be made while the server runs. The sign-in through GoreeCloud Identity is not built yet, so the server does not offer accounts to apps yet. See `docs/SERVER-ACCOUNTS.md`.
 - Add reporting a problem to the connected Android app, under Help in Settings: three questions, an optional picture and optional technical details. The app sends nothing by itself. The person reads the whole report first and then sends it with another app or posts it on GitHub, which is public. What looks like a key, an e-mail address or a network address is left out. The report stays on the phone until it is deleted. Help also shows the version, the source code and a private way to report a security problem.

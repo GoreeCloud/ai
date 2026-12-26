@@ -87,6 +87,20 @@ computers. They need correction once a real server is in daily use.
 - **Security problems** go to GitHub's private report form, which only the owner of the repository can read. It needs a
   GitHub account.
 
+## Accounts
+
+**In development. No version with it is given out until the sign-in to a server works,** because an account is meant to live on the person's server unless they choose the phone.
+
+- The round letter on Home and the name in the sidebar open the list. A tap changes the account; everything is where it was left.
+- **Each account has its own** chats, projects, files, documents, prompts, tasks, tools and their permissions, settings, spending and AI connections. Screenshots and widgets on the home screen belong to the phone.
+- **Work goes on after changing.** A screen that is still writing an answer, or holds a message that was not sent, waits behind the other one. Notifications open the account they are about. Scheduled tasks of every account run.
+- **Widgets show the account in use.** Whether one shows words from a chat is asked again in each account.
+- **The first account is the app as it was.** Its data keeps its place and names, so an earlier version still finds it. It can be renamed but not removed.
+- **Adding one** can take over the settings and, when asked, the AI connections. Chats and projects are never copied.
+- **Removing one** deletes its keys first, then its databases, files and settings, once nothing of it is open any more.
+
+How it is kept apart: everything that stores something is given an `AccountSpace` in place of the app's own context. It leads every database, settings file, folder and Android key name to that account, so a part of the app cannot reach another account by mistake. A file moved from one account to another does not open there. The list of accounts holds only names, colors and which one is open. If it cannot be read, it is never replaced: the first account opens and nothing is deleted.
+
 ## Home screen widgets
 
 - **Ask** starts a message, a spoken conversation, a photo, a file or a prompt. **Latest answer** leads back to the last

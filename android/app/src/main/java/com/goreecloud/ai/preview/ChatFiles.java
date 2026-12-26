@@ -30,8 +30,10 @@ final class ChatFiles {
     private static final Pattern FILE = Pattern.compile("([0-9a-f]{32})-([0-9a-f]{32})\\.bin(\\.bak|\\.new)?");
     private static final Object LOCK = new Object();
     private final File directory;
+    /** Each account has a key of its own. */
+    private final String alias;
 
-    ChatFiles(Context context) { directory = new File(context.getNoBackupFilesDir(), ALIAS); }
+    ChatFiles(Context context) { directory = new File(context.getNoBackupFilesDir(), ALIAS); alias = AccountSpace.alias(context, ALIAS); }
 
     private static IOException unavailable() { return new IOException("Attachment unavailable"); }
 
@@ -41,13 +43,13 @@ final class ChatFiles {
         return new AtomicFile(new File(directory, chat + "-" + id + ".bin"));
     }
 
-    private static SecretKey key(boolean create) throws Exception {
+    private SecretKey key(boolean create) throws Exception {
         KeyStore keys = KeyStore.getInstance("AndroidKeyStore"); keys.load(null);
-        SecretKey key = (SecretKey) keys.getKey(ALIAS, null);
+        SecretKey key = (SecretKey) keys.getKey(alias, null);
         if (key != null) return key;
         if (!create) throw unavailable();
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+        generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256).setRandomizedEncryptionRequired(true).build());
         return generator.generateKey();
