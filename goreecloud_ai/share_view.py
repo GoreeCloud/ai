@@ -14,7 +14,7 @@ _HEADER = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Shared conversation | AI</title>
+<title>Shared conversation | GoreeCloud AI</title>
 <style>
 :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
 body { margin: 0; background: Canvas; color: CanvasText; line-height: 1.65; }

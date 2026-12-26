@@ -110,7 +110,7 @@ class DocumentWorkspace:
         self.root,self.session = root,session
         self.editor = None
         self.create_dialog = None
-        root.title("AI | Project documents (development)")
+        root.title("GoreeCloud AI | Project documents (development)")
         root.minsize(600,420)
         root.columnconfigure(0,weight=1)
         root.rowconfigure(3,weight=1)
