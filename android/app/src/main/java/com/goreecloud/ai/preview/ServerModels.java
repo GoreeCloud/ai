@@ -42,6 +42,7 @@ final class ServerModels {
     static final class Memory {
         final String state; final int percent;
         Memory(String state, int percent) { this.state = state; this.percent = percent; }
+        boolean scarce() { return !state.equals("ok"); }
         String said() { return state.equals("critical") ? "Almost none" : state.equals("low") ? "Low" : "Plenty"; }
     }
     /** Null when the server does not say. */

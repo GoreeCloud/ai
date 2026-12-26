@@ -208,7 +208,7 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
             int status = connection.getResponseCode();
             ensureActive();
             if (status != 200) {
-                failure = request.own && status == 400 && contextFull(connection) ? LocalTurnController.Failure.CONTEXT_FULL : statusFailure(status);
+                failure = request.own && (status == 400 || status == 503) ? serverFailure(status, refusal(connection)) : statusFailure(status);
             } else if (!eventStream(connection.getHeaderField("Content-Type"),
                     connection.getHeaderField("Content-Encoding"))) {
                 failure = LocalTurnController.Failure.INVALID_REPLY;
@@ -242,15 +242,22 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
         return failure;
     }
 
-    /** The server says so when a conversation is longer than its model can keep in view. */
-    private static boolean contextFull(HttpURLConnection connection) {
+    /** The person's own server says why: a conversation longer than its model can keep in view, or a model that is still loading. */
+    static LocalTurnController.Failure serverFailure(int status, String refusal) {
+        Object type;
+        try { type = Json.object(Json.object(refusal).get("error")).get("type"); } catch (RuntimeException unreadable) { type = null; }
+        return status == 400 && "context_full".equals(type) ? LocalTurnController.Failure.CONTEXT_FULL
+                : status == 503 && "model_loading".equals(type) ? LocalTurnController.Failure.MODEL_LOADING : statusFailure(status);
+    }
+
+    private static String refusal(HttpURLConnection connection) {
         try (InputStream in = connection.getErrorStream()) {
-            if (in == null) return false;
+            if (in == null) return "";
             byte[] part = new byte[4_096];
             int size = 0;
             for (int n; size < part.length && (n = in.read(part, size, part.length - size)) > 0; ) size += n;
-            return "context_full".equals(Json.object(Json.object(new String(part, 0, size, StandardCharsets.UTF_8)).get("error")).get("type"));
-        } catch (IOException | RuntimeException unreadable) { return false; }
+            return new String(part, 0, size, StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException unreadable) { return ""; }
     }
 
     static boolean eventStream(String type, String encoding) {

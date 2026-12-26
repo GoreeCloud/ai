@@ -99,6 +99,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
         .then(pageSides).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.fillMaxWidth().widthIn(max = 720.dp).padding(top = 14.dp, bottom = 8.dp)) {
             StatusLines(Modifier.padding(horizontal = 24.dp))
+            if (inChat) MemoryNotice(Modifier.padding(horizontal = 24.dp))
             if (inChat) RoomNotice(room, Modifier.padding(horizontal = 24.dp))
             AnimatedVisibility(tray != Tray.CLOSED, enter = if (moves) expandVertically(tween(190)) else EnterTransition.None,
                 exit = if (moves) shrinkVertically(tween(150)) else ExitTransition.None) {

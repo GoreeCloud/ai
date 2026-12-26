@@ -10,7 +10,9 @@ final class LocalTurnController {
         TRANSPORT, TIMEOUT, AUTHORIZATION_REJECTED, GATEWAY_RATE_LIMITED, GATEWAY_UNAVAILABLE,
         INVALID_REPLY, INCOMPLETE_REPLY, EMPTY_REPLY, REPLY_LIMIT, CREDITS_REQUIRED, NO_ELIGIBLE_MODEL,
         /** The conversation is longer than the model on the person's own server can keep in view. */
-        CONTEXT_FULL
+        CONTEXT_FULL,
+        /** The person's own server runs, and its model program is still loading the model. */
+        MODEL_LOADING
     }
 
     static final class Snapshot {

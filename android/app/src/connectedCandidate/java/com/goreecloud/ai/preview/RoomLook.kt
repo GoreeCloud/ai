@@ -26,6 +26,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /** What a project adds to every message, in bytes. It has room of its own and takes none from the chat. */
 internal class Beside(val files: Int, val instructions: Int)
@@ -117,6 +118,38 @@ internal fun ConnectedChatActivity.RoomNotice(room: ChatRoom?, modifier: Modifie
                     else -> "This chat is full. The model no longer sees the first ${room.left * 2} messages. They stay in the chat. "
                 })
                 withStyle(SpanStyle(color = p.action, fontWeight = FontWeight.SemiBold)) { append("Start a new chat") }
+            }, fontSize = 15.sp, lineHeight = 21.sp, color = p.text, modifier = Modifier.weight(1f).padding(start = 10.dp))
+        }
+        HorizontalDivider(color = p.glass.soft.copy(alpha = 0.18f))
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** The person's own server is asked while its chat is open. Said until the next message is sent. OpenRouter has no such answer. */
+@Composable
+internal fun ConnectedChatActivity.MemoryNotice(modifier: Modifier = Modifier) {
+    val running = shown.phase == LocalTurnController.Phase.RUNNING
+    val asks = own() && foreground
+    LaunchedEffect(asks, running) {
+        if (!asks) serverMemory = null
+        // Not while it answers: the answer needs the server more than this line does.
+        while (asks && !running) {
+            serverMemory = ai?.let { OwnAi.status(it) }?.let { ServerModels.memory(it) }
+            if (serverMemory?.scarce() == false) memoryTold = null
+            delay(60_000)
+        }
+    }
+    val left = serverMemory?.takeIf { it.scarce() }?.state
+    var seen by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(running, left) { if (running) { if (seen != null) memoryTold = seen } else seen = left }
+    if (left == null || running || left == memoryTold || memoryTold == "critical") return
+    val p = palette
+    Column(modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "See the memory on your server") { openPage(ConnectedChatActivity.Page.SETTINGS) }.testTag("memory-notice").semantics { liveRegion = LiveRegionMode.Polite }) {
+        Row(Modifier.padding(top = 2.dp, bottom = 12.dp)) {
+            Glyph(R.drawable.gcai_glyph_info, p.danger, size = 20)
+            Text(buildAnnotatedString {
+                append("Your server is low on memory. Answers may get slow or stop. ")
+                withStyle(SpanStyle(color = p.action, fontWeight = FontWeight.SemiBold)) { append("See why") }
             }, fontSize = 15.sp, lineHeight = 21.sp, color = p.text, modifier = Modifier.weight(1f).padding(start = 10.dp))
         }
         HorizontalDivider(color = p.glass.soft.copy(alpha = 0.18f))
