@@ -77,8 +77,8 @@ internal object Tasks {
     @Volatile var busy = false
     @Volatile private var turn: Pair<LocalTurnSession, Long>? = null
 
-    /** The open app, and what it shows. Only touched on the main thread. */
-    var open: ConnectedChatActivity? = null
+    /** The open screen of the same account, and what it shows. Only touched on the main thread. */
+    private fun open(context: Context) = Accounts.screens[AccountSpace.id(context)]
     val running = mutableStateOf<String?>(null)
     val changes = mutableIntStateOf(0)
 
@@ -86,7 +86,9 @@ internal object Tasks {
 
     /** Sets the next alarm and starts the work when something is already due. Safe to call at any moment, not on the main thread. */
     fun look(context: Context) {
-        val tasks = try { TaskStore(context).use { it.list() } } catch (_: RuntimeException) { return }
+        // One alarm for all accounts. A list that cannot be read now does not hold up the others.
+        val tasks = try { Accounts.every(context) } catch (_: RuntimeException) { return }
+            .flatMap { place -> try { TaskStore(place).use { it.list() } } catch (_: RuntimeException) { emptyList() } }
         val now = Instant.now()
         val next = TaskStore.next(tasks, now, zone())
         val alarms = context.getSystemService(AlarmManager::class.java)
@@ -115,7 +117,15 @@ internal object Tasks {
     }
 
     /** Runs on the job's own thread. */
-    fun work(context: Context) {
+    fun work(context: Context) = try { Accounts.every(context) } catch (_: RuntimeException) { emptyList() }.forEach { workFor(it) }
+
+    /** The account whose task is being answered. */
+    @Volatile var account: String? = null
+        private set
+
+    private fun workFor(context: Context) = try { account = AccountSpace.id(context); workIn(context) } finally { account = null }
+
+    private fun workIn(context: Context) {
         val tried = HashSet<String>()
         while (!stopped) {
             val now = Instant.now()
@@ -132,7 +142,7 @@ internal object Tasks {
             Widgets.refresh(context)
             if (task.tell && result.state != TaskStore.State.STOPPED) main.post {
                 // Nothing to say when the person is looking at the answer.
-                if (result.chat.isEmpty() || open?.showing(result.chat) != true) ReplyService.told(context, task.uid, result.state == TaskStore.State.ANSWERED, result.chat.ifEmpty { null })
+                if (result.chat.isEmpty() || open(context)?.showing(result.chat) != true) ReplyService.told(context, task.uid, result.state == TaskStore.State.ANSWERED, result.chat.ifEmpty { null })
             }
         }
     }
@@ -143,7 +153,7 @@ internal object Tasks {
         val day = RouterDay(kept)
         if (!kept.getBoolean("save_chats", true)) return not(TaskStore.State.NOT_SAVING)
         val ai = runBlocking { OwnAi.open(context) }
-        OwnAi.readPicks(context)
+        OwnAi.readPicks(context, ai)
         val mixed = OwnAi.picking(ai)
         if (ai.state.chosen == null) return not(TaskStore.State.NO_KEY)
         // Nobody is there to decide, so nothing is spent past the limit. Free models may still answer when the choice is left to the app. Asked by hand it works like a message: low-cost models only.
@@ -198,7 +208,7 @@ internal object Tasks {
                     day.answered()
                     if (own) learn(context, SmartRouter.Entry(System.currentTimeMillis(), choice.kind, choice.level, ServerModels.answered(run.model.ifEmpty { known?.id ?: "model" }), 0.0, SmartRouter.Outcome.KEPT))
                     if (!own && mode != RouterMode.FREE) learn(context, SmartRouter.Entry(System.currentTimeMillis(), choice.kind, choice.level, run.model.orEmpty(), run.cost, SmartRouter.Outcome.KEPT))
-                    val where = try { keep(library, task, chat, base, made, said, run) } catch (_: ChatLibrary.FullException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FULL, "", cost, null) }
+                    val where = try { keep(context, library, task, chat, base, made, said, run) } catch (_: ChatLibrary.FullException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FULL, "", cost, null) }
                         catch (_: IOException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, null) }
                     return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.ANSWERED, where, cost, null)
                 }
@@ -238,11 +248,11 @@ internal object Tasks {
         ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy, h:mm a", Locale.US)) + " where they are. They read the answer later, so do not ask them anything first. Earlier messages, if there are any, are earlier answers to it.\n"
 
     /** Puts the answer in its chat and says which one that is. The open app is asked first, so neither writes over the other. */
-    private fun keep(library: ChatLibrary, task: TaskStore.Task, chat: ChatLibrary.Summary?, base: OpenRouterHistory, made: OpenRouterHistory, said: LocalTurnController.Snapshot, run: OpenRouterRun): String {
+    private fun keep(context: Context, library: ChatLibrary, task: TaskStore.Task, chat: ChatLibrary.Summary?, base: OpenRouterHistory, made: OpenRouterHistory, said: LocalTurnController.Snapshot, run: OpenRouterRun): String {
         var place = 0
         if (chat != null) {
             val asked = CountDownLatch(1)
-            main.post { place = open?.takesAnswer(chat.id, base.exchanges().size, made) ?: 0; asked.countDown() }
+            main.post { place = open(context)?.takesAnswer(chat.id, base.exchanges().size, made) ?: 0; asked.countDown() }
             asked.await(10, TimeUnit.SECONDS)
         }
         if (place == 1 && chat != null) return chat.id
@@ -252,19 +262,19 @@ internal object Tasks {
             val latest = library.list().chats.firstOrNull { it.id == chat.id }
             if (latest != null && library.load(latest.id).exchanges().size == base.exchanges().size) {
                 library.save(latest.id, latest.title, now, latest.project, latest.pinned, made)
-                main.post { open?.landed() }
+                main.post { open(context)?.landed() }
                 return latest.id
             }
         }
         val title = if (task.fresh) task.title.take(60) + ", " + LocalDate.now().format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) else task.title
         val id = ChatLibrary.newId()
         library.save(id, title, now, task.project, false, OpenRouterHistory.empty().appendNext(said, run))
-        main.post { open?.landed() }
+        main.post { open(context)?.landed() }
         return id
     }
 
     private fun learn(context: Context, entry: SmartRouter.Entry) = main.post {
-        val here = open
+        val here = open(context)
         if (here != null) here.learned(entry)
         else Thread { val log = RouterLog(context); try { log.write(log.read() + entry) } catch (_: IOException) { } }.start()
     }

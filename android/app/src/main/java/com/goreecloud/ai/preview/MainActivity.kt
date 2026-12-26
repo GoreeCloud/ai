@@ -157,10 +157,14 @@ class MainActivity : ComponentActivity() {
 
     private val connected = BuildConfig.CONNECTED_CANDIDATE
 
+    /** Whose workspace this is. The chat app says so when it opens this screen. */
+    private val account get() = intent?.getStringExtra("account").orEmpty()
+
     private fun openConnectedChat(draft: String? = null, project: Long = 0L, chat: String? = null) {
         startActivity(android.content.Intent().setClassName(packageName,
             "com.goreecloud.ai.preview.ConnectedChatActivity").putExtra("draft", draft)
             .putExtra("project", project).putExtra("chat", chat)
+            .apply { if (this@MainActivity.intent.hasExtra("account")) putExtra("account", account) }
             .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
@@ -173,11 +177,12 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        store = WorkspaceStore(this)
-        mcpStore = McpDefinitionStore(this, store)
-        openRouterVault = OpenRouterKeyVault(this)
-        personalStore = PersonalDraftStore(this)
-        conversationStore = PersonalConversationStore(this)
+        val place = AccountSpace.of(this, account)
+        store = WorkspaceStore(place)
+        mcpStore = McpDefinitionStore(place, store)
+        openRouterVault = OpenRouterKeyVault(place)
+        personalStore = PersonalDraftStore(place)
+        conversationStore = PersonalConversationStore(place)
         safely {
             val id = savedInstanceState?.getLong("project", -1L) ?: -1L
             val restoredConversationId = savedInstanceState?.getLong("selectedConversation", -1L) ?: -1L
@@ -196,6 +201,12 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        // This screen still shows another account. A new one takes its place, so that nothing of it is carried over.
+        if (intent.hasExtra("account") && intent.getStringExtra("account").orEmpty() != account) {
+            finish()
+            startActivity(intent.apply { flags = 0 })
+            return
+        }
         val asked = intent.getLongExtra("project", 0L)
         if (asked > 0) { if (project?.id != asked) safely { open(asked) } }
         else if (intent.getBooleanExtra("drafts", false) && !showPersonal) safely { openPersonal() }
@@ -959,7 +970,7 @@ class MainActivity : ComponentActivity() {
                         if (BuildConfig.CONNECTED_CANDIDATE) TextButton(enabled = !dirty, onClick = {
                             startActivity(android.content.Intent().setClassName(packageName,
                                 "com.goreecloud.ai.preview.McpInventoryActivity")
-                                .putExtra("scope", scope).putExtra("revision", current.revision)
+                                .putExtra("account", account).putExtra("scope", scope).putExtra("revision", current.revision)
                                 .putExtra("definition", definition.id))
                         }, modifier = Modifier.testTag("mcp-open-discovery")) { Text("Check tools") }
                         TextButton(onClick = {

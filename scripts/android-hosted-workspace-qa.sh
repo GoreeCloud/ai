@@ -897,14 +897,39 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+# Two accounts on one phone. Nothing of one shows in the other, both are as they were after changing, and removing one leaves the other alone.
+def text_of(tag): return wait(lambda n: tagged(n,tag), tag).get("text")
+def account_row(name): return lambda n: tagged(n,"account-row") and any(c.get("text")==name for c in n.iter("node"))
+def change_to(name): go_home(); on("account-button", "accounts"); wait(lambda n: tagged(n,"accounts-sheet"), "list of accounts"); tap(wait(account_row(name), "the account " + name)); wait(starts("You are in " + name), "now in " + name); time.sleep(1)
+def typed(): return wait(lambda n: tagged(n,"connected-prompt") and n.get("class")=="android.widget.EditText", "message box").get("text")
+def in_view(text): return any(text in n.get("text","") for n in nodes())
+def first_as_it_was(): assert text_of("home-hero")==first_chat, "the first account has changed"
+call("shell","am","force-stop",package); launch(); wait(home, "home"); go_home(); first_chat = text_of("home-hero"); assert first_chat!="What would you like to do?"
+screen(True); shot("light-account-home"); on("account-button", "accounts"); wait(account_row("GoreeCloud"), "the first account"); wait(starts("Only on this phone"), "says where it lives"); shot("light-accounts-one")
+on("account-add", "add an account"); wait(lambda n: tagged(n,"account-where"), "where it lives"); shot("light-account-where"); on("account-phone", "only here"); on("account-where-next", "continue")
+assert next(n for n in nodes() if tagged(n,"account-alone-next")).get("enabled")=="false", "nobody is made to understand"
+on("account-sure", "understood"); shot("light-account-alone"); on("account-alone-next", "keep it here"); assert next(n for n in nodes() if tagged(n,"account-save")).get("enabled")=="false", "an account without a name"
+type_in("account-name","goreecloud"); on("account-save", "a name that is taken"); wait(lambda n: tagged(n,"account-problem"), "refused"); clear_field(find_visible(lambda n: tagged(n,"account-name"), "name")); type_in("account-name","Personal")
+on("account-color-Purple", "color"); shot("light-account-new"); on("account-save", "add it"); wait(starts("You are in Personal"), "in the new account"); shot("light-account-arrived")
+assert text_of("home-hero")=="What would you like to do?" and not in_view(first_chat), "a new account starts empty"
+time.sleep(9); assert not any(tagged(n,"account-arrived") for n in nodes()), "the message goes away"
+type_in("connected-prompt","only%sfor%smyself"); change_to("GoreeCloud"); shot("light-account-back"); first_as_it_was(); assert "only for myself" not in typed(), "words went to the other account"
+change_to("Personal"); assert typed()=="only for myself", "what was typed is gone"; assert not in_view(first_chat)
+clear_field(wait(lambda n: tagged(n,"connected-prompt"), "message box")); hide_ime(); open_menu("projects"); wait(lambda n: tagged(n,"projects-page") or n.get("text")=="Projects", "projects"); go_home()
+show_panel("chats"); wait(lambda n: tagged(n,"menu-account"), "account in the sidebar"); shot("light-account-sidebar"); back(); time.sleep(1)
+call("shell","am","force-stop",package); launch(); wait(home, "home"); go_home(); on("account-button", "accounts"); wait(lambda n: account_row("Personal")(n) and n.get("selected")=="true", "still in the same account after a restart"); dark = call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-accounts-two"); call("shell","cmd","uimode","night","no"); time.sleep(2)
+on("account-manage", "manage"); wait(lambda n: tagged(n,"account-page"), "one account"); shot("light-account-page"); on("account-change", "change"); clear_field(find_visible(lambda n: tagged(n,"account-name"), "name")); type_in("account-name","Private"); on("account-save", "save"); wait(says("Private"), "the new name")
+on("account-remove", "remove"); wait(starts("Remove Private?"), "asked first"); shot("light-account-remove"); on("account-keep", "keep"); on("account-remove", "remove again"); on("account-remove-now", "really")
+wait(holds("Private was removed from this phone"), "removed"); go_home(); first_as_it_was(); on("account-button", "accounts"); wait(account_row("GoreeCloud"), "the first account"); assert not any(account_row("Private")(n) for n in nodes()), "removed account still listed"; back(); time.sleep(1)
+screen(False)
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode, two accounts that never mix, change without loss, survive a restart and are removed alone; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
-  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest \
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (1 test)' "$out/widget-taps.txt"
+  grep -F 'OK (3 tests)' "$out/widget-taps.txt"
   exit 0
 fi
 if [[ "$mode" == upgrade ]]; then
@@ -1030,9 +1055,9 @@ grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
   echo 'Instrumentation reported a failure'; exit 1
 fi
-# Permissions, access keys, documents and scheduled tasks on real Android storage, and one message that takes several tool steps. No network.
-"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ToolStorageRuntimeTest,$pkg.ToolTurnRuntimeTest,$pkg.TaskStoreRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/tools-instrumentation.txt"
-grep -F 'OK (11 tests)' "$out/tools-instrumentation.txt"
+# Permissions, access keys, documents, scheduled tasks and the separation of accounts on real Android storage, and one message that takes several tool steps. No network.
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ToolStorageRuntimeTest,$pkg.ToolTurnRuntimeTest,$pkg.TaskStoreRuntimeTest,$pkg.AccountSpaceRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/tools-instrumentation.txt"
+grep -F 'OK (13 tests)' "$out/tools-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/tools-instrumentation.txt"; then exit 1; fi
 # OpenRouter wire-format fixture only; no Internet permission, real key or provider request.
 # Read-only catalog fixtures; no credentials, HTTP requests or actual catalog data.

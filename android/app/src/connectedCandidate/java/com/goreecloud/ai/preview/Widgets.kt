@@ -40,18 +40,20 @@ internal object Widgets {
     const val FILE = "file"
     const val PROMPTS = "prompts"
     const val SETTINGS = "ai"
-    /** Since when an answer is being written, or 0. Only this process can know, and after it ended nothing is written. */
-    @Volatile var writing = 0L
-    @Volatile var writer = ""
+    /** By account, since when an answer is being written. Only this process can know, and after it ended nothing is written. */
+    private class Writing(val since: Long, val by: String)
+    private val writing = java.util.concurrent.ConcurrentHashMap<String, Writing>()
+    fun writes(context: Context, since: Long, by: String) { writing[AccountSpace.id(context)] = Writing(since, by) }
+    fun wrote(context: Context) { writing.remove(AccountSpace.id(context)) }
 
     private fun kept(context: Context) = context.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE)
     fun shows(context: Context, id: Int) = kept(context).getBoolean("widget_shows_$id", false)
     fun show(context: Context, id: Int, on: Boolean) = kept(context).edit().putBoolean("widget_shows_$id", on).apply()
-    fun forget(context: Context, ids: IntArray) = kept(context).edit().apply { ids.forEach { remove("widget_shows_$it") } }.apply()
+    fun forget(context: Context, ids: IntArray) = Accounts.every(context).forEach { place -> kept(place).edit().apply { ids.forEach { remove("widget_shows_$it") } }.apply() }
 
-    /** Draws every placed widget again. Safe to call at any moment, from any thread. */
+    /** Draws every placed widget again, for the account in use. Whether one shows words is asked for each account. Safe to call at any moment, from any thread. */
     fun refresh(context: Context) {
-        val app = context.applicationContext
+        val app = Accounts.now(context)
         val all = AppWidgetManager.getInstance(app) ?: return
         val answers = all.getAppWidgetIds(ComponentName(app, AnswerWidget::class.java))
         val today = all.getAppWidgetIds(ComponentName(app, TodayWidget::class.java))
@@ -68,7 +70,7 @@ internal object Widgets {
     private fun high(options: Bundle) = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 170)
 
     private fun open(context: Context, code: Int, fill: Intent.() -> Unit): PendingIntent = PendingIntent.getActivity(context, 500 + code,
-        Intent(context, ConnectedChatActivity::class.java).setAction("widget.$code").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).apply(fill),
+        Intent(context, ConnectedChatActivity::class.java).setAction("widget.$code").putExtra(Accounts.ACCOUNT, AccountSpace.id(context)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).apply(fill),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     private fun start(context: Context, code: Int, what: String) = open(context, code) { putExtra(DO, what) }
 
@@ -94,9 +96,9 @@ internal object Widgets {
 
     fun said(context: Context, shows: Boolean): Said {
         val ai = runBlocking { OwnAi.open(context) }
-        val since = writing
+        val since = writing[AccountSpace.id(context)]
         val home = open(context, 10) {}
-        if (since > 0) return Said(writer, "Writing an answer", "Started at " + clock(context, since) + ".", null, 5f, R.drawable.gcai_glyph_stop_on, "Stop writing", ReplyService.stopping(context), home)
+        if (since != null) return Said(since.by, "Writing an answer", "Started at " + clock(context, since.since) + ".", null, 5f, R.drawable.gcai_glyph_stop_on, "Stop writing", ReplyService.stopping(context), home)
         if (ai.state.chosen == null) return Said("AI is off", "Your chats are still here", "Turn AI on in the app’s settings.", null, 11f, R.drawable.gcai_glyph_forward, "Open the AI settings", start(context, 11, SETTINGS), home)
         val library = ChatLibrary(context)
         val chat = try { library.list().chats.maxByOrNull { it.updatedAt } } catch (_: IOException) { null }
@@ -232,7 +234,7 @@ internal abstract class DrawnWidget : AppWidgetProvider() {
     protected abstract fun make(context: Context, id: Int, options: Bundle): RemoteViews
     override fun onUpdate(context: Context, all: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
-        Thread { try { Widgets.draw(context.applicationContext, all, ids) { id, options -> make(context.applicationContext, id, options) } } finally { pending?.finish() } }.start()
+        Thread { try { Accounts.now(context).let { place -> Widgets.draw(place, all, ids) { id, options -> make(place, id, options) } } } finally { pending?.finish() } }.start()
     }
     override fun onAppWidgetOptionsChanged(context: Context, all: AppWidgetManager, id: Int, options: Bundle) = onUpdate(context, all, intArrayOf(id))
 }
