@@ -156,14 +156,13 @@ internal fun ConnectedChatActivity.GuidePage() {
 @Composable
 private fun Whole(gap: Float, spark: Color, words: @Composable ColumnScope.() -> Unit) {
     val p = palette
-    BoxWithConstraints(Modifier.fillMaxSize().background(p.field).clipToBounds()) {
-        val high = maxHeight
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = high).then(pageSides), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
-            val art = if (high < 640.dp || LocalDensity.current.fontScale > 1.25f) 150.dp else 236.dp
-            Box(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = art + 60.dp).then(if (high > 640.dp) Modifier.padding(top = high * .1f) else Modifier)
-                .drawEchoes(p.watermark, listOf(art * 1.4f, art * 1.86f, art * 2.37f, art * 2.97f)), contentAlignment = Alignment.Center) { Weave(gap, spark, art) }
-            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 14.dp), content = words)
+    // The words and buttons come first. The picture takes the room they leave, and none on a low screen or with very large text.
+    Column(Modifier.fillMaxSize().background(p.field).clipToBounds().then(pageSides), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.Center) {
+            val art = minOf(236.dp, maxHeight * .72f, maxWidth * .72f)
+            if (art >= 64.dp) Box(Modifier.fillMaxSize().drawEchoes(p.watermark, listOf(art * 1.4f, art * 1.86f, art * 2.37f, art * 2.97f)), contentAlignment = Alignment.Center) { Weave(gap, spark, art) }
         }
+        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 14.dp), content = words)
     }
 }
 

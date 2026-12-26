@@ -92,6 +92,7 @@ def failure(label):
     out = Path(os.environ["QA_OUT"])
     for name,args in [("failure.png",("exec-out","screencap","-p")),
                       ("failure-activity.txt",("shell","dumpsys","activity","activities")),
+                      ("failure-crash.txt",("logcat","-b","crash","-d")),
                       ("failure-ime.txt",("shell","dumpsys","input_method"))]:
         try: (out/name).write_bytes(call(*args))
         except (OSError,subprocess.SubprocessError): pass
@@ -751,12 +752,17 @@ def raised(predicate, label):
 def help_page(): settings(); tap(raised(lambda n: tagged(n,"settings-help"), "Help in settings")); wait(lambda n: tagged(n,"help-setup"), "Help")
 step = lambda text: wait(lambda n: tagged(n,"guide-step") and n.get("text")==text, text)
 def on(tag, label): tap(wait(lambda n: tagged(n,tag) and n.get("enabled")=="true", label)); time.sleep(1)
-keys(True); help_page(); shot("help"); on("help-setup", "setup again"); wait(lambda n: tagged(n,"guide-welcome"), "the guide begins"); time.sleep(1.5); shot("guide-welcome")
+def screen(real):
+    # The size of an ordinary phone, to compare with the drawings, or the small screen of this emulator.
+    global width, height, density
+    call("shell","wm","size","1080x2280" if real else "reset"); call("shell","wm","density","420" if real else "reset"); time.sleep(3)
+    density = int(re.findall(r"\d+",call("shell","wm","density").decode())[-1])
+    width,height = map(int,re.search(r"(\d+)x(\d+)",call("shell","wm","size").decode().strip().splitlines()[-1]).groups())
+keys(True); screen(True); help_page(); shot("help"); on("help-setup", "setup again"); wait(lambda n: tagged(n,"guide-welcome"), "the guide begins"); time.sleep(1.5); shot("guide-welcome")
 on("guide-start", "begin"); step("Step 1 of 3"); wait(lambda n: tagged(n,"guide-server") and n.get("selected")=="true", "it knows what is used now"); on("guide-both", "both"); step("Step 1 of 4"); time.sleep(1); shot("guide-who")
 on("guide-next", "continue"); step("Step 2 of 4"); wait(lambda n: tagged(n,"guide-connected"), "the saved server is there"); time.sleep(1); shot("guide-server"); assert not any(token in n.get("text","") for n in nodes()), "a saved token is shown"
 on("guide-next", "continue"); step("Step 3 of 4"); wait(lambda n: tagged(n,"guide-connected"), "the saved key is there"); time.sleep(1); shot("guide-router")
 on("guide-next", "continue"); step("Step 4 of 4"); time.sleep(1); shot("guide-away"); on("guide-next", "continue"); wait(lambda n: tagged(n,"guide-ready"), "ready"); time.sleep(1.5); shot("guide-ready"); on("guide-done", "done"); wait(home, "home after setup")
-keys(False)
 # The app picks: an everyday question goes to the server, and it says so. What needs a stronger model goes out. Nothing can be reached there, so the server takes over.
 open_menu("new-chat"); wait(says("Auto"), "the choice is the app's"); asked = len(heard())
 ask("What grows in the shade"); answered("Ferns and hostas", "the server answers an everyday question"); assert len(heard())==asked+1
@@ -770,6 +776,7 @@ call("shell","cmd","uimode","night","yes"); time.sleep(2); wait(lambda n: tagged
 on("tip-next", "next"); time.sleep(1); assert not any(n.get("resource-id","").split("/")[-1].startswith("tip-") for n in nodes()), "a tip without its button"
 open_row("What grows in the shade"); wait(lambda n: tagged(n,"tip-room"), "the third tip waits for a chat"); time.sleep(1); shot("tip-room"); on("tip-next", "done"); assert not any(tagged(n,"tip-room") for n in nodes())
 help_page(); on("help-widgets", "widgets"); wait(lambda n: tagged(n,"widget-sheet"), "widgets to add"); time.sleep(1); shot("widget-sheet"); back(); time.sleep(1)
+screen(False); keys(False)
 # Back to the server alone for the rest.
 open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-model-choice"), "who answers")); wait(lambda n: tagged(n,"pick-for-me"), "who answers"); time.sleep(1); tap([n for n in nodes() if tagged(n,"server-model")][1]); time.sleep(1); wait(says("Home"), "only the server")
 # A scheduled task that the server answered is on Home until it is read.
