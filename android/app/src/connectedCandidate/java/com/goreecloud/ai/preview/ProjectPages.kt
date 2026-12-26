@@ -4,17 +4,16 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -224,17 +223,13 @@ private fun ConnectedChatActivity.SaveInstructions(backdrop: Backdrop, rest: () 
 internal fun ConnectedChatActivity.EditPage(edit: ProjectEdit, back: () -> Unit) {
     val p = palette
     val context = LocalContext.current
-    val icons = remember { ProjectIcons.all(context).toList() }
-    val groups = remember { listOf("All") + icons.map { it.category }.distinct() }
-    var group by remember { mutableStateOf("All") }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) return IconPage(edit) { choosing = false }
+    val fits = remember(edit.name) { projectIconFits(context, edit.name) }
     var mixing by remember { mutableStateOf(false) }
     if (mixing) OwnColorSheet(edit) { mixing = false }
-    var query by remember { mutableStateOf("") }
-    val wanted = query.trim()
     val list = rememberLazyListState()
     val bar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 56.dp.toPx() }
-    val shownIcons = remember(group, wanted) { icons.filter { (group == "All" || wanted.isNotEmpty() || it.category == group) &&
-        (wanted.isEmpty() || it.label.contains(wanted, true) || it.name.contains(wanted, true) || it.category.equals(wanted, true)) } }
     Column(Modifier.fillMaxSize().imePadding()) {
         FieldBar(Modifier.behindName(edit.glyph, 250.dp, 40.dp, 22.dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
             GlyphButton(R.drawable.gcai_glyph_close, "Close", "connected-back", tint = p.onField, size = 24, onClick = back)
@@ -273,40 +268,23 @@ internal fun ConnectedChatActivity.EditPage(edit: ProjectEdit, back: () -> Unit)
                     if (own) ColorDot(edit.color, "Your own color, chosen", true) { mixing = true } else Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 16)
                 }
             }
-            item(key = "find") {
-                LineField(query, "Search ${icons.size} icons", pageSides.padding(start = 20.dp, end = 20.dp, top = 12.dp).fillMaxWidth().testTag("project-icon-search")) { query = it }
-            }
-            if (wanted.isEmpty()) item(key = "groups") {
-                Column(Modifier.padding(top = 10.dp)) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).then(pageSides).padding(horizontal = 10.dp)) {
-                        groups.forEach { name ->
-                            val chosen = group == name
-                            Column(Modifier.width(IntrinsicSize.Max).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab) { group = name }
-                                .semantics { selected = chosen }.padding(horizontal = 14.dp)) {
-                                Text(name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), fontWeight = FontWeight.SemiBold,
-                                    color = if (chosen) p.action else p.soft, modifier = Modifier.padding(top = 13.dp, bottom = 10.dp))
-                                Box(Modifier.fillMaxWidth().height(3.dp).background(if (chosen) p.action else Color.Transparent, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
-                            }
-                        }
+            item(key = "icon") {
+                Row(pageSides.fillMaxWidth().clickable(role = Role.Button) { choosing = true }.heightIn(min = 60.dp).padding(horizontal = 24.dp).testTag("project-icon"), verticalAlignment = Alignment.CenterVertically) {
+                    IconShape(ProjectIcons.find(context, edit.glyph), p.soft, 22.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                        Text("Icon", style = rowTitle, color = p.text)
+                        Text(ProjectIcons.find(context, edit.glyph).label, fontSize = 15.sp, lineHeight = 20.sp, color = p.soft)
                     }
+                    Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 16)
+                }
+            }
+            if (fits.isNotEmpty()) item(key = "fits") {
+                Column(Modifier.testTag("project-icon-fits")) {
                     HorizontalDivider(color = p.line)
+                    Text("Fits “${edit.name.trim()}”", fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = pageSides.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
+                    IconLine(fits, 6, edit.glyph) { edit.glyph = it }
                 }
-            }
-            items(shownIcons.chunked(6), key = { it.first().name }) { line ->
-                Row(pageSides.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 6.dp)) {
-                    line.forEach { icon ->
-                        val chosen = icon.name == edit.glyph
-                        Box(Modifier.weight(1f).heightIn(min = 52.dp).clip(CircleShape).clickable(role = Role.RadioButton) { edit.glyph = icon.name }
-                            .semantics { selected = chosen; contentDescription = icon.label }.testTag("project-icon-" + icon.name), contentAlignment = Alignment.Center) {
-                            if (chosen) Box(Modifier.size(48.dp).background(p.field, CircleShape))
-                            IconShape(icon, if (chosen) p.onField else p.text.copy(alpha = 0.82f), 28.dp)
-                        }
-                    }
-                    repeat(6 - line.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-            if (shownIcons.isEmpty()) item(key = "none") {
-                Text("No icon has that name. Try a simpler word.", style = MaterialTheme.typography.bodyLarge, color = p.soft, modifier = pageSides.padding(24.dp))
             }
         }
         Spacer(Modifier.navigationBarsPadding())

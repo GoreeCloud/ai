@@ -354,11 +354,14 @@ Limits on size are set by this app. OpenRouter documents none. On 2026-12-24, 21
 Founder direction, 2026-12-23: projects must work more like ChatGPT and Claude projects, with many more
 icons, and the app must not look like a prototype. The founder approved the design before it was built.
 
-- A project has a name, a purpose line, one color and one of 475 icons in 14 groups, among them AI and agents, Homelab and Money. Its badge uses the rounded diamond
+- A project has a name, a purpose line, one color and one of 1,494 icons in 32 categories, among them AI and agents, Homelab and Money. Its badge uses the rounded diamond
   of the GoreeCloud AI icon. Inside a project the app takes on that color.
 - `RoomColors` works out every shade from the one color and keeps text and controls at 4.5:1 or better in
   light and dark. A unit test checks the offered colors and 40,000 random ones.
-- Icons are Phosphor Icons (MIT), stored as path data in `assets/project_icons.tsv`. No network or font.
+- Icons are stored as path data in `assets/project_icons.tsv`. No network or font. They come from Phosphor Icons, Tabler Icons
+  and Material Symbols, all solid; see `IMPORTS.md`. The 475 icons of earlier builds keep their names and shapes.
+- The page for choosing one has a row of categories, and a search that also knows what people mean: "car" finds fuel and tires.
+  Icons that suit a project's name are offered first. Both use a fixed list of words in `assets/project_icon_words.tsv` on the phone.
 - A project page has Chats, Files and Instructions, and its message box starts a new chat there.
 - Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
 - Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
