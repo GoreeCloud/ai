@@ -163,6 +163,19 @@ def test_a_file_that_stops_arriving_is_not_kept(server, monkeypatch):
     assert call(server, "POST", "/files/missing", body={"files": [digest]})[1] == {"data": {"missing": [digest]}}
 
 
+def test_a_file_that_trickles_in_for_ever_is_cut_off(server, monkeypatch):
+    monkeypatch.setattr(server_module, "REQUEST_SECONDS", 1)
+    digest = hashlib.sha256(b"x" * 1000).hexdigest()
+    with contextlib.closing(socket.create_connection(("127.0.0.1", server.server_port), timeout=10)) as phone:
+        phone.sendall(f"PUT /v1/account/files/{digest} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer mine\r\nContent-Length: 1000\r\n\r\n".encode())
+        start = time.monotonic()
+        with pytest.raises(OSError):
+            while time.monotonic() - start < 6:
+                phone.sendall(b"x")
+                time.sleep(0.1)
+        assert time.monotonic() - start < 5
+
+
 def test_a_large_file_may_take_longer_than_a_question(server, monkeypatch):
     monkeypatch.setattr(server_module, "REQUEST_SECONDS", 0.4)
     monkeypatch.setattr(server_accounts, "SLOWEST", 1)

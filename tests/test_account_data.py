@@ -110,6 +110,9 @@ def test_a_removed_account_is_gone_and_an_open_app_notices(data, me, other, tmp_
         with pytest.raises(Missing):
             action()
     assert data.changes(other)["records"][0]["value"] == "stays"
+    with sqlite3.connect(tmp_path / "state" / FILE) as db:
+        for table in ("records", "files", "links"):
+            assert db.execute(f"SELECT COUNT(*) FROM {table} WHERE person=?", (me.id,)).fetchone() == (0,)
     # Signing in again starts empty, with a new key.
     again = data.person(HERE, "one")
     assert again.id != me.id and again.key != me.key and data.changes(again)["records"] == []
@@ -430,6 +433,21 @@ def test_nothing_is_tidied_while_a_copy_runs(data, me, tmp_path):
         with pytest.raises(DataError, match="copy is being made"):
             data.remove(me.id)
     data.remove(me.id)
+
+
+def test_a_copy_holds_the_files_while_it_runs(data, me, tmp_path, monkeypatch):
+    put(data, me, b"photo")
+    copy, seen = module.shutil.copyfile, []
+
+    def slow(*args, **more):
+        with pytest.raises(DataError, match="copy is being made"):
+            data.remove(me.id)
+        seen.append(True)
+        return copy(*args, **more)
+
+    monkeypatch.setattr(module.shutil, "copyfile", slow)
+    data.copy_to(tmp_path / "copy")
+    assert seen and AccountData(tmp_path / "copy", KEY).check() == (0, 1)
 
 
 def test_the_commands(tmp_path, capsys):
