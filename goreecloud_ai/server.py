@@ -244,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
     def _models(self, app):
         self._arrived()
         try:
-            sizes = self.server.gateway().context_sizes()
+            sizes = self.server.gateway().context_sizes(self.server.models)
         except GatewayError as problem:  # The list itself does not depend on the model program.
             print(f"GoreeCloud AI server: {problem}", file=sys.stderr, flush=True)
             sizes = {}
