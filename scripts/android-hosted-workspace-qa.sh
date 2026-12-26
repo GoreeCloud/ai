@@ -60,6 +60,12 @@ if [[ "$mode" == connected ]]; then
   "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.ConnectedChatSeedTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/seed.txt"
   grep -F 'OK (1 test)' "$out/seed.txt"
+  # The widgets, drawn by Android from the same views that a home screen gets, with those synthetic chats behind them.
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetLookTest \
+    -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widgets.txt"
+  for theme in light dark large; do "$adb" -s "$serial" pull "/sdcard/Android/data/$pkg/files/widgets/$theme.png" "$out/widgets-$theme.png" || true; done
+  "$adb" -s "$serial" shell rm -rf "/sdcard/Android/data/$pkg/files/widgets"
+  grep -F 'OK (3 tests)' "$out/widgets.txt"
   "$adb" -s "$serial" uninstall "$pkg.test"
   "$adb" -s "$serial" shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/com.goreecloud.ai.preview.MainActivity" | tee "$out/launch.txt"
   grep -F 'Status: ok' "$out/launch.txt"
@@ -163,7 +169,7 @@ def holds(text): return lambda n: text in n.get("text","")
 def button(label): return lambda n: dialog_action(n,label)
 wait(home, "the key of an earlier version is kept")
 wait(lambda n: tagged(n,"connected-talk") and n.get("enabled")=="true", "ready without entering a key")
-assert not any(tagged(n,"connect-ai") or tagged(n,"connected-key-setup") for n in nodes())
+assert not any(tagged(n,"connect-ai") or tagged(n,"guide-welcome") for n in nodes())
 def described(label):
     return lambda n: n.get("content-desc")==label and n.get("enabled")=="true"
 def launch():
@@ -724,6 +730,35 @@ low = Path(os.environ["RUNNER_TEMP"],"gcai-own-server","low-memory"); low.touch(
 ask("Is the model ready yet"); answered("Your server is still loading its model. Try again in a moment.", "a loading model says so"); shot("ai-server-loading")
 wait(lambda n: tagged(n,"memory-notice"), "low memory is said in the message box"); time.sleep(1); shot("ai-server-low-memory"); tap(wait(lambda n: tagged(n,"memory-notice"), "see why"))
 find_visible(says("Memory on your server"), "the memory"); find_visible(says("7% free"), "how much is left"); shot("ai-server-low-memory-settings"); low.unlink(); back()
+# Setup again, from Help. What is saved stays, and choosing both here lets the app pick from now on. The pages for keys are blocked again afterwards.
+def keys(shown):
+    settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1)
+    if find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys").get("checked")!=("true" if shown else "false"): tap(wait(lambda n: tagged(n,"screens-keys"), "change it")); wait(lambda n: tagged(n,"screens-keys") and n.get("checked")==("true" if shown else "false"), "changed")
+    back(); time.sleep(1); go_home()
+def help_page(): settings(); tap(find_visible(lambda n: tagged(n,"settings-help"), "Help in settings")); wait(lambda n: tagged(n,"help-setup"), "Help")
+step = lambda text: wait(lambda n: tagged(n,"guide-step") and n.get("text")==text, text)
+def on(tag, label): tap(wait(lambda n: tagged(n,tag) and n.get("enabled")=="true", label)); time.sleep(1)
+keys(True); help_page(); shot("help"); on("help-setup", "setup again"); wait(lambda n: tagged(n,"guide-welcome"), "the guide begins"); time.sleep(1.5); shot("guide-welcome")
+on("guide-start", "begin"); step("Step 1 of 3"); wait(lambda n: tagged(n,"guide-server") and n.get("selected")=="true", "it knows what is used now"); on("guide-both", "both"); step("Step 1 of 4"); time.sleep(1); shot("guide-who")
+on("guide-next", "continue"); step("Step 2 of 4"); wait(lambda n: tagged(n,"guide-connected"), "the saved server is there"); time.sleep(1); shot("guide-server"); assert not any(token in n.get("text","") for n in nodes()), "a saved token is shown"
+on("guide-next", "continue"); step("Step 3 of 4"); wait(lambda n: tagged(n,"guide-connected"), "the saved key is there"); time.sleep(1); shot("guide-router")
+on("guide-next", "continue"); step("Step 4 of 4"); time.sleep(1); shot("guide-away"); on("guide-next", "continue"); wait(lambda n: tagged(n,"guide-ready"), "ready"); time.sleep(1.5); shot("guide-ready"); on("guide-done", "done"); wait(home, "home after setup")
+keys(False)
+# The app picks: an everyday question goes to the server, and it says so. What needs a stronger model goes out. Nothing can be reached there, so the server takes over.
+open_menu("new-chat"); wait(says("Auto"), "the choice is the app's"); asked = len(heard())
+ask("What grows in the shade"); answered("Ferns and hostas", "the server answers an everyday question"); assert len(heard())==asked+1
+tap(find_visible(lambda n: tagged(n,"connected-answered-by"), "why")); wait(says("Your server is good enough for this, and it costs nothing."), "why the server"); time.sleep(1); shot("pick-why-home"); back(); time.sleep(1)
+tap(wait(lambda n: tagged(n,"connected-model-choice"), "who answers")); wait(lambda n: tagged(n,"pick-for-me") and n.get("selected")=="true", "picked for the person"); time.sleep(1); shot("pick-sheet"); back(); time.sleep(1)
+ask("Build a website for a bakery"); answered("Hello.", "the server takes over when OpenRouter cannot be reached"); assert len(heard())==asked+2
+tap(find_visible(lambda n: tagged(n,"connected-answered-by"), "why")); wait(says("OpenRouter could not answer, so your server did."), "why it took over"); time.sleep(1); shot("pick-why-over"); back(); time.sleep(1)
+# Tips point at the real buttons, and the buttons keep working.
+help_page(); on("help-tips", "tips again"); wait(lambda n: tagged(n,"tip-who"), "the first tip"); time.sleep(1); shot("tip-who"); on("tip-next", "next"); wait(lambda n: tagged(n,"tip-add"), "the second tip"); time.sleep(1); shot("tip-add")
+call("shell","cmd","uimode","night","yes"); time.sleep(2); wait(lambda n: tagged(n,"tip-add"), "the tip in the dark"); shot("dark-tip-add"); call("shell","cmd","uimode","night","no"); time.sleep(2)
+on("tip-next", "next"); time.sleep(1); assert not any(n.get("resource-id","").split("/")[-1].startswith("tip-") for n in nodes()), "a tip without its button"
+open_row("What grows in the shade"); wait(lambda n: tagged(n,"tip-room"), "the third tip waits for a chat"); time.sleep(1); shot("tip-room"); on("tip-next", "done"); assert not any(tagged(n,"tip-room") for n in nodes())
+help_page(); on("help-widgets", "widgets"); wait(lambda n: tagged(n,"widget-sheet"), "widgets to add"); time.sleep(1); shot("widget-sheet"); back(); time.sleep(1)
+# Back to the server alone for the rest.
+open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-model-choice"), "who answers")); wait(lambda n: tagged(n,"pick-for-me"), "who answers"); time.sleep(1); tap([n for n in nodes() if tagged(n,"server-model")][1]); time.sleep(1); wait(says("Home"), "only the server")
 # A scheduled task that the server answered is on Home until it is read.
 open_menu("scheduled"); tap(next(c for c in find_visible(task_row("Dinner ideas for the week"), "a task").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Run it now" for c in n.iter("node")), "run it now"))
 time.sleep(2); call("shell","cmd","jobscheduler","run","-f",package,"19"); time.sleep(14); go_home(); assert not any(start("picture")(n) for n in nodes()), "a picture that the server cannot make"
@@ -742,11 +777,19 @@ wait(says("AI is off"), "nothing takes the key's place by itself"); find_visible
 go_home(); wait(lambda n: tagged(n,"connect-ai"), "AI is off on Home"); shot("ai-off-home"); assert not any(tagged(n,"connected-talk") and n.get("enabled")=="true" for n in nodes())
 leave_app(); launch(); wait(lambda n: tagged(n,"connect-ai"), "the removed key does not come back")
 # A new phone: the first page asks for nothing, and everything else works without AI.
-call("shell","pm","clear",package); launch(); wait(lambda n: tagged(n,"connected-key-setup"), "welcome"); time.sleep(1); shot("welcome")
+call("shell","pm","clear",package); launch(); wait(lambda n: tagged(n,"guide-welcome"), "welcome"); time.sleep(2); shot("welcome")
 assert not any(tagged(n,"connected-send") or tagged(n,"connected-model") for n in nodes())
-tap(wait(lambda n: tagged(n,"connected-connect"), "connect")); wait(says("Connect one of these"), "both choices"); shot("ai-new"); back(); wait(lambda n: tagged(n,"connected-key-setup"), "welcome again")
+on("guide-start", "begin"); step("Step 1 of 3" if any(tagged(n,"guide-server") and n.get("selected")=="true" for n in nodes()) else "Step 1 of 4"); on("guide-server", "only my server"); on("guide-next", "continue"); step("Step 2 of 3"); assert black(), "an access token could be captured"
+# Nothing answers at this address. What was typed stays, and it can wait.
+tap(wait(lambda n: tagged(n,"guide-address"), "address")); time.sleep(1); call("shell","input","text","http://127.0.0.1:9"); time.sleep(1); hide_ime(); tap(wait(lambda n: tagged(n,"guide-secret"), "token")); time.sleep(1); call("shell","input","text","not-a-token"); time.sleep(1); hide_ime()
+on("guide-connect", "connect"); wait(lambda n: tagged(n,"guide-problem") and any(c.get("text")=="Your server did not answer" for c in n.iter("node")), "says that nothing answered"); wait(lambda n: tagged(n,"guide-address") and "127.0.0.1:9" in n.get("text",""), "what was typed stays")
+# The app is closed in between and goes on where it was.
+call("shell","am","force-stop",package); launch(); step("Step 2 of 3"); on("guide-back", "back"); step("Step 1 of 3"); on("guide-skip", "decide later"); step("Step 3 of 3")
+tap(wait(lambda n: tagged(n,"guide-tell") and n.get("checked")=="true", "notifications")); wait(lambda n: tagged(n,"guide-tell") and n.get("checked")=="false", "not now"); on("guide-next", "continue"); wait(lambda n: tagged(n,"guide-ready"), "ready without an AI"); wait(says("AI is off until you connect your own. Everything else works."), "says that AI is off"); time.sleep(1.5); shot("guide-ready-off"); on("guide-done", "look around")
+wait(home, "home"); wait(lambda n: tagged(n,"tip-who"), "tips after setup"); on("tip-skip", "skip tips"); assert not any(tagged(n,"tip-who") for n in nodes()); leave_app(); launch(); wait(home, "the guide does not come back"); assert not any(tagged(n,"tip-who") or tagged(n,"guide-welcome") for n in nodes())
+ai_page(); wait(says("Connect one of these"), "both choices"); shot("ai-new"); back(); go_home()
 # Drafts and tool servers stay reachable without a key.
-tap(wait(lambda n: tagged(n,"connected-settings-toggle"), "settings without a key"))
+settings()
 tap(find_visible(lambda n: tagged(n,"connected-open-workspace"), "workspace entry"))
 wait(lambda n: tagged(n,"hub-screen"), "drafts and tool servers")
 # Exercise the real MCP definition -> review path using a reserved invalid domain.
@@ -807,6 +850,10 @@ wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
 Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
+  "$adb" -s "$serial" install "$seed_apk"
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest \
+    -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
+  grep -F 'OK (1 test)' "$out/widget-taps.txt"
   exit 0
 fi
 if [[ "$mode" == upgrade ]]; then
@@ -817,7 +864,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='24' versionName='0.1.23-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='25' versionName='0.1.24-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -834,7 +881,7 @@ if [[ "$mode" == upgrade ]]; then
     local method="$1"
     "$adb" -s "$serial" shell am instrument -w -r \
       -e class "$pkg.WorkspaceUpgradeTest#$method" \
-      -e gcUpgradeFixture disposable-build5-to-build24 \
+      -e gcUpgradeFixture disposable-build5-to-build25 \
       "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/$method.txt"
     grep -F 'OK (1 test)' "$out/$method.txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/$method.txt"; then exit 1; fi

@@ -115,7 +115,7 @@ internal fun ConnectedChatActivity.ScheduledPage(rest: () -> Unit) {
         }
         item(key = "rules") {
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 14.dp), color = palette.line)
-            Text((if (own()) "Tasks run on this phone and are answered by your server. They cost nothing." else "Tasks run on this phone through OpenRouter" + if (dayLimit > 0) " and count toward your daily limit of " + dollars(dayLimit / 100.0) + ". Once it is reached, tasks are skipped for that day." else ". You have no daily limit set.") +
+            Text((if (mixed()) "Tasks run on this phone. Your server answers when it is good enough, OpenRouter when it is not." else if (own()) "Tasks run on this phone and are answered by your server. They cost nothing." else "Tasks run on this phone through OpenRouter" + if (dayLimit > 0) " and count toward your daily limit of " + dollars(dayLimit / 100.0) + ". Once it is reached, tasks are skipped for that day." else ". You have no daily limit set.") +
                 " They cannot use tools. Android may start one a few minutes late, or up to an hour late while the phone sleeps.", style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp))
         }
     }

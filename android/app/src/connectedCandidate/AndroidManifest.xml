@@ -37,6 +37,23 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera_path"/>
         </provider>
+        <!-- Widgets for the home screen. Only Android itself talks to them. -->
+        <receiver android:name="com.goreecloud.ai.preview.AskWidget" android:exported="false" android:label="@string/widget_ask">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ask"/>
+        </receiver>
+        <receiver android:name="com.goreecloud.ai.preview.AnswerWidget" android:exported="false" android:label="@string/widget_answer">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_answer"/>
+        </receiver>
+        <receiver android:name="com.goreecloud.ai.preview.TodayWidget" android:exported="false" android:label="@string/widget_today">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today"/>
+        </receiver>
+        <!-- Asks what the Latest answer widget may show. The home screen opens it through Android. -->
+        <activity android:name="com.goreecloud.ai.preview.AnswerWidgetActivity" android:exported="false" android:excludeFromRecents="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter>
+        </activity>
         <activity android:name="com.goreecloud.ai.preview.McpInventoryActivity" android:exported="false"/>
     </application>
 </manifest>

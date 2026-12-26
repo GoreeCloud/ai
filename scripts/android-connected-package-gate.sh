@@ -64,6 +64,12 @@ for path, connected in zip(sys.argv[1:], (False, True)):
         alarm = [n for n in app.findall("receiver") if n.get(a+"name")=="com.goreecloud.ai.preview.TaskAlarm"]
         assert len(alarm)==1 and alarm[0].get(a+"exported")=="false"
         assert sorted(n.get(a+"name") for n in alarm[0].iter("action"))==["android.intent.action."+n for n in ("BOOT_COMPLETED","MY_PACKAGE_REPLACED","TIMEZONE_CHANGED","TIME_SET")]
+        # Three widgets, which only Android itself can reach, and nothing else that listens.
+        widgets = {n.get(a+"name").rsplit(".",1)[1]:n for n in app.findall("receiver") if any(x.get(a+"name")=="android.appwidget.action.APPWIDGET_UPDATE" for x in n.iter("action"))}
+        assert sorted(widgets)==["AnswerWidget","AskWidget","TodayWidget"], list(widgets)
+        assert all(n.get(a+"exported")=="false" and len(list(n.iter("action")))==1 and [m.get(a+"name") for m in n.findall("meta-data")]==["android.appwidget.provider"] for n in widgets.values())
+        asks = [n for n in app.findall("activity") if n.get(a+"name")=="com.goreecloud.ai.preview.AnswerWidgetActivity"]
+        assert len(asks)==1 and asks[0].get(a+"exported")=="false" and [x.get(a+"name") for x in asks[0].iter("action")]==["android.appwidget.action.APPWIDGET_CONFIGURE"]
     else:
         assert not services
     providers = {n.get(a+"name"):n for n in app.findall("provider")}

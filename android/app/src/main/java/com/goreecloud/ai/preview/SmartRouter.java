@@ -112,7 +112,8 @@ final class SmartRouter {
         int trouble = 0, smooth = 0, patience = PATIENCE, kept = 0, total = 0;
         boolean cheaper = false, up = false;
         for (Entry entry : log) {
-            if (entry.kind != kind) continue;
+            // The person's own server has no levels. What it did is weighed by HomeOrAway.
+            if (entry.kind != kind || ServerModels.from(entry.model)) continue;
             total++;
             boolean good = entry.outcome == Outcome.KEPT || entry.outcome == Outcome.LIKED;
             if (good) kept++;
@@ -141,7 +142,7 @@ final class SmartRouter {
         Map<String, Integer> score = new LinkedHashMap<>();
         for (int i = log.size() - 1; i >= 0; i--) {
             Entry entry = log.get(i);
-            if (entry.kind != kind || entry.model.isEmpty()) continue;
+            if (entry.kind != kind || entry.model.isEmpty() || ServerModels.from(entry.model)) continue;
             int change = entry.outcome == Outcome.DISLIKED ? 1 : entry.outcome == Outcome.LIKED ? -1 : 0;
             Integer now = score.get(entry.model);
             score.put(entry.model, (now == null ? 0 : now) + change);
@@ -188,8 +189,15 @@ final class SmartRouter {
 
     static int[] counts(List<Entry> log, long since) {
         int[] counts = new int[Level.values().length];
-        for (Entry entry : log) if (entry.at >= since) counts[entry.level.ordinal()]++;
+        for (Entry entry : log) if (entry.at >= since && !ServerModels.from(entry.model)) counts[entry.level.ordinal()]++;
         return counts;
+    }
+
+    /** Answers of the person's own server since a moment. */
+    static int atHome(List<Entry> log, long since) {
+        int count = 0;
+        for (Entry entry : log) if (entry.at >= since && ServerModels.from(entry.model)) count++;
+        return count;
     }
 
     static List<Kind> kinds() { return Arrays.asList(Kind.values()); }

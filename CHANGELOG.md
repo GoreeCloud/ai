@@ -1,8 +1,10 @@
 # Changelog
 
-Internal document revision: rev.55. Last edited: 2026-12-25T22:38:39+00:00
+Internal document revision: rev.56. Last edited: 2026-12-26T00:59:33+00:00
 
 ## Unreleased
+- Let the connected Android app choose between the person's own server and OpenRouter for each message. This starts only when the person chooses it, because chats can then go to OpenRouter and cost money. The server answers when it is good enough; what it cannot read, is too hard for it or takes too long goes to OpenRouter. If one does not answer, the other takes over once. A private chat is never passed from the server to OpenRouter without asking. The line under an answer says who gave it and why.
+- Add a guided first setup, three tips that point at the real buttons, a Help page that starts both again, and three home screen widgets to the connected Android app: Ask, Latest answer and Today. A new widget shows nothing from a chat until the person allows it.
 - Say in the connected Android app when the person's own server is still loading its model, instead of calling it busy, and when that server runs low on memory. The notice in the message box leads to the number in Settings and goes away with the next message.
 - Say that a model is still loading. A question to the GoreeCloud AI server while llama.cpp was loading its model used to look like a failed answer. The server now says that it is loading and when to try again.
 - Make the dashboard of the connected Android app more useful. The top is smaller, spending and answers fit on one line, and there are new places to make a website, picture, document, spoken conversation or scheduled task. Answers from scheduled tasks stay there until they are read, and a missing backup is suggested. Recent chats show how their last answer began.

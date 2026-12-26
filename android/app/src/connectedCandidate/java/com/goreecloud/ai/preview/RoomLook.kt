@@ -129,7 +129,7 @@ internal fun ConnectedChatActivity.RoomNotice(room: ChatRoom?, modifier: Modifie
 @Composable
 internal fun ConnectedChatActivity.MemoryNotice(modifier: Modifier = Modifier) {
     val running = shown.phase == LocalTurnController.Phase.RUNNING
-    val asks = own() && foreground
+    val asks = (own() || mixed()) && foreground
     LaunchedEffect(asks, running) {
         if (!asks) serverMemory = null
         // Not while it answers: the answer needs the server more than this line does.

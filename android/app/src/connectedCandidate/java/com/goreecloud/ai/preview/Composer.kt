@@ -131,7 +131,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 // While an answer is being written, the box takes more for the same answer, and Stop moves to the left.
                 if (adding) { Choice(R.drawable.gcai_glyph_stop, "Stop", "Stop writing", "connected-stop", p.text, true) { stopTurn() }; Spacer(Modifier.weight(1f)) }
-                else GlyphButton(if (tray == Tray.CLOSED) R.drawable.gcai_glyph_plus else R.drawable.gcai_glyph_close, if (tray == Tray.CLOSED) "Add" else "Close", "connected-add",
+                else GlyphButton(if (tray == Tray.CLOSED) R.drawable.gcai_glyph_plus else R.drawable.gcai_glyph_close, if (tray == Tray.CLOSED) "Add" else "Close", "connected-add", Modifier.tipped(this@Composer, Tip.ADD),
                     enabled = !running && !diskBusy, tint = p.text, size = 26) { rest(); tray = if (tray == Tray.CLOSED) Tray.ADD else Tray.CLOSED }
                 if (adding) Unit
                 else if (routerMode == RouterMode.IMAGE && canDraw()) Unit
@@ -141,11 +141,13 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                     Choice(R.drawable.gcai_glyph_paint, "Make a picture", "Answer with a picture", "composer-picture-offer", p.action, true) { if (offer) wordsInstead = false else wantImage = true }
                 if (wantInteractive && canInteract()) Choice(R.drawable.gcai_glyph_interactive, "Interactive", "Answer in the usual way", "composer-interactive", p.action, !running) { wantInteractive = false }
                 if (!adding) Box(Modifier.weight(1f)) {
+                    Box(Modifier.tipped(this@Composer, Tip.WHO)) {
                     if (!running && !(wantImage && canDraw()) && !(offer && !wordsInstead)) Choice(if (own()) R.drawable.gcai_glyph_server else if (automatic) routerMode.icon else R.drawable.gcai_glyph_router, if (!hasAi()) "AI is off" else if (own()) "Home" else if (automatic) routerMode.short else model.substringAfter('/').ifBlank { "Choose" }, if (GoreeAiProvider.GoreeCloudAi in ai?.state?.saved.orEmpty()) "Choose who answers" else "Change Router Mode", "connected-model-choice", soft, true) {
                         rest(); if (hasAi() || ai?.state?.saved.orEmpty().isNotEmpty()) choosingMode = true else openPage(ConnectedChatActivity.Page.AI) }
+                    }
                 }
                 // A choice for this one message needs the space more.
-                if (room != null && (adding || !wantInteractive && !offer && !(canDraw() && remember(draft.text) { ImageRequest.wanted(draft.text) }))) RoomRing(room, rest)
+                if (room != null && (adding || !wantInteractive && !offer && !(canDraw() && remember(draft.text) { ImageRequest.wanted(draft.text) }))) Box(Modifier.tipped(this@Composer, Tip.ROOM)) { RoomRing(room, rest) }
                 if (adding) SendDiamond(R.drawable.gcai_glyph_send, "Add to this answer", "connected-add-now", prompt.isNotBlank() && !diskBusy) { rest(); addNow() }
                 else if (running && inChat) SendDiamond(R.drawable.gcai_glyph_stop, "Stop", "connected-stop", true) { stopTurn() }
                 else {

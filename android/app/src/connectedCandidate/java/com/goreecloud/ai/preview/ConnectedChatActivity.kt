@@ -63,6 +63,7 @@ import androidx.lifecycle.lifecycleScope
 import com.goreecloud.ui.material3.GoreeAi
 import com.goreecloud.ui.material3.GoreeAiProvider
 import com.goreecloud.ui.material3.GoreeAiSettings
+import com.goreecloud.ui.material3.GoreeAiText
 import kotlinx.coroutines.delay
 import java.io.File
 import java.io.IOException
@@ -85,6 +86,8 @@ private const val READ = "read."
 internal const val SPOKEN = "Recording"
 internal const val AI_OFF = "AI is off. Connect your own in Settings, under AI."
 internal const val NO_WORDS = "No words were understood, and your server reads words only."
+/** The shared page says what this app does when it picks for the person. Choosing one there ends that. */
+private val BOTH = "This app picks your server or OpenRouter for each message. To keep to one, tap Who answers in Settings.".let { GoreeAiText(onServer = it, onOpenRouter = it) }
 private const val WORDS_ONLY = "Your server reads words only. Remove the pictures, sound and video first."
 
 class ConnectedChatActivity : ComponentActivity() {
@@ -95,6 +98,14 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var ai by mutableStateOf<GoreeAi?>(null)
     /** The first page was seen, or an AI was connected once. From then on the app opens as usual, also while AI is off. */
     private var welcomed by mutableStateOf(false)
+    /** Where the person is in the setup guide, or null when it is not open. */
+    internal var guide by mutableStateOf<GuideStep?>(null)
+    internal var guideWants by mutableStateOf(GuideWants.BOTH)
+    internal var guideTells by mutableStateOf(true)
+    /** The tip whose turn it is, and where each button is right now. */
+    internal var tip by mutableStateOf<Tip?>(null)
+    internal val tipSpots = mutableStateMapOf<Tip, androidx.compose.ui.geometry.Rect>()
+    internal var choosingWidget by mutableStateOf(false)
     internal var serverModels by mutableStateOf<List<ServerModels.Model>>(emptyList())
     internal var serverModel by mutableStateOf<String?>(null)
     internal var serverMemory by mutableStateOf<ServerModels.Memory?>(null)
@@ -188,7 +199,8 @@ class ConnectedChatActivity : ComponentActivity() {
     private var docTurn: LocalTurnSession? = null
     private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishDocument(it) }
     internal var openedServer by mutableLongStateOf(0L)
-    private var canNotify by mutableStateOf(true)
+    internal var canNotify by mutableStateOf(true)
+        private set
     private var away = false
     private var wantedChat: String? = null
     private val clock = android.os.Handler(android.os.Looper.getMainLooper())
@@ -203,11 +215,13 @@ class ConnectedChatActivity : ComponentActivity() {
                 return
             }
             away = false
+            Widgets.writing = 0
             val finished = shown.phase == LocalTurnController.Phase.COMPLETE
             val stopped = stoppedAway
             // Runs after any queued save, so the chat is on disk before Android may pause the app.
             onDisk { runOnUiThread {
                 ReplyService.end()
+                Widgets.refresh(applicationContext)
                 if (!foreground && !stopped) ReplyService.ready(applicationContext, finished, chatId)
             } }
         }
@@ -215,7 +229,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var stoppedAway = false
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP }
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -277,17 +291,24 @@ class ConnectedChatActivity : ComponentActivity() {
     // The Smart Router's memory: kinds, levels, models, costs and results. No words.
     private val routerFile by lazy { RouterLog(applicationContext) }
     internal var routeLog by mutableStateOf<List<SmartRouter.Entry>>(emptyList())
-    internal class Routed(val choice: SmartRouter.Choice, val entry: SmartRouter.Entry?, val mode: RouterMode)
+    internal class Routed(val choice: SmartRouter.Choice, val entry: SmartRouter.Entry?, val mode: RouterMode, val place: HomeOrAway? = null)
     /** How each reply made since this chat was opened was routed. */
     internal val routed = mutableStateMapOf<Long, Routed>()
     internal var why by mutableStateOf<Long?>(null)
     internal var strongest by mutableStateOf(SmartRouter.Level.STRONG)
     /** In cents. Zero means no limit. */
     internal var dayLimit by mutableIntStateOf(50)
-    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean, val tools: ToolOffer, val mode: RouterMode, val own: Boolean = false)
+    private class Attempt(val text: String, val base: OpenRouterHistory, val added: Added, val extras: OpenRouterRequest.Extras, val guide: String, val choice: SmartRouter.Choice, val clear: Boolean, val tools: ToolOffer, val mode: RouterMode, val own: Boolean = false,
+        /** Why it went to the server or to OpenRouter, when that was left to the app. */
+        val place: HomeOrAway? = null, val passed: Boolean = false)
     private var attempt: Attempt? = null
     private var switches = 0
     private var switchedFrom = 0L
+    /** The person asked for OpenRouter for one message. */
+    private var away1 = false
+    /** Until then the server counts as not there, because it did not answer a moment ago. */
+    private var serverBackAt = 0L
+    private var firstWordOf = 0L
     internal var prompts by mutableStateOf<List<PromptStore.Prompt>>(emptyList())
     internal var promptEdit by mutableStateOf<PromptEdit?>(null)
     private var promptFrom = Page.PROMPTS
@@ -296,6 +317,9 @@ class ConnectedChatActivity : ComponentActivity() {
     /** Leaving a task with changes that are not saved. */
     private var leaveTask by mutableStateOf(false)
     private var wantedTasks = false
+    /** What a widget on the home screen was tapped for. */
+    internal var wantedDo by mutableStateOf<String?>(null)
+        private set
     private val day by lazy { RouterDay(preferences()) }
     private var lastBackup by mutableLongStateOf(0L)
     internal enum class Tab { CHATS, FILES, INSTRUCTIONS }
@@ -351,7 +375,15 @@ class ConnectedChatActivity : ComponentActivity() {
         welcomed = preferences().getBoolean("welcomed", false)
         serverModels = OwnAi.knownModels(applicationContext)
         serverModel = preferences().getString("server_model", null)
-        lifecycleScope.launch { ai = OwnAi.open(applicationContext) }
+        OwnAi.readPicks(applicationContext)
+        picks = OwnAi.picks
+        tip = Tip.entries.getOrNull(preferences().getInt("tip", -1))
+        lifecycleScope.launch {
+            val opened = OwnAi.open(applicationContext)
+            // Someone who used the app before the guide existed is not asked to begin again.
+            if (!welcomed) { if (opened.state.saved.isNotEmpty() && !preferences().contains("guide_step")) seen() else resumeGuide() }
+            ai = opened
+        }
         routerMode = RouterMode.named(preferences().getString("router_mode", null))
         freeKeepsData = preferences().getBoolean("free_keeps_data", false)
         pins = PinnedProjects.read(preferences().getString("project_pins", null))
@@ -371,6 +403,7 @@ class ConnectedChatActivity : ComponentActivity() {
             wantedChat = intent.getStringExtra(ReplyService.CHAT)
             wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
             wantedTasks = intent.getBooleanExtra(ReplyService.TASKS, false)
+            wantedDo = intent.getStringExtra(Widgets.DO)
             takeDraft(intent)
         }
         Tasks.open = this
@@ -380,18 +413,19 @@ class ConnectedChatActivity : ComponentActivity() {
             val room = room()
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
             val lightTop = if (menuOpen || talking != null) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || welcoming())
-                RoomColors(RoomColors.parse(room ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
+                RoomColors(RoomColors.parse(room.takeIf { !welcoming() } ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             // The page for the AI key takes care of itself.
-            val typing = page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady
+            val typing = page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
             DisposableEffect(typing) { val secret = if (typing) Screens.shared.protectSecret() else null; onDispose { secret?.close() } }
             LaunchedEffect(ai?.state?.chosen, ai?.state?.serverAddress) { aiChanged() }
+            LaunchedEffect(wantedDo, ai != null, guide, diskBusy) { doWanted() }
             SideEffect {
                 val transparent = android.graphics.Color.TRANSPARENT
                 fun bars(light: Boolean) = if (light) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = bars(lightTop), navigationBarStyle = bars(dark || talking != null))
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark && talking == null
             }
-            ChatTheme(dark, room, hushed = privateChat && page == Page.CHAT) {
+            ChatTheme(dark, room.takeIf { guide == null }, hushed = privateChat && page == Page.CHAT && guide == null) {
                 Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(LocalGlass provides (glass && canGlass)) { Chat() }
                 }
@@ -406,9 +440,10 @@ class ConnectedChatActivity : ComponentActivity() {
         clock.removeCallbacks(watchAway)
         ReplyService.end()
         ReplyService.clearReady(this)
+        Widgets.writing = 0
         canGlass = glassAllowed(applicationContext)
         readNotify()
-        if (own()) askForModels()
+        if (own() || mixed()) askForModels()
         refreshChats()
         refreshPrompts()
         refreshTasks()
@@ -456,8 +491,12 @@ class ConnectedChatActivity : ComponentActivity() {
         if (running && finishAway && !isFinishing && ReplyService.begin(this,
                 android.os.SystemClock.elapsedRealtime() - turnStartedAt) { byPerson -> stoppedAway = byPerson; stopTurn() }) {
             away = true
+            Widgets.writer = if (ownNow) "Your server" else "OpenRouter"
+            Widgets.writing = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - turnStartedAt)
             clock.post(watchAway)
         } else stopTurn()
+        preferences().edit().putLong("read_at", System.currentTimeMillis()).apply()
+        Widgets.refresh(applicationContext)
         super.onStop()
     }
     override fun onNewIntent(intent: android.content.Intent) {
@@ -465,6 +504,7 @@ class ConnectedChatActivity : ComponentActivity() {
         wantedChat = intent.getStringExtra(ReplyService.CHAT)
         wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
         wantedTasks = intent.getBooleanExtra(ReplyService.TASKS, false)
+        wantedDo = intent.getStringExtra(Widgets.DO)
         takeDraft(intent)
         openWanted()
     }
@@ -477,6 +517,21 @@ class ConnectedChatActivity : ComponentActivity() {
         if (joined.length > OpenRouterRequest.MAX_PROMPT_BYTES) failure = "That draft does not fit in one message."
         else prompt = joined
         page = if (page == Page.CHAT) Page.CHAT else Page.HOME
+    }
+
+    /** One tap on a widget does what the same button in the app does, in a new chat. */
+    private fun doWanted() {
+        val wanted = wantedDo ?: return
+        if (ai == null || guide != null || !idle()) return
+        wantedDo = null
+        when (wanted) {
+            Widgets.TYPE -> newChat { focusComposer = true }
+            Widgets.TALK -> if (hasAi()) newChat { startTalk(0L) } else openPage(Page.AI)
+            Widgets.CAMERA -> newChat { if (!own()) takePhoto() else failure = WORDS_ONLY }
+            Widgets.FILE -> newChat { chooseMessageFiles() }
+            Widgets.PROMPTS -> go(Page.PROMPTS)
+            Widgets.SETTINGS -> openPage(Page.AI)
+        }
     }
 
     /** From a finished-reply notification. The chat is usually still open; otherwise it is loaded. */
@@ -541,14 +596,80 @@ class ConnectedChatActivity : ComponentActivity() {
 
     internal fun hasAi() = ai?.state?.chosen != null
     /** The person's own GoreeCloud AI server answers. It takes words only and costs nothing. */
-    internal fun own() = ai?.state?.chosen == GoreeAiProvider.GoreeCloudAi
-    /** Nothing was ever connected and the person has not looked around yet. */
-    private fun newcomer() = !welcomed && ai?.state?.saved?.isEmpty() != false
-    internal fun welcoming() = newcomer() && page != Page.SETTINGS && page != Page.AI
+    internal fun own() = ai?.state?.chosen == GoreeAiProvider.GoreeCloudAi && !mixed()
+    private var picks by mutableStateOf(false)
+    /** Both are connected, and the app decides for each message. What only OpenRouter can do stays on offer. */
+    internal fun mixed() = picks && ai?.let { OwnAi.picking(it) } == true
+    private fun keepPicks(on: Boolean) { OwnAi.picks = on; OwnAi.placed = ai?.state?.chosen; picks = on; preferences().edit().putBoolean("pick_for_me", on).apply() }
+    internal fun pickForMe() {
+        val now = ai ?: return
+        fun on() { chooseMode(RouterMode.PICK); keepPicks(true); askForModels() }
+        if (now.state.chosen == null) use(GoreeAiProvider.GoreeCloudAi) { on() } else on()
+    }
+    /** The person wants this one and no other. */
+    internal fun only(provider: GoreeAiProvider, then: () -> Unit = {}) { keepPicks(false); use(provider, then) }
+    /** Nothing is connected yet. */
+    private fun newcomer() = ai?.state?.saved?.isEmpty() != false
+    internal fun welcoming() = guide != null || !welcomed
+
+    // ---------------------------------------------------------------- Setup guide and tips
+
+    private fun resumeGuide() {
+        guideWants = GuideWants.entries.firstOrNull { it.name == preferences().getString("guide_wants", null) } ?: GuideWants.BOTH
+        guide = GuideStep.entries.firstOrNull { it.name == preferences().getString("guide_step", null) } ?: GuideStep.WELCOME
+    }
+    /** From Help. What is connected and saved stays, and every step shows it. */
+    internal fun startGuide() {
+        val saved = ai?.state?.saved.orEmpty()
+        guideWants = if (saved.size == 1) (if (GoreeAiProvider.OpenRouter in saved) GuideWants.ROUTER else GuideWants.SERVER) else if (own()) GuideWants.SERVER else if (saved.size == 2 && !mixed()) GuideWants.ROUTER else GuideWants.BOTH
+        guideTells = true
+        guide = GuideStep.WELCOME
+    }
+    internal fun guideTo(step: GuideStep) {
+        if (step == GuideStep.READY) settleGuide()
+        guide = step
+        if (!welcomed) preferences().edit().putString("guide_step", step.name).putString("guide_wants", guideWants.name).apply()
+    }
+    /** What was chosen on the first step holds from here on, as far as it is connected. */
+    private fun settleGuide() {
+        val saved = ai?.state?.saved.orEmpty()
+        when (guideWants) {
+            GuideWants.BOTH -> if (saved.size == 2) pickForMe()
+            GuideWants.SERVER -> if (GoreeAiProvider.GoreeCloudAi in saved) only(GoreeAiProvider.GoreeCloudAi)
+            GuideWants.ROUTER -> if (GoreeAiProvider.OpenRouter in saved) only(GoreeAiProvider.OpenRouter)
+        }
+    }
+    internal fun guideBack() {
+        val steps = guideSteps()
+        guide = when (val now = guide) { null, GuideStep.WELCOME -> null; GuideStep.READY -> GuideStep.AWAY; else -> steps.getOrNull(steps.indexOf(now) - 1) ?: GuideStep.WELCOME }
+        if (guide == null && !welcomed) { guide = GuideStep.WELCOME; finish() }
+    }
+    internal fun endGuide(words: String? = null) {
+        val first = !welcomed
+        guide = null
+        seen()
+        preferences().edit().remove("guide_step").remove("guide_wants").apply()
+        if (first) startTips()
+        page = Page.HOME
+        if (words != null) newChat { prompt = words; focusComposer = true }
+    }
+    internal fun keepFinishAway(on: Boolean) { finishAway = on; preferences().edit().putBoolean("finish_away", on).apply() }
+    internal fun tellMe(on: Boolean) {
+        if (canNotify) return
+        // Saying no here is an answer too. Android is not asked behind the person's back later.
+        if (!on) preferences().edit().putBoolean("asked_notify", true).apply()
+        else allowNotify()
+    }
+    private fun turnTip(next: Tip?) { tip = next; preferences().edit().putInt("tip", next?.ordinal ?: -1).apply() }
+    internal fun startTips() { turnTip(Tip.WHO); if (guide == null) openPage(Page.HOME) }
+    internal fun nextTip() = turnTip(tip?.let { Tip.entries.getOrNull(it.ordinal + 1) })
+    internal fun endTips() = turnTip(null)
 
     private fun aiChanged() {
         val state = ai?.state ?: return
-        if (state.saved.isNotEmpty() && !welcomed) seen()
+        // Tapped on the shared page, not chosen by this app for a message.
+        if (picks && page == Page.AI && state.chosen != null && state.chosen != OwnAi.placed) keepPicks(false)
+        if (state.saved.isNotEmpty() && !welcomed && guide == null) seen()
         // What only OpenRouter can do is not left switched on for a server that cannot.
         if (own()) { wantImage = false; wordsInstead = false; askForModels() }
         if (state.serverAddress == null && serverModels.isNotEmpty()) keepModels(emptyList())
@@ -556,7 +677,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun seen() { welcomed = true; preferences().edit().putBoolean("welcomed", true).apply() }
 
     private fun keepModels(models: List<ServerModels.Model>) { serverModels = models; preferences().edit().putString("server_models", ServerModels.write(models)).apply() }
-    private fun askForModels() { val now = ai ?: return; lifecycleScope.launch { OwnAi.models(now)?.let { if (own() && it.isNotEmpty()) keepModels(it) } } }
+    private fun askForModels() { val now = ai ?: return; lifecycleScope.launch { OwnAi.models(now)?.let { if ((own() || mixed()) && it.isNotEmpty()) keepModels(it) } } }
     /** Changes who answers. Only ever called for a tap. */
     internal fun use(provider: GoreeAiProvider, then: () -> Unit = {}) {
         val now = ai ?: return
@@ -566,7 +687,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun chooseServerModel(id: String) { serverModel = id; preferences().edit().putString("server_model", id).apply() }
     private fun usedModel() = ServerModels.chosen(serverModels, serverModel)
     /** How much of a chat goes along to the person's own server, or null for OpenRouter. */
-    internal fun serverRoom() = if (own()) ServerModels.room(usedModel()?.view ?: 0) else null
+    internal fun serverRoom(asked: Boolean = false) = if (own() || asked) ServerModels.room(usedModel()?.view ?: 0) else null
 
     private fun stopCatalog() {
         val old = catalogCall
@@ -950,7 +1071,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     internal fun forgetLearned() {
         routeLog = emptyList()
-        routed.keys.toList().forEach { id -> routed[id]?.let { routed[id] = Routed(it.choice, null, it.mode) } }
+        routed.keys.toList().forEach { id -> routed[id]?.let { routed[id] = Routed(it.choice, null, it.mode, it.place) } }
         onDisk { routerFile.clear() }
     }
 
@@ -959,19 +1080,36 @@ class ConnectedChatActivity : ComponentActivity() {
         val given = routed[id] ?: return
         val entry = given.entry ?: return
         val changed = entry.with(outcome)
-        routed[id] = Routed(given.choice, changed, given.mode)
+        routed[id] = Routed(given.choice, changed, given.mode, given.place)
         keepLog(routeLog.map { if (it === entry) changed else it })
     }
 
     private fun routedRequest(one: Attempt): OpenRouterRequest {
         val on = one.base.carriesOn()
-        if (one.own) return OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), one.text, one.base.recentFor(one.text, maxOf(serverRoom() ?: 0, OpenRouterHistory.size(one.text))), one.added.instructions, one.added.sources,
+        if (one.own) return OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), one.text, one.base.recentFor(one.text, maxOf(serverRoom(true) ?: 0, OpenRouterHistory.size(one.text))), one.added.instructions, one.added.sources,
             one.extras, if (on) AddedWords.guide(one.guide) else one.guide)
         val limit = ChatRoom.limit(one.choice.kind, on)
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
             one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), if (on) AddedWords.guide(one.guide) else one.guide, true)
             .routedBy(one.mode, RouterMode.session(talk), freeKeepsData).offering(one.tools)
     }
+
+    /** What the server is like right now, as far as this phone knows. */
+    private fun server() = HomeOrAway.Server(usedModel()?.id, usedModel()?.view ?: 0, System.currentTimeMillis() >= serverBackAt, serverMemory?.state == "critical", preferences().getFloat("server_pace", 0f).toDouble())
+
+    private fun place(text: String, base: OpenRouterHistory, kind: SmartRouter.Kind, files: Int, given: List<Attachment>, tools: ToolOffer, stronger: Boolean): HomeOrAway? {
+        val away = away1
+        away1 = false
+        if (!mixed()) return null
+        if (away) return HomeOrAway.away(HomeOrAway.Reason.STRONGER)
+        val along = base.recentFor(text, ChatRoom.limit(kind, base.carriesOn()))
+        return HomeOrAway.decide(server(), HomeOrAway.Message(kind, OpenRouterHistory.size(text) + along.exchanges().sumOf { OpenRouterHistory.size(it.prompt) + OpenRouterHistory.size(it.reply) }, files,
+            given.any { !it.isWords } || along.exchanges().takeLast(3).any { one -> one.given.any { !it.isWords } || one.drawn.isNotEmpty() },
+            HomeOrAway.mayNeed(text, tools.items.map { it.serverLabel + ": " + it.tool.title + " " + it.tool.name }), privateChat, stronger), routeLog, overDayLimit())
+    }
+
+    /** OpenRouter for the newest question, because the person says so. */
+    internal fun sendAway() { away1 = true; askAgain() }
 
     /** Sorts the message, picks a level and sends it. Every reply can say why it went where it did. */
     private fun sendRouted(text: String, base: OpenRouterHistory, clear: Boolean, given: List<Attachment>, stronger: Boolean = false, notModel: String? = null, problem: String, begin: () -> Unit = {}) {
@@ -989,12 +1127,13 @@ class ConnectedChatActivity : ComponentActivity() {
         withProject(given, base) { added ->
             try {
                 val size = added.sources.sumOf { it.text.toByteArray().size } + given.filter { it.isWords }.sumOf { it.bytes }
-                val choice = SmartRouter.choose(text, size, workBefore(base), routeLog, day.ceiling(), overDayLimit(), stronger, notModel)
+                val choice = SmartRouter.choose(text, size, workBefore(base), routeLog, day.ceiling(), overDayLimit(), stronger, notModel?.takeUnless { ServerModels.from(it) })
                 val mode = inWords(routerMode.forMessage(choice.kind, false, overDayLimit(), media))
+                val place = place(text, base, if (want) SmartRouter.Kind.BUILD else choice.kind, size, given, tools, stronger || ServerModels.from(notModel))
                 // Free models cannot take the sounds and videos of earlier messages either. The request then says they were left out.
                 val lasting = if (mode == RouterMode.FREE) base.exchanges().flatMap { it.given }.filter { it.isMedia }.map { it.id }.toSet() else emptySet()
                 val extras = OpenRouterRequest.Extras(given, added.contents.filterKeys { it !in lasting })
-                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, mode, own)
+                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, mode, own || place?.home == true, place)
                 val request = routedRequest(one)
                 attempt = one
                 switches = 0
@@ -1013,16 +1152,16 @@ class ConnectedChatActivity : ComponentActivity() {
     /** Tries once or twice more when a message got no answer at all. True when it did. */
     private fun switchModel(): Boolean {
         val one = attempt ?: return false
-        // A server of one's own has nobody to pass the question on to.
-        if (one.own) return false
+        if (one.own) return passOn(one)
         // Once a tool was used, sending the message again could do the same thing twice.
         if (toolTurn?.uses?.isNotEmpty() == true) return false
-        if (!foreground || !automatic || switches >= 2 || shown.id <= switchedFrom || shown.reply.isNotEmpty()) return false
+        if (switches >= 2) return passOn(one)
+        if (!foreground || !automatic || shown.id <= switchedFrom || shown.reply.isNotEmpty()) return false
         // Free models can be busy or used up. Only when the choice was left to the app does it go on to a low-cost one.
         val free = one.mode == RouterMode.FREE
         if (free && (one.mode.instead(routerMode) == null || shown.failure !in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL, LocalTurnController.Failure.GATEWAY_RATE_LIMITED,
                 LocalTurnController.Failure.GATEWAY_UNAVAILABLE, LocalTurnController.Failure.EMPTY_REPLY))) return false
-        val choice = (if (free) one.choice.switched(false) else nextTry(one.choice, shown.failure, day)) ?: return false
+        val choice = (if (free) one.choice.switched(false) else nextTry(one.choice, shown.failure, day)) ?: return passOn(one)
         switchedFrom = shown.id
         switches++
         val next = Attempt(one.text, one.base, one.added, one.extras, one.guide, choice, one.clear, one.tools, if (free) RouterMode.SMART else one.mode)
@@ -1036,17 +1175,50 @@ class ConnectedChatActivity : ComponentActivity() {
         } catch (_: RuntimeException) { clearReview(); false }
     }
 
+    /**
+     * Left to the app, a message that got no answer at all may go to the other AI, once. Never a private one from the
+     * server to OpenRouter, and never after a tool was used.
+     */
+    private fun passOn(one: Attempt): Boolean {
+        if (one.own) serverBackAt = System.currentTimeMillis() + if (shown.failure == LocalTurnController.Failure.MODEL_LOADING) 30_000 else 120_000
+        if (!mixed() || one.passed || !foreground || shown.id <= switchedFrom || shown.reply.isNotEmpty() || toolTurn?.uses?.isNotEmpty() == true) return false
+        if (one.own && privateChat) return false
+        val home = !one.own
+        // The server can only take over what it can read.
+        if (home && (System.currentTimeMillis() < serverBackAt || one.extras.given.any { !it.isWords } || !HomeOrAway.fits(usedModel()?.view ?: 0, OpenRouterHistory.size(one.text), one.added.sources.sumOf { it.text.toByteArray().size } + one.extras.given.sumOf { it.bytes }))) return false
+        switchedFrom = shown.id
+        val mode = if (home) one.mode else inWords(routerMode.forMessage(one.choice.kind, false, overDayLimit()))
+        val next = Attempt(one.text, one.base, one.added, one.extras, one.guide, one.choice, one.clear, if (home) ToolOffer.NONE else one.tools, mode, home,
+            if (home) HomeOrAway.home(HomeOrAway.Reason.OTHERS_DOWN) else HomeOrAway.away(if (shown.failure == LocalTurnController.Failure.CONTEXT_FULL) HomeOrAway.Reason.LONG else HomeOrAway.Reason.BUSY), true)
+        return try {
+            val request = routedRequest(next)
+            attempt = next
+            switches = 0
+            reviewedPrompt = next.text
+            pending = request
+            approve(request, next.text, clearDraft = false)
+            session.snapshot().phase == LocalTurnController.Phase.RUNNING
+        } catch (_: RuntimeException) { clearReview(); false }
+    }
+
     /** Remembers how a finished message went. A private chat keeps the reasons on screen and nothing else. */
     private fun remember(id: Long?, outcome: SmartRouter.Outcome) {
         val one = attempt ?: return
         attempt = null
-        if (one.own) return
         val run = turnCall?.run()
+        day.answered()
+        if (one.own) {
+            serverBackAt = 0
+            val entry = if (privateChat) null else SmartRouter.Entry(System.currentTimeMillis(), one.choice.kind, one.choice.level, ServerModels.answered(run?.model?.ifEmpty { null } ?: askedModel ?: "model"), 0.0, outcome)
+            if (id != null && one.place != null) routed[id] = Routed(one.choice, entry, one.mode, one.place)
+            if (entry != null) keepLog(routeLog + entry)
+            return
+        }
         addSpent(run?.cost ?: 0.0)
         // What a free model did says nothing about how strong a paid one must be.
         val entry = if (privateChat || one.mode == RouterMode.FREE) null else SmartRouter.Entry(System.currentTimeMillis(), one.choice.kind, one.choice.level,
             run?.model.orEmpty(), run?.cost ?: OpenRouterRun.UNKNOWN.toDouble(), outcome)
-        if (id != null) routed[id] = Routed(one.choice, entry, one.mode)
+        if (id != null) routed[id] = Routed(one.choice, entry, one.mode, one.place)
         if (entry != null) keepLog(routeLog + entry)
     }
 
@@ -1105,7 +1277,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 turnCall?.run(), one.extras.given).cut()
             require(!on || !base.full())
             next = Attempt(if (on) words else AddedWords.together(one.text, words), base, one.added,
-                if (on) OpenRouterRequest.Extras(emptyList(), one.extras.contents) else one.extras, one.guide, one.choice, false, one.tools, one.mode, one.own)
+                if (on) OpenRouterRequest.Extras(emptyList(), one.extras.contents) else one.extras, one.guide, one.choice, false, one.tools, one.mode, one.own, one.place, one.passed)
             request = routedRequest(next)
         } catch (_: RuntimeException) { failure = "That is too long to add to this answer. Send it when the answer is done."; return }
         session.cancel(now.id)
@@ -1410,6 +1582,16 @@ class ConnectedChatActivity : ComponentActivity() {
         answeredBy = imageCall?.model() ?: turnCall?.answeredModel()
         if (shown.phase == LocalTurnController.Phase.RUNNING)
             elapsed = ((android.os.SystemClock.elapsedRealtime() - turnStartedAt) / 1000).toInt()
+        // How quickly the server reads, so that nobody is kept waiting for minutes next time.
+        val asked = attempt
+        if (asked?.own == true && shown.reply.isNotEmpty() && firstWordOf != shown.id) {
+            firstWordOf = shown.id
+            val bytes = OpenRouterHistory.size(asked.text) + asked.base.recentFor(asked.text, serverRoom(true) ?: 0).exchanges().sumOf { OpenRouterHistory.size(it.prompt) + OpenRouterHistory.size(it.reply) } +
+                asked.added.sources.sumOf { it.text.toByteArray().size } + asked.extras.given.sumOf { it.bytes }
+            val before = preferences().getFloat("server_pace", 0f).toDouble()
+            val now = HomeOrAway.pace(before, bytes, (android.os.SystemClock.elapsedRealtime() - turnStartedAt) / 1000.0)
+            if (now != before) preferences().edit().putFloat("server_pace", now.toFloat()).apply()
+        }
         if (shown.phase == LocalTurnController.Phase.COMPLETE && shown.id > recordedId) {
             recordedId = shown.id
             try {
@@ -2283,6 +2465,7 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.EDIT -> leaveEditor()
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.AI -> { val from = aiFrom; openPage(from) }
+            Page.HELP -> openPage(Page.SETTINGS)
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
             Page.TASK -> if (taskEdit?.let { it.changed() && (it.old != null || it.words.isNotBlank() || it.title.isNotBlank()) } == true) leaveTask = true else { taskEdit = null; openPage(Page.SCHEDULED) }
             Page.SERVER, Page.ADD_SERVER -> openPage(Page.PLUGINS)
@@ -2317,7 +2500,8 @@ class ConnectedChatActivity : ComponentActivity() {
             val sources = if (body.isBlank()) emptyList() else listOf(OpenRouterRequest.Source("document.md", "# " + Doc.title(docs.title.text) + "\n\n" + body))
             val choice = SmartRouter.choose(ask, body.length, null, routeLog, day.ceiling(), overDayLimit(), false, null)
             val mode = inWords(routerMode.forMessage(choice.kind, false, overDayLimit()))
-            val request = if (own()) OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), ask, OpenRouterHistory.empty(), "", sources, OpenRouterRequest.Extras.NONE, Doc.GUIDE)
+            val home = own() || mixed() && HomeOrAway.decide(server(), HomeOrAway.Message(choice.kind, OpenRouterHistory.size(ask), OpenRouterHistory.size(body), false, false, false, false), routeLog, overDayLimit()).home
+            val request = if (home) OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), ask, OpenRouterHistory.empty(), "", sources, OpenRouterRequest.Extras.NONE, Doc.GUIDE)
                 else OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true).routedBy(mode, "", freeKeepsData)
             val turn = OwnAi.call(line(), request, worker, stopper)
             val own = LocalTurnSession()
@@ -2330,6 +2514,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     val now = own.snapshot()
                     if (now.phase == LocalTurnController.Phase.RUNNING) { clock.postDelayed(this, 150); return }
                     addSpent(turn.run().cost)
+                    if (request.own && now.phase == LocalTurnController.Phase.FAILED) serverBackAt = System.currentTimeMillis() + 120_000
                     if (docTurn !== own) return
                     docTurn = null
                     docBusy = false
@@ -2422,23 +2607,23 @@ class ConnectedChatActivity : ComponentActivity() {
                 refreshTurn()
             }
         }
-        BackHandler { rest(); if (menuOpen) menuOpen = false else goBack() }
+        BackHandler { rest(); if (guide != null) guideBack() else if (menuOpen) menuOpen = false else goBack() }
         // Whoever goes to another page has finished speaking and listening on this one.
         LaunchedEffect(page) { if (talking == null) ear.close(); if (page != Page.CHAT) player.stop() }
         LaunchedEffect(menuOpen) { if (menuOpen && talking == null) ear.rest() }
-        val setUp = !welcoming()
-        WithMenu(setUp && page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
-            // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
-            if (!setUp && ai == null) Spacer(Modifier.fillMaxSize())
-            else if (!setUp) Welcome()
-            else when (page) {
+        if (guide != null) { GuidePage(); return }
+        // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
+        if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
+        WithMenu(page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+            when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
                 Page.EDIT -> editor?.let { EditPage(it, { rest(); goBack() }) }
                 Page.CHAT -> ChatPage({ rest(); goBack() }, ::rest)
                 Page.SEARCH -> SearchPage({ rest(); goBack() }, ::rest)
-                Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = !newcomer()) { SettingsPage(running, it) }
-                Page.AI -> ai?.let { GoreeAiSettings(it, Screens.shared, { rest(); goBack() }) } ?: Spacer(Modifier.fillMaxSize())
+                Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = true) { SettingsPage(running, it) }
+                Page.HELP -> PlainPage("Help", { rest(); goBack() }) { HelpPage(it) }
+                Page.AI -> ai?.let { GoreeAiSettings(it, Screens.shared, { rest(); goBack() }, text = if (mixed()) BOTH else GoreeAiText()) } ?: Spacer(Modifier.fillMaxSize())
                 Page.MODEL -> PlainPage("Router Mode", { rest(); goBack() }) { ModelPage(running, hasAi(), it, ::rest) }
                 Page.PINNED -> PinnedPage(::rest)
                 Page.PROJECTS -> ProjectsPage(::rest)
@@ -2462,6 +2647,8 @@ class ConnectedChatActivity : ComponentActivity() {
         Reviews()
         BackupDialogs()
         talking?.let { TalkScreen(it) }
+        WidgetSheet()
+        Tips((page == Page.HOME || page == Page.CHAT) && !running && !menuOpen && talking == null && !choosingMode && !roomOpen && why == null && prompt.isBlank() && attached.isEmpty() && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0)
     }
 
     /** News about files, saving and sending, just above where the person is typing. */
@@ -2485,35 +2672,6 @@ class ConnectedChatActivity : ComponentActivity() {
         val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         working?.let { Notice(it, live.testTag("connected-working"), problem = false) }
         notice?.let { (text, problem) -> Notice(text, live.testTag("connected-notice"), problem = problem) }
-    }
-
-    /** The first thing a new person sees. Nothing is asked here that could not wait. */
-    @Composable private fun Welcome() {
-        val p = palette
-        Column(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxWidth().background(p.field).statusBarsPadding().padding(start = 24.dp, end = 12.dp, bottom = 26.dp)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Mark(30, onField = true)
-                    Text("GoreeCloud AI", style = titleLine(20), color = p.onField, modifier = Modifier.weight(1f).padding(start = 10.dp))
-                    GlyphButton(R.drawable.gcai_glyph_settings, "Settings", "connected-settings-toggle", tint = p.onField, size = 24) { openPage(Page.SETTINGS) }
-                }
-                Text("Connect your AI", style = titleLine(32), color = p.onField,
-                    modifier = Modifier.padding(top = 34.dp).semantics { heading() }.testTag("connected-key-setup"))
-                Text("Use your own GoreeCloud AI server, or an OpenRouter key that reaches many models. You can change it at any time.", style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
-                    modifier = Modifier.padding(top = 6.dp, end = 12.dp))
-            }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 24.dp)) {
-                Button(onClick = { openPage(Page.AI) }, colors = quietButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("connected-connect")) { Text("Connect your AI", fontWeight = FontWeight.SemiBold) }
-                TextButton(onClick = { seen() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp).testTag("connected-later")) { Text("Look around first") }
-                failure?.let { Notice(it, Modifier.padding(top = 6.dp)) }
-                Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Promise(R.drawable.gcai_glyph_lock, "Keys and finished chats are encrypted on this phone.")
-                    Promise(R.drawable.gcai_glyph_cloud, "Nothing is sent until you tap Send. Then that message goes to the AI you connected, with what you added to it, recent messages of the chat and what a project adds.")
-                    Promise(R.drawable.gcai_glyph_cost, "Your own server costs nothing for each answer. With OpenRouter your account pays, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE +
-                        " per million tokens read and $" + OpenRouterRequest.MAX_OUTPUT_PRICE + " per million written. Only providers listed as keeping no data are asked.")
-                }
-            }
-        }
     }
 
     @Composable private fun PhraseFields(repeat: Boolean) {
@@ -2557,11 +2715,6 @@ class ConnectedChatActivity : ComponentActivity() {
             dismissButton = { TextButton(onClick = { closeBackupDialogs() }) { Text("Cancel") } })
     }
 
-    @Composable private fun Promise(icon: Int, text: String) = Row {
-        Glyph(icon, palette.model, Modifier.padding(top = 1.dp), size = 20)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(start = 17.dp))
-    }
-
     @Composable private fun Group(title: String) = Text(title, style = MaterialTheme.typography.titleSmall, color = palette.soft,
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp).semantics { heading() })
 
@@ -2581,17 +2734,20 @@ class ConnectedChatActivity : ComponentActivity() {
         Column(modifier.verticalScroll(rememberScrollState())) {
             Group("AI")
             val state = ai?.state
-            LaunchedEffect(own()) {
+            val watches = own() || mixed()
+            LaunchedEffect(watches) {
                 serverMemory = null; serverThere = null
                 // The page shows how the server is doing while it is open.
-                while (own()) { val said = ai?.let { OwnAi.status(it) }; serverThere = said != null; serverMemory = said?.let { ServerModels.memory(it) }; delay(15_000) }
+                while (watches) { val said = ai?.let { OwnAi.status(it) }; serverThere = said != null; serverMemory = said?.let { ServerModels.memory(it) }; delay(15_000) }
             }
-            Setting("Your AI", when (state?.chosen) {
+            Setting("Your AI", if (mixed()) "Your server and OpenRouter" + (if (serverThere == false) ". Your server cannot be reached now" else ", both connected") else when (state?.chosen) {
                     GoreeAiProvider.GoreeCloudAi -> "GoreeCloud AI server" + when (serverThere) { true -> ", connected"; false -> ", cannot be reached now"; null -> "" }
                     GoreeAiProvider.OpenRouter -> "OpenRouter, key saved"
                     null -> if (state?.saved.isNullOrEmpty()) "Off. Connect your own server or an OpenRouter key" else "Off. Your details stay saved"
                 }, if (own()) R.drawable.gcai_glyph_server else R.drawable.gcai_glyph_lock,
                 Modifier.clickable(enabled = !running && !catalogLoading, role = Role.Button) { openPage(Page.AI) }.testTag("connected-ai")) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
+            if (state?.saved?.size == 2) Setting("Who answers", if (mixed()) "Picked for each message" else if (own()) "Only your server" else if (hasAi()) "Only OpenRouter" else "Nobody. AI is off", R.drawable.gcai_glyph_sparkle,
+                Modifier.clickable(enabled = !running && !catalogLoading, role = Role.Button) { choosingMode = true }.testTag("settings-who")) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
             serverMemory?.let { left ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 13.dp).semantics(mergeDescendants = true) {}.testTag("server-memory"), verticalAlignment = Alignment.CenterVertically) {
                     Ring(100 - left.percent, if (left.state == "ok") palette.action else if (left.state == "low") palette.number else palette.danger)
@@ -2604,6 +2760,7 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             if (GoreeAiProvider.OpenRouter in state?.saved.orEmpty()) {
             Group("OpenRouter")
+            if (mixed()) Text("Used when your server is not enough.", style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 4.dp))
             if (own()) Text("Used only when you choose it.", style = MaterialTheme.typography.bodyMedium, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 4.dp))
             Setting("Router Mode", if (!automatic) "One exact model: " + model.ifBlank { "not chosen yet" } else if (routerMode == RouterMode.PICK) "Picked for each message" else routerMode.label + " for every message",
                 R.drawable.gcai_glyph_router, Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("connected-model-settings")) {
@@ -2618,7 +2775,7 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             }
             Group("Replies")
-            if (newcomer()) Setting("Tool servers and drafts", "Save an MCP server, or write a message for later. Chats cannot use tool servers yet.",
+            if (newcomer()) Setting("Tool servers and drafts", "Save an MCP server, or write a message for later. Chats can use tools once an AI is connected.",
                 R.drawable.gcai_glyph_tools, Modifier.clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace")) {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
@@ -2668,6 +2825,10 @@ class ConnectedChatActivity : ComponentActivity() {
                 Modifier.clickable(enabled = !running && !diskBusy, role = Role.Button) {
                     notice = null; picker { pickBackup.launch(arrayOf("*/*")) } }.testTag("connected-restore"))
             Column(Modifier.padding(horizontal = 20.dp)) { Progress() }
+            Group("Help")
+            Setting("Help", "Setup, tips and home screen widgets", R.drawable.gcai_glyph_question, Modifier.clickable(role = Role.Button) { openPage(Page.HELP) }.testTag("settings-help")) {
+                Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
+            }
             Group("About")
             Setting("Version " + BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate"), "Development build, not a stable release. Icons by Phosphor, MIT license.", R.drawable.gcai_glyph_info)
             failure?.let { Notice(it, Modifier.padding(horizontal = 20.dp)) }

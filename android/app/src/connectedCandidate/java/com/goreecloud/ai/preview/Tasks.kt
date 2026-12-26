@@ -129,6 +129,7 @@ internal object Tasks {
                 else try { ask(context, task) } catch (_: RuntimeException) { TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", 0.0, null) }
             try { TaskStore(context).use { it.record(task.uid, now.toEpochMilli(), result) } } catch (_: RuntimeException) { }
             main.post { running.value = null; changes.intValue++ }
+            Widgets.refresh(context)
             if (task.tell && result.state != TaskStore.State.STOPPED) main.post {
                 // Nothing to say when the person is looking at the answer.
                 if (result.chat.isEmpty() || open?.showing(result.chat) != true) ReplyService.told(context, task.uid, result.state == TaskStore.State.ANSWERED, result.chat.ifEmpty { null })
@@ -142,11 +143,11 @@ internal object Tasks {
         val day = RouterDay(kept)
         if (!kept.getBoolean("save_chats", true)) return not(TaskStore.State.NOT_SAVING)
         val ai = runBlocking { OwnAi.open(context) }
-        val own = ai.state.chosen == GoreeAiProvider.GoreeCloudAi
+        OwnAi.readPicks(context)
+        val mixed = OwnAi.picking(ai)
         if (ai.state.chosen == null) return not(TaskStore.State.NO_KEY)
         // Nobody is there to decide, so nothing is spent past the limit. Free models may still answer when the choice is left to the app. Asked by hand it works like a message: low-cost models only.
         val chosen = RouterMode.named(kept.getString("router_mode", null))
-        if (!own && day.over() && !task.asked && chosen != RouterMode.FREE && chosen != RouterMode.PICK) return not(TaskStore.State.LIMIT)
 
         val library = ChatLibrary(context)
         val before = if (task.fresh || task.chat.isEmpty()) null else try { library.list().chats.firstOrNull { it.id == task.chat } } catch (_: IOException) { null }
@@ -165,13 +166,20 @@ internal object Tasks {
 
         val log = RouterLog(context)
         var choice = SmartRouter.choose(task.words, sources.sumOf { it.text.toByteArray().size }, workBefore(base), log.read(), day.ceiling(), day.over(), false, null)
+        val known = OwnAi.model(context)
+        var own = if (!mixed) ai.state.chosen == GoreeAiProvider.GoreeCloudAi else base.recentFor(task.words, maxOf(CONTEXT, task.words.toByteArray().size)).let { along -> HomeOrAway.decide(
+            HomeOrAway.Server(known?.id, known?.view ?: 0, true, false, kept.getFloat("server_pace", 0f).toDouble()), HomeOrAway.Message(choice.kind, OpenRouterHistory.size(task.words) + along.exchanges().sumOf { OpenRouterHistory.size(it.prompt) + OpenRouterHistory.size(it.reply) },
+                sources.sumOf { it.text.toByteArray().size }, false, false, false, false), log.read(), day.over()).home }
+        var passed = false
+        if (!own && day.over() && !task.asked && chosen != RouterMode.FREE && chosen != RouterMode.PICK) return not(TaskStore.State.LIMIT)
         var mode = chosen.forMessage(choice.kind, false, day.over()).let { if (it.slug == null) RouterMode.SMART else it }
         val worker = Executors.newSingleThreadExecutor()
         val stopper = Executors.newSingleThreadScheduledExecutor()
         val session = LocalTurnSession()
         var cost = 0.0
         try {
-            for (go in 0..2) {
+            var go = 0
+            while (go <= 2) {
                 val request = if (own) OwnAi.model(context).let { model -> OpenRouterRequest.forServer(model?.id.orEmpty(), task.words, base.recentFor(task.words, maxOf(minOf(CONTEXT, ServerModels.room(model?.view ?: 0)), task.words.toByteArray().size)), instructions, sources, OpenRouterRequest.Extras.NONE, guide()) }
                     else OpenRouterRequest.automatic(task.words, base.recentFor(task.words, maxOf(CONTEXT, task.words.toByteArray().size)), instructions, sources, OpenRouterRequest.Extras.NONE,
                     choice.level, choice.avoid, SmartRouter.replyLimit(choice.kind), guide(), true)
@@ -187,26 +195,38 @@ internal object Tasks {
                 if (run.cost > 0) { cost += run.cost; day.add(run.cost) }
                 if (said.phase == LocalTurnController.Phase.COMPLETE) {
                     val made = base.appendNext(said, run)
+                    day.answered()
+                    if (own) learn(context, SmartRouter.Entry(System.currentTimeMillis(), choice.kind, choice.level, ServerModels.answered(run.model.ifEmpty { known?.id ?: "model" }), 0.0, SmartRouter.Outcome.KEPT))
                     if (!own && mode != RouterMode.FREE) learn(context, SmartRouter.Entry(System.currentTimeMillis(), choice.kind, choice.level, run.model.orEmpty(), run.cost, SmartRouter.Outcome.KEPT))
                     val where = try { keep(library, task, chat, base, made, said, run) } catch (_: ChatLibrary.FullException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FULL, "", cost, null) }
                         catch (_: IOException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, null) }
                     return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.ANSWERED, where, cost, null)
                 }
                 if (said.phase == LocalTurnController.Phase.CANCELLED) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.STOPPED, "", cost, null)
-                // Nobody else is asked when the person's own server does not answer.
+                // Left to the app, the other AI is asked once when there was no answer at all. Otherwise nobody else is.
+                fun over(): Boolean {
+                    if (!mixed || passed || said.reply.isNotEmpty() || !own && !HomeOrAway.fits(known?.view ?: 0, OpenRouterHistory.size(task.words), sources.sumOf { it.text.toByteArray().size })) return false
+                    passed = true; own = !own; go = 0; session.clear()
+                    return true
+                }
+                if (own && over()) continue
                 if (own) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", 0.0, said.failure)
                 if (mode == RouterMode.FREE) {
                     // Past the limit only free models were allowed. A person who asked by hand gets a low-cost one instead.
+                    if (over()) continue
                     if (chosen != RouterMode.PICK) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
                     if (!task.asked) return not(TaskStore.State.LIMIT)
                     if (go == 2 || said.reply.isNotEmpty()) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
                     mode = RouterMode.SMART
+                    go++
                     session.clear()
                     continue
                 }
                 val next = if (go < 2 && said.reply.isEmpty()) nextTry(choice, said.failure, day) else null
+                if (next == null && over()) continue
                 if (next == null) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
                 choice = next
+                go++
                 session.clear()
             }
         } finally { turn = null; worker.shutdownNow(); stopper.shutdown() }

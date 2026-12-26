@@ -15,8 +15,9 @@ Founder direction, 2026-12-24: every GoreeCloud app has a section named AI in it
 own GoreeCloud AI server or an OpenRouter key. Where older sections below conflict with this one, this section applies.
 
 - **The shared screen.** Settings, AI opens the AI page of GoreeCloud UI. It says where questions go, tests a connection,
-  replaces and removes it, and keeps both a server and a key at once. The person picks which one is used, or none. The app
-  never changes it: a question written for one is never sent to the other, also when the first does not answer.
+  replaces and removes it, and keeps both a server and a key at once. The person picks which one is used, or none. Unless they
+  chose *Pick for me* (below), the app never changes it: a question written for one is never sent to the other, also
+  when the first does not answer.
 - **What is saved** is encrypted on the phone by GoreeCloud UI, left out of backups, never logged and hidden after saving.
   Pages where a key or token is typed cannot be captured unless the person allows it.
 - **Moving from builds up to 22.** Those kept the OpenRouter key in a store of their own. It moves over at the first start
@@ -24,10 +25,10 @@ own GoreeCloud AI server or an OpenRouter key. Where older sections below confli
   removed later never comes back.
 - **Who answers.** Once a server is saved, the button in the message box opens one sheet with the server's models and
   OpenRouter's Router Modes. The line below the box says when a message goes only to the server. If the server cannot be
-  reached, *Try again* stays with it, and *Ask OpenRouter* changes to OpenRouter and sends the chat there. Settings show
+  reached and it is the only one in use, *Try again* stays with it, and *Ask OpenRouter* changes to OpenRouter and sends the chat there. Settings show
   whether the server answers and how much memory its computer has left.
 - **AI off.** Everything else works. The app says that nothing can be sent and offers to connect. On a new phone the
-  first page explains the choices and can be skipped.
+  guided setup explains the choices and can be skipped.
 - **Your own server.** Messages go to `/v1/chat/completions` of the saved address with its token, as words only: the
   message, words from files, the chat as far as the model's view allows, project instructions and files. Pictures, sound,
   video, tools and picture making need OpenRouter, and the app says so where they would be. A PDF goes along as its words. The model is chosen from the
@@ -36,6 +37,49 @@ own GoreeCloud AI server or an OpenRouter key. Where older sections below confli
   gives it about three minutes, as for any reply. Scheduled tasks and changes to documents use the same server.
 - **Encrypted, always.** Other devices are reached over HTTPS with a certificate the phone trusts. Only a server on the
   phone itself, at `localhost` or `127.0.0.1`, may be reached without it. Redirects are not followed.
+
+## The app picks: your server or OpenRouter
+
+Founder direction, 2026-12-25: GoreeCloud AI should choose by itself when to use a model on the person's own server and
+when to use OpenRouter. This is an exception for GoreeCloud AI; other apps never change it.
+
+- **It starts with a choice.** *Pick for me* in the setup guide, or in the sheet behind the button in the message box.
+  It needs both to be saved. From then on a message can go to OpenRouter and cost money, within the daily limit. Nobody
+  is moved to it: who used one of them before keeps using that one.
+- **The rules** are in `HomeOrAway`, run on the phone and are tested without one. First comes what the server cannot do:
+  pictures, sound and video, tools, a server that does not answer or is busy, almost no memory, and a chat longer than
+  its model can keep in view. Then a private chat and a reached daily limit stay with the server. Then come wishes and
+  experience: a stronger try, answers the person was not happy with, and a server that needs minutes just to read. Last
+  comes the model's size, read from its name, against what this kind of work needs. A name without a size counts as small.
+- **When one does not answer** and no word has arrived yet, the other takes over once. Text that already started is
+  never replaced.
+- **A private chat** that the server began is never passed to OpenRouter by the app. It asks.
+- **Why.** The line under an answer says who gave it. Tapping it says why, and offers the other one.
+- **What it learns** is the kind of work, who answered and how it went. No words are kept.
+
+The needed sizes are first values from public knowledge of such models, not from measurements on the founder's
+computers. They need correction once a real server is in daily use.
+
+## First setup, tips and help
+
+- **Setup** is a full page in up to four steps: who answers, the server, the OpenRouter key, and what happens when the
+  app is closed. Each step can be left for later, and the app goes on at the same step after it was closed. Pages for a
+  token or key cannot be captured. The address is tested before it is saved. Someone who used an earlier version does
+  not see it.
+- **Tips** follow once: who answers, what can be added, and, in the first chat, how full it is. Each points at the real
+  button, one at a time, and can be skipped.
+- **Help** in Settings starts the setup and the tips again and adds the widgets. Nothing that was saved is changed by
+  looking at the setup again.
+
+## Home screen widgets
+
+- **Ask** starts a message, a spoken conversation, a photo, a file or a prompt. **Latest answer** leads back to the last
+  chat, or to an answer being written. **Today** shows spending against the limit, or the answers of the person's own
+  server, and the next task.
+- **Private by default.** A new Latest answer widget says only that an answer is ready. The person can allow the chat's
+  name and opening words for that one widget. Questions, names of files and private chats are never shown.
+- They are drawn with Android's own widget views, follow the light or dark theme and need no added library or
+  permission. The receivers and the options page are closed to other apps.
 
 ## OpenRouter and automatic routing
 
@@ -148,7 +192,8 @@ chose the drawn palette before it was built.
 ## Smart Router
 
 Founder direction, 2026-12-23: the app should choose the best model for each task, switch on its own and keep
-learning, and later choose between OpenRouter and the owner's own models. This build routes over OpenRouter only.
+learning, and later choose between OpenRouter and the owner's own models. This section is about OpenRouter; the choice
+between it and the person's own server is described above.
 
 - `SmartRouter` runs on the phone with fixed rules. It sorts each message as a quick question, writing, a long
   document, a harder problem, code, or something to build, then picks a level: low-cost, balanced or strong. These
