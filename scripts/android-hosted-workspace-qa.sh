@@ -792,7 +792,7 @@ on("report-send", "send with another app"); time.sleep(3); assert not any(tagged
 if not any(tagged(n,"report-send") for n in nodes()): back(); time.sleep(1)
 wait(lambda n: tagged(n,"report-send"), "back at the report"); assert not any("was sent" in n.get("text","") for n in nodes()), "claims that it was sent"
 back(); wait(lambda n: tagged(n,"report-happened"), "the questions again"); call("shell","am","force-stop",package); launch(); wait(home, "home"); help_page(); find_visible(says("Yours is still here, not deleted"), "the report is kept"); on("help-report", "report again")
-wait(lambda n: tagged(n,"report-happened") and n.get("text")=="The answer stopped in the middle of a recipe", "kept words"); [scroll(True) for _ in range(3)]; time.sleep(1); tap(wait(lambda n: tagged(n,"report-delete"), "delete, clear of the button below")); tap(wait(lambda n: tagged(n,"report-delete-yes"), "really delete")); find_visible(lambda n: tagged(n,"report-happened") and n.get("text")=="", "deleted", down=False)
+wait(lambda n: tagged(n,"report-happened") and n.get("text")=="The answer stopped in the middle of a recipe", "kept words"); [scroll(True) for _ in range(3)]; time.sleep(1); tap(wait(lambda n: tagged(n,"report-delete"), "delete, clear of the button below")); tap(wait(lambda n: dialog_action(n,"Delete"), "really delete")); find_visible(lambda n: tagged(n,"report-happened") and n.get("text")=="", "deleted", down=False)
 back(); wait(says("You see everything before it leaves the phone"), "no report left"); back(); go_home()
 screen(False); keys(False)
 # Back to the server alone for the rest.
