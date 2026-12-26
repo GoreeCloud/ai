@@ -785,7 +785,7 @@ type_in("connected-prompt","only%sfor%smyself"); change_to("GoreeCloud"); shot("
 change_to("Personal"); assert typed()=="only for myself", "what was typed is gone"; assert text_of("home-hero")==empty
 clear_field(wait(lambda n: tagged(n,"connected-prompt") and n.get("class")=="android.widget.EditText", "message box")); hide_ime()
 show_panel("chats"); wait(lambda n: tagged(n,"menu-account"), "account in the sidebar"); assert not any(tagged(n,"menu-chat") for n in nodes()), "a chat of the other account"; shot("light-account-sidebar"); back(); time.sleep(1)
-call("shell","am","force-stop",package); launch(); wait(home, "home"); go_home(); on("account-button", "accounts"); wait(lambda n: account_row("Personal")(n) and n.get("selected")=="true", "still in the same account after a restart")
+call("shell","am","force-stop",package); launch(); wait(home, "home"); go_home(); on("account-button", "accounts"); wait(lambda n: account_row("Personal")(n) and n.get("checked")=="true", "still in the same account after a restart")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-accounts-two"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("account-manage", "manage"); wait(lambda n: tagged(n,"account-page"), "one account"); shot("light-account-page"); on("account-change", "change"); clear_field(find_visible(lambda n: tagged(n,"account-name"), "name")); hide_ime(); type_in("account-name","Private"); on("account-save", "save"); wait(says("Private"), "the new name")
 on("account-remove", "remove"); wait(starts("Remove Private?"), "asked first"); shot("light-account-remove"); on("account-keep", "keep"); on("account-remove", "remove again"); on("account-remove-now", "really")
