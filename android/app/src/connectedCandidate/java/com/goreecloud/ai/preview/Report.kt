@@ -81,7 +81,7 @@ internal class ReportDraft(private val app: Context) {
     companion object {
         fun version() = BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate")
         private fun device(): String {
-            val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+            val maker = Build.MANUFACTURER.orEmpty().takeUnless { it.equals("unknown", ignoreCase = true) }.orEmpty().replaceFirstChar { it.uppercase() }
             val model = Build.MODEL.orEmpty()
             return if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model".trim()
         }
@@ -104,7 +104,7 @@ private fun ReportFrame(title: String, back: () -> Unit, body: @Composable Colum
                 GlyphButton(R.drawable.gcai_glyph_back, "Back", "connected-back", tint = p.text, size = 24, onClick = back)
                 Text(title, style = titleLine(24), color = p.text, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
             }
-            Column((if (together) Modifier else Modifier.weight(1f).verticalScroll(moves)).fillMaxWidth().wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth().padding(bottom = 12.dp), content = body)
+            Column((if (together) Modifier else Modifier.weight(1f).verticalScroll(moves)).testTag("report-page").fillMaxWidth().wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth().padding(bottom = 12.dp), content = body)
             if (!together && moves.canScrollForward) HorizontalDivider(color = p.line)
             Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 14.dp), content = foot)
         }
@@ -171,6 +171,11 @@ internal fun ConnectedChatActivity.ReportReadPage(back: () -> Unit) {
     val one = report
     val written = remember(one.happened, one.before, one.expected, one.details) { one.written() }
     ReportFrame("This is the whole report", back, body = {
+        // First, so that nobody misses it when the report is long.
+        if (written.covered) Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp).testTag("report-covered"), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(R.drawable.gcai_glyph_shield, p.action, size = 20)
+            Text("Something that looks like a key or an address was left out.", fontSize = 15.sp, lineHeight = 21.sp, color = p.soft, modifier = Modifier.padding(start = 12.dp))
+        }
         SelectionContainer {
             Column(Modifier.fillMaxWidth().padding(top = 10.dp).background(p.raised).testTag("report-text").padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 7.dp)) {
                 Part("What happened", written.happened); Part("Before that", written.before); Part("Expected", written.expected); Part("Technical details", written.details)
@@ -181,7 +186,6 @@ internal fun ConnectedChatActivity.ReportReadPage(back: () -> Unit) {
                 }
             }
         }
-        if (written.covered) Text("Something that looks like a key or an address was left out.", fontSize = 15.sp, lineHeight = 21.sp, color = p.soft, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp).testTag("report-covered"))
         TextButton(back, Modifier.padding(start = 12.dp, top = 8.dp).heightIn(min = 48.dp).testTag("report-change")) {
             Glyph(R.drawable.gcai_glyph_edit, p.action, size = 20)
             Text("Change something", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.action, modifier = Modifier.padding(start = 10.dp))
