@@ -1,6 +1,6 @@
 # Accounts on the GoreeCloud AI server
 
-Internal document revision: rev.1. Last edited: 2026-12-26T12:15:00+00:00.
+Internal document revision: rev.2. Last edited: 2026-12-26T22:30:00+00:00.
 
 The server can keep what a person has in GoreeCloud AI: chats, projects, prompts, files, documents, agents, tasks, tools and settings. A phone then holds a copy to work with, and a lost phone does not mean lost data. A person can also choose to keep everything on one device only; then this part is not used.
 
@@ -83,6 +83,8 @@ To stay up to date, remember `next` and `epoch`, and ask with `?after=<next>&epo
 | 410 | `start_again` | Read everything from `after=0`, compare, and send what the server lacks |
 | 503 | `sign_in_unavailable` or none | Try again later. Keep unsent changes |
 | 507 | `full` | The account is full. Say so |
+
+**In the Android app** `AccountSync` does this work. It reads first, joins what changed in both places and sends the rest. A chat that cannot be read is never taken for a deleted one. When most of an account is suddenly missing on the phone, it stops and asks instead of deleting it on the server. `tests/test_account_sync_with_app.py` runs it against this server. It is not connected to the app's screens and storage yet.
 
 ## Limits
 
