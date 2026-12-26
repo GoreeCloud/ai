@@ -759,7 +759,7 @@ def screen(real):
     density = int(re.findall(r"\d+",call("shell","wm","density").decode())[-1])
     width,height = map(int,re.search(r"(\d+)x(\d+)",call("shell","wm","size").decode().strip().splitlines()[-1]).groups())
 keys(True); screen(True); help_page(); shot("help"); on("help-setup", "setup again"); wait(lambda n: tagged(n,"guide-welcome"), "the guide begins"); time.sleep(1.5); shot("guide-welcome")
-on("guide-start", "begin"); step("Step 1 of 3"); wait(lambda n: tagged(n,"guide-server") and n.get("selected")=="true", "it knows what is used now"); on("guide-both", "both"); step("Step 1 of 4"); time.sleep(1); shot("guide-who")
+on("guide-start", "begin"); step("Step 1 of 3"); wait(lambda n: tagged(n,"guide-server") and n.get("checked")=="true", "it knows what is used now"); on("guide-both", "both"); step("Step 1 of 4"); time.sleep(1); shot("guide-who")
 on("guide-next", "continue"); step("Step 2 of 4"); wait(lambda n: tagged(n,"guide-connected"), "the saved server is there"); time.sleep(1); shot("guide-server"); assert not any(token in n.get("text","") for n in nodes()), "a saved token is shown"
 on("guide-next", "continue"); step("Step 3 of 4"); wait(lambda n: tagged(n,"guide-connected"), "the saved key is there"); time.sleep(1); shot("guide-router")
 on("guide-next", "continue"); step("Step 4 of 4"); time.sleep(1); shot("guide-away"); on("guide-next", "continue"); wait(lambda n: tagged(n,"guide-ready"), "ready"); time.sleep(1.5); shot("guide-ready"); on("guide-done", "done"); wait(home, "home after setup")
@@ -767,7 +767,7 @@ on("guide-next", "continue"); step("Step 4 of 4"); time.sleep(1); shot("guide-aw
 open_menu("new-chat"); wait(says("Auto"), "the choice is the app's"); asked = len(heard())
 ask("What grows in the shade"); answered("Ferns and hostas", "the server answers an everyday question"); assert len(heard())==asked+1
 tap(find_visible(lambda n: tagged(n,"connected-answered-by"), "why")); wait(says("Your server is good enough for this, and it costs nothing."), "why the server"); time.sleep(1); shot("pick-why-home"); back(); time.sleep(1)
-tap(wait(lambda n: tagged(n,"connected-model-choice"), "who answers")); wait(lambda n: tagged(n,"pick-for-me") and n.get("selected")=="true", "picked for the person"); time.sleep(1); shot("pick-sheet"); back(); time.sleep(1)
+tap(wait(lambda n: tagged(n,"connected-model-choice"), "who answers")); wait(lambda n: tagged(n,"pick-for-me") and n.get("checked")=="true", "picked for the person"); time.sleep(1); shot("pick-sheet"); back(); time.sleep(1)
 ask("Build a website for a bakery"); answered("Hello.", "the server takes over when OpenRouter cannot be reached"); assert len(heard())==asked+2
 tap(find_visible(lambda n: tagged(n,"connected-answered-by"), "why")); wait(says("OpenRouter could not answer, so your server did."), "why it took over"); time.sleep(1); shot("pick-why-over"); back(); time.sleep(1)
 # Tips point at the real buttons, and the buttons keep working.
@@ -799,7 +799,7 @@ leave_app(); launch(); wait(lambda n: tagged(n,"connect-ai"), "the removed key d
 # A new phone: the first page asks for nothing, and everything else works without AI.
 call("shell","pm","clear",package); launch(); wait(lambda n: tagged(n,"guide-welcome"), "welcome"); time.sleep(2); shot("welcome")
 assert not any(tagged(n,"connected-send") or tagged(n,"connected-model") for n in nodes())
-on("guide-start", "begin"); step("Step 1 of 3" if any(tagged(n,"guide-server") and n.get("selected")=="true" for n in nodes()) else "Step 1 of 4"); on("guide-server", "only my server"); on("guide-next", "continue"); step("Step 2 of 3"); assert black(), "an access token could be captured"
+on("guide-start", "begin"); step("Step 1 of 3" if any(tagged(n,"guide-server") and n.get("checked")=="true" for n in nodes()) else "Step 1 of 4"); on("guide-server", "only my server"); on("guide-next", "continue"); step("Step 2 of 3"); assert black(), "an access token could be captured"
 # Nothing answers at this address. What was typed stays, and it can wait.
 tap(wait(lambda n: tagged(n,"guide-address"), "address")); time.sleep(1); call("shell","input","text","http://127.0.0.1:9"); time.sleep(1); hide_ime(); tap(wait(lambda n: tagged(n,"guide-secret"), "token")); time.sleep(1); call("shell","input","text","not-a-token"); time.sleep(1); hide_ime()
 on("guide-connect", "connect"); wait(lambda n: tagged(n,"guide-problem") and any(c.get("text")=="Your server did not answer" for c in n.iter("node")), "says that nothing answered"); wait(lambda n: tagged(n,"guide-address") and "127.0.0.1:9" in n.get("text",""), "what was typed stays")

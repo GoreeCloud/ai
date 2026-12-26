@@ -178,19 +178,23 @@ private fun ConnectedChatActivity.Step(title: String, gap: Float, body: @Composa
     BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas)) {
         // Very large text and low screens scroll as a whole, so that nothing hides under the button.
         val together = large || maxHeight < 600.dp
+        val low = maxHeight < 780.dp
+        val moves = rememberScrollState()
         Column(Modifier.fillMaxSize().then(if (together) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
             Box(Modifier.fillMaxWidth().background(p.field).clipToBounds().drawEchoes(p.watermark, listOf(300.dp, 400.dp, 510.dp)) { Offset(it.width - 89.dp.toPx(), it.height - 99.dp.toPx()) }.statusBarsPadding().then(pageSides)) {
-                Weave(gap, Waiting, if (large) 72.dp else 146.dp, Modifier.align(Alignment.TopEnd).padding(top = if (large) 14.dp else 30.dp).offset(x = (-16).dp))
+                Weave(gap, Waiting, if (large) 72.dp else 146.dp, Modifier.align(Alignment.TopEnd).padding(top = if (large || low) 14.dp else 30.dp).offset(x = (-16).dp))
                 Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
                     Row(Modifier.heightIn(min = 56.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         GlyphButton(R.drawable.gcai_glyph_back, "Back", "guide-back", tint = p.onField, size = 24) { guideBack() }
                         Text("Step ${steps.indexOf(guide) + 1} of ${steps.size}", fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = p.onFieldSoft, modifier = Modifier.testTag("guide-step"))
                     }
-                    Text(title, style = titleLine(32), color = p.onField, modifier = Modifier.padding(start = 24.dp, top = if (large) 24.dp else 58.dp, end = if (large) 24.dp else 160.dp).semantics { heading() }.testTag("guide-title"))
+                    Text(title, style = titleLine(32), color = p.onField, modifier = Modifier.padding(start = 24.dp, top = if (large) 24.dp else if (low) 26.dp else 58.dp, end = if (large) 24.dp else 160.dp).semantics { heading() }.testTag("guide-title"))
                 }
             }
-            Column((if (together) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState())).fillMaxWidth().wrapContentWidth().widthIn(max = 640.dp).then(pageSides).padding(bottom = 16.dp), content = body)
-            Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 560.dp).then(pageSides).navigationBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 14.dp), content = foot)
+            Column((if (together) Modifier else Modifier.weight(1f).verticalScroll(moves)).fillMaxWidth().wrapContentWidth().widthIn(max = 640.dp).then(pageSides).padding(bottom = 16.dp), content = body)
+            // A line above the button says that there is more to see.
+            if (!together && moves.canScrollForward) HorizontalDivider(color = p.line)
+            Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 560.dp).then(pageSides).navigationBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 14.dp), content = foot)
         }
     }
 }
