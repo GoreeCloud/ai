@@ -945,7 +945,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild26
+  verify_upgrade_test verifyCurrentBuild
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
