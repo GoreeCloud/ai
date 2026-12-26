@@ -23,7 +23,8 @@ from datetime import datetime, timezone
 from .account_data import AccountData, DataError, make_data_key, read_data_key
 from .gateway import ContextFull, GatewayError, LocalEndpoint, ModelGateway, ModelLoading
 from .server_access import AccessError, AppAccess
-from .server_accounts import SLOWEST, AccountPlaces, is_account
+from .identity import Identity, ServiceKey
+from .server_accounts import SLOWEST, AccountPlaces, Accounts, is_account
 
 MAX_BODY = 512 * 1024
 MAX_MESSAGES = 256
@@ -475,6 +476,30 @@ def _day(value):
     return "never" if value is None else datetime.fromtimestamp(value, timezone.utc).date().isoformat()
 
 
+def _accounts(a):
+    """The accounts, when the person who runs the server asked for them completely. Half a setting stops the start."""
+    given = [a.data_key, a.identity, a.identity_key]
+    if all(one is None for one in given + [a.identity_authority, a.identity_connect]):
+        return None
+    if any(one is None for one in given):
+        raise DataError("Accounts need --data-key, --identity and --identity-key together")
+    if not 0.001 <= a.room <= 100_000:
+        raise DataError("Give each account room for 0.001 to 100000 GB")
+    data = AccountData(a.state_dir, read_data_key(a.data_key), room=int(a.room * 1_000_000_000))
+    who = Identity(a.identity, ServiceKey.read(a.identity_key), authority=a.identity_authority, connect=a.identity_connect)
+
+    def tidy():
+        while True:
+            try:
+                data.tidy()
+            except DataError as problem:
+                print(f"GoreeCloud AI server: {problem}", file=sys.stderr, flush=True)
+            time.sleep(6 * 3600)
+
+    threading.Thread(target=tidy, daemon=True).start()
+    return Accounts(data, who)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="goreecloud_ai server", description="Host GoreeCloud AI for your own apps")
     parser.add_argument("--state-dir", type=Path, required=True, help="private folder for the list of apps")
@@ -485,6 +510,7 @@ def main(argv=None):
     commands.add_parser("remove-app", help="end an app's access at once").add_argument("name")
     commands.add_parser("apps", help="list the apps that have access")
     commands.add_parser("make-data-key", help="write the key that locks the accounts. Keep a copy somewhere else").add_argument("file", type=Path)
+    commands.add_parser("make-identity-key", help="write the key with which this server signs in to Identity, and show its public half").add_argument("file", type=Path)
     for name, about in (("accounts", "list the accounts and how much they use. Never their contents"),
                         ("check-accounts", "open everything once and find damage"),
                         ("copy-accounts", "make a complete copy for a backup, also while the server runs"),
@@ -503,11 +529,21 @@ def main(argv=None):
     run.add_argument("--engine", required=True, help="model program on this computer, such as http://127.0.0.1:8080")
     run.add_argument("--model", action="append", required=True, help="model to offer. Repeat for more; the first is the default")
     run.add_argument("--answers", type=int, default=2, help="answers at the same time (default 2)")
+    people = run.add_argument_group("accounts", "keep what signed-in people have. Give the first three together, or none")
+    people.add_argument("--data-key", type=Path, help="the file from make-data-key")
+    people.add_argument("--identity", metavar="ADDRESS", help="exact address of GoreeCloud Identity, such as https://identity.example/realms/family")
+    people.add_argument("--identity-key", type=Path, help="the file from make-identity-key")
+    people.add_argument("--identity-authority", type=Path, help="certificate of the authority of a private Identity")
+    people.add_argument("--identity-connect", metavar="IP:PORT", help="reach Identity here, inside a private network")
+    people.add_argument("--room", type=float, default=20, metavar="GB", help="room for each account (default 20)")
     a = parser.parse_args(argv)
     try:
         if a.command == "make-data-key":
             make_data_key(a.file)
             print("Written. Without this file nobody can open the accounts, so keep a copy somewhere else.")
+            return 0
+        if a.command == "make-identity-key":
+            print(json.dumps({"keys": [ServiceKey.make(a.file).public]}, indent=2))
             return 0
         if a.command.endswith(("accounts", "remove-account")):
             data = AccountData(a.state_dir, read_data_key(a.data_key))
@@ -540,8 +576,9 @@ def main(argv=None):
                 raise AccessError("Give both the certificate and its private key")
             access.list()  # A folder that is not private stops the start, not the first request.
             tls = tls_context(a.certificate, a.private_key) if a.certificate else None
+            accounts = _accounts(a)
             with Server(a.listen, access=access, engine=a.engine, engine_token=os.environ.pop(ENGINE_TOKEN, ""),
-                        models=a.model, tls=tls, answers=a.answers) as server:
+                        models=a.model, tls=tls, answers=a.answers, accounts=accounts) as server:
                 signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
                 host = f"[{server.server_name}]" if ":" in server.server_name else server.server_name
                 print(f"GoreeCloud AI server is ready at {'https' if tls else 'http'}://{host}:{server.server_port}",

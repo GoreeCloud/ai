@@ -1,10 +1,10 @@
 # Accounts on the GoreeCloud AI server
 
-Internal document revision: rev.1. Last edited: 2026-12-26T12:15:00+00:00.
+Internal document revision: rev.2. Last edited: 2026-12-26T16:47:49+00:00
 
 The server can keep what a person has in GoreeCloud AI: chats, projects, prompts, files, documents, agents, tasks, tools and settings. A phone then holds a copy to work with, and a lost phone does not mean lost data. A person can also choose to keep everything on one device only; then this part is not used.
 
-**State:** the storage and its interface are built and tested. The sign-in through GoreeCloud Identity is not built yet, so `run` does not offer accounts. Nothing is deployed.
+**State:** the storage, its interface and the sign-in through GoreeCloud Identity are built and tested with made-up people. The real Identity does not know this server yet. Nothing is deployed.
 
 ## Who is who
 
@@ -22,6 +22,7 @@ Agents and scheduled tasks are meant to work while the phone is off, so the serv
 | Somebody who gets the disk or a backup | Each value and each file is locked with AES-256-GCM. Every account has a key of its own. Those keys are locked with the data key, which is kept outside the folder |
 | Values that are moved, exchanged or rolled back in the database | Each value opens only for its own account, kind, id and revision. A complete older copy of the whole folder is not noticed this way |
 | Half a file | A file counts only when it arrived completely and has the promised SHA-256. On the way back, a damaged one fails and never ends early unnoticed |
+| A stolen, forged or foreign sign-in | Only a token of the exact Identity, for this server, from a listed app, for a person and at most five minutes old counts. Identity confirms it each time |
 | Guessing which well-known files somebody keeps | Their names on the disk come from a key of that account |
 
 **Still visible on the disk:** the issuer and number of each person, how many things of each kind there are, their ids, sizes and when files were added.
@@ -32,7 +33,7 @@ Agents and scheduled tasks are meant to work while the phone is off, so the serv
 
 ## Run it
 
-It needs the Python package [cryptography](https://cryptography.io) (Apache-2.0 or BSD-3-Clause). The rest of the server works without it.
+It needs the Python packages [cryptography](https://cryptography.io) (Apache-2.0 or BSD-3-Clause) and [PyJWT](https://pyjwt.readthedocs.io) (MIT). The rest of the server works without them.
 
 ```sh
 S="python3 -m goreecloud_ai server --state-dir $HOME/.goreecloud-ai-server"
@@ -42,6 +43,15 @@ $S check-accounts --data-key FILE                              # open everything
 $S copy-accounts --data-key FILE /path/of/a/new/folder         # a complete copy, also while the server runs
 $S remove-account --data-key FILE --yes ID                     # there is no way back
 ```
+
+Then register the server with Identity. `make-identity-key` shows the public half of the key; the private half never leaves this computer:
+
+```sh
+$S make-identity-key "$HOME/.goreecloud-ai-identity-key"
+$S run … --data-key FILE --identity https://identity.example/realms/family --identity-key FILE
+```
+
+The names are fixed: the service `ai-api`, the rights `ai.data.read` and `ai.data.write`, and the app `ai-android`. For an Identity with a certificate of your own authority, add `--identity-authority FILE`. To reach it inside a private network, add `--identity-connect IP:PORT`; its name is still checked. `--room` sets the gigabytes for each account.
 
 **Without the data key nobody can open the accounts.** Keep it apart from the backups, or whoever has a backup can read it.
 
@@ -86,4 +96,4 @@ To stay up to date, remember `next` and `epoch`, and ask with `?after=<next>&epo
 
 ## Limits
 
-64 accounts, 200,000 things and 20 GB for each account. Tests use made-up people and a stand-in for Identity. Not tested yet: a real sign-in, a full disk, a power cut on real hardware and many devices over weeks.
+64 accounts, 200,000 things and 20 GB for each account. Tests use made-up people and a stand-in for Identity. Not tested yet: a sign-in with the real Identity, a full disk, a power cut on real hardware and many devices over weeks.
