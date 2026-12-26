@@ -579,7 +579,7 @@ class ConnectedChatActivity : ComponentActivity() {
         try { Accounts.change(this) { it.open(id) } } catch (said: IllegalStateException) { failure = said.message; return false }
         Widgets.refresh(this)
         if (behind != null) carry?.let { behind.arrive(it); behind.onNewIntent(it.putExtra(Accounts.ACCOUNT, id)) }
-        else startActivity(android.content.Intent(this, ConnectedChatActivity::class.java).apply { carry?.let { setAction(it.action); it.extras?.let(::putExtras) } }.putExtra(Accounts.ACCOUNT, id))
+        else startActivity(android.content.Intent(this, ConnectedChatActivity::class.java).apply { carry?.let { setAction(it.action); it.extras?.let { all -> putExtras(all) } } }.putExtra(Accounts.ACCOUNT, id))
         if (!stays) finish()
         return true
     }

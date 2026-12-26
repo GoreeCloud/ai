@@ -19,13 +19,13 @@ public final class AccountSpaceRuntimeTest {
     @Before @After public void empty() throws Exception {
         AccountSpace.remove(app, P);
         AccountSpace.remove(app, T);
-        for (WorkspaceStore.Project one : projects(app)) try (WorkspaceStore store = new WorkspaceStore(app)) { store.delete(one.id); }
+        for (WorkspaceStore.Project one : projects(app)) try (WorkspaceStore store = new WorkspaceStore(app)) { store.remove(one.id); }
         new ProjectFiles(app).removeAll(7);
         app.deleteSharedPreferences("gcai.account.test");
     }
 
     private static java.util.List<WorkspaceStore.Project> projects(Context context) { try (WorkspaceStore store = new WorkspaceStore(context)) { return store.projects(); } }
-    private static void fill(Context context, String words) throws Exception {
+    private void fill(Context context, String words) throws Exception {
         try (WorkspaceStore store = new WorkspaceStore(context)) { store.create(words + " project"); }
         new ProjectFiles(context).add(7, words + ".txt", "txt", words + " secret words", true);
         context.getSharedPreferences("gcai.account.test", Context.MODE_PRIVATE).edit().putString("who", words).commit();
