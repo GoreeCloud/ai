@@ -1,6 +1,6 @@
 # The GoreeCloud AI server
 
-Internal document revision: rev.3. Last edited: 2026-12-25T20:52:52+00:00.
+Internal document revision: rev.4. Last edited: 2026-12-26T11:10:26+00:00.
 
 The server lets your own apps use the AI model on your computer, also from other devices. You host it yourself, and each app gets its own access token. It is in development and not deployed anywhere.
 
@@ -26,7 +26,7 @@ You need Linux, Python 3.12 and a model program on the same computer that speaks
 
 3. In the app, enter the server's address, such as `https://ai.example:8480`, and the token.
 
-Without a certificate, the server accepts connections from the same computer only. That also suits a web server in front of it that takes care of encryption. Repeat `--model` to offer more models; the first is the default. `--answers` sets how many answers it gives at the same time (2 unless you change it). Restart the server after you renew the certificate.
+Without a certificate, the server accepts connections from the same computer only. That also suits a web server in front of it that takes care of encryption. Repeat `--model` to offer more models; the first is the default. With one model you can choose any name. With more, use the names that the model program gives them, or the server cannot say how much each can keep in view. `--answers` sets how many answers it gives at the same time (2 unless you change it). Restart the server after you renew the certificate.
 
 `apps` lists who has access and the day each app was last used. `remove-app "My phone"` ends access at once. An answer that is being read stops within about five seconds.
 

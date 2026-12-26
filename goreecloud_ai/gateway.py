@@ -333,8 +333,12 @@ class ModelGateway:
             question["max_tokens"] = max_tokens
         return (yield from self._stream(json.dumps(question).encode("utf-8")))
 
-    def context_sizes(self):
-        """How many tokens each model can keep in view, for those that the model program describes."""
+    def context_sizes(self, names):
+        """How many tokens each of these models can keep in view, for those that the model program describes.
+
+        A program with a single model, such as llama.cpp, answers under any name but calls the model
+        by its file name. When one name is asked for and one model is there, they are the same.
+        """
         c = _DeadlineConnection(self._endpoint.host, self._endpoint.port, time.monotonic() + 5)
         try:
             c.request("GET", "/v1/models", headers={"Authorization": "Bearer " + self._token})
@@ -345,11 +349,18 @@ class ModelGateway:
             if r.status != 200 or len(data) > MAX_RESPONSE_BYTES:
                 raise GatewayError("The model program did not describe its models")
             sizes = {}
-            for model in json.loads(data)["data"]:
+            models = json.loads(data)["data"]
+            for model in models:
                 about = model.get("meta")
                 size = _count(about.get("n_ctx") if isinstance(about, dict) else model.get("max_model_len"))
-                if size and isinstance(model["id"], str):
-                    sizes[model["id"]] = size
+                if not size or not isinstance(model["id"], str):
+                    continue
+                if len(models) == len(names) == 1:
+                    return {names[0]: size}
+                also = model.get("aliases")
+                for name in (model["id"], *(also if isinstance(also, list) else ())):
+                    if name in names:
+                        sizes[name] = size
             return sizes
         except GatewayError:
             raise
