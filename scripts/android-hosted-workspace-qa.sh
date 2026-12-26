@@ -781,7 +781,12 @@ screen(False); keys(False)
 # Back to the server alone for the rest.
 open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-model-choice"), "who answers")); wait(lambda n: tagged(n,"pick-for-me"), "who answers"); time.sleep(1); tap([n for n in nodes() if tagged(n,"server-model")][1]); time.sleep(1); wait(says("Home"), "only the server")
 # A scheduled task that the server answered is on Home until it is read.
-open_menu("scheduled"); tap(next(c for c in find_visible(task_row("Dinner ideas for the week"), "a task").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Run it now" for c in n.iter("node")), "run it now"))
+open_menu("scheduled"); wait(lambda n: tagged(n,"tasks-page"), "scheduled")
+if not any(task_row("Dinner ideas for the week")(n) for n in nodes()) and any(tagged(n,"task-example") for n in nodes()):
+    # The second half runs on a phone of its own, where no task was made yet.
+    tap(wait(lambda n: tagged(n,"task-example") and any(c.get("text")=="Dinner ideas for the week" for c in n.iter("node")), "an example")); wait(lambda n: tagged(n,"task-title") and n.get("text")=="Dinner ideas for the week", "filled in")
+    tap(wait(lambda n: tagged(n,"task-done") and n.get("enabled")=="true", "schedule it"))
+tap(next(c for c in find_visible(task_row("Dinner ideas for the week"), "a task").iter("node") if tagged(c,"task-open"))); tap(wait(lambda n: tagged(n,"task-done") and any(c.get("text")=="Run it now" for c in n.iter("node")), "run it now"))
 time.sleep(2); call("shell","cmd","jobscheduler","run","-f",package,"19"); time.sleep(14); go_home(); assert not any(start("picture")(n) for n in nodes()), "a picture that the server cannot make"
 tap(find_visible(lambda n: tagged(n,"home-ready") and any(c.get("text")=="Ready to read" for c in n.iter("node")), "ready to read")); find_visible(lambda n: "Hello." in n.get("text",""), "its answer"); go_home(); time.sleep(2); assert not any(tagged(n,"home-ready") for n in nodes()), "still new after it was read"; shot("ai-server-dashboard")
 open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "a new chat")
