@@ -10,6 +10,7 @@ import os
 import re
 import stat
 import time
+import unicodedata
 
 from .accounts import AccountError
 from .gateway import GatewayError, MAX_PROMPT_BYTES
@@ -19,10 +20,11 @@ from .mcp_stdio import McpError, McpSession
 TOOL = "get_context"
 MAX_CONTENT_BYTES = 16384
 MAX_SEARCH_BYTES = 2048  # Context accepts no longer question.
-MAX_ITEMS = 64
+MAX_ITEMS = 256  # A long document of rules comes in many short sections.
 MAX_RECORDS = 500
 MAX_PROGRAM_BYTES = 256 * 1024 * 1024
 TIMEOUT_SECONDS = 30
+MAX_SECTION = 4096
 KINDS = ("instruction", "knowledge", "memory", "checkpoint", "decision")
 # What a record can say. Only the last three mean that the model got the files.
 # "started" and "sent" stay as they are if the program is interrupted, so the
@@ -36,13 +38,17 @@ _HEADER = re.compile(r"^\[(file|rule): (.+)\]$(?:\n\(lines (\d+) to (\d+) of (\d
 
 
 # Context words its messages for an AI, which passes them on. Here a person reads
-# them. The founder approved these words on December 25, 2026. A message that is
+# them. The founder approved these words on December 25 and 27, 2026. A message that is
 # not listed is shown as Context wrote it.
 FOR_A_PERSON = {
     "What came back was not signed by this Context for this question, so it was thrown away. No context is available. Tell the user, because someone may be tampering with it.":
         "This answer was changed on the way, so it was thrown away. Nothing was sent to the AI. Try once more. If it happens again, turn Context off and check what sits between this app and Context.",
     "Context is busy, so this question was not answered. Wait a few seconds, then ask it once more. If it is still busy, tell the user.":
         "Context is busy because too many questions came at once. Nothing was sent to the AI. Try again in a few seconds.",
+    "Context cannot check the owner's files at the place they come from right now. Its copies could be out of date, so it gave none of them. Do not guess what they say. Tell the user that this may work again in a few minutes.":
+        "Context cannot check your files in GoreeCloud Drive right now, and its copies could be out of date. Nothing was sent to the AI. Try again in a few minutes.",
+    "Context cannot read one of the owner's approved files any more at the place they come from, so it gave none of them. Do not guess what they say. Tell the user that the owner has to look at it.":
+        "Context cannot read one of your approved files in GoreeCloud Drive any more. Nothing was sent to the AI. To see which file and why, an administrator can run: sudo gc-context status",
 }
 
 
@@ -69,7 +75,20 @@ def search_text(question):
 def place(item):
     """The name of a file, and which part of it."""
     name = visible(item["id"])
+    if "section" in item:
+        return name + ", " + (visible(item["section"]) or "the beginning")
     return name + ", lines {} to {} of {}".format(*item["lines"]) if "lines" in item else name
+
+
+def left_out(count, sent=False):
+    """What a person has to know about rules that the model does not get."""
+    if not count:
+        return ""
+    if sent:
+        return f"The model did not see {count} {'part' if count == 1 else 'parts'} of your rules that {'matches' if count == 1 else 'match'} this question."
+    if count == 1:
+        return "1 more part of your rules matches too. The model will not see it."
+    return f"{count} more parts of your rules match too. The model will not see them."
 
 
 def names(items):
@@ -206,9 +225,11 @@ class Request:
 
     def __init__(self, link, account, number, connection):
         self._store, self._account, self.number, self._connection = link, account, number, connection
-        self.items, self.text, self._sent, self.nothing_found = [], "", False, False
+        self.items, self.text, self._sent, self.nothing_found, self.rules_left_out = [], "", False, False, 0
 
     def _state(self, state, *, only_if_on=False):
+        # A heading is text from a file, and the record keeps none.
+        kept = [{k: v for k, v in i.items() if k != "section"} for i in self.items]
         with self._store.history._db() as db:
             db.execute("BEGIN IMMEDIATE")
             self._store._tables(db)
@@ -217,7 +238,7 @@ class Request:
                 if row != (self._connection["revision"], 1):
                     state = "stopped"
             changed = db.execute("UPDATE ai_context_uses SET state=?,bytes=?,items=? WHERE account=? AND number=?",
-                                 (state, len(self.text.encode("utf-8")), json.dumps(self.items, ensure_ascii=True), self._account, self.number))
+                                 (state, len(self.text.encode("utf-8")), json.dumps(kept, ensure_ascii=True), self._account, self.number))
             if changed.rowcount != 1 and state == SENT:
                 raise HistoryError("The Context record is missing; nothing was sent to the model")
         return state
@@ -259,7 +280,7 @@ class Request:
         if result.is_error:
             self.close("refused")
             raise HistoryError(FOR_A_PERSON.get(result.text) or "Context gave nothing. " + visible(result.text)[:200])
-        unmatched = _unmatched(result) if search else 0
+        unmatched = _count(result, "no_match") if search else 0
         if unmatched and result.structured.get("entries") == []:
             self.close("refused")
             raise NothingFound("None of your approved files matches this question. Try other words. The model was not asked.")
@@ -269,6 +290,7 @@ class Request:
             self.close("failed")
             raise
         self.text = result.text
+        self.rules_left_out = _count(result, "rules_left_out")
         self.nothing_found = unmatched > 0 and all(i["kind"] == "instruction" for i in self.items)
         return self
 
@@ -315,6 +337,11 @@ class Question:
         """No file matches, so only the owner's rules would be sent."""
         return self._request.nothing_found
 
+    @property
+    def rules_left_out(self):
+        """How many parts of the owner's rules match but are not sent."""
+        return self._request.rules_left_out
+
     def prepare(self, question):
         if self._request is not None:
             raise HistoryError("Start again for another question")
@@ -328,7 +355,7 @@ class Question:
             raise
 
     def describe(self):
-        return describe(self.items, self.model, self.profile.endpoint, self.nothing_found)
+        return describe(self.items, self.model, self.profile.endpoint, self.nothing_found, self.rules_left_out)
 
     def decline(self):
         self._request.close("declined")
@@ -354,10 +381,17 @@ class Question:
         return answer
 
 
-def _unmatched(result):
-    """How many approved files do not match the question."""
-    count = result.structured.get("no_match", 0) if isinstance(result.structured, dict) else 0
+def _count(result, name):
+    """A number that Context adds only when it is not zero."""
+    count = result.structured.get(name, 0) if isinstance(result.structured, dict) else 0
     return count if type(count) is int and count > 0 else 0
+
+
+def _label(entry):
+    """How Context names one section of its rules in the text."""
+    section = re.sub("\r\n|[\r\v\f\x85\u2028\u2029]", "\n", entry["section"])
+    section = "".join(c for c in section if c in "\n\t" or unicodedata.category(c) != "Cc").strip("\n").replace("\n", " ")
+    return section.replace("[", "(").replace("]", ")")
 
 
 def _items(result):
@@ -366,7 +400,7 @@ def _items(result):
     data = result.structured
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list) or not 1 <= len(data["entries"]) <= MAX_ITEMS:
         raise bad
-    items, total = [], 0
+    items, listed, total = [], [], 0
     for e in data["entries"]:
         if (not isinstance(e, dict) or e.get("kind") not in KINDS or not isinstance(e.get("content"), str)
                 or not isinstance(e.get("id"), str) or not 1 <= len(e["id"]) <= 128 or not e["id"].isprintable()
@@ -382,8 +416,19 @@ def _items(result):
             item["lines"] = [lines.get(k) for k in ("first", "last", "of")]
             if any(type(n) is not int for n in item["lines"]) or not 1 <= item["lines"][0] <= item["lines"][1] <= item["lines"][2]:
                 raise bad
+        named = e["id"]
+        if e["kind"] == "instruction" and "lines" in item:
+            # A rule with lines is one whole section of a long document.
+            section = e.setdefault("section", "")
+            if not isinstance(section, str) or len(section) > MAX_SECTION:
+                raise bad
+            item["section"] = _label(e)
+            named += ", " + (item["section"] or "beginning")
+        elif "section" in e:
+            raise bad
         items.append(item)
-    listed = sorted(("rule" if i["kind"] == "instruction" else "file", i["id"], *map(str, i.get("lines", ("", "", "")))) for i in items)
+        listed.append(("rule", named, "", "", "") if e["kind"] == "instruction" else ("file", named, *map(str, item.get("lines", ("", "", "")))))
+    listed.sort()
     # A rule is never cut, and its text is not quoted, so what follows its name means nothing.
     shown = sorted((kind, name, *(lines if kind == "file" else ("", "", ""))) for kind, name, *lines in _HEADER.findall(result.text))
     if total > MAX_CONTENT_BYTES or len(result.text) > MAX_PROMPT_BYTES or shown != listed:
@@ -401,7 +446,7 @@ def compose(question, text):
     return prompt
 
 
-def describe(items, model, endpoint, nothing_found=False):
+def describe(items, model, endpoint, nothing_found=False, rules_left_out=0):
     """What a person reads before saying yes."""
     lines = ["Context would send this to the model " + visible(model) + " at " + visible(endpoint) + ":"]
     for i in items:
@@ -409,6 +454,8 @@ def describe(items, model, endpoint, nothing_found=False):
         lines.append(f"  {place(i)} ({what}, {i['bytes']} bytes)")
     if nothing_found:
         lines.append("None of your files matches the question. You can say no and try other words.")
+    if rules_left_out:
+        lines.append(left_out(rules_left_out))
     lines += ["GoreeCloud AI cannot tell whether that server passes text on.",
               "The answer may repeat what is in these files. A hidden order in a file can mislead the model."]
     return "\n".join(lines) + "\n"

@@ -11,7 +11,7 @@ from goreecloud_ai.accounts import Account
 from goreecloud_ai.context_link import NOT_SENT, WAS_SENT
 from goreecloud_ai.context_window import RESULTS, SETTLE_SECONDS, Desk, launch, pages, size, when
 from goreecloud_ai.history import HistoryError
-from test_context_link import BUSY, CHANGED, ctx  # noqa: F401  (the same stand-ins)
+from test_context_link import AWAY, BUSY, CHANGED, SHUT, ctx  # noqa: F401  (the same stand-ins)
 
 
 class Window:
@@ -170,7 +170,7 @@ def test_problems_are_told(ctx, window, monkeypatch):
     assert "Something unexpected happened" in w.ask()["message"] and w.s["screen"] == "ask"
 
 
-@pytest.mark.parametrize("mode,words", [("changed", CHANGED), ("busy", BUSY)])
+@pytest.mark.parametrize("mode,words", [("changed", CHANGED), ("busy", BUSY), ("away", AWAY), ("shut", SHUT)])
 def test_the_window_says_it_for_a_person(ctx, window, mode, words):
     s = window(mode).ask()
     assert s["screen"] == "ask" and s["message"] == words and s.get("review") is None
@@ -352,3 +352,31 @@ def test_threads_do_the_slow_work(ctx):
     desk = Desk(ctx.store, "home", __import__("os").environ, emit)
     desk.handle({"do": "find", "question": "Where are the tents?"})
     assert ready.wait(20) and got == ["finding", "review"]
+
+
+def test_rules_by_section_in_the_window(ctx, window):
+    w = window("search-parts")
+    s = w.ask()
+    assert [(p["name"], p["place"]) for p in s["review"]["parts"]] == [("book", "Rule: the beginning"), ("book", "Rule: Backups (daily)  now"), ("trip", "Lines 3 to 4 of 9")]
+    assert s["message"] == "3 more parts of your rules match too. The model will not see them."
+    s = w.send()
+    assert s["screen"] == "answer" and s["message"] == "The model did not see 3 parts of your rules that match this question."
+    # It stays there when something else changes.
+    assert "did not see 3 parts" in w.do("switch", on=False)["message"]
+    s = w.do("go", to="record")
+    assert s["message"] == "" and s["rows"][0]["files"] == "trip, lines 3 to 4 of 9"
+
+
+def test_the_note_about_rules_waits_for_the_answer(ctx, window):
+    w = window("search-parts")
+    w.ask()
+    w.eager = False
+    s = w.send()
+    assert s["screen"] == "answering" and s["message"] == ""
+    w.jobs.pop()()
+    assert w.s["screen"] == "answer" and "did not see 3 parts" in w.s["message"]
+
+
+def test_nothing_is_said_when_no_rule_is_left_out(ctx, window):
+    w = window("search-parts-none")
+    assert w.ask()["message"] == "" and w.send()["message"] == ""

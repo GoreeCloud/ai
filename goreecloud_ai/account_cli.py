@@ -15,7 +15,7 @@ from .document_sources import extract_document, MAX_DOCUMENT_BYTES, DocumentSour
 from .retrieval import ProjectRetrieval, MAX_QUERY_BYTES
 from .chat_blocks import message_blocks
 from .web_search import search_web, search_prompt, MAX_SEARCH_QUERY_BYTES
-from .context_link import ContextLink, Question, readable, MAX_RECORDS as MAX_CONTEXT_RECORDS
+from .context_link import ContextLink, Question, left_out, readable, MAX_RECORDS as MAX_CONTEXT_RECORDS
 from .terminal import ask_yes
 from .mcp_profiles import MCPProfiles, PURPOSES
 from .mcp_library import library_entry
@@ -862,6 +862,8 @@ def main(argv):
                     raise HistoryError("Not sent; the model was not asked")
                 print(readable(question.send()))
                 print(f"Context record {question.number}: {len(question.items)} item(s) were sent to the model.", file=sys.stderr)
+                if question.rules_left_out:
+                    print(left_out(question.rules_left_out, sent=True), file=sys.stderr)
                 return 0
             def save_project(answer):
                 project_chats.append_chat(a.id,project,project_revision,a.project_conversation,chat_revision,original_prompt,answer,items=a.project_item,include_instructions=a.project_instructions,sources=source_refs,requested_model=model,model_alias=model_alias,project_model=project_model)

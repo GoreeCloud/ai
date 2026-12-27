@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.61. Last edited: 2026-12-27T00:26:30+00:00
+Internal document revision: rev.62. Last edited: 2026-12-27T04:17:23+00:00
 
 ## Unreleased
+- Work with long documents of rules that GoreeCloud Context sends in sections; before, such an answer was thrown away as unexpected. When rules that match are left out, GoreeCloud AI says so before the person decides and again beside the answer. Two reasons why Context gives nothing, about files from GoreeCloud Drive, have plain words.
 - Let an app ask the GoreeCloud AI server where people sign in, before anybody is signed in. The server says only which GoreeCloud Identity it believes.
 - Let people sign in to the GoreeCloud AI server with GoreeCloud Identity. The server checks the sign-in completely and asks Identity again for every request, so signing out works at once. It proves who it is with a key of its own. Tested with a stand-in for Identity, not yet with the real one.
 - Offer 1,494 project icons in 32 categories in the connected Android app instead of 475 in 14, on a page of their own with a row of categories and a search that knows what people mean. Icons that suit the project's name are offered first. Every icon chosen earlier stays as it is.

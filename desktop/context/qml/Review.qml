@@ -160,6 +160,6 @@ FocusScope {
             Pill { objectName: "no"; focus: true; text: qsTr("Don't send"); onClicked: review.no() }
             Pill { id: send; objectName: "yes"; enabled: false; strong: true; text: qsTr("Send once"); onClicked: review.shell.link.send({ "do": "send", "number": review.r.number }) }
         }
-        Face { anchors { left: choices.right; leftMargin: 24; right: parent.right; rightMargin: review.shell.edge; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignRight; text: review.s.message || qsTr("You are asked again for the next question."); color: Theme.soft }
+        Face { anchors { left: choices.right; leftMargin: 24; right: parent.right; rightMargin: review.shell.edge; verticalCenter: parent.verticalCenter } objectName: "review-note"; horizontalAlignment: Text.AlignRight; text: review.s.message || qsTr("You are asked again for the next question."); color: review.s.message ? Theme.text : Theme.soft; font.weight: review.s.message ? Font.Medium : Font.Normal }
     }
 }

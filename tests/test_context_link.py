@@ -45,6 +45,22 @@ if mode == "search-none": entries, text = [], "Nothing matches."
 if mode == "search-rules": entries, text = entries[:1], "Nothing matches.\n\n[rule: house]\nBe kind."
 if mode == "search-rules-only": entries, text, extra = entries[:1], "[rule: house]\nBe kind.", {}
 if mode == "search-whole": entries, text = entries[:1] + [entry("trip", "knowledge", "x")], "[file: trip]\n> (lines 1 to 2 of 3)\n\n[rule: house]\n(lines 1 to 2 of 3)\nBe kind."
+# A long document of rules comes in sections, each with its own name and lines.
+if mode.startswith("search-parts"):
+    def rule(section, first, last, words): return {**entry("book", "instruction", words), "lines": {"first": first, "last": last, "of": 90}, **({"section": section} if section else {})}
+    entries = [rule("", 1, 2, "Read this."), rule("House > Backups [daily]\u2028 now", 10, 12, "Save a backup."), entries[1]]
+    extra = {"rules_left_out": 3, "more_rules": 40}
+    text = "[file: trip]\n(lines 3 to 4 of 9)\n> Tents: garage.\n\n[rule: book, beginning]\nRead this.\n\n[rule: book, House > Backups (daily)  now]\nSave a backup.\n\nNow answer."
+if mode == "search-parts-one": extra["rules_left_out"] = 1
+if mode == "search-parts-none": del extra["rules_left_out"]
+if mode == "search-parts-false": extra["rules_left_out"] = True
+if mode == "search-parts-renamed": text = text.replace("Backups", "Money")
+if mode == "search-parts-nameless": text = text.replace(", beginning", "")
+if mode == "search-parts-hidden": text += "\n\n[rule: book, House > Secret]\nx"
+if mode == "search-parts-number": entries[1]["section"] = 7
+if mode == "search-parts-long": entries[1]["section"] = "x" * 5000; text = text.replace("House > Backups (daily)  now", "x" * 5000)
+if mode == "search-parts-file": entries[2]["section"] = "House"
+if mode == "search-parts-whole": del entries[1]["lines"]
 # In the rest, the list says something else than the text, or something impossible.
 if mode == "search-other": a["lines"]["last"] = 5
 if mode == "search-unsaid": text = text.replace("(lines 3 to 4 of 9)\n", "")
@@ -65,7 +81,9 @@ for line in sys.stdin:
         with open(os.path.join(os.path.dirname(sys.argv[0]), "calls"), "a") as f: f.write(json.dumps([sys.argv[1:], q["params"]["arguments"]]) + "\n")
         # Like the real program, which allows no more than its own limit.
         if q["params"]["arguments"].get("max_bytes", 1) > 4096: mode = "refuses"
-        says = {"refuses": "context refused\x1b the request " + "z" * 400, "changed": "What came back was not signed by this Context for this question, so it was thrown away. No context is available. Tell the user, because someone may be tampering with it.", "busy": "Context is busy, so this question was not answered. Wait a few seconds, then ask it once more. If it is still busy, tell the user."}
+        says = {"refuses": "context refused\x1b the request " + "z" * 400, "changed": "What came back was not signed by this Context for this question, so it was thrown away. No context is available. Tell the user, because someone may be tampering with it.", "busy": "Context is busy, so this question was not answered. Wait a few seconds, then ask it once more. If it is still busy, tell the user.",
+                "away": "Context cannot check the owner's files at the place they come from right now. Its copies could be out of date, so it gave none of them. Do not guess what they say. Tell the user that this may work again in a few minutes.",
+                "shut": "Context cannot read one of the owner's approved files any more at the place they come from, so it gave none of them. Do not guess what they say. Tell the user that the owner has to look at it."}
         r.update(content=[{"type": "text", "text": says.get(mode, text)}], isError=mode in says)
         if mode not in says: r["structuredContent"] = {"entries": entries, **extra}
         if mode == "stops": sys.exit(1)
@@ -302,9 +320,9 @@ def test_no_record_no_sending(ctx):
         request.allow_sending()
 
 
-@pytest.mark.parametrize("mode,state", [("refuses", "refused"), ("changed", "refused"), ("busy", "refused"), ("stops", "failed"), ("othertool", "failed"), ("hidden", "failed"), ("fewer", "failed"), ("kind", "failed"),
+@pytest.mark.parametrize("mode,state", [("refuses", "refused"), ("changed", "refused"), ("busy", "refused"), ("away", "refused"), ("shut", "refused"), ("stops", "failed"), ("othertool", "failed"), ("hidden", "failed"), ("fewer", "failed"), ("kind", "failed"),
                                         ("name", "failed"), ("empty", "failed"), ("big", "failed"), ("long", "failed"), ("nolist", "failed"),
-                                        *(("search-" + m, "failed") for m in ("other", "unsaid", "unlisted", "rule", "order", "beyond", "zero", "type", "bare", "empty", "count"))])
+                                        *(("search-" + m, "failed") for m in ("other", "unsaid", "unlisted", "rule", "order", "beyond", "zero", "type", "bare", "empty", "count", "parts-renamed", "parts-nameless", "parts-hidden", "parts-number", "parts-long", "parts-file", "parts-whole"))])
 def test_unusable_answers_never_reach_the_model(ctx, mode, state):
     ctx.connect(mode)
     code, out, err = ctx.chat("--allow-context")
@@ -316,8 +334,12 @@ def test_unusable_answers_never_reach_the_model(ctx, mode, state):
 CHANGED = "This answer was changed on the way, so it was thrown away. Nothing was sent to the AI. Try once more. If it happens again, turn Context off and check what sits between this app and Context."
 BUSY = "Context is busy because too many questions came at once. Nothing was sent to the AI. Try again in a few seconds."
 
+# And these on December 27, 2026.
+AWAY = "Context cannot check your files in GoreeCloud Drive right now, and its copies could be out of date. Nothing was sent to the AI. Try again in a few minutes."
+SHUT = "Context cannot read one of your approved files in GoreeCloud Drive any more. Nothing was sent to the AI. To see which file and why, an administrator can run: sudo gc-context status"
 
-@pytest.mark.parametrize("mode,words", [("changed", CHANGED), ("busy", BUSY)])
+
+@pytest.mark.parametrize("mode,words", [("changed", CHANGED), ("busy", BUSY), ("away", AWAY), ("shut", SHUT)])
 def test_a_person_reads_words_for_a_person(ctx, mode, words):
     ctx.connect(mode)
     code, out, err = ctx.chat("--allow-context")
@@ -456,3 +478,36 @@ def test_terminal_must_be_one(tmp_path):
     for path in (str(f), "/dev/null", str(tmp_path / "none")):
         with pytest.raises(HistoryError, match="no terminal"):
             ask_yes("x", "y", terminal=path)
+
+
+def test_rules_by_section(ctx):
+    ctx.connect("search-parts")
+    code, out, err = ctx.chat("--allow-context")
+    assert code == 0 and "In the garage." in out
+    assert "The model did not see 3 parts of your rules that match this question." in err
+    sent = ctx.server.seen[0]["messages"][0]["content"]
+    assert "[rule: book, House > Backups (daily)  now]\nSave a backup." in sent
+    # A heading is text from a file, so the record has only the lines.
+    items = ctx.link.records("home")[0]["items"]
+    assert [i.get("lines") for i in items] == [[1, 2, 90], [10, 12, 90], [3, 4, 9]] and "Backups" not in json.dumps(items)
+    assert not any("section" in i for i in items)
+
+
+@pytest.mark.parametrize("mode,before,after", [
+    ("search-parts", "3 more parts of your rules match too. The model will not see them.", "The model did not see 3 parts of your rules that match this question."),
+    ("search-parts-one", "1 more part of your rules matches too. The model will not see it.", "The model did not see 1 part of your rules that matches this question."),
+    ("search-parts-none", None, None), ("search-parts-false", None, None)])
+def test_a_person_hears_what_was_left_out(ctx, mode, before, after):
+    ctx.connect(mode)
+    q = context_link.Question(ctx.store, "home", os.environ)
+    q.prepare("Where are the tents?")
+    said = q.describe()
+    assert "  book, the beginning (rule to follow, 10 bytes)\n  book, House > Backups (daily)  now (rule to follow, 14 bytes)\n  trip, lines 3 to 4 of 9 (information" in said
+    assert (before in said.splitlines()) if before else "The model will not see" not in said
+    assert context_link.left_out(q.rules_left_out, sent=True) == (after or "")
+    q.decline()
+
+
+def test_names_of_sections_are_read_like_context_writes_them():
+    for section, label in {"A > B": "A > B", "a\r\nb\vc\x85d\u2029e": "a b c d e", "\n\nx\n": "x", "x\x1b[2J\x00": "x(2J", "a\tb": "a\tb", "[rule: x]": "(rule: x)", "\x9b\x7f": ""}.items():
+        assert context_link._label({"section": section}) == label

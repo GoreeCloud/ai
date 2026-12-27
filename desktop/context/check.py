@@ -178,6 +178,43 @@ play("busy", """
     enabled find yes
     shot note
 """, mode="busy", states=["refused"], sent=0)
+play("drive-away", """
+    screen ask
+    type question Where are the tents?
+    click find
+    text ask-note Context cannot check your files in GoreeCloud Drive right now, and its copies could be out of date. Nothing was sent to the AI. Try again in a few minutes.
+    enabled find yes
+    shot note
+""", mode="away", states=["refused"], sent=0)
+play("drive-shut", """
+    screen ask
+    type question Where are the tents?
+    click find
+    text ask-note Context cannot read one of your approved files in GoreeCloud Drive any more. Nothing was sent to the AI. To see which file and why, an administrator can run: sudo gc-context status
+    shot note
+    size 960 680
+    pause 200
+    whole result
+    shot small
+""", mode="shut", states=["refused"], sent=0)
+play("rules-left-out", """
+    screen ask
+    type question Where are the tents?
+    click find
+    screen review
+    text review-note 3 more parts of your rules match too. The model will not see them.
+    pause 900
+    shot review
+    size 960 680
+    pause 200
+    shot small
+    size 1180 760
+    click yes
+    screen answer
+    text answer-note The model did not see 3 parts of your rules that match this question.
+    pause 200
+    shot answer
+""", mode="search-parts", states=["answered"], sent=1)
 play("close-while-waiting", """
     screen ask
     type question Where are the tents?

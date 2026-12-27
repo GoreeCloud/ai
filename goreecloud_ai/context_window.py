@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from .accounts import AccountError
-from .context_link import (WAS_SENT, ContextLink, NothingFound, Question, fingerprint, names, place, readable, visible)
+from .context_link import (WAS_SENT, ContextLink, NothingFound, Question, fingerprint, left_out, names, place, readable, visible)
 from .gateway import GatewayError
 from .history import HistoryError
 
@@ -92,7 +92,10 @@ def pages(items, text, question):
         lines = item.get("lines")
         part = {"name": visible(item["id"]), "rule": item["kind"] == "instruction", "size": size(item["bytes"]),
                 "place": "A rule to follow" if item["kind"] == "instruction" else "Lines {} to {} of {}".format(*lines) if lines else "The whole file"}
-        if lines and lines[0] == lines[1]:
+        if "section" in item:
+            # The last heading says most, and there is little room.
+            part["place"] = "Rule: " + (visible(item["section"].split(" > ")[-1]) or "the beginning")
+        elif lines and lines[0] == lines[1]:
             part["place"] = f"Line {lines[0]} of {lines[2]}"
         if not part["rule"]:
             rows = found[item["id"], tuple(lines or ())].pop(0)
@@ -149,8 +152,8 @@ class Desk:
             files = [place(p[0]) if len(p) == 1 else f"{visible(n)}, {len(p)} parts" for n, p in parts.items()]
             # A rule says little beside a file.
             if len(files) > 1:
-                rules = {visible(i["id"]) for i in r["items"] if i["kind"] == "instruction"}
-                files = [f for f in files if f not in rules] or files
+                rules = {i["id"] for i in r["items"] if i["kind"] == "instruction"}
+                files = [f for n, f in zip(different, files) if n not in rules] or files
             out.append({"done": r["state"] == "answered", "sent": r["state"] in WAS_SENT, "files": ", ".join(files), "result": RESULTS.get(r["state"], visible(r["state"])),
                         "when": when(r["at"]), "size": size(r["bytes"]) if r["bytes"] else ""})
         return out
@@ -171,6 +174,8 @@ class Desk:
             files = len(names([i for i in q.items if i["kind"] != "instruction"]))
             s["review"] = {"number": q.number, "question": readable(self.asked), "exact": readable(q.prompt), "can_send": bool(q.items), "files": files,
                            "rules": len(q.items) - sum(i["kind"] != "instruction" for i in q.items), "parts": pages(q.items, q.text, self.asked)}
+            # Not left to the model: a small one may forget to say it.
+            s["message"] = s["message"] or ("" if self.screen == "answering" else left_out(q.rules_left_out, self.screen == "answer"))
         elif self.screen == "nothing":
             s["review"] = {"number": 0, "question": readable(self.asked), "exact": "", "can_send": False, "files": 0, "rules": 0, "parts": []}
         if self.screen == "answer":
