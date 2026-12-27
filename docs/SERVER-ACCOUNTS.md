@@ -1,6 +1,7 @@
 # Accounts on the GoreeCloud AI server
 
-Internal document revision: rev.3. Last edited: 2026-12-27T00:16:42+00:00
+Internal document revision: rev.4. Last edited: 2026-12-27T04:21:12+00:00
+
 
 The server can keep what a person has in GoreeCloud AI: chats, projects, prompts, files, documents, agents, tasks, tools and settings. A phone then holds a copy to work with, and a lost phone does not mean lost data. A person can also choose to keep everything on one device only; then this part is not used.
 
@@ -59,7 +60,9 @@ The names are fixed: the service `ai-api`, the rights `ai.data.read` and `ai.dat
 
 ## For app developers
 
-Every request needs `Authorization: Bearer` with the person's access token from Identity. Errors look like those in [SERVER.md](SERVER.md).
+**Where to sign in:** `GET /.well-known/oauth-protected-resource` ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)) names the Identity of this server under `authorization_servers`, and the two rights. It needs no token, because nobody is signed in yet. It is the only thing that a stranger learns.
+
+Every other request needs `Authorization: Bearer` with the person's access token from Identity. Errors look like those in [SERVER.md](SERVER.md).
 
 | Request | Answer |
 | --- | --- |
