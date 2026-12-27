@@ -42,6 +42,26 @@ import java.util.concurrent.LinkedBlockingQueue
 /** One piece of what the microphone hears, every 50 milliseconds. */
 private const val PIECE = Wav.RATE * 2 / 20
 
+/** Where sound comes from. Anything below one means there is no more. */
+internal interface Sound { fun read(into: ByteArray, at: Int, most: Int): Int; fun end() }
+
+/** The microphone. Null when another app has it. */
+@SuppressLint("MissingPermission")
+internal fun microphone(): Sound? {
+    val room = maxOf(AudioRecord.getMinBufferSize(Wav.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), PIECE * 8)
+    val from = try { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Wav.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, room) }
+        catch (_: RuntimeException) { return null }
+    try {
+        if (from.state != AudioRecord.STATE_INITIALIZED) { from.release(); return null }
+        from.startRecording()
+        if (from.recordingState != AudioRecord.RECORDSTATE_RECORDING) { from.release(); return null }
+    } catch (_: RuntimeException) { from.release(); return null }
+    return object : Sound {
+        override fun read(into: ByteArray, at: Int, most: Int) = from.read(into, at, most)
+        override fun end() { try { from.stop() } catch (_: IllegalStateException) { }; from.release() }
+    }
+}
+
 /**
  * The microphone, open only while the person sees it is. What it hears stays in memory. Words are made from it on
  * this phone where the phone can do that; where it cannot, there are none, and nothing is sent anywhere to get them.
@@ -66,12 +86,13 @@ internal class Ear(private val context: Context) {
 
     fun said() = (settled + " " + fresh).trim()
 
-    /** False when another app is using the microphone. */
-    fun start(turns: ((TurnTaking.Now) -> Unit)? = null): Boolean {
+    /** False when another app is using the microphone. [from] goes on with one that is open already. */
+    fun start(turns: ((TurnTaking.Now) -> Unit)? = null, from: Sound? = null, patience: Int = TurnTaking.PATIENCE): Boolean {
         close()
         turn = turns
-        val next = Recording(if (turns == null) null else TurnTaking())
-        if (!next.begin()) return false
+        val next = Recording(if (turns == null) null else TurnTaking(patience))
+        if (!next.begin(from)) return false
+        Hey.hold(this, true)
         recording = next
         open = true; hearing = true
         if (Build.VERSION.SDK_INT >= 33) Words.look(context) { can ->
@@ -83,7 +104,7 @@ internal class Ear(private val context: Context) {
     }
 
     /** Closes the microphone and keeps what was heard. */
-    fun rest() { hearing = false; loudness = 0f; recording?.end() }
+    fun rest() { hearing = false; loudness = 0f; recording?.end(); Hey.hold(this, false) }
 
     /** Closes it and hands over the words, waiting a moment for the last ones. */
     fun finish(then: (String) -> Unit) {
@@ -98,6 +119,7 @@ internal class Ear(private val context: Context) {
     fun sound(): ByteArray? = recording?.heard()?.takeIf { it.size > Wav.RATE / 2 }?.let { Wav.of(it, it.size) }
 
     fun close() {
+        Hey.hold(this, false)
         recording?.end(); recording = null
         if (Build.VERSION.SDK_INT >= 33) words?.close()
         words = null
@@ -112,21 +134,13 @@ internal class Ear(private val context: Context) {
         private var pipe: Feed? = null
         @Volatile private var on = true
 
-        @SuppressLint("MissingPermission")
-        fun begin(): Boolean {
-            val room = maxOf(AudioRecord.getMinBufferSize(Wav.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), PIECE * 8)
-            val from = try { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Wav.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, room) }
-                catch (_: RuntimeException) { return false }
-            try {
-                if (from.state != AudioRecord.STATE_INITIALIZED) { from.release(); return false }
-                from.startRecording()
-                if (from.recordingState != AudioRecord.RECORDSTATE_RECORDING) { from.release(); return false }
-            } catch (_: RuntimeException) { from.release(); return false }
+        fun begin(given: Sound?): Boolean {
+            val from = given ?: microphone() ?: return false
             Thread({ listen(from) }, "gcai-ear").start()
             return true
         }
 
-        private fun listen(from: AudioRecord) {
+        private fun listen(from: Sound) {
             val piece = ByteArray(PIECE)
             val most = Attachment.MAX_SOUND_BYTES - Wav.HEADER
             try {
@@ -142,8 +156,7 @@ internal class Ear(private val context: Context) {
                     main.post { if (recording === this) heardOne(loud, size, now) }
                 }
             } finally {
-                try { from.stop() } catch (_: IllegalStateException) { }
-                from.release()
+                from.end()
                 synchronized(kept) { pipe?.end() }
                 // It ended by itself, at the longest a sound may be. In a conversation that counts as having finished.
                 main.post { if (recording === this && hearing) { hearing = false; loudness = 0f; turn?.invoke(TurnTaking.Now.FINISHED) } }
@@ -188,7 +201,7 @@ private class Feed(private val to: ParcelFileDescriptor) {
 
 /** Android's speech recognizer, used only when it says it has this language on the phone itself. */
 @RequiresApi(33)
-private class Words(context: Context, from: ParcelFileDescriptor, private val failed: () -> Unit, private val changed: (String, String) -> Unit) : RecognitionListener {
+internal class Words(context: Context, from: ParcelFileDescriptor, private val failed: () -> Unit, private val changed: (String, String) -> Unit) : RecognitionListener {
     private val recognizer = make(context)
     private var settled = ""
     private var over = false
@@ -230,7 +243,12 @@ private class Words(context: Context, from: ParcelFileDescriptor, private val fa
         private var known: Boolean? = null
         private fun ask() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag()).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        private fun make(context: Context) = if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
+        fun make(context: Context): SpeechRecognizer = if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            else SpeechRecognizer.createSpeechRecognizer(context, other(context) ?: throw IllegalStateException("No recognizer"))
+        /** Once this app is the phone's assistant, the phone's usual recognizer is this app, which only passes on. So another one is named here. */
+        private fun other(context: Context) = context.packageManager.queryIntentServices(Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0).map { it.serviceInfo }
+            .filter { it.packageName != context.packageName }.let { all -> all.firstOrNull { it.packageName == usual(context) } ?: all.firstOrNull() }?.let { android.content.ComponentName(it.packageName, it.name) }
+        private fun usual(context: Context) = try { android.provider.Settings.Secure.getString(context.contentResolver, "voice_recognition_service")?.substringBefore('/') } catch (_: RuntimeException) { null }
 
         /** Asks the phone's recognizer whether this language is installed on the phone. Anything unclear counts as no. */
         fun look(context: Context, say: (Boolean) -> Unit) {
@@ -238,7 +256,7 @@ private class Words(context: Context, from: ParcelFileDescriptor, private val fa
             val main = Handler(Looper.getMainLooper())
             var said = false
             fun answer(can: Boolean, sure: Boolean) { if (!said) { said = true; if (sure) known = can; say(can) } }
-            if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context) && !SpeechRecognizer.isRecognitionAvailable(context)) { answer(can = false, sure = false); return }
+            if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context) && other(context) == null) { answer(can = false, sure = false); return }
             try {
                 val one = make(context)
                 fun end(can: Boolean, sure: Boolean) { answer(can, sure); main.post { one.destroy() } }

@@ -240,7 +240,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
     private companion object { const val FROM = "from"; const val EMPTY = "empty"; const val NOTE = "note"; const val REMOVE = "remove" }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -464,6 +464,8 @@ class ConnectedChatActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
+        seen++
+        Hey.screen(applicationContext, this, true)
         away = false
         clock.removeCallbacks(watchAway)
         ReplyService.end(applicationContext)
@@ -486,6 +488,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     override fun onStop() {
         foreground = false
+        Hey.screen(applicationContext, this, false)
         // The microphone and the voice never go on out of sight.
         talking?.rest()
         ear.rest()
@@ -662,6 +665,7 @@ class ConnectedChatActivity : ComponentActivity() {
             Widgets.FILE -> newChat { chooseMessageFiles() }
             Widgets.PROMPTS -> go(Page.PROMPTS)
             Widgets.SETTINGS -> openPage(Page.AI)
+            Widgets.HEY -> openPage(Page.HEY)
         }
     }
 
@@ -681,6 +685,8 @@ class ConnectedChatActivity : ComponentActivity() {
         openChat(chat, Page.HOME)
     }
 
+    /** Counts the returns to this screen, for what Android's own settings can change meanwhile. */
+    internal var seen by mutableIntStateOf(0); private set
     /** Read again on every return, because Android's own settings can change it. */
     private var canGlass by mutableStateOf(false)
 
@@ -710,6 +716,7 @@ class ConnectedChatActivity : ComponentActivity() {
         disk.execute { clock.post { if (Accounts.screens[account] === this) Accounts.screens -= account } }
         answers.clear()
         talking?.end()
+        Hey.hold(this, false)
         ear.close()
         player.stop()
         voice.close()
@@ -1829,35 +1836,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** The model of that server, before it said itself who answers. */
     internal var askedModel: String? = null
 
-    private fun explainServer(problem: LocalTurnController.Failure?) = when (problem) {
-        LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "Your server refused this app's access token. Check it in Settings, under AI."
-        LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Your server is busy, or its model is not running."
-        LocalTurnController.Failure.MODEL_LOADING -> "Your server is still loading its model. Try again in a moment."
-        LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "Your server does not offer that model any more. Choose another one below the message box."
-        LocalTurnController.Failure.CONTEXT_FULL -> "This is longer than the model on your server can keep in view. Shorten it, or start a new chat."
-        LocalTurnController.Failure.TIMEOUT -> "Your server stopped answering."
-        LocalTurnController.Failure.INVALID_REPLY, LocalTurnController.Failure.INCOMPLETE_REPLY -> "Your server stopped before the answer was finished."
-        LocalTurnController.Failure.EMPTY_REPLY -> "The model on your server sent an empty answer."
-        LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
-        else -> "Your server cannot be reached."
-    } + (if (problem == LocalTurnController.Failure.REPLY_LIMIT) "" else " Your message was not sent anywhere else.")
-
-    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = if (own) explainServer(problem) else if (mode == RouterMode.FREE && problem in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL,
-            LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE)) (if (problem == LocalTurnController.Failure.NO_ELIGIBLE_MODEL && !freeKeepsData)
-            "No free model that keeps no data is available right now." else "The free models are busy or used up for now.") + " Nothing was charged. Try later, or choose another Router Mode."
-    else when (problem) {
-        LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings, under AI."
-        LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Too many requests. Wait a moment, then ask again."
-        LocalTurnController.Failure.CREDITS_REQUIRED -> "Your OpenRouter account needs credits."
-        LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "No model matched the privacy and price limits. Nothing was generated."
-        LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "OpenRouter or the model is unavailable right now."
-        LocalTurnController.Failure.TIMEOUT -> "The model took too long to answer."
-        LocalTurnController.Failure.INVALID_REPLY -> "The reply was in a form this app cannot read."
-        LocalTurnController.Failure.INCOMPLETE_REPLY -> "The reply ended early, so it is incomplete."
-        LocalTurnController.Failure.EMPTY_REPLY -> "The model sent an empty reply."
-        LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
-        else -> "The connection failed. Check your internet connection."
-    }
+    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = explained(problem, mode, own, freeKeepsData)
 
     private fun resetConversation() {
         if (session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
@@ -1986,7 +1965,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- Speaking, listening and playing
 
-    private fun withMicrophone(then: () -> Unit) {
+    internal fun withMicrophone(then: () -> Unit) {
         failure = null
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) then()
         else { afterMic = then; askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
@@ -2051,11 +2030,11 @@ class ConnectedChatActivity : ComponentActivity() {
         player.stop()
         voice.fit("") { wrong ->
             if (!foreground || talking != null) return@fit
-            if (wrong != null) failure = wrong.said else talking = Talk(this, target).also { it.listen() }
+            if (wrong != null) failure = wrong.said else talking = Talk(this, target).also { Hey.hold(this, true); it.listen() }
         }
     }
 
-    internal fun endTalk() { talking?.end(); talking = null }
+    internal fun endTalk() { talking?.end(); talking = null; Hey.hold(this, false) }
     internal fun turnCaptions() { captions = !captions; preferences().edit().putBoolean("talk_captions", captions).apply() }
 
     /** Sends what was said as an ordinary message once nothing else is going on, and tells whether an answer began. */
@@ -2600,7 +2579,7 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.EDIT -> leaveEditor()
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.AI -> { val from = aiFrom; openPage(from) }
-            Page.HELP -> openPage(Page.SETTINGS)
+            Page.HELP, Page.HEY -> openPage(Page.SETTINGS)
             Page.REPORT -> { reportProblem = null; openPage(Page.HELP) }
             Page.REPORT_READ -> { reportProblem = null; openPage(Page.REPORT) }
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
@@ -2752,7 +2731,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (accountStep != null) { AccountFlow(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
         if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
-        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
@@ -2761,6 +2740,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.SEARCH -> SearchPage({ rest(); goBack() }, ::rest)
                 Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = true) { SettingsPage(running, it) }
                 Page.HELP -> PlainPage("Help", { rest(); goBack() }) { HelpPage(it) }
+                Page.HEY -> PlainPage("Hey GoreeCloud", { rest(); goBack() }) { HeyPage(it) }
                 Page.REPORT -> ReportPage { rest(); goBack() }
                 Page.REPORT_READ -> ReportReadPage { goBack() }
                 Page.AI -> ai?.let { GoreeAiSettings(it, Screens.shared, { rest(); goBack() }, text = if (mixed()) BOTH else GoreeAiText()) } ?: Spacer(Modifier.fillMaxSize())
@@ -2860,7 +2840,7 @@ class ConnectedChatActivity : ComponentActivity() {
     @Composable private fun Group(title: String) = Text(title, style = MaterialTheme.typography.titleSmall, color = palette.soft,
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp).semantics { heading() })
 
-    @Composable private fun Setting(title: String, detail: String, icon: Int, modifier: Modifier = Modifier,
+    @Composable internal fun Setting(title: String, detail: String, icon: Int, modifier: Modifier = Modifier,
         control: (@Composable () -> Unit)? = null) {
         Row(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(icon, palette.action, Modifier.align(Alignment.Top).padding(top = 1.dp))
@@ -2927,6 +2907,10 @@ class ConnectedChatActivity : ComponentActivity() {
                     interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
             }
+            Group("Voice")
+            Setting("Hey GoreeCloud", if (Hey.on(this@ConnectedChatActivity)) Hey.state.said else "Off. Call it without touching the phone", R.drawable.gcai_glyph_mic, Modifier.clickable(role = Role.Button) { failure = null; openPage(Page.HEY) }.testTag("settings-hey")) {
+                Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
+            }
             Group("Projects")
             Setting("Pinned projects", "Up to ${PinnedProjects.MOST} at the top", R.drawable.gcai_glyph_pinned) {
                 Stepper(pinLimit, 1..PinnedProjects.MOST, "pinned projects", "settings-pins") { pinLimit = it; preferences().edit().putInt("project_pin_limit", it).apply() }
@@ -2972,7 +2956,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
             Group("About")
-            Setting("Version " + BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate"), "Development build, not a stable release. Icons by Phosphor, MIT license.", R.drawable.gcai_glyph_info)
+            Setting("Version " + BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate"), "Development build, not a stable release. Icons by Phosphor, MIT license. Hey GoreeCloud uses sherpa-onnx, Apache License 2.0, and ONNX Runtime, MIT license.", R.drawable.gcai_glyph_info)
             failure?.let { Notice(it, Modifier.padding(horizontal = 20.dp)) }
         }
     }

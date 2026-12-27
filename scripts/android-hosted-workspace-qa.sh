@@ -791,6 +791,20 @@ on("account-manage", "manage"); wait(lambda n: tagged(n,"account-page"), "one ac
 on("account-remove", "remove"); wait(starts("Remove Private?"), "asked first"); shot("light-account-remove"); on("account-keep", "keep"); on("account-remove", "remove again"); on("account-remove-now", "really")
 wait(holds("Private was removed from this phone"), "removed"); first_as_it_was(); on("account-button", "accounts"); wait(account_row("GoreeCloud"), "the first account"); assert not any(account_row("Private")(n) for n in nodes()), "removed account still listed"; back(); time.sleep(1); screen(False)
 print("PASS: two accounts")
+# "Hey GoreeCloud": off until turned on, and then only as far as Android lets it. This test phone has no recognizer for words, so it says so instead of guessing.
+def hey_page(): settings(); tap(raised(lambda n: tagged(n,"settings-hey"), "Hey GoreeCloud in settings")); wait(lambda n: tagged(n,"hey-on"), "its page"); time.sleep(1)
+listens = lambda: "HeyListening" in call("shell","dumpsys","activity","services",package).decode()
+screen(True); assert not listens(), "it listens before anybody asked for it"; hey_page(); shot("light-hey-off")
+call("shell","pm","grant",package,"android.permission.RECORD_AUDIO"); on("hey-on", "turn it on"); wait(lambda n: tagged(n,"hey-assistant"), "what is left to do"); shot("light-hey-assistant"); assert not listens(), "it listens without being the assistant"
+tap(find_visible(lambda n: tagged(n,"hey-when-open"), "only while the app is open")); time.sleep(3); assert listens(), "it does not listen while the app is open"; shot("light-hey-on")
+call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(3); assert not listens(), "it goes on after the app was left"
+call("shell","cmd","role","add-role-holder","android.app.role.ASSISTANT",package); launch(); hey_page(); tap(find_visible(lambda n: tagged(n,"hey-when-always"), "always")); time.sleep(3); wait(lambda n: tagged(n,"hey-on") and n.get("checked")=="true", "on"); assert not any(tagged(n,"hey-needs") for n in nodes()), "something is missing"; assert listens(), "the assistant does not listen"
+call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-hey-on"); call("shell","cmd","uimode","night","no"); time.sleep(2)
+tap(raised(lambda n: tagged(n,"hey-locked"), "on the locked screen")); wait(lambda n: tagged(n,"hey-locked-sheet"), "the two choices"); time.sleep(1); shot("light-hey-locked"); tap(wait(lambda n: tagged(n,"hey-locked-general"), "general questions")); time.sleep(1)
+call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(3); assert listens(), "it stops when the app is left"
+call("shell","cmd","voiceinteraction","show"); time.sleep(1.6); (Path(os.environ["QA_OUT"])/"hey-listening.png").write_bytes(call("exec-out","screencap","-p")); wait(lambda n: tagged(n,"hey-state"), "the assistant opens over other apps"); time.sleep(12); assert not any(tagged(n,"hey") for n in nodes()), "it stays although nobody speaks"
+call("shell","cmd","role","remove-role-holder","android.app.role.ASSISTANT",package); launch(); hey_page(); on("hey-on", "turn it off"); time.sleep(2); assert not listens(), "it listens after it was turned off"; wait(lambda n: tagged(n,"hey-on") and n.get("checked")=="false", "off"); back(); time.sleep(1); go_home(); screen(False)
+print("PASS: Hey GoreeCloud")
 keys(True); screen(True); help_page(); shot("help"); on("help-setup", "setup again"); wait(lambda n: tagged(n,"guide-welcome"), "the guide begins"); time.sleep(1.5); shot("guide-welcome")
 on("guide-start", "begin"); step("Step 1 of 3"); wait(lambda n: tagged(n,"guide-server") and n.get("checked")=="true", "it knows what is used now"); on("guide-both", "both"); step("Step 1 of 4"); time.sleep(1); shot("guide-who")
 on("guide-next", "continue"); step("Step 2 of 4"); wait(lambda n: tagged(n,"guide-connected"), "the saved server is there"); time.sleep(1); shot("guide-server"); assert not any(token in n.get("text","") for n in nodes()), "a saved token is shown"
@@ -928,9 +942,9 @@ print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
-  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest \
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (3 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (7 tests)' "$out/widget-taps.txt"
   exit 0
 fi
 if [[ "$mode" == upgrade ]]; then

@@ -339,6 +339,23 @@ including the microphone permission.
 
 Limits on size are set by this app. OpenRouter documents none. On 2026-12-24, 21 models for sound and 47 for video met the retention and price limits.
 
+## Hey GoreeCloud (off by default)
+
+The person calls "Hey GoreeCloud" and asks. The answer is shown and read aloud. It belongs to the phone, not to an account: the account in use answers.
+
+- **Off until turned on** in Settings, Hey GoreeCloud. Then it listens while the phone charges, always, or only while the app is open. The first two need this app to be the phone's assistant, because Android lets only the assistant wait for a call behind other apps. The page says what is missing instead of listening less than chosen. While it listens, a notification with Turn off stays, and Android shows its green dot.
+- **Before a call nothing leaves the phone and nothing is kept.** `HeyGate` lets the recognizer rest in a quiet room, holds the last 0.7 seconds in memory and makes quiet voices louder. `WakeWord` runs a small recognizer that writes down speech sounds. `HeySound` looks for the call among them.
+- **The call is a comparison of sounds, not of words.** Sounds that are often mixed up count as nearly right. A "hey" has to come first, after a moment of quiet or clearly heard, so "say GoreeCloud", "the GoreeCloud" and "a GoreeCloud app" are no calls.
+- **The question** goes to the phone's own recognizer, starting with what was said right after the call. Then `Asking` sends it the same way as a scheduled question: Smart Router, privacy and price limits, daily limit. No tools and no files. The answer is saved as a chat when chats are saved. For seven seconds after the answer the next question needs no call.
+- **On the locked screen** anybody could be asking. The model is told nothing about the owner, earlier chats never go along, and nothing is spent past the daily limit. The other choice is to ignore calls until the phone is unlocked.
+- **Holding the power button** opens the same screen once this app is the assistant. The app never asks Android for what is on the screen, and refuses it twice (`setDisabledShowContext` in the service and in the session).
+- **`HeyRecognition`** is there because Android expects every assistant to bring a recognizer and then gives it to other apps. It only passes on to the recognizer that is already on the phone.
+- **Movement:** drawn once for each frame in one canvas (`HeyScreen`). With Android's animations turned off, nothing moves.
+
+**Measured** on December 26, 2026 with made voices (80 speakers, three ways to say it), real people reading aloud, and the same matching code: see the pull request. Not measured yet: real voices in a real room, and battery use.
+
+The library and the model are fetched by the build at fixed checksums (`android/app/recognizer.gradle`) and listed in [IMPORTS.md](../IMPORTS.md).
+
 ## Pictures and files in a message
 
 - The message box can add photos, a new photo from the camera app, files and prompts. Android's own pickers and camera app

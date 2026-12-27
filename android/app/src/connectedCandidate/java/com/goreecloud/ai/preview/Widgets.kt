@@ -40,6 +40,7 @@ internal object Widgets {
     const val FILE = "file"
     const val PROMPTS = "prompts"
     const val SETTINGS = "ai"
+    const val HEY = "hey"
     /** By account, since when an answer is being written. Only this process can know, and after it ended nothing is written. */
     private class Writing(val since: Long, val by: String)
     private val writing = java.util.concurrent.ConcurrentHashMap<String, Writing>()
