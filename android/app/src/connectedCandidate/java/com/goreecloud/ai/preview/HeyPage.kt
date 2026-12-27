@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -80,7 +81,7 @@ internal fun ConnectedChatActivity.HeyPage(modifier: Modifier) {
         line()
         Setting("Hold the power button", if (assistant) "Opens GoreeCloud AI without calling it" else "Opens another assistant. Tap to choose GoreeCloud AI", R.drawable.gcai_glyph_power, Modifier.clickable(role = Role.Button) { chooseAssistant() }.testTag("hey-power"), more)
         line()
-        Setting("Voice", Locale.getDefault().getDisplayLanguage(Locale.ENGLISH) + ", the phone's own voice", R.drawable.gcai_glyph_speaker, Modifier.clickable(role = Role.Button) { android("com.android.settings.TTS_SETTINGS", Settings.ACTION_SETTINGS) }.testTag("hey-voice"), more)
+        Setting("Voice", LocalConfiguration.current.locales[0].getDisplayLanguage(Locale.ENGLISH) + ", the phone's own voice", R.drawable.gcai_glyph_speaker, Modifier.clickable(role = Role.Button) { android("com.android.settings.TTS_SETTINGS", Settings.ACTION_SETTINGS) }.testTag("hey-voice"), more)
         line()
         Text("The call is recognized on this phone. Nothing before it is kept or sent. Android shows a green dot while the microphone is on.",
             fontSize = 15.sp, lineHeight = 22.sp, color = p.soft, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp))
