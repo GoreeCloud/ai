@@ -363,7 +363,7 @@ The person calls "Hey GoreeCloud" and asks. The answer is shown and read aloud. 
 | 480 sentences that sound alike, such as "Hey, the glory cloud is here" | 12 (3%) |
 | 5.8 hours of real people reading aloud, with half a second between the sentences | none |
 
-Each call began at a random moment, and the sound went the same way as in the app: resting ear, louder quiet voices, three ears. With loud music or a television close by, the call is often missed. The microphone button and the power button work there. **Not measured yet:** real voices in a real room, music, and battery use.
+Each call began at a random moment, and the sound went the same way as in the app: resting ear, louder quiet voices, three ears. With loud music or a television close by, the call is often missed. Then the microphone button in the app is the better way. **Not measured yet:** real voices in a real room, music, and battery use.
 
 The library and the model are fetched by the build at fixed checksums (`android/app/recognizer.gradle`) and listed in [IMPORTS.md](../IMPORTS.md).
 
