@@ -19,6 +19,8 @@
         <intent><action android:name="android.speech.RecognitionService"/></intent>
     </queries>
     <application android:name="com.goreecloud.ai.preview.ConnectedApp" android:networkSecurityConfig="@xml/network" android:label="@string/connected_app_name" tools:replace="android:label">
+        <!-- An empty screen for tests, brought along by a library. Other apps could open it, and this app never needs it. -->
+        <activity android:name="androidx.activity.ComponentActivity" tools:node="remove"/>
         <activity android:name="com.goreecloud.ai.preview.ConnectedChatActivity"
             android:exported="false" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>

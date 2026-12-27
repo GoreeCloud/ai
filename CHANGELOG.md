@@ -3,6 +3,7 @@
 Internal document revision: rev.64. Last edited: 2026-12-27T07:27:06+00:00
 
 ## Unreleased
+- Take an empty test screen out of the connected Android app. A library had brought it along, and any other app could open it. It showed nothing and held nothing. The package check now refuses every open door that is not on its list.
 - Sign in to a GoreeCloud AI server from the connected Android app, with GoreeCloud Identity in the phone's browser. The app never sees the password. The page has a drawing and movements of its own, says plainly what is wrong when something is, and locks an account when its person signs out. The account's things are not kept on the server yet, so no version with it is given out.
 - Call the connected Android app with "Hey GoreeCloud" and ask. The answer is shown and read aloud. It is off until turned on, and listens while the phone charges, always, or only while the app is open. The call is recognized on the phone, and nothing before it is kept or sent. On the locked screen only general questions are answered, or none. In development: not tested yet with real voices in a real room.
 - Let the connected Android app keep several accounts and change between them. Each has its own chats, projects, files, tasks, tools, settings, spending and AI connections, in places and under keys of its own. An answer goes on after changing. What was on the phone before is the first account and has not moved. In development: signing in to a server is not built yet, so an added account lives only on the phone.
