@@ -560,7 +560,7 @@ def test_more_than_allowed_never_reaches_the_model(ctx, amount):
     assert code == 1 and "unexpected" in err and ctx.server.seen == [] and ctx.states() == ["failed"]
 
 
-# Waiting for the founder's approval.
+# The founder approved these words on December 27, 2026.
 REFUSED = "Context refused this question. Nothing was sent to the AI. Check that your files are approved. The 16 KB chosen under Connection may also be more than your policy allows, or too little for your rules."
 TOO_SMALL = "Context refused this question. Nothing was sent to the AI. Check that your files are approved. This model also has room for only 4 KB, which may be too little for your rules."
 
