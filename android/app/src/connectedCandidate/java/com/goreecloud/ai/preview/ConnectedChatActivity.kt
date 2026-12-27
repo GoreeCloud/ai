@@ -58,7 +58,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.lifecycleScope
 import com.goreecloud.ui.material3.GoreeAi
 import com.goreecloud.ui.material3.GoreeAiProvider
@@ -147,6 +149,12 @@ class ConnectedChatActivity : ComponentActivity() {
     private var pending by mutableStateOf<OpenRouterRequest?>(null)
     internal var draft by mutableStateOf(TextFieldValue(""))
     // Setting the text puts the cursor after it, so a starter can be continued by typing.
+    /** The account this screen belongs to, and the place where its things are. Everything asks for [getApplicationContext]. */
+    internal var account = AccountSpace.FIRST
+        private set
+    private var place: android.content.Context? = null
+    override fun getApplicationContext(): android.content.Context = place ?: super.getApplicationContext()
+
     internal var prompt: String
         get() = draft.text
         set(value) { draft = TextFieldValue(value, TextRange(value.length)) }
@@ -210,26 +218,29 @@ class ConnectedChatActivity : ComponentActivity() {
             refreshTurn()
             if (shown.phase == LocalTurnController.Phase.RUNNING) {
                 // Nothing is being sent while a tool waits for an answer, so there is no work to stay awake for.
-                if (shelf.question != null && !askedAway) { askedAway = true; ReplyService.end(); ReplyService.asking(applicationContext, chatId) }
+                if (shelf.question != null && !askedAway) { askedAway = true; ReplyService.end(applicationContext); ReplyService.asking(applicationContext, chatId) }
                 clock.postDelayed(this, 500)
                 return
             }
             away = false
-            Widgets.writing = 0
+            Widgets.wrote(applicationContext)
             val finished = shown.phase == LocalTurnController.Phase.COMPLETE
             val stopped = stoppedAway
             // Runs after any queued save, so the chat is on disk before Android may pause the app.
             onDisk { runOnUiThread {
-                ReplyService.end()
+                ReplyService.end(applicationContext)
                 Widgets.refresh(applicationContext)
                 if (!foreground && !stopped) ReplyService.ready(applicationContext, finished, chatId)
+                // Another account is open meanwhile, and nothing is left to do here.
+                if (!foreground && Accounts.list(this@ConnectedChatActivity).open != account && !holds()) finish()
             } }
         }
     }
     private var stoppedAway = false
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ }
+    private companion object { const val FROM = "from"; const val EMPTY = "empty"; const val NOTE = "note"; const val REMOVE = "remove" }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -381,15 +392,20 @@ class ConnectedChatActivity : ComponentActivity() {
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before anything is read: whose things this screen shows. It never changes for one screen.
+        val wanted = savedInstanceState?.getString(Accounts.ACCOUNT) ?: intent.getStringExtra(Accounts.ACCOUNT)
+        val list = Accounts.list(this)
+        account = list.all.firstOrNull { it.id == wanted }?.id ?: list.open
+        place = AccountSpace.of(this, account)
         super.onCreate(savedInstanceState)
         welcomed = preferences().getBoolean("welcomed", false)
         serverModels = OwnAi.knownModels(applicationContext)
         serverModel = preferences().getString("server_model", null)
-        OwnAi.readPicks(applicationContext)
-        picks = OwnAi.picks
+        picks = OwnAi.picksFor(applicationContext)
         tip = Tip.entries.getOrNull(preferences().getInt("tip", -1))
         lifecycleScope.launch {
             val opened = OwnAi.open(applicationContext)
+            OwnAi.readPicks(applicationContext, opened)
             // Someone who used the app before the guide existed is not asked to begin again.
             if (!welcomed) { if (opened.state.saved.isNotEmpty() && !preferences().contains("guide_step")) seen() else resumeGuide() }
             ai = opened
@@ -409,20 +425,22 @@ class ConnectedChatActivity : ComponentActivity() {
         imageShape = ImageRequest.Shape.entries.firstOrNull { it.name == preferences().getString("image_shape", null) } ?: ImageRequest.Shape.SQUARE
         lastBackup = preferences().getLong("backup_at", 0L)
         if (savedInstanceState == null) {
-            onDisk { cameraFile.delete(); Media.clean(applicationContext) }
+            // Working files are shared. Another account that waits behind this one may still need them.
+            if (Accounts.screens.isEmpty()) onDisk { cameraFile.delete(); Media.clean(applicationContext) }
             wantedChat = intent.getStringExtra(ReplyService.CHAT)
             wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
             wantedTasks = intent.getBooleanExtra(ReplyService.TASKS, false)
             wantedDo = intent.getStringExtra(Widgets.DO)
+            arrive(intent)
             takeDraft(intent)
         }
-        Tasks.open = this
+        Accounts.screens[account] = this
         // None of the sensitive controls use rememberSaveable or a Bundle.
         setContent {
             val dark = isSystemInDarkTheme() || privateChat && page == Page.CHAT
-            val room = room()
+            val room = room().takeIf { page != Page.ACCOUNT && accountStep == null }
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen || talking != null) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || welcoming())
+            val lightTop = if (menuOpen || talking != null) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || accountStep != null || welcoming())
                 RoomColors(RoomColors.parse(room.takeIf { !welcoming() } ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             // The page for the AI key takes care of itself.
             val typing = page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
@@ -446,11 +464,15 @@ class ConnectedChatActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
+        seen++
+        Hey.screen(applicationContext, this, true)
         away = false
         clock.removeCallbacks(watchAway)
-        ReplyService.end()
-        ReplyService.clearReady(this)
-        Widgets.writing = 0
+        ReplyService.end(applicationContext)
+        ReplyService.clearReady(applicationContext)
+        Widgets.wrote(applicationContext)
+        // What is on the screen is the account in use, also after going back to one that was still writing.
+        if (Accounts.list(this).open != account) try { Accounts.change(this) { it.open(account) } } catch (_: IllegalStateException) { }
         canGlass = glassAllowed(applicationContext)
         readNotify()
         if (own() || mixed()) askForModels()
@@ -466,6 +488,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     override fun onStop() {
         foreground = false
+        Hey.screen(applicationContext, this, false)
         // The microphone and the voice never go on out of sight.
         talking?.rest()
         ear.rest()
@@ -487,6 +510,7 @@ class ConnectedChatActivity : ComponentActivity() {
         leaveTask = false
         why = null
         choosingMode = false
+        accountsOpen = false
         roomOpen = false
         choosingScreens = false
         closeBackupDialogs()
@@ -498,11 +522,10 @@ class ConnectedChatActivity : ComponentActivity() {
         // The answer keeps coming only if this is on and Android agrees. Otherwise it stops, as before.
         stoppedAway = false
         val running = session.snapshot().phase == LocalTurnController.Phase.RUNNING
-        if (running && finishAway && !isFinishing && ReplyService.begin(this,
+        if (running && finishAway && !isFinishing && ReplyService.begin(applicationContext,
                 android.os.SystemClock.elapsedRealtime() - turnStartedAt) { byPerson -> stoppedAway = byPerson; stopTurn() }) {
             away = true
-            Widgets.writer = if (ownNow) "Your server" else "OpenRouter"
-            Widgets.writing = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - turnStartedAt)
+            Widgets.writes(applicationContext, System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - turnStartedAt), if (ownNow) "Your server" else "OpenRouter")
             clock.post(watchAway)
         } else stopTurn()
         preferences().edit().putLong("read_at", System.currentTimeMillis()).apply()
@@ -511,12 +534,113 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        // From a notification or widget of another account. This screen passes it on as it is.
+        val other = intent.getStringExtra(Accounts.ACCOUNT)
+        if (other != null && other != account) { switchTo(other, intent); return }
         wantedChat = intent.getStringExtra(ReplyService.CHAT)
         wantedProject = intent.getLongExtra(ReplyService.PROJECT, 0L)
         wantedTasks = intent.getBooleanExtra(ReplyService.TASKS, false)
         wantedDo = intent.getStringExtra(Widgets.DO)
         takeDraft(intent)
         openWanted()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(Accounts.ACCOUNT, account)
+    }
+
+    internal var accountsOpen by mutableStateOf(false)
+    internal var accountStep by mutableStateOf<AccountStep?>(null)
+    internal var accountWork by mutableStateOf(false)
+        private set
+    /** Right after changing by hand: the account before this one, and whether this one is new. */
+    internal var cameFrom by mutableStateOf<String?>(null)
+    internal var startsEmpty by mutableStateOf(false)
+        private set
+
+    internal fun openAccounts() { accountsOpen = true }
+    internal fun addAccount() = leaving { afterInstructions { accountStep = AccountStep.WHERE } }
+    internal fun changeAccount(id: String) = leaving { afterInstructions { switchTo(id, android.content.Intent().putExtra(FROM, account)) } }
+
+    /** Asked by the list of accounts, also about a screen that is behind this one. */
+    internal fun writes() = session.snapshot().phase == LocalTurnController.Phase.RUNNING
+    /** Something that is only here: an answer on its way, a chat that is not saved, or a message that was not sent. */
+    private fun holds() = writes() || unsavedChat() != null || prompt.isNotBlank() || attached.isNotEmpty()
+
+    /**
+     * Opens another account in a screen of its own. This one closes, unless it holds something that would be lost: then
+     * it waits behind the other one. False when nothing changed, with the reason on this screen.
+     */
+    private fun switchTo(id: String, carry: android.content.Intent? = null, close: Boolean = false): Boolean {
+        if (id == account) return true
+        if (Accounts.list(this).all.none { it.id == id }) { failure = "That account is no longer on this phone."; return false }
+        if (diskBusy || working != null) { failure = "This account is still being read or saved. Try again in a moment."; return false }
+        val stays = !close && holds()
+        val behind = Accounts.screens[id]?.takeUnless { it.isFinishing || it.isDestroyed }
+        if (stays && behind != null) { failure = "Something in this account is not finished or not sent yet, and in the other one too. Finish it here first."; return false }
+        try { Accounts.change(this) { it.open(id) } } catch (said: IllegalStateException) { failure = said.message; return false }
+        Widgets.refresh(this)
+        if (behind != null) carry?.let { behind.arrive(it); behind.onNewIntent(it.putExtra(Accounts.ACCOUNT, id)) }
+        else startActivity(android.content.Intent(this, ConnectedChatActivity::class.java).apply { carry?.let { setAction(it.action); it.extras?.let { all -> putExtras(all) } } }.putExtra(Accounts.ACCOUNT, id))
+        if (!stays) finish()
+        return true
+    }
+
+    private fun arrive(from: android.content.Intent) {
+        cameFrom = from.getStringExtra(FROM)
+        startsEmpty = from.getBooleanExtra(EMPTY, false)
+        from.getStringExtra(NOTE)?.let { failure = it }
+        if (cameFrom != null) page = Page.HOME
+        from.getStringExtra(REMOVE)?.let { from.removeExtra(REMOVE); cameFrom = null; removeWhenClosed(it) }
+    }
+
+    /** The reason when it did not work, or null. */
+    internal fun saveAccount(name: String, color: Int): String? = try {
+        Accounts.change(this) { list -> list.change(list.find(account).let { AccountList.Account(it.id, name, color, it.home) }) }
+        accountStep = null
+        null
+    } catch (said: IllegalArgumentException) { said.message } catch (said: IllegalStateException) { said.message }
+
+    internal fun makeAccount(name: String, color: Int, settings: Boolean, connections: Boolean): String? {
+        if (accountWork) return null
+        val id = Accounts.newId()
+        try { Accounts.change(this) { it.add(AccountList.Account(id, name, color, AccountList.Home.PHONE)) } }
+        catch (said: IllegalArgumentException) { return said.message } catch (said: IllegalStateException) { return said.message }
+        accountWork = true
+        val from = applicationContext
+        val to = AccountSpace.of(this, id)
+        lifecycleScope.launch {
+            // The account is there either way. What could not be copied is said and can be set up by hand.
+            var note: String? = null
+            val copied = !connections || try { ai?.copyTo(OwnAi.open(to)) == true } catch (_: RuntimeException) { false }
+            if (!copied) note = "The connections could not be copied. Connect an AI in Settings."
+            try { withContext(Dispatchers.IO) { Accounts.copy(from, to, settings, connections && copied) } } catch (_: RuntimeException) { note = "The settings could not be copied. This account starts with new ones." }
+            accountWork = false
+            accountStep = null
+            switchTo(id, android.content.Intent().putExtra(FROM, account).putExtra(EMPTY, true).putExtra(NOTE, note))
+        }
+        return null
+    }
+
+    /** Goes to the first account, which deletes this one once nothing of it is open any more. */
+    internal fun removeAccount() {
+        if (account == AccountSpace.FIRST) return
+        stopTurn()
+        switchTo(AccountSpace.FIRST, android.content.Intent().putExtra(REMOVE, account), close = true)
+    }
+
+    private fun removeWhenClosed(id: String) {
+        val name = Accounts.list(this).all.firstOrNull { it.id == id }?.name ?: return
+        working = "Removing $name…"
+        lifecycleScope.launch {
+            while (Accounts.screens[id] != null || Tasks.account == id) { if (Tasks.account == id) Tasks.stop(); delay(200) }
+            val problem = withContext(Dispatchers.IO) { try { Accounts.remove(this@ConnectedChatActivity, id); null } catch (_: java.io.IOException) { "Not everything of $name could be deleted. Open it and try again." } catch (said: IllegalStateException) { said.message } }
+            working = null
+            notice = (problem ?: "$name was removed from this phone.") to (problem != null)
+            // Its scheduled tasks no longer need an alarm.
+            onDisk { Tasks.look(applicationContext) }
+        }
     }
 
     /** Text the person chose in Projects and tools. It only fills the composer; nothing is sent. */
@@ -541,6 +665,7 @@ class ConnectedChatActivity : ComponentActivity() {
             Widgets.FILE -> newChat { chooseMessageFiles() }
             Widgets.PROMPTS -> go(Page.PROMPTS)
             Widgets.SETTINGS -> openPage(Page.AI)
+            Widgets.HEY -> openPage(Page.HEY)
         }
     }
 
@@ -560,6 +685,8 @@ class ConnectedChatActivity : ComponentActivity() {
         openChat(chat, Page.HOME)
     }
 
+    /** Counts the returns to this screen, for what Android's own settings can change meanwhile. */
+    internal var seen by mutableIntStateOf(0); private set
     /** Read again on every return, because Android's own settings can change it. */
     private var canGlass by mutableStateOf(false)
 
@@ -584,10 +711,12 @@ class ConnectedChatActivity : ComponentActivity() {
         away = false
         clock.removeCallbacks(watchAway)
         stopTurn()
-        if (!foreground) ReplyService.end()
-        if (Tasks.open === this) Tasks.open = null
+        if (!foreground) ReplyService.end(applicationContext)
+        // Only when the last save is through is this account closed, so that removing it cannot be undone by a late one.
+        disk.execute { clock.post { if (Accounts.screens[account] === this) Accounts.screens -= account } }
         answers.clear()
         talking?.end()
+        Hey.hold(this, false)
         ear.close()
         player.stop()
         voice.close()
@@ -610,7 +739,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var picks by mutableStateOf(false)
     /** Both are connected, and the app decides for each message. What only OpenRouter can do stays on offer. */
     internal fun mixed() = picks && ai?.let { OwnAi.picking(it) } == true
-    private fun keepPicks(on: Boolean) { OwnAi.picks = on; OwnAi.placed = ai?.state?.chosen; picks = on; preferences().edit().putBoolean("pick_for_me", on).apply() }
+    private fun keepPicks(on: Boolean) { ai?.let { OwnAi.pick(it, on) }; picks = on; preferences().edit().putBoolean("pick_for_me", on).apply() }
     internal fun pickForMe() {
         val now = ai ?: return
         fun on() { chooseMode(RouterMode.PICK); keepPicks(true); askForModels() }
@@ -678,7 +807,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun aiChanged() {
         val state = ai?.state ?: return
         // Tapped on the shared page, not chosen by this app for a message.
-        if (picks && page == Page.AI && state.chosen != null && state.chosen != OwnAi.placed) keepPicks(false)
+        if (picks && page == Page.AI && state.chosen != null && state.chosen != ai?.let { OwnAi.placed(it) }) keepPicks(false)
         if (state.saved.isNotEmpty() && !welcomed && guide == null) seen()
         // What only OpenRouter can do is not left switched on for a server that cannot.
         if (own()) { wantImage = false; wordsInstead = false; askForModels() }
@@ -735,7 +864,7 @@ class ConnectedChatActivity : ComponentActivity() {
             catalogStatus = "Choose OpenRouter in Settings, under AI."
         }
     }
-    private fun preferences() = getSharedPreferences("gcai.connected.settings", MODE_PRIVATE)
+    private fun preferences() = applicationContext.getSharedPreferences("gcai.connected.settings", MODE_PRIVATE)
 
     private fun changeSaving(enabled: Boolean) {
         saveChats = enabled
@@ -1707,35 +1836,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** The model of that server, before it said itself who answers. */
     internal var askedModel: String? = null
 
-    private fun explainServer(problem: LocalTurnController.Failure?) = when (problem) {
-        LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "Your server refused this app's access token. Check it in Settings, under AI."
-        LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Your server is busy, or its model is not running."
-        LocalTurnController.Failure.MODEL_LOADING -> "Your server is still loading its model. Try again in a moment."
-        LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "Your server does not offer that model any more. Choose another one below the message box."
-        LocalTurnController.Failure.CONTEXT_FULL -> "This is longer than the model on your server can keep in view. Shorten it, or start a new chat."
-        LocalTurnController.Failure.TIMEOUT -> "Your server stopped answering."
-        LocalTurnController.Failure.INVALID_REPLY, LocalTurnController.Failure.INCOMPLETE_REPLY -> "Your server stopped before the answer was finished."
-        LocalTurnController.Failure.EMPTY_REPLY -> "The model on your server sent an empty answer."
-        LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
-        else -> "Your server cannot be reached."
-    } + (if (problem == LocalTurnController.Failure.REPLY_LIMIT) "" else " Your message was not sent anywhere else.")
-
-    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = if (own) explainServer(problem) else if (mode == RouterMode.FREE && problem in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL,
-            LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE)) (if (problem == LocalTurnController.Failure.NO_ELIGIBLE_MODEL && !freeKeepsData)
-            "No free model that keeps no data is available right now." else "The free models are busy or used up for now.") + " Nothing was charged. Try later, or choose another Router Mode."
-    else when (problem) {
-        LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings, under AI."
-        LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Too many requests. Wait a moment, then ask again."
-        LocalTurnController.Failure.CREDITS_REQUIRED -> "Your OpenRouter account needs credits."
-        LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "No model matched the privacy and price limits. Nothing was generated."
-        LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "OpenRouter or the model is unavailable right now."
-        LocalTurnController.Failure.TIMEOUT -> "The model took too long to answer."
-        LocalTurnController.Failure.INVALID_REPLY -> "The reply was in a form this app cannot read."
-        LocalTurnController.Failure.INCOMPLETE_REPLY -> "The reply ended early, so it is incomplete."
-        LocalTurnController.Failure.EMPTY_REPLY -> "The model sent an empty reply."
-        LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
-        else -> "The connection failed. Check your internet connection."
-    }
+    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = explained(problem, mode, own, freeKeepsData)
 
     private fun resetConversation() {
         if (session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
@@ -1864,7 +1965,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- Speaking, listening and playing
 
-    private fun withMicrophone(then: () -> Unit) {
+    internal fun withMicrophone(then: () -> Unit) {
         failure = null
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) then()
         else { afterMic = then; askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
@@ -1929,11 +2030,11 @@ class ConnectedChatActivity : ComponentActivity() {
         player.stop()
         voice.fit("") { wrong ->
             if (!foreground || talking != null) return@fit
-            if (wrong != null) failure = wrong.said else talking = Talk(this, target).also { it.listen() }
+            if (wrong != null) failure = wrong.said else talking = Talk(this, target).also { Hey.hold(this, true); it.listen() }
         }
     }
 
-    internal fun endTalk() { talking?.end(); talking = null }
+    internal fun endTalk() { talking?.end(); talking = null; Hey.hold(this, false) }
     internal fun turnCaptions() { captions = !captions; preferences().edit().putBoolean("talk_captions", captions).apply() }
 
     /** Sends what was said as an ordinary message once nothing else is going on, and tells whether an answer began. */
@@ -2470,14 +2571,15 @@ class ConnectedChatActivity : ComponentActivity() {
 
     private fun goBack() {
         when (page) {
-            Page.HOME -> if (shown.phase == LocalTurnController.Phase.RUNNING && finishAway) moveTaskToBack(true)
+            // Leaving the app never leads into another account that waits behind this one.
+            Page.HOME -> if (shown.phase == LocalTurnController.Phase.RUNNING && finishAway || Accounts.screens.any { it.key != account && !it.value.isFinishing }) moveTaskToBack(true)
                 else { clearReview(); stopTurn(); finish() }
             Page.CHAT -> if (privateChat) leaving { openPage(Page.HOME) } else leaveChat()
             Page.PROJECT -> afterInstructions { openPage(Page.PROJECTS) }
             Page.EDIT -> leaveEditor()
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.AI -> { val from = aiFrom; openPage(from) }
-            Page.HELP -> openPage(Page.SETTINGS)
+            Page.HELP, Page.HEY -> openPage(Page.SETTINGS)
             Page.REPORT -> { reportProblem = null; openPage(Page.HELP) }
             Page.REPORT_READ -> { reportProblem = null; openPage(Page.REPORT) }
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
@@ -2585,7 +2687,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** Drafts and tool servers live in their own screen, for everything or for one project. */
     internal fun openWorkspace(project: Long = 0L, drafts: Boolean = false) {
         startActivity(android.content.Intent().setClassName(packageName, "com.goreecloud.ai.preview.MainActivity")
-            .putExtra("project", project).putExtra("drafts", drafts)
+            .putExtra("project", project).putExtra("drafts", drafts).putExtra(Accounts.ACCOUNT, account)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
@@ -2626,9 +2728,10 @@ class ConnectedChatActivity : ComponentActivity() {
         LaunchedEffect(page) { if (talking == null) ear.close(); if (page != Page.CHAT) player.stop() }
         LaunchedEffect(menuOpen) { if (menuOpen && talking == null) ear.rest() }
         if (guide != null) { GuidePage(); return }
+        if (accountStep != null) { AccountFlow(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
         if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
-        WithMenu(page != Page.EDIT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
@@ -2637,6 +2740,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.SEARCH -> SearchPage({ rest(); goBack() }, ::rest)
                 Page.SETTINGS -> PlainPage("Settings", { rest(); goBack() }, menu = true) { SettingsPage(running, it) }
                 Page.HELP -> PlainPage("Help", { rest(); goBack() }) { HelpPage(it) }
+                Page.HEY -> PlainPage("Hey GoreeCloud", { rest(); goBack() }) { HeyPage(it) }
                 Page.REPORT -> ReportPage { rest(); goBack() }
                 Page.REPORT_READ -> ReportReadPage { goBack() }
                 Page.AI -> ai?.let { GoreeAiSettings(it, Screens.shared, { rest(); goBack() }, text = if (mixed()) BOTH else GoreeAiText()) } ?: Spacer(Modifier.fillMaxSize())
@@ -2644,6 +2748,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.PINNED -> PinnedPage(::rest)
                 Page.PROJECTS -> ProjectsPage(::rest)
                 Page.AGENTS -> AgentsPage()
+                Page.ACCOUNT -> AccountPage { rest(); goBack() }
                 Page.RECENT -> RecentPage(::rest)
                 Page.PLUGINS -> PluginsPage()
                 Page.DOCUMENT -> DocumentPage({ goBack() }, ::rest)
@@ -2656,6 +2761,7 @@ class ConnectedChatActivity : ComponentActivity() {
             }
         } }
         WhySheet()
+        AccountsSheet()
         ModeSheet()
         ScreensSheet()
         RoomSheet()
@@ -2734,7 +2840,7 @@ class ConnectedChatActivity : ComponentActivity() {
     @Composable private fun Group(title: String) = Text(title, style = MaterialTheme.typography.titleSmall, color = palette.soft,
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp).semantics { heading() })
 
-    @Composable private fun Setting(title: String, detail: String, icon: Int, modifier: Modifier = Modifier,
+    @Composable internal fun Setting(title: String, detail: String, icon: Int, modifier: Modifier = Modifier,
         control: (@Composable () -> Unit)? = null) {
         Row(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(icon, palette.action, Modifier.align(Alignment.Top).padding(top = 1.dp))
@@ -2801,6 +2907,10 @@ class ConnectedChatActivity : ComponentActivity() {
                     interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
             }
+            Group("Voice")
+            Setting("Hey GoreeCloud", if (Hey.on(this@ConnectedChatActivity)) Hey.state.said else "Off. Call it without touching the phone", R.drawable.gcai_glyph_mic, Modifier.clickable(role = Role.Button) { failure = null; openPage(Page.HEY) }.testTag("settings-hey")) {
+                Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
+            }
             Group("Projects")
             Setting("Pinned projects", "Up to ${PinnedProjects.MOST} at the top", R.drawable.gcai_glyph_pinned) {
                 Stepper(pinLimit, 1..PinnedProjects.MOST, "pinned projects", "settings-pins") { pinLimit = it; preferences().edit().putInt("project_pin_limit", it).apply() }
@@ -2846,7 +2956,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
             Group("About")
-            Setting("Version " + BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate"), "Development build, not a stable release. Icons by Phosphor, MIT license.", R.drawable.gcai_glyph_info)
+            Setting("Version " + BuildConfig.VERSION_NAME.removeSuffix("-connected-candidate"), "Development build, not a stable release. Icons by Phosphor, MIT license. Hey GoreeCloud uses sherpa-onnx, Apache License 2.0, and ONNX Runtime, MIT license.", R.drawable.gcai_glyph_info)
             failure?.let { Notice(it, Modifier.padding(horizontal = 20.dp)) }
         }
     }

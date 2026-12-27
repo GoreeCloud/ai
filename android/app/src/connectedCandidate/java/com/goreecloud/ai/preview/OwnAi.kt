@@ -47,29 +47,38 @@ internal class ConnectedApp : Application() {
     override fun onCreate() { super.onCreate(); Screens.install(this) }
 }
 
-/** The person's own AI, from GoreeCloud UI: a GoreeCloud AI server or an OpenRouter key. One for the app and its scheduled tasks. */
+/** The person's own AI, from GoreeCloud UI: a GoreeCloud AI server or an OpenRouter key. Each account has its own, shared by its screens and its scheduled tasks. */
 internal object OwnAi {
     private val lock = Mutex()
-    private var held: GoreeAi? = null
+    private class Held(val id: String, val ai: GoreeAi) {
+        /** The person left the choice between both to this app. Every other GoreeCloud app keeps to the one the person chose. */
+        @Volatile var picks = false
+        /** What this app itself chose last, to tell it apart from a tap. */
+        @Volatile var placed: GoreeAiProvider? = null
+    }
+    private val held = java.util.concurrent.CopyOnWriteArrayList<Held>()
+    private fun of(ai: GoreeAi) = held.first { it.ai === ai }
     /** Only one request at a time looks up its details, because the shared store gives out those of the AI in use. */
     private val turns = Mutex()
-    /** The person left the choice between both to this app. Every other GoreeCloud app keeps to the one the person chose. */
-    @Volatile var picks = false
-    /** What this app itself chose last, to tell it apart from a tap. */
-    @Volatile var placed: GoreeAiProvider? = null
-
-    fun readPicks(context: Context) { picks = kept(context).getBoolean("pick_for_me", false) }
-    fun picking(ai: GoreeAi) = picks && ai.state.chosen != null && ai.state.saved.size == 2
+    fun picksFor(context: Context) = kept(context).getBoolean("pick_for_me", false)
+    fun readPicks(context: Context, ai: GoreeAi) { of(ai).picks = picksFor(context) }
+    fun pick(ai: GoreeAi, on: Boolean) = of(ai).let { it.picks = on; it.placed = ai.state.chosen }
+    fun placed(ai: GoreeAi) = of(ai).placed
+    fun picking(ai: GoreeAi) = of(ai).picks && ai.state.chosen != null && ai.state.saved.size == 2
 
     /** The details for one request, or null when they are not those of the AI it was written for. */
     private suspend fun access(ai: GoreeAi, provider: GoreeAiProvider) = turns.withLock {
-        if (picking(ai) && ai.state.chosen != provider) { placed = provider; ai.choose(provider) }
+        if (picking(ai) && ai.state.chosen != provider) { of(ai).placed = provider; ai.choose(provider) }
         ai.access()?.takeIf { it.provider == provider }
     }
 
     suspend fun open(context: Context): GoreeAi = lock.withLock {
-        held ?: GoreeAi.open(context).also { moveKey(context.applicationContext, it); held = it }
+        val id = AccountSpace.id(context)
+        held.firstOrNull { it.id == id }?.ai ?: (if (id == AccountSpace.FIRST) GoreeAi.open(context) else GoreeAi.open(context, id))
+            .also { if (id == AccountSpace.FIRST) moveKey(context.applicationContext, it); held += Held(id, it) }
     }
+    /** After an account was removed from this phone. */
+    fun forget(id: String) { held.removeAll { it.id == id } }
 
     /**
      * Up to build 22 this app kept the OpenRouter key in a store of its own. It moves over once. The old copy is only

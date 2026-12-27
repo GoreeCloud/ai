@@ -33,6 +33,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     lint { abortOnError true }
+    // The recognizer is large. Packed, the app is less than half the size, and Android unpacks it once.
+    packaging { jniLibs { useLegacyPackaging = true } }
     // The hosted connected screen test seeds synthetic chats through instrumentation of that package.
     testBuildType providers.gradleProperty('gcTestBuildType').getOrElse('debug')
 }
@@ -50,3 +52,4 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'junit:junit:4.13.2'
 }
+apply from: 'recognizer.gradle'

@@ -87,6 +87,20 @@ computers. They need correction once a real server is in daily use.
 - **Security problems** go to GitHub's private report form, which only the owner of the repository can read. It needs a
   GitHub account.
 
+## Accounts
+
+**In development. No version with it is given out until the sign-in to a server works,** because an account is meant to live on the person's server unless they choose the phone.
+
+- The round letter on Home and the name in the sidebar open the list. A tap changes the account; everything is where it was left.
+- **Each account has its own** chats, projects, files, documents, prompts, tasks, tools and their permissions, settings, spending and AI connections. Screenshots and widgets on the home screen belong to the phone.
+- **Work goes on after changing.** A screen that is still writing an answer, or holds a message that was not sent, waits behind the other one. Notifications open the account they are about. Scheduled tasks of every account run.
+- **Widgets show the account in use.** Whether one shows words from a chat is asked again in each account.
+- **The first account is the app as it was.** Its data keeps its place and names, so an earlier version still finds it. It can be renamed but not removed.
+- **Adding one** can take over the settings and, when asked, the AI connections. Chats and projects are never copied.
+- **Removing one** deletes its keys first, then its databases, files and settings, once nothing of it is open any more.
+
+How it is kept apart: everything that stores something is given an `AccountSpace` in place of the app's own context. It leads every database, settings file, folder and Android key name to that account, so a part of the app cannot reach another account by mistake. A file moved from one account to another does not open there. The list of accounts holds only names, colors and which one is open. If it cannot be read, it is never replaced: the first account opens and nothing is deleted.
+
 ## Home screen widgets
 
 - **Ask** starts a message, a spoken conversation, a photo, a file or a prompt. **Latest answer** leads back to the last
@@ -324,6 +338,34 @@ including the microphone permission.
 - Android permission: `RECORD_AUDIO`, asked for the first time the person taps the microphone or Talk. The app works without it.
 
 Limits on size are set by this app. OpenRouter documents none. On 2026-12-24, 21 models for sound and 47 for video met the retention and price limits.
+
+## Hey GoreeCloud (off by default)
+
+The person calls "Hey GoreeCloud" and asks. The answer is shown and read aloud. It belongs to the phone, not to an account: the account in use answers.
+
+- **Off until turned on** in Settings, Hey GoreeCloud. Then it listens while the phone charges, always, or only while the app is open. The first two need this app to be the phone's assistant, because Android lets only the assistant wait for a call behind other apps. The page says what is missing instead of listening less than chosen. While it listens, a notification with Turn off stays, and Android shows its green dot.
+- **Before a call nothing leaves the phone and nothing is kept.** `HeyGate` lets the recognizer rest in a quiet room, holds the last 0.7 seconds in memory and makes quiet voices louder. `WakeWord` runs a small recognizer that writes down speech sounds. It listens with three ears that start a third of a step apart: the recognizer works in steps of a third of a second, and a call that falls badly for one ear falls well for another. `HeySound` looks for the call among them.
+- **The call is a comparison of sounds, not of words.** Sounds that are often mixed up count as nearly right. A "hey" has to come first, after a moment of quiet or clearly heard, so "say GoreeCloud", "the GoreeCloud" and "a GoreeCloud app" are no calls.
+- **The question** goes to the phone's own recognizer, starting with what was said right after the call. Then `Asking` sends it the same way as a scheduled question: Smart Router, privacy and price limits, daily limit. No tools and no files. The answer is saved as a chat when chats are saved. For seven seconds after the answer the next question needs no call.
+- **On the locked screen** anybody could be asking. The model is told nothing about the owner, earlier chats never go along, and nothing is spent past the daily limit. The other choice is to ignore calls until the phone is unlocked.
+- **Holding the power button** opens the same screen once this app is the assistant. The app never asks Android for what is on the screen, and refuses it twice (`setDisabledShowContext` in the service and in the session).
+- **`HeyRecognition`** is there because Android expects every assistant to bring a recognizer and then gives it to other apps. It only passes on to the recognizer that is already on the phone.
+- **Movement:** drawn once for each frame in one canvas (`HeyScreen`). With Android's animations turned off, nothing moves.
+
+**Measured** on December 26, 2026. 80 made voices said the call in three ways. 120 other made voices said sentences that sound alike. The false alarms come from real people reading aloud ([LibriSpeech](https://www.openslr.org/12/), test-clean).
+
+| What was heard | Taken for a call |
+| --- | --- |
+| The call, in a quiet room | 232 of 240 (97%) |
+| The call, very quiet, as from across the room | 222 of 240 (93%) |
+| The call, with loud noise (10 dB below the voice) | 127 of 240 (53%) |
+| The call, with noise almost as loud as the voice (3 dB) | 19 of 240 (8%) |
+| 480 sentences that sound alike, such as "Hey, the glory cloud is here" | 12 (3%) |
+| 5.8 hours of real people reading aloud, with half a second between the sentences | none |
+
+Each call began at a random moment, and the sound went the same way as in the app: resting ear, louder quiet voices, three ears. With loud music or a television close by, the call is often missed. Then the microphone button in the app is the better way. **Not measured yet:** real voices in a real room, music, and battery use.
+
+The library and the model are fetched by the build at fixed checksums (`android/app/recognizer.gradle`) and listed in [IMPORTS.md](../IMPORTS.md).
 
 ## Pictures and files in a message
 

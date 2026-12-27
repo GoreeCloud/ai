@@ -49,12 +49,13 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     LaunchedEffect(chats, projects) { collect() }
     // A task that was answered meanwhile brings its chat along.
     LaunchedEffect(Tasks.changes.intValue) { refreshTasks(); refreshChats() }
-    Docked(dock = { Composer("Ask anything", 0L, it, rest) }) { room ->
+    Docked(dock = { Column { Arrived(); Composer("Ask anything", 0L, it, rest) } }) { room ->
         Column(Modifier.fillMaxSize()) {
             FieldBar(Modifier.behindName(mark, 200.dp, 40.dp, 10.dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
                 MenuButton(p.onField)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Mark(30, onField = true) }
                 GlyphButton(R.drawable.gcai_glyph_search, "Search chats and projects", "connected-search", tint = p.onField, size = 24) { openPage(ConnectedChatActivity.Page.SEARCH) }
+                AccountButton()
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("connected-home"), state = list, contentPadding = PaddingValues(bottom = room.calculateBottomPadding() + 14.dp)) {
                 item(key = "hero") {
