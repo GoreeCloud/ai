@@ -96,6 +96,7 @@ internal object Widgets {
     class Said(val top: String, val title: String, val words: String, val glyph: String?, val gap: Float, val icon: Int, val does: String, val tap: PendingIntent, val open: PendingIntent = tap)
 
     fun said(context: Context, shows: Boolean): Said {
+        if (Sessions.locked(context)) return Said("Signed out", "Your answers are locked", "Open the app to sign in.", "lockkey", 0f, R.drawable.gcai_glyph_forward, "Open the app", open(context, 10) {})
         val ai = runBlocking { OwnAi.open(context) }
         val since = writing[AccountSpace.id(context)]
         val home = open(context, 10) {}
@@ -175,6 +176,7 @@ internal object Widgets {
     class Day(val big: String, val under: String, val share: Float, val icon: Int, val first: String, val firstMore: String, val second: String, val secondMore: String, val spoken: String)
 
     fun day(context: Context): Day {
+        if (Sessions.locked(context)) return Day("–", "signed out", 0f, R.drawable.gcai_glyph_locked, "Signed out", "open the app", "Next task", "waits for you", "Signed out")
         val kept = kept(context)
         val day = RouterDay(kept)
         val ai = runBlocking { OwnAi.open(context) }

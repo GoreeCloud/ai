@@ -239,7 +239,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var stoppedAway = false
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
-    private companion object { const val FROM = "from"; const val EMPTY = "empty"; const val NOTE = "note"; const val REMOVE = "remove" }
+    internal companion object { private const val FROM = "from"; private const val EMPTY = "empty"; const val NOTE = "note"; private const val REMOVE = "remove" }
     internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
@@ -438,9 +438,10 @@ class ConnectedChatActivity : ComponentActivity() {
         // None of the sensitive controls use rememberSaveable or a Bundle.
         setContent {
             val dark = isSystemInDarkTheme() || privateChat && page == Page.CHAT
-            val room = room().takeIf { page != Page.ACCOUNT && accountStep == null }
+            LaunchedEffect(locked) { if (locked) { stopTurn(); menuOpen = false; accountStep = null } }
+            val room = room().takeIf { page != Page.ACCOUNT && accountStep == null && !locked }
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen || talking != null) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || accountStep != null || welcoming())
+            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || accountStep != null || welcoming())
                 RoomColors(RoomColors.parse(room.takeIf { !welcoming() } ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             // The page for the AI key takes care of itself.
             val typing = page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
@@ -475,6 +476,8 @@ class ConnectedChatActivity : ComponentActivity() {
         if (Accounts.list(this).open != account) try { Accounts.change(this) { it.open(account) } } catch (_: IllegalStateException) { }
         canGlass = glassAllowed(applicationContext)
         readNotify()
+        // Shows a sign-in that ended elsewhere, such as on another device. Without a connection nothing changes.
+        if (Accounts.list(this).find(account).home == AccountList.Home.SERVER && !Sessions.locked(applicationContext)) lifecycleScope.launch { try { Sessions.fresh(applicationContext) } catch (_: SignIn.Failed) { } }
         if (own() || mixed()) askForModels()
         refreshChats()
         refreshPrompts()
@@ -551,11 +554,15 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     internal var accountsOpen by mutableStateOf(false)
+    /** Nobody is signed in to this account of a server. */
+    internal val locked by derivedStateOf { SigningIn.changes; Sessions.locked(applicationContext) }
     internal var accountStep by mutableStateOf<AccountStep?>(null)
     internal var accountWork by mutableStateOf(false)
         private set
     /** Right after changing by hand: the account before this one, and whether this one is new. */
     internal var cameFrom by mutableStateOf<String?>(null)
+    /** Asks before the account of somebody who is signed out is deleted from this phone. */
+    internal var removingLocked by mutableStateOf(false)
     internal var startsEmpty by mutableStateOf(false)
         private set
 
@@ -602,10 +609,11 @@ class ConnectedChatActivity : ComponentActivity() {
         null
     } catch (said: IllegalArgumentException) { said.message } catch (said: IllegalStateException) { said.message }
 
-    internal fun makeAccount(name: String, color: Int, settings: Boolean, connections: Boolean): String? {
+    /** [signed] is the person who just signed in, or null for an account that is only on this phone. */
+    internal fun makeAccount(name: String, color: Int, settings: Boolean, connections: Boolean, signed: SigningIn.Got? = null): String? {
         if (accountWork) return null
         val id = Accounts.newId()
-        try { Accounts.change(this) { it.add(AccountList.Account(id, name, color, AccountList.Home.PHONE)) } }
+        try { Accounts.change(this) { it.add(AccountList.Account(id, name, color, if (signed == null) AccountList.Home.PHONE else AccountList.Home.SERVER)) } }
         catch (said: IllegalArgumentException) { return said.message } catch (said: IllegalStateException) { return said.message }
         accountWork = true
         val from = applicationContext
@@ -613,6 +621,8 @@ class ConnectedChatActivity : ComponentActivity() {
         lifecycleScope.launch {
             // The account is there either way. What could not be copied is said and can be set up by hand.
             var note: String? = null
+            // Without it the new account is locked and asks to sign in again, so nothing is lost and nothing is open.
+            if (signed != null && !SigningIn.keep(to, signed)) { note = "This phone could not keep you signed in. Sign in again."; SigningIn.cancel() }
             val copied = !connections || try { ai?.copyTo(OwnAi.open(to)) == true } catch (_: RuntimeException) { false }
             if (!copied) note = "The connections could not be copied. Connect an AI in Settings."
             try { withContext(Dispatchers.IO) { Accounts.copy(from, to, settings, connections && copied) } } catch (_: RuntimeException) { note = "The settings could not be copied. This account starts with new ones." }
@@ -623,10 +633,20 @@ class ConnectedChatActivity : ComponentActivity() {
         return null
     }
 
+    internal fun signOut() {
+        if (accountWork) return
+        accountWork = true
+        stopTurn()
+        lifecycleScope.launch { failure = Sessions.leave(applicationContext); accountWork = false }
+    }
+
     /** Goes to the first account, which deletes this one once nothing of it is open any more. */
     internal fun removeAccount() {
         if (account == AccountSpace.FIRST) return
         stopTurn()
+        // On a server of its own it is signed out there too. Its things stay on the server.
+        val place = applicationContext
+        if (Accounts.list(this).find(account).home == AccountList.Home.SERVER) SigningIn.leaveBehind(place)
         switchTo(AccountSpace.FIRST, android.content.Intent().putExtra(REMOVE, account), close = true)
     }
 
@@ -2727,6 +2747,8 @@ class ConnectedChatActivity : ComponentActivity() {
         // Whoever goes to another page has finished speaking and listening on this one.
         LaunchedEffect(page) { if (talking == null) ear.close(); if (page != Page.CHAT) player.stop() }
         LaunchedEffect(menuOpen) { if (menuOpen && talking == null) ear.rest() }
+        // Signed out: nothing of this account is shown until the same person signs in again.
+        if (locked) { SignInPage(true); return }
         if (guide != null) { GuidePage(); return }
         if (accountStep != null) { AccountFlow(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.

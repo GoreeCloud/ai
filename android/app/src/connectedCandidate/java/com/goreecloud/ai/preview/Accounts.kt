@@ -39,6 +39,8 @@ internal object Accounts {
     /** The place of the account in use. */
     fun now(context: Context): Context = AccountSpace.of(context, list(context).open)
     fun every(context: Context): List<Context> = list(context).all.map { AccountSpace.of(context, it.id) }
+    /** Those that may work by themselves. An account that waits for its person to sign in does nothing. */
+    fun open(context: Context): List<Context> = every(context).filterNot { Sessions.locked(it) }
 
     /** How the app works and looks. Never what was said, spent or connected. */
     private val SETTINGS = setOf("asked_notify", "finish_away", "free_keeps_data", "glass", "image_quality", "image_shape", "interactive_answers", "project_pin_limit", "router_day_limit",
@@ -67,5 +69,6 @@ internal object Accounts {
         AccountSpace.remove(context, id)
         change(context) { it.without(id) }
         OwnAi.forget(id)
+        Sessions.forget(id)
     }
 }
