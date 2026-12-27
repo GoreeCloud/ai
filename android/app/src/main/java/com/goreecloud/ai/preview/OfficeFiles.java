@@ -34,10 +34,11 @@ final class OfficeFiles {
 
     private static byte[] zip(Map<String, String> parts) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        long day = new java.util.GregorianCalendar(1980, 0, 1).getTimeInMillis(); // Says nothing about when it was made.
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
             for (Map.Entry<String, String> part : parts.entrySet()) {
                 ZipEntry entry = new ZipEntry(part.getKey());
-                entry.setTime(315_964_800_000L); // Always the same day in 1980: the file says nothing about when it was made.
+                entry.setTime(day); // Files keep the time on the clock, so a fixed moment would tell the time zone.
                 zip.putNextEntry(entry); zip.write((HEAD + part.getValue()).getBytes(StandardCharsets.UTF_8)); zip.closeEntry();
             }
         }

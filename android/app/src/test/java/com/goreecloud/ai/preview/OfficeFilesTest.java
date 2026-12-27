@@ -59,6 +59,8 @@ public class OfficeFilesTest {
         assertEquals("#REF!", at(sums("=B2", "=A2", ""), 2, 0));
         String[] chain = new String[900]; for (int i = 0; i < 300; i++) { chain[3 * i] = "=SUM(A1:A2000)+A" + (i + 3); chain[3 * i + 1] = chain[3 * i + 2] = "1"; }
         long start = System.nanoTime(); sums(chain); assertTrue("ends soon", System.nanoTime() - start < 5_000_000_000L);
+        StringBuilder huge = new StringBuilder("| A | B | C |\n|---|---|---|\n"); for (int i = 0; i < 1_900; i++) huge.append("| 1 | 1 | =SUM(A1:B2000) |\n");
+        assertEquals("too much work ends as a mistake", "#NUM!", at(Workbook.read(huge.toString(), "x"), 1_900, 2));
     }
 
     @Test public void numbersLookAsTheyWereWritten() {
@@ -74,7 +76,9 @@ public class OfficeFilesTest {
         Map<String, String> file = open(OfficeFiles.excel(book));
         String first = file.get("xl/worksheets/sheet1.xml"); assertTrue(first, first.contains("Soil &amp; &lt;sand&gt;")); assertTrue(first, first.contains("<f>SUM(B2:B2)</f><v>5</v>"));
         assertTrue(file.get("xl/worksheets/sheet2.xml"), file.get("xl/worksheets/sheet2.xml").contains("<f>(B2+1)*2-(3-(2-1))</f><v>0</v>"));
-        assertArrayEquals("the same words give the same file", OfficeFiles.excel(book), OfficeFiles.excel(book));
+        TimeZone here = TimeZone.getDefault();
+        try { TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo")); byte[] far = OfficeFiles.excel(book); TimeZone.setDefault(TimeZone.getTimeZone("America/Chicago")); assertArrayEquals("nothing about when or where", far, OfficeFiles.excel(book)); } finally { TimeZone.setDefault(here); }
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(OfficeFiles.excel(book)))) { Calendar day = Calendar.getInstance(); day.setTimeInMillis(zip.getNextEntry().getTime()); assertEquals(1980, day.get(Calendar.YEAR)); }
     }
 
     @Test public void wordAndSlidesAreWholeWhateverIsWritten() throws Exception {
