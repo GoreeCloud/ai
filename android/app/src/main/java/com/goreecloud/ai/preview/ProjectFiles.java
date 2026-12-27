@@ -189,6 +189,15 @@ final class ProjectFiles {
         }
     }
 
+    /** What the server has for this file. One already here is replaced. */
+    Item keep(long project, String id, String name, String kind, boolean on, String text) throws IOException {
+        synchronized (LOCK) {
+            List<String> here = ids(project);
+            if (!here.contains(id) && here.size() >= MAX_FILES) throw new FileText.Refused("A project holds up to " + MAX_FILES + " files.");
+            return write(new Item(project, id, name(name), kind(kind), on, text.getBytes(StandardCharsets.UTF_8).length), text);
+        }
+    }
+
     Item turn(Item item, boolean on) throws IOException {
         synchronized (LOCK) { return write(new Item(item.project, item.id, item.name, item.kind, on, item.bytes), text(item)); }
     }

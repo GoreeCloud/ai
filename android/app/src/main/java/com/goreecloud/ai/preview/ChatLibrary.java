@@ -282,6 +282,60 @@ final class ChatLibrary {
         }
     }
 
+    /** A chat after it was saved, with everything it holds now. */
+    static final class Kept {
+        final Summary chat; final OpenRouterHistory history;
+        Kept(Summary chat, OpenRouterHistory history) { this.chat = chat; this.history = history; }
+    }
+
+    static boolean same(OpenRouterHistory one, OpenRouterHistory two) throws IOException {
+        if (one.exchanges().size() != two.exchanges().size()) return false;
+        return one.exchanges().isEmpty() || Arrays.equals(OpenRouterArchiveCodec.encode(one), OpenRouterArchiveCodec.encode(two));
+    }
+
+    /**
+     * Saves a chat that was read or saved as [before]. When it changed in the meantime, such as by an answer from another
+     * device, both are kept, and so are the name, project and pin it has now. With null it is new, or whatever is there is replaced.
+     */
+    Kept keep(String id, String title, long updatedAt, long project, boolean pinned, OpenRouterHistory before, OpenRouterHistory mine) throws IOException {
+        file(id);
+        synchronized (LOCK) {
+            if (before == null || !ids().contains(id)) return new Kept(save(id, title, updatedAt, project, pinned, mine), mine);
+            Kept now = open(id);
+            OpenRouterHistory all = same(now.history, before) ? mine : AccountThings.merged(id, before, now.history, mine);
+            if (all == null || all.exchanges().isEmpty()) throw new IOException("Too much for one chat");
+            return new Kept(save(id, now.chat.title, Math.max(updatedAt, now.chat.updatedAt), now.chat.project, now.chat.pinned, all), all);
+        }
+    }
+
+    /** A chat and its messages as they are at one moment. */
+    Kept open(String id) throws IOException {
+        file(id);
+        synchronized (LOCK) {
+            try { Sealed sealed = read(id, true); SecretKey key = key(false); return new Kept(summary(key, id, sealed), history(key, id, sealed)); }
+            catch (Exception rejected) { throw unavailable(); }
+        }
+    }
+
+    interface Change {
+        /** Gets null when the chat is not here, and gives null when it should not be. Giving back what it got changes nothing. */
+        Kept next(Kept now) throws IOException;
+    }
+
+    /** Reads and saves a chat while nobody else can. */
+    Kept change(String id, Change change) throws IOException {
+        file(id);
+        synchronized (LOCK) {
+            Kept now = ids().contains(id) ? open(id) : null, next = change.next(now);
+            if (next == now) return now;
+            if (next == null) { remove(id); return null; }
+            return new Kept(save(id, next.chat.title, next.chat.updatedAt, next.chat.project, next.chat.pinned, next.history), next.history);
+        }
+    }
+
+    /** Changes whenever the chat is written, so that a chat that is still the same need not be opened again. */
+    String stamp(String id) { File at = file(id).getBaseFile(); return at.lastModified() + "/" + at.length(); }
+
     private static Cipher sealer(SecretKey key, String id, char part) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key);

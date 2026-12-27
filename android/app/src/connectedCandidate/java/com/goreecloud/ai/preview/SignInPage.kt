@@ -169,9 +169,9 @@ internal fun ConnectedChatActivity.SignInPage(locked: Boolean) {
         val server = SignInStore.address(typed)
         if (server == null) { bad = true; edits = true; return }
         typed = server; edits = false; bad = false
-        SigningIn.begin(this, server, if (locked) AccountSpace.of(this, account) else null, ::browse)
+        SigningIn.begin(this, server, if (locked || movesHome) AccountSpace.of(this, account) else null, ::browse)
     }
-    fun leave() { SigningIn.cancel(); if (!locked) accountStep = AccountStep.WHERE else moveTaskToBack(true) }
+    fun leave() { SigningIn.cancel(); if (locked) moveTaskToBack(true) else if (movesHome) { movesHome = false; accountStep = null } else accountStep = AccountStep.WHERE }
     BackHandler { if (flow != SigningIn.Now.READY) SigningIn.cancel() else leave() }
     val says = said(locked)
     BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).testTag(if (locked) "sign-in-locked" else "sign-in")) {
@@ -206,8 +206,10 @@ internal fun ConnectedChatActivity.SignInPage(locked: Boolean) {
             if (flow != SigningIn.Now.TAKING) Main(if (flow == SigningIn.Now.ASKING) "Asking your server" else says.button, if (flow == SigningIn.Now.ASKING) null else says.icon, !works) { if (flow == SigningIn.Now.BROWSER) SigningIn.openAgain(::browse) else go() }
             when {
                 !here || flow == SigningIn.Now.ASKING -> Below("Cancel", "sign-in-cancel") { SigningIn.cancel() }
+                // The first account is the app itself. It can be signed in to again, or another one can be opened.
+                locked && account == AccountSpace.FIRST -> { }
                 locked -> Below("Remove it from this phone", "sign-in-remove") { removingLocked = true }
-                flow == SigningIn.Now.TROUBLE -> Below("Use the app without it for now", "sign-in-without") { SigningIn.cancel(); accountStep = null }
+                flow == SigningIn.Now.TROUBLE -> Below("Use the app without it for now", "sign-in-without") { SigningIn.cancel(); movesHome = false; accountStep = null }
                 else -> Small("Your browser opens for it. This app never sees your password. Accounts are made by the person who runs the server.", Modifier.padding(top = 12.dp))
             }
             Spacer(Modifier.height(20.dp))

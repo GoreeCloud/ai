@@ -70,16 +70,17 @@ public class AccountSyncTest {
 
     static final class Device implements Phone {
         final Map<String, String> things = new LinkedHashMap<>(); final Set<String> unreadable = new HashSet<>(); final Map<String, byte[]> files = new HashMap<>();
-        final Kept memory = new Kept(); final AccountSync sync; int puts;
+        final Set<String> ours = new HashSet<>(), full = new HashSet<>(); final Kept memory = new Kept(); final AccountSync sync; int puts;
         Device(Server server) { sync = new AccountSync(this, server, memory); }
         Device set(String key, String title) { things.put(key, "{\"title\":" + Json.quote(title) + "}"); return this; }
         String title(String key) { return things.containsKey(key) ? Json.text(Json.object(things.get(key)), "title") : null; }
         Result run() throws IOException { return sync.run(false); }
-        public Snapshot now() { Snapshot all = new Snapshot(); things.forEach((key, value) -> { if (!unreadable.contains(key)) all.add(new Thing(key.split("/")[0], key.split("/")[1], value)); }); all.unreadable.addAll(unreadable); return all; }
-        public Thing put(String kind, String id, Map<String, Object> value) { puts++; things.put(kind + "/" + id, Json.write(value)); return new Thing(kind, id, Json.write(value)); }
+        public Snapshot now() { Snapshot all = new Snapshot(); things.forEach((key, value) -> { if (!unreadable.contains(key)) all.add(new Thing(key.split("/")[0], key.split("/")[1], value, ours.contains(key))); }); all.unreadable.addAll(unreadable); return all; }
+        public Thing put(String kind, String id, Map<String, Object> value) throws Odd { if (value.containsKey("odd")) throw new Odd("New"); puts++; things.put(kind + "/" + id, Json.write(value)); return new Thing(kind, id, Json.write(value)); }
         public void remove(String kind, String id) { things.remove(kind + "/" + id); }
         public Map<String, Object> join(String kind, String id, Map<String, Object> here, Map<String, Object> there) { Map<String, Object> both = new LinkedHashMap<>(); both.put("title", there.get("title") + " + " + here.get("title")); return both; }
         public List<String> files(String kind, Map<String, Object> value) { Object sha = value.get("sha"); return sha == null ? Collections.emptyList() : Collections.singletonList((String) sha); }
+        public Set<String> settle() { Set<String> no = new HashSet<>(full); no.retainAll(things.keySet()); things.keySet().removeAll(no); return no; }
         public boolean has(String sha) { return files.containsKey(sha); } public byte[] read(String sha) { return files.get(sha); } public void keep(String sha, byte[] content) { files.put(sha, content); }
     }
 
@@ -172,7 +173,7 @@ public class AccountSyncTest {
         assertEquals(Result.DONE, two.run()); assertEquals(30, two.things.size());
         assertEquals("The person said that it is meant", Result.DONE, one.sync.run(true));
         assertEquals(Result.DONE, two.run()); assertTrue(two.things.isEmpty());
-        for (int i = 0; i < 3; i++) one.set("chat/d" + i, "New"); both(); one.things.clear(); assertEquals("A few may go without asking", Result.DONE, one.run());
+        for (int i = 0; i < 2; i++) one.set("chat/d" + i, "New"); both(); one.things.clear(); assertEquals("One or two may go without asking", Result.DONE, one.run());
     }
 
     @Test public void filesGoFirstAndAreChecked() throws Exception {
@@ -202,5 +203,40 @@ public class AccountSyncTest {
             Device phone = new Device((method, path, body) -> bad.getBytes(StandardCharsets.UTF_8)).set("chat/b", "Mine");
             assertThrows(bad, IOException.class, phone::run); assertEquals(1, phone.things.size()); assertEquals(0, phone.memory.after);
         }
+    }
+
+    @Test public void whatThisAppCannotUseStaysOnTheServer() throws Exception {
+        one.set("chat/a", "Plan"); assertEquals(Result.DONE, one.run());
+        server.rows.get("chat/a").value = "{\"title\":\"New kind\",\"odd\":true}"; server.rows.get("chat/a").revision++; server.rows.get("chat/a").seq = ++server.newest;
+        assertEquals(Result.DONE, one.run()); assertEquals("what is here stays", "Plan", one.title("chat/a"));
+        assertEquals(Result.DONE, two.run()); assertTrue(two.things.isEmpty());
+        int posts = server.posts;
+        one.things.remove("chat/a"); assertEquals(Result.DONE, one.run()); assertEquals(Result.DONE, two.run()); assertEquals("nothing is deleted or replaced there", posts, server.posts); assertNotNull(server.rows.get("chat/a").value);
+    }
+
+    @Test public void whatDoesNotFitOnAPhoneIsNotDeletedElsewhere() throws Exception {
+        one.set("chat/a", "Plan").set("chat/b", "Other"); two.full.add("chat/b"); assertEquals(Result.DONE, one.run()); assertEquals(Result.DONE, two.run()); assertEquals(Result.DONE, two.run()); assertEquals(Result.DONE, one.run());
+        assertNull(two.title("chat/b")); assertEquals("Other", one.title("chat/b")); assertEquals("Plan", two.title("chat/a"));
+    }
+
+    @Test public void anUntouchedExampleGivesWay() throws Exception {
+        one.set("prompt/1", "Example").set("prompt/2", "Example"); both();
+        one.set("prompt/1", "Mine"); one.things.remove("prompt/2"); assertEquals(Result.DONE, one.run());
+        Device fresh = new Device(server); fresh.set("prompt/1", "Example").set("prompt/2", "Example"); fresh.ours.addAll(fresh.things.keySet());
+        assertEquals(Result.DONE, fresh.run()); assertEquals("Mine", fresh.title("prompt/1")); assertNull(fresh.title("prompt/2")); assertEquals("Mine", Json.text(Json.object(server.rows.get("prompt/1").value), "title"));
+    }
+
+    @Test public void whenEveryChatIsGoneItAsksFirst() throws Exception {
+        one.set("chat/a", "A").set("chat/b", "B").set("chat/c", "C").set("chat/d", "D"); for (int i = 0; i < 30; i++) one.set("message/m" + i, "No. " + i); both();
+        for (int i = 0; i < 30; i++) one.things.remove("message/m" + i); one.things.remove("chat/a"); assertEquals("a long chat is one chat", Result.DONE, one.run());
+        one.things.clear(); assertEquals(Result.ASK_FIRST, one.run()); assertNotNull(server.rows.get("chat/b").value);
+        assertEquals(Result.DONE, one.sync.run(true)); assertNull(server.rows.get("chat/b").value);
+    }
+
+    @Test public void aTextIsReadOnlyWhenItIsNeeded() throws Exception {
+        int[] reads = {0}; String text = "{\"title\":\"Long\"}";
+        Thing later = new Thing("chat", "a", AccountSync.hex(text.getBytes(StandardCharsets.UTF_8)), () -> { reads[0]++; return text; });
+        assertEquals(new Thing("chat", "a", text).mark(), later.mark()); assertEquals(0, reads[0]); assertEquals(text, later.value()); later.value(); assertEquals(1, reads[0]);
+        Thing changed = new Thing("chat", "a", "old", () -> text); changed.value(); assertEquals("what is sent decides", later.mark(), changed.mark());
     }
 }

@@ -56,17 +56,17 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     assert (app.get(a+"networkSecurityConfig") is not None)==connected
     services = app.findall("service")
     if connected:
-        # One private service limited by Android to short work, one only Android itself may start for scheduled tasks, and the four
+        # One private service limited by Android to short work, two only Android itself may start for scheduled tasks and for keeping accounts on a server, and the four
         # of "Hey GoreeCloud": a private one that listens, two only Android's assistant part may reach, and one for speech that asks for the microphone right.
         named = {n.get(a+"name").rsplit(".",1)[1]:n for n in services}
-        assert sorted(named)==["HeyAssistant","HeyListening","HeyRecognition","HeySessions","ReplyService","TaskJob"] and len(services)==6, list(named)
-        assert all(named[n].get(a+"exported")=="false" and not named[n].findall("intent-filter") for n in ("ReplyService","TaskJob","HeyListening"))
+        assert sorted(named)==["HeyAssistant","HeyListening","HeyRecognition","HeySessions","KeepJob","ReplyService","TaskJob"] and len(services)==7, list(named)
+        assert all(named[n].get(a+"exported")=="false" and not named[n].findall("intent-filter") for n in ("ReplyService","TaskJob","KeepJob","HeyListening"))
         assert named["HeyListening"].get(a+"foregroundServiceType") in ("microphone","0x80","128"), named["HeyListening"].attrib
         for name, right, actions in (("HeyAssistant","android.permission.BIND_VOICE_INTERACTION",["android.service.voice.VoiceInteractionService"]),
                 ("HeySessions","android.permission.BIND_VOICE_INTERACTION",[]),("HeyRecognition","android.permission.RECORD_AUDIO",["android.speech.RecognitionService"])):
             assert named[name].get(a+"permission")==right and [x.get(a+"name") for x in named[name].iter("action")]==actions, name
         assert named["ReplyService"].get(a+"foregroundServiceType") in ("shortService","0x800","2048"), named["ReplyService"].attrib
-        assert named["TaskJob"].get(a+"permission")=="android.permission.BIND_JOB_SERVICE" and named["TaskJob"].get(a+"foregroundServiceType") is None
+        assert all(named[n].get(a+"permission")=="android.permission.BIND_JOB_SERVICE" and named[n].get(a+"foregroundServiceType") is None for n in ("TaskJob","KeepJob"))
         # Hears only from Android: a restart, an update of this app, and changes to the clock.
         alarm = [n for n in app.findall("receiver") if n.get(a+"name")=="com.goreecloud.ai.preview.TaskAlarm"]
         assert len(alarm)==1 and alarm[0].get(a+"exported")=="false"
