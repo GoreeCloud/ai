@@ -89,7 +89,7 @@ computers. They need correction once a real server is in daily use.
 
 ## Accounts
 
-**In development. No version with it is given out until the sign-in to a server works,** because an account is meant to live on the person's server unless they choose the phone.
+**In development. No version with it is given out until the things of an account really are kept on the server.** The sign-in is built. What it opens is still only on the phone.
 
 - The round letter on Home and the name in the sidebar open the list. A tap changes the account; everything is where it was left.
 - **Each account has its own** chats, projects, files, documents, prompts, tasks, tools and their permissions, settings, spending and AI connections. Screenshots and widgets on the home screen belong to the phone.
@@ -338,6 +338,21 @@ including the microphone permission.
 - Android permission: `RECORD_AUDIO`, asked for the first time the person taps the microphone or Talk. The app works without it.
 
 Limits on size are set by this app. OpenRouter documents none. On 2026-12-24, 21 models for sound and 47 for video met the retention and price limits.
+
+## Signing in to a server
+
+An account of a server belongs to one person at one GoreeCloud Identity. The page has the app's own drawing, and the password is typed only in the phone's browser.
+
+- **Where:** the person names their AI server. The app asks it which Identity it believes (`SignIn.findFor`), so nobody types a second address. Only encrypted addresses are taken, and the app follows no redirect.
+- **The way back** is `com.goreecloud.ai.preview.connected:/signed-in`, which `SignInBack` takes. Any app can call that, so an answer counts only with the secret mark of the sign-in that is on its way. Everything else is passed over and does not end the real one. Another app could also claim that address for itself. It would get a code that is worth nothing without the proof, which never leaves this app before the code is used (PKCE).
+- **What is kept:** the server, Identity, person and name in the settings of the account. What keeps the person signed in is sealed with a key of that account in the Android Keystore, only for this server, Identity and person (`SignInStore`). It is never backed up. An access token lives for a few minutes and is only in memory (`Sessions`).
+- **Renewing** happens for one request at a time, and the new one is saved before it is used. Without a connection nothing changes. When Identity says that the sign-in ended, the account is locked.
+- **A locked account** shows the page "You are signed out" and nothing else. Its scheduled tasks rest, the widgets say only that it is signed out, and "Hey GoreeCloud" opens the app. Only the same person can open it again. Its things stay encrypted on the phone as before; signing out does not add a second lock to them.
+- **Signing out** works at once on the phone. Identity is told as soon as it answers.
+- **If Android closes the app** while the browser is open, the answer fits nothing any more. The app says so, and the person starts again.
+- **Movement:** the line draws itself once. While somebody waits, a light runs along it. Without an answer the line is cut and the spark goes out. With Android's animations turned off, nothing moves.
+
+**Tested** on Android 16 with a stand-in for the server and Identity (`SignInRuntimeTest`). Not tested yet: a real browser with the real Identity in one go, and a screen reader.
 
 ## Hey GoreeCloud (off by default)
 

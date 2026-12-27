@@ -27,11 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-/** Until the sign-in with GoreeCloud Identity is part of the app. No version with this line is given out. */
-private const val NO_SIGN_IN = "This version cannot sign in to a server yet."
-
 /** Where the person is while adding an account, or changing the one in use. */
-internal enum class AccountStep { WHERE, ALONE, NEW, CHANGE }
+internal enum class AccountStep { WHERE, ALONE, SIGN_IN, NEW, CHANGE }
 
 internal val accountColors = listOf(0x1B7353 to "Green", 0x3F4FA8 to "Blue", 0xB5541C to "Orange", 0x8B3A86 to "Purple", 0xA62B45 to "Red", 0x0F6B8A to "Teal")
 
@@ -70,7 +67,7 @@ internal fun ConnectedChatActivity.AccountHead() {
 /** What the line under an account says, and whether it is a warning. */
 internal fun ConnectedChatActivity.accountLine(one: AccountList.Account): Pair<String, Boolean> {
     if (Accounts.screens[one.id]?.writes() == true) return "Writing an answer" to false
-    if (one.home == AccountList.Home.SERVER) return "On your server" to false
+    if (one.home == AccountList.Home.SERVER) return if (Sessions.locked(AccountSpace.of(this, one.id))) "Signed out" to true else "On your server" to false
     val days = OwnAi.kept(AccountSpace.of(this, one.id)).getLong("backup_at", 0L).let { if (it == 0L) null else maxOf(0L, (System.currentTimeMillis() - it) / 86_400_000L) }
     return when {
         days == null -> "Only on this phone, no backup yet" to true
@@ -102,9 +99,9 @@ internal fun ConnectedChatActivity.AccountsSheet() {
                 HorizontalDivider(color = p.line)
             }
         }
-        SheetLine("Add an account", R.drawable.gcai_glyph_plus, "account-add") { accountsOpen = false; addAccount() }
-        HorizontalDivider(color = p.line)
-        SheetLine("Manage ${list.find(account).name}", R.drawable.gcai_glyph_settings, "account-manage") { accountsOpen = false; go(ConnectedChatActivity.Page.ACCOUNT) }
+        // An account that waits for its person can only be opened, removed or left.
+        if (!locked) { SheetLine("Add an account", R.drawable.gcai_glyph_plus, "account-add") { accountsOpen = false; addAccount() }; HorizontalDivider(color = p.line) }
+        if (!locked) SheetLine("Manage ${list.find(account).name}", R.drawable.gcai_glyph_settings, "account-manage") { accountsOpen = false; go(ConnectedChatActivity.Page.ACCOUNT) }
         Said("Nothing is mixed between accounts. Work goes on after you switch.", Modifier.padding(top = 6.dp))
     }
 }
@@ -166,6 +163,7 @@ internal fun ConnectedChatActivity.AccountFlow() {
     when (accountStep) {
         AccountStep.WHERE -> Where()
         AccountStep.ALONE -> Alone()
+        AccountStep.SIGN_IN -> { LaunchedEffect(SigningIn.got) { if (SigningIn.got != null) accountStep = AccountStep.NEW }; SignInPage(false) }
         AccountStep.NEW -> Details(null)
         AccountStep.CHANGE -> Details(Accounts.list(this).find(account))
         null -> { }
@@ -175,15 +173,13 @@ internal fun ConnectedChatActivity.AccountFlow() {
 @Composable
 private fun ConnectedChatActivity.Where() {
     var server by remember { mutableStateOf(true) }
-    var problem by remember { mutableStateOf<String?>(null) }
     AccountFrame("Where should your account live?", { accountStep = null }, "account-where", foot = {
-        GuideButton("Continue", "account-where-next") { if (server) problem = NO_SIGN_IN else accountStep = AccountStep.ALONE }
+        GuideButton("Continue", "account-where-next") { accountStep = if (server) AccountStep.SIGN_IN else AccountStep.ALONE }
     }) {
-        problem?.let { Notice(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("account-problem")) }
         Column(Modifier.selectableGroup()) {
-            Pick("On your GoreeCloud server", "Safe if this phone is lost, and the same on all your devices. This is the usual choice.", server, "account-server") { server = true; problem = null }
+            Pick("On your GoreeCloud server", "Safe if this phone is lost, and the same on all your devices. This is the usual choice.", server, "account-server") { server = true }
             HorizontalDivider(color = palette.line)
-            Pick("Only on this phone", "If the phone is lost, broken or reset, everything is gone.", !server, "account-phone") { server = false; problem = null }
+            Pick("Only on this phone", "If the phone is lost, broken or reset, everything is gone.", !server, "account-phone") { server = false }
             HorizontalDivider(color = palette.line)
         }
         Said("To run your agents, the server has to read your chats. Whoever runs that server could read them too. Private chats are never saved there.", Modifier.padding(top = 16.dp))
@@ -230,13 +226,15 @@ private fun ConnectedChatActivity.Details(old: AccountList.Account?) {
     val p = palette
     val list = Accounts.list(this)
     val here = list.find(account)
-    var name by remember { mutableStateOf(old?.name.orEmpty()) }
+    // Somebody who signed in has a name already. It can still be changed.
+    val signed = remember { if (old == null) SigningIn.got else null }
+    var name by remember { mutableStateOf(old?.name ?: signed?.pass?.name.orEmpty()) }
     var color by remember { mutableIntStateOf((old?.color ?: accountColors.map { it.first }.firstOrNull { one -> list.all.none { it.color and 0xffffff == one } } ?: accountColors[1].first) and 0xffffff) }
     var settings by remember { mutableStateOf(true) }
     var connections by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val named = name.isNotBlank()
-    AccountFrame(null, { accountStep = if (old == null) AccountStep.ALONE else null }, "account-details", top = {
+    AccountFrame(null, { if (signed != null) SigningIn.cancel(); accountStep = if (old != null) null else if (signed != null) AccountStep.SIGN_IN else AccountStep.ALONE }, "account-details", top = {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Face(if (named) AccountList.Account(AccountSpace.FIRST, name, color, AccountList.Home.PHONE).letter() else "", color, 68.dp, ring = true)
             BasicTextField(name, { if (it.length <= AccountList.NAME) { name = it; problem = null } }, singleLine = true, cursorBrush = SolidColor(p.onField), textStyle = titleLine(28).copy(color = p.onField),
@@ -255,7 +253,7 @@ private fun ConnectedChatActivity.Details(old: AccountList.Account?) {
         }
     }, foot = {
         GuideButton(if (old != null) "Save" else if (named) "Add ${name.trim()}" else "Add the account", "account-save", enabled = named && !accountWork) {
-            problem = if (old != null) saveAccount(name, color) else makeAccount(name, color, settings, connections)
+            problem = if (old != null) saveAccount(name, color) else makeAccount(name, color, settings, connections, signed)
         }
     }) {
         problem?.let { Notice(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("account-problem")) }
@@ -315,6 +313,7 @@ internal fun ConnectedChatActivity.AccountPage(back: () -> Unit) {
         HorizontalDivider(Modifier.padding(top = 8.dp), color = p.line)
         FactRow(Modifier.clickable(role = Role.Button) { offerBackup() }.testTag("account-backup"), R.drawable.gcai_glyph_download, "Save a copy yourself", if (warn) said.removePrefix("Only on this phone, ").replaceFirstChar { it.uppercase() } + ". Only ${now.name} goes into the file" else "Only ${now.name} goes into the file") {
             Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 18) }
+        if (now.home == AccountList.Home.SERVER) FactRow(Modifier.clickable(role = Role.Button) { signOut() }.testTag("account-sign-out"), R.drawable.gcai_glyph_locked, "Sign out on this phone", "Everything stays on your server")
         if (now.id != AccountSpace.FIRST) FactRow(Modifier.clickable(role = Role.Button) { removing = true }.testTag("account-remove"), R.drawable.gcai_glyph_trash, "Remove this account", "", p.danger)
         else Said("This is the first account on this phone, so it stays. You can rename it.", Modifier.padding(vertical = 14.dp))
     }

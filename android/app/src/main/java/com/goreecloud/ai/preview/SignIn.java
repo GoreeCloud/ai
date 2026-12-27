@@ -60,6 +60,10 @@ final class SignIn {
         private Start(Place place, String address, String back, String state, String nonce, String proof, long since) {
             this.place = place; this.address = address; this.back = back; this.state = state; this.nonce = nonce; this.proof = proof; this.since = since;
         }
+        /** Whether [address] is the answer to this sign-in. Any app can send one, so everything else is passed over in silence. */
+        boolean fits(String address) {
+            return address != null && address.length() <= MAX_TOKEN && address.startsWith(back + "?") && Arrays.asList(address.substring(back.length() + 1).split("&")).contains("state=" + state);
+        }
     }
     /** What a sign-in gives. The access token stays in memory; only [stay] is saved, encrypted. */
     static final class Pass {

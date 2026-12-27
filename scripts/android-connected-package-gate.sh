@@ -96,7 +96,11 @@ for path, connected in zip(sys.argv[1:], (False, True)):
         assert mcp is not None and mcp.get(a+"exported")=="false" and not mcp.findall("intent-filter")
         hey = activities.get("com.goreecloud.ai.preview.HeyActivity")
         assert hey is not None and hey.get(a+"exported")=="false" and not hey.findall("intent-filter")
+        # Other apps can open the app itself and hand over the answer of a sign-in, under the name of this package only. Nothing else.
+        assert sorted(n.rsplit(".",1)[-1] for n,x in activities.items() if x.get(a+"exported")=="true")==["MainActivity","SignInBack"], sorted(activities)
+        way = activities["com.goreecloud.ai.preview.SignInBack"].findall("intent-filter")
+        assert len(way)==1 and [x.get(a+"name") for x in way[0].iter("action")]==["android.intent.action.VIEW"] and [dict(x.attrib) for x in way[0].iter("data")]==[{a+"scheme":package}]
     else:
-        assert chat is None and mcp is None
+        assert chat is None and mcp is None and "com.goreecloud.ai.preview.SignInBack" not in activities
     print("PASS:", package, "exact permission and internal activity boundary")
 PY_MANIFEST
