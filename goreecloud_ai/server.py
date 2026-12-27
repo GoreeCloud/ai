@@ -24,7 +24,7 @@ from .account_data import AccountData, DataError, make_data_key, read_data_key
 from .gateway import ContextFull, GatewayError, LocalEndpoint, ModelGateway, ModelLoading
 from .server_access import AccessError, AppAccess
 from .identity import Identity, ServiceKey
-from .server_accounts import SLOWEST, AccountPlaces, Accounts, is_account
+from .server_accounts import SIGN_IN, SLOWEST, AccountPlaces, Accounts, is_account
 
 MAX_BODY = 512 * 1024
 MAX_MESSAGES = 256
@@ -233,6 +233,8 @@ class Handler(AccountPlaces, BaseHTTPRequestHandler):
         return app
 
     def do_GET(self):
+        if self.path == SIGN_IN and self.server.accounts is not None and self.server.accounts.issuer is not None:
+            return self._where_to_sign_in()
         self._answer({"/v1/key": self._key, "/v1/models": self._models, "/v1/status": self._status})
 
     def do_POST(self):
@@ -497,7 +499,7 @@ def _accounts(a):
             time.sleep(6 * 3600)
 
     threading.Thread(target=tidy, daemon=True).start()
-    return Accounts(data, who)
+    return Accounts(data, who, who.issuer)
 
 
 def main(argv=None):

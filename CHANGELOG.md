@@ -1,10 +1,12 @@
 # Changelog
 
-Internal document revision: rev.62. Last edited: 2026-12-27T00:16:58+00:00
+Internal document revision: rev.63. Last edited: 2026-12-27T04:21:14+00:00
+
 
 ## Unreleased
 - Call the connected Android app with "Hey GoreeCloud" and ask. The answer is shown and read aloud. It is off until turned on, and listens while the phone charges, always, or only while the app is open. The call is recognized on the phone, and nothing before it is kept or sent. On the locked screen only general questions are answered, or none. In development: not tested yet with real voices in a real room.
 - Let the connected Android app keep several accounts and change between them. Each has its own chats, projects, files, tasks, tools, settings, spending and AI connections, in places and under keys of its own. An answer goes on after changing. What was on the phone before is the first account and has not moved. In development: signing in to a server is not built yet, so an added account lives only on the phone.
+- Let an app ask the GoreeCloud AI server where people sign in, before anybody is signed in. The server says only which GoreeCloud Identity it believes.
 - Let people sign in to the GoreeCloud AI server with GoreeCloud Identity. The server checks the sign-in completely and asks Identity again for every request, so signing out works at once. It proves who it is with a key of its own. Tested with a stand-in for Identity, not yet with the real one.
 - Offer 1,494 project icons in 32 categories in the connected Android app instead of 475 in 14, on a page of their own with a row of categories and a search that knows what people mean. Icons that suit the project's name are offered first. Every icon chosen earlier stays as it is.
 - Teach the GoreeCloud AI server to keep accounts: chats, projects, prompts, files, agents, tasks, tools and settings for each person, locked with a key of their own. Two devices cannot overwrite each other, a file counts only when it arrived completely, and a copy for backups can be made while the server runs. The sign-in through GoreeCloud Identity is not built yet, so the server does not offer accounts to apps yet. See `docs/SERVER-ACCOUNTS.md`.

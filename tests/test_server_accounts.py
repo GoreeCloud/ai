@@ -119,6 +119,21 @@ def test_a_server_without_accounts_offers_none(make, access):  # noqa: F811
     assert call(server, "PUT", "/files/" + "0" * 64, app)[0] == 501
 
 
+def test_an_app_learns_where_to_sign_in_and_a_stranger_nothing_else(make, identity, tmp_path, access):  # noqa: F811
+    place = "/.well-known/oauth-protected-resource"
+    accounts = Accounts(AccountData(tmp_path / "accounts", KEY), identity, HERE + "/realms/family")
+    server = make(accounts=accounts)
+    status, answer, headers = ask(server, "GET", place)
+    said = json.loads(answer)
+    assert status == 200 and said["authorization_servers"] == [HERE + "/realms/family"] and said["scopes_supported"] == ["ai.data.read", "ai.data.write"]
+    assert said["resource"] == f"http://127.0.0.1:{server.server_port}" and headers["Cache-Control"] == "no-store" and not identity.asked
+    assert json.loads(ask(server, "GET", place, headers={"Host": 'x"/><evil>'})[1])["resource"] == "http://localhost"
+    # Nothing else is open, and a server without accounts does not even say this.
+    for method, path in (("GET", place + "?a=1"), ("GET", place + "/more"), ("POST", place), ("GET", "/.well-known/openid-configuration")):
+        assert ask(server, method, path, None, b"{}" if method == "POST" else None)[0] == 401
+    assert ask(make(), "GET", place)[0] == 401
+
+
 def test_what_an_app_has_to_do_is_told_apart(server):
     assert save(server, change())[0] == 200
     status, answer = save(server, change("a", 0, "old", change="another"))
