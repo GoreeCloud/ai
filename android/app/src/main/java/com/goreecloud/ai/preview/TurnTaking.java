@@ -7,9 +7,14 @@ package com.goreecloud.ai.preview;
 final class TurnTaking {
     enum Now { WAITING, SPEAKING, FINISHED, NOTHING_SAID }
     static final int PAUSE = 1_300, SHORTEST = 250, PATIENCE = 12_000;
+    private final int patience;
     private float room = 200;
     private int spoken, quiet, waited;
     private boolean speaking;
+
+    TurnTaking() { this(PATIENCE); }
+    /** How long it waits for the first word, in milliseconds. */
+    TurnTaking(int patience) { this.patience = patience; }
 
     /** One piece of sound and how many milliseconds it lasts. */
     Now hear(float loudness, int millis) {
@@ -20,7 +25,7 @@ final class TurnTaking {
         if (!speaking) {
             waited += millis;
             if (spoken >= SHORTEST) speaking = true;
-            else return waited >= PATIENCE ? Now.NOTHING_SAID : Now.WAITING;
+            else return waited >= patience ? Now.NOTHING_SAID : Now.WAITING;
         }
         return quiet >= PAUSE ? Now.FINISHED : Now.SPEAKING;
     }

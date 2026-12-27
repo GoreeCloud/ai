@@ -54,3 +54,34 @@ internal fun nextTry(choice: SmartRouter.Choice, failed: LocalTurnController.Fai
     if (lower) day.none(choice.level)
     return choice.switched(lower)
 }
+
+private fun explainServer(problem: LocalTurnController.Failure?) = when (problem) {
+    LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "Your server refused this app's access token. Check it in Settings, under AI."
+    LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "Your server is busy, or its model is not running."
+    LocalTurnController.Failure.MODEL_LOADING -> "Your server is still loading its model. Try again in a moment."
+    LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "Your server does not offer that model any more. Choose another one below the message box."
+    LocalTurnController.Failure.CONTEXT_FULL -> "This is longer than the model on your server can keep in view. Shorten it, or start a new chat."
+    LocalTurnController.Failure.TIMEOUT -> "Your server stopped answering."
+    LocalTurnController.Failure.INVALID_REPLY, LocalTurnController.Failure.INCOMPLETE_REPLY -> "Your server stopped before the answer was finished."
+    LocalTurnController.Failure.EMPTY_REPLY -> "The model on your server sent an empty answer."
+    LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
+    else -> "Your server cannot be reached."
+} + (if (problem == LocalTurnController.Failure.REPLY_LIMIT) "" else " Your message was not sent anywhere else.")
+
+/** What went wrong, in words for the person. */
+internal fun explained(problem: LocalTurnController.Failure?, mode: RouterMode?, own: Boolean, freeKeepsData: Boolean) = if (own) explainServer(problem) else if (mode == RouterMode.FREE && problem in setOf(LocalTurnController.Failure.NO_ELIGIBLE_MODEL,
+        LocalTurnController.Failure.GATEWAY_RATE_LIMITED, LocalTurnController.Failure.GATEWAY_UNAVAILABLE)) (if (problem == LocalTurnController.Failure.NO_ELIGIBLE_MODEL && !freeKeepsData)
+        "No free model that keeps no data is available right now." else "The free models are busy or used up for now.") + " Nothing was charged. Try later, or choose another Router Mode."
+else when (problem) {
+    LocalTurnController.Failure.AUTHORIZATION_REJECTED -> "OpenRouter refused this key or request. Check your key in Settings, under AI."
+    LocalTurnController.Failure.GATEWAY_RATE_LIMITED -> "Too many requests. Wait a moment, then ask again."
+    LocalTurnController.Failure.CREDITS_REQUIRED -> "Your OpenRouter account needs credits."
+    LocalTurnController.Failure.NO_ELIGIBLE_MODEL -> "No model matched the privacy and price limits. Nothing was generated."
+    LocalTurnController.Failure.GATEWAY_UNAVAILABLE -> "OpenRouter or the model is unavailable right now."
+    LocalTurnController.Failure.TIMEOUT -> "The model took too long to answer."
+    LocalTurnController.Failure.INVALID_REPLY -> "The reply was in a form this app cannot read."
+    LocalTurnController.Failure.INCOMPLETE_REPLY -> "The reply ended early, so it is incomplete."
+    LocalTurnController.Failure.EMPTY_REPLY -> "The model sent an empty reply."
+    LocalTurnController.Failure.REPLY_LIMIT -> "The reply reached the length limit, so it is incomplete."
+    else -> "The connection failed. Check your internet connection."
+}

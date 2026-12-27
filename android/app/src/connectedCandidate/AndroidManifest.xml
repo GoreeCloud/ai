@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Asked for the first time the person taps the microphone or Talk. It is open only while the screen shows it. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Only for "Hey GoreeCloud", which is off until the person turns it on. A notification stays while it listens. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <!-- Comes with the library that makes videos smaller. This app never keeps the phone awake with it. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
@@ -22,6 +24,20 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
         <service android:name="com.goreecloud.ai.preview.ReplyService" android:exported="false"
             android:foregroundServiceType="shortService"/>
+        <!-- "Hey GoreeCloud". The assistant only runs after the person chose this app in Android's settings; only Android can reach it. -->
+        <service android:name="com.goreecloud.ai.preview.HeyListening" android:exported="false" android:foregroundServiceType="microphone"/>
+        <service android:name="com.goreecloud.ai.preview.HeyAssistant" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService"/></intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/hey_assistant"/>
+        </service>
+        <service android:name="com.goreecloud.ai.preview.HeySessions" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION"/>
+        <!-- Any app that may use the microphone can ask it to turn speech into words. It passes that on to the phone's own recognizer. -->
+        <service android:name="com.goreecloud.ai.preview.HeyRecognition" android:exported="true" android:permission="android.permission.RECORD_AUDIO">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
+        </service>
+        <activity android:name="com.goreecloud.ai.preview.HeyActivity" android:exported="false" android:launchMode="singleTask" android:taskAffinity="${applicationId}.hey"
+            android:excludeFromRecents="true" android:theme="@style/Hey"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
         <service android:name="com.goreecloud.ai.preview.TaskJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:name="com.goreecloud.ai.preview.TaskAlarm" android:exported="false">

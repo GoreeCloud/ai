@@ -21,20 +21,22 @@ final class McpKeys {
     private static final int IV = 12, TAG = 16;
     private static final Object LOCK = new Object();
     private final File directory;
+    /** Each account has a key of its own. */
+    private final String alias;
 
-    McpKeys(Context context) { directory = new File(context.getNoBackupFilesDir(), ALIAS); }
+    McpKeys(Context context) { directory = new File(context.getNoBackupFilesDir(), ALIAS); alias = AccountSpace.alias(context, ALIAS); }
 
     private AtomicFile file(long server) {
         if (server < 1) throw new IllegalArgumentException("Invalid server");
         return new AtomicFile(new File(directory, server + ".bin"));
     }
     private static byte[] aad(long server, String endpoint) { return (ALIAS + "|" + server + "|" + endpoint).getBytes(StandardCharsets.UTF_8); }
-    private static SecretKey key(boolean create) throws Exception {
+    private SecretKey key(boolean create) throws Exception {
         KeyStore keys = KeyStore.getInstance("AndroidKeyStore"); keys.load(null);
-        SecretKey key = (SecretKey) keys.getKey(ALIAS, null);
+        SecretKey key = (SecretKey) keys.getKey(alias, null);
         if (key != null || !create) return key;
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+        generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256).setRandomizedEncryptionRequired(true).build());
         return generator.generateKey();
