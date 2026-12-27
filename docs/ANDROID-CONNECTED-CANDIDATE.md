@@ -116,8 +116,8 @@ How it is kept apart: everything that stores something is given an `AccountSpace
 - Each send uses `openrouter/auto` with denied data collection, required zero data retention,
   and maximum prices of $3 input and $15 output per million tokens. OpenRouter refuses a request
   that cannot meet the limits. The Smart Router below sets the cost tier for each message.
-- The first page and the AI page state the destination and who pays. Send then needs no per-message approval. Up to 32 KiB of recent
-  complete exchanges are resent, or 64 KiB while code or a page is being worked on. Failed and stopped replies are never resent.
+- The first page and the AI page state the destination and who pays. Send then needs no per-message approval. Up to 256 KiB of recent
+  complete exchanges are resent, or 384 KiB while code or a page is being worked on. Failed and stopped replies are never resent.
 - The answering model reported by OpenRouter is shown under the reply.
 - Manual model, provider and token selection remains on the Smart Router page and keeps its review
   and charge acknowledgment for every message.
@@ -166,7 +166,7 @@ that keeps chats already saved. This replaces the single manual slot described b
 - Each save is atomic and read back. A damaged chat is reported, left unchanged, and does not
   hide the others. Limits: 200 chats, 512 exchanges and 512 KiB of text per chat. At a limit
   the app says so and never removes older chats or messages.
-- Only recent messages (32 KiB, or 64 KiB for code and pages) are resent, whatever the size of the saved chat.
+- Only recent messages (256 KiB, or 384 KiB for code and pages) are resent, whatever the size of the saved chat. A saved chat holds up to 2 MiB.
 - A chat saved by an earlier build is moved in once, and the original is removed only after a
   verified copy.
 - Uninstalling, clearing app data or losing the Keystore key loses the chats unless there is a
@@ -294,8 +294,11 @@ Founder direction, 2026-12-24: new information goes into the answer that is bein
 Founder direction, 2026-12-24: show when a conversation is almost full, at capacity or using too much memory. The
 drawing was approved the same day.
 
-The app sends only the newest part of a long chat: 32,768 bytes of messages and replies, or 65,536 for work on a page
-or on code. `ChatRoom` measures against that limit, not against a model's, because OpenRouter picks the model only
+The app sends only the newest part of a long chat: 262,144 bytes of messages and replies (about 65,000 tokens), or
+393,216 (about 98,000) for work on a page or on code. Until December 27, 2026 it was an eighth of that. With project
+files, tools and a long answer this stays within the 128,000 tokens that common models read. A longer chat costs more
+for each message; the price limits and the daily limit apply as before. A server that does not say how much its model
+reads gets 32,768 bytes. `ChatRoom` measures against that limit, not against a model's, because OpenRouter picks the model only
 after a message is sent. It leaves out the same messages as `OpenRouterHistory.recentFor`, which decides what is sent, and a test
 compares the two.
 
@@ -421,8 +424,8 @@ The library and the model are fetched by the build at fixed checksums (`android/
 
 ## Prompt library
 
-- Prompts have a name, words and one of five shelves. The library starts with eleven examples that can be changed
-  or deleted. Square brackets mark a blank to fill in; using a prompt opens a new chat with the first blank selected.
+- Prompts have a name, words and one of five shelves. The library starts with two examples that can be changed
+  or deleted (founder decision, 2026-12-27). Earlier versions brought eleven; those that nobody changed or pinned go away. Square brackets mark a blank to fill in; using a prompt opens a new chat with the first blank selected.
 - Using a prompt sends nothing. Prompts are stored in the app's private database, which is not separately
   encrypted, and travel in the encrypted backup. Limits: 200 prompts, 8 KiB each.
 
@@ -474,8 +477,14 @@ each use, from what is stored on the phone.
 2025-11-25, 2025-06-18 or 2025-03-26. It accepts JSON and event-stream answers, does not follow redirects, uses no proxy,
 and bounds size and time. Only HTTPS on port 443 without credentials, query or fragment is accepted. An optional access
 key is sealed with an Android Keystore key bound to the server and its exact address, is never backed up, and is sent
-only there. Signing in through a web page (OAuth), pictures in results and tools that ask for more input are not
-supported yet; such answers are reported as what they are.
+only there. Pictures in results and tools that ask for more input are not supported yet; such answers are reported as
+what they are.
+
+**Signing in to a tool server (built, not on a screen yet).** `ToolSignIn` finds out whom a server believes, gives this
+app's name there and signs the person in with the phone's browser and PKCE. A server can only speak for itself, so it
+cannot get a pass that opens another one. Services that want to know the app first, such as Gmail and GitHub, need a
+name from there. What Cloudflare, Remote Desktop Commander and Google say about their sign-in was read on December 27,
+2026 and fits; nobody has signed in with it yet.
 
 What a server writes is untrusted: invisible and direction-changing characters are removed, sizes are bounded, tools
 with unusable descriptions are left out and counted, and the model is told that results are information, not
@@ -536,7 +545,13 @@ through what was saved while the document was open.
 *Ask for a change* sends the document and the request through the Smart Router. The answer is shown as a proposal with
 new and changed parts marked. Nothing is saved until *Keep*. About 30 KB is the most that can be changed in one go.
 A document can be used in a new chat, shared as text or saved as a copy; both of the last two are not encrypted.
-Pictures in documents, Word and PDF export are not there yet.
+Pictures in documents and PDF export are not there yet.
+
+**Files for other programs (built, not on a screen yet).** `OfficeFiles` writes Word, Excel and PowerPoint files on the
+phone, from Markdown that a model wrote. `Workbook` reads the tables and works out every formula first, so totals are
+there before a program opens the file. Only 22 plain functions exist. A formula with anything else in it, such as one
+that opens an address or asks another program, stays words. The files hold no macros, no links to other files and
+nothing about the person, the phone or the time. LibreOffice opens them and gets the same sums.
 
 ## What a project adds to a message
 

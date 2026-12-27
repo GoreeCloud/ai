@@ -3,6 +3,8 @@
 Internal document revision: rev.64. Last edited: 2026-12-27T07:27:06+00:00
 
 ## Unreleased
+- Let the model see eight times as much of a long chat in the connected Android app: about 65,000 tokens, or 98,000 for code and pages. Saved chats can be four times as long. Start the prompt library with two examples instead of eleven; examples of earlier versions that nobody changed go away.
+- Add the part that writes Word, Excel and PowerPoint files on the phone, with every sum worked out. It is not on a screen yet.
 - Keep an account on the person's own GoreeCloud AI server from the connected Android app: chats, projects, files, documents, prompts, tasks, tool servers and settings. The app works on without a connection and sends the rest later. Two phones can write in the same chat without losing a message. Keys, permissions of tools and private chats never leave the phone, and tasks arrive turned off so that nobody pays twice. An account that was only on the phone can move to the server and is compared there afterwards.
 - Take an empty test screen out of the connected Android app. A library had brought it along, and any other app could open it. It showed nothing and held nothing. The package check now refuses every open door that is not on its list.
 - Sign in to a GoreeCloud AI server from the connected Android app, with GoreeCloud Identity in the phone's browser. The app never sees the password. The page has a drawing and movements of its own, says plainly what is wrong when something is, and locks an account when its person signs out.
