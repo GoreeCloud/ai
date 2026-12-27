@@ -196,7 +196,7 @@ class KeepingTest {
         // Signed out elsewhere: the server does not take the pass, and Identity gives no new one.
         val before = all(here)
         val real = SigningIn.net
-        SigningIn.net = object : SignIn.Net { override fun ask(address: String, form: Map<String, String>?): SignIn.Reply = if (form == null) SignIn.Reply(200, """{"issuer":"$identity","authorization_endpoint":"$identity/auth","token_endpoint":"$identity/token","code_challenge_methods_supported":["S256"]}""") else SignIn.Reply(400, """{"error":"invalid_grant"}""") }
+        SigningIn.net = object : SignIn.Net { override fun ask(address: String, form: Map<String, String>?): SignIn.Reply = if (form == null) SignIn.Reply(200, """{"issuer":"$identity","authorization_endpoint":"$identity/auth","token_endpoint":"$identity/token","revocation_endpoint":"$identity/revoke","code_challenge_methods_supported":["S256"]}""") else SignIn.Reply(400, """{"error":"invalid_grant"}""") }
         try {
             server.pass = "another-access"
             assertEquals(AccountSync.Result.SIGN_IN, Keeping.run(place(here)))
