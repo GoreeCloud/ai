@@ -89,7 +89,7 @@ computers. They need correction once a real server is in daily use.
 
 ## Accounts
 
-**In development. No version with it is given out until the things of an account really are kept on the server.** The sign-in is built. What it opens is still only on the phone.
+An account lives on the person's server or only on this phone. The next two sections are about accounts of a server.
 
 - The round letter on Home and the name in the sidebar open the list. A tap changes the account; everything is where it was left.
 - **Each account has its own** chats, projects, files, documents, prompts, tasks, tools and their permissions, settings, spending and AI connections. Screenshots and widgets on the home screen belong to the phone.
@@ -353,6 +353,26 @@ An account of a server belongs to one person at one GoreeCloud Identity. The pag
 - **Movement:** the line draws itself once. While somebody waits, a light runs along it. Without an answer the line is cut and the spark goes out. With Android's animations turned off, nothing moves.
 
 **Tested** on Android 16 with a stand-in for the server and Identity (`SignInRuntimeTest`). Not tested yet: a real browser with the real Identity in one go, and a screen reader.
+
+## An account kept on a server
+
+The phone holds a complete copy to work with, also without a connection. The server holds the same, so a lost phone does not mean lost chats.
+
+- **When:** soon after a change, every 45 seconds while the app is open, and once more after it was left (`KeepJob`, only with a connection). The account's page and the list of accounts say when everything was last saved, and how much still waits.
+- **What is kept:** chats with their pictures and files, projects, project files, documents, prompts, scheduled tasks, tool servers and settings.
+- **What stays on this phone:** keys and access tokens, the permissions given to tools, what was spent, whether the app may pick between server and OpenRouter, and private chats, which are never saved anywhere.
+- **Tasks arrive turned off** on another phone. Otherwise two phones would ask the same question and pay twice.
+- **Two phones in one chat:** each message with its answer is kept on its own (`AccountThings`). Messages written on both phones are all kept, in the same order on both. An open chat is joined with what came from elsewhere before it is saved.
+- **The same document, prompt or task changed on both:** both stay. The one of this phone gets "(this phone)" behind its name.
+- **Deleting** goes everywhere. Something deleted on one phone and changed on the other stays. When most of an account is suddenly missing on this phone, nothing is deleted on the server until the person says so; they can also get it back.
+- **What this version cannot read** on the server, for example something of a newer version, is left alone there.
+- **Moving a phone account to a server** sends everything and then compares each thing with what arrived. Only after that the page says that it is done.
+- **Removing the account from this phone** deletes the copy here. The page says first when something is not on the server yet.
+- **Each request** goes to the person's own server over an encrypted line, with a pass that lives for minutes. No other place is asked, and no redirect is followed.
+
+`SyncStore` remembers in the account's own place what the server had last, as checksums, revisions and IDs, so nothing is sent twice. A thing whose content has to wait there is sealed with a key of the account. Its memory can be lost without harm: everything is then compared again.
+
+**Tested** on Android 16 with two accounts of one person in place of two phones and a stand-in for the server (`KeepingTest`), and `AccountSync` against the real server program. Not tested yet: the app against the real server over a real network, two real phones, very large accounts and a phone that runs full.
 
 ## Hey GoreeCloud (off by default)
 
