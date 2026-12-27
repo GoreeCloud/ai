@@ -38,6 +38,16 @@
         <activity android:name="com.goreecloud.ai.preview.HeyActivity" android:exported="false" android:launchMode="singleTask" android:taskAffinity="${applicationId}.hey"
             android:excludeFromRecents="true" android:theme="@style/Hey"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
+        <!-- The browser comes back here after a sign-in. Any app can call it, so it takes only the answer to the sign-in that is on its way. -->
+        <activity android:name="com.goreecloud.ai.preview.SignInBack" android:exported="true" android:launchMode="singleTask" android:taskAffinity="" android:noHistory="true"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="${applicationId}"/>
+            </intent-filter>
+        </activity>
         <service android:name="com.goreecloud.ai.preview.TaskJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:name="com.goreecloud.ai.preview.TaskAlarm" android:exported="false">

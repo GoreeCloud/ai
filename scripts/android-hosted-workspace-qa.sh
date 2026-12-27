@@ -942,9 +942,9 @@ print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
-  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest \
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (7 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (12 tests)' "$out/widget-taps.txt"
   exit 0
 fi
 if [[ "$mode" == upgrade ]]; then
@@ -1097,7 +1097,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/o
   echo 'OpenRouter catalog fixture reported a failure'; exit 1
 fi
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.OpenRouterReplyRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/openrouter-reply-instrumentation.txt"
-grep -F 'OK (7 tests)' "$out/openrouter-reply-instrumentation.txt"
+grep -F 'OK (12 tests)' "$out/openrouter-reply-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/openrouter-reply-instrumentation.txt"; then
   echo 'OpenRouter response fixture reported a failure'; exit 1
 fi

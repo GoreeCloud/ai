@@ -80,7 +80,7 @@ internal object Tasks {
     /** Sets the next alarm and starts the work when something is already due. Safe to call at any moment, not on the main thread. */
     fun look(context: Context) {
         // One alarm for all accounts. A list that cannot be read now does not hold up the others.
-        val tasks = try { Accounts.every(context) } catch (_: RuntimeException) { return }
+        val tasks = try { Accounts.open(context) } catch (_: RuntimeException) { return }
             .flatMap { place -> try { TaskStore(place).use { it.list() } } catch (_: RuntimeException) { emptyList() } }
         val now = Instant.now()
         val next = TaskStore.next(tasks, now, zone())
@@ -110,7 +110,7 @@ internal object Tasks {
     }
 
     /** Runs on the job's own thread. */
-    fun work(context: Context) = try { Accounts.every(context) } catch (_: RuntimeException) { emptyList() }.forEach { workFor(it) }
+    fun work(context: Context) = try { Accounts.open(context) } catch (_: RuntimeException) { emptyList() }.forEach { workFor(it) }
 
     /** The account whose task is being answered. */
     @Volatile var account: String? = null

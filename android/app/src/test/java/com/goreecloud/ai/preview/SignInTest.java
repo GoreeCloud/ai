@@ -133,4 +133,20 @@ public final class SignInTest {
         assertFalse("signing out does not wait for Identity", in.end(start.place, third.stay)); id.away = false; assertTrue(in.end(start.place, third.stay));
         assertEquals(third.stay, id.forms.get(id.forms.size() - 1).get("token"));
     }
+
+    @Test public void anAnswerFromAnotherAppIsPassedOverAndTheRealOneStillCounts() throws Exception {
+        Start start = begin(); String state = state(start);
+        for (String bad : new String[]{null, "", BACK, BACK + "?state=", BACK + "?state=" + state + "x&code=c", BACK + "?code=c&xstate=" + state, BACK + "/more?state=" + state, "https://evil.example/?state=" + state, BACK + "?state=" + state + "&x=" + "a".repeat(20_000)})
+            assertFalse(String.valueOf(bad), start.fits(bad));
+        assertTrue(start.fits(BACK + "?code=c&state=" + state));
+        assertEquals("person-1", in.finish(start, BACK + "?code=c&state=" + state, NOW).person);
+    }
+
+    @Test public void anAddressIsTakenAsPeopleTypeItAndNeverUnencrypted() {
+        for (String one : new String[]{"ai.example.home", " AI.example.home ", "https://ai.example.home", "https://ai.example.home/", "https://ai.example.home/v1", "https://ai.example.home:443/v1/"}) assertEquals(one, "https://ai.example.home", SignInStore.address(one));
+        assertEquals("https://ai.example.home:8443", SignInStore.address("ai.example.home:8443"));
+        assertEquals("ai.example.home:8443", SignInStore.shown("https://ai.example.home:8443"));
+        for (String bad : new String[]{null, "", "   ", "http://ai.example.home", "ftp://ai.example.home", "https://", "me@ai.example.home", "https://me:pw@ai.example.home", "ai.example.home/other", "ai.example.home?x=1", "ai.example.home#x", "two words", "ai.example.home:0", "ai.example.home:99999", "a".repeat(301)})
+            assertNull(String.valueOf(bad), SignInStore.address(bad));
+    }
 }

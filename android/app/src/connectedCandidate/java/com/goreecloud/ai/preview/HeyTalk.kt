@@ -231,6 +231,8 @@ class HeyActivity : ComponentActivity() {
     }
 
     private fun open(locked: Boolean) {
+        // Nobody is signed in to the account in use, so there is nobody to answer. The app shows how to go on.
+        if (Sessions.locked(Accounts.now(this))) { startActivity(Intent(this, ConnectedChatActivity::class.java).putExtra(Accounts.ACCOUNT, Accounts.list(this).open).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish(); return }
         val talk = HeyTalk(applicationContext, Accounts.now(this), locked) { finish() }
         hey = talk
         if (!intent.getBooleanExtra(SILENT, false)) talk.begin(HeyListening.lend())
