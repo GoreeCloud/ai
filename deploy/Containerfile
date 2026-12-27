@@ -12,6 +12,6 @@ COPY --from=parts /parts /app
 COPY goreecloud_ai /app/goreecloud_ai
 RUN chmod -R a=rX /app
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 65532:65532
 ENTRYPOINT ["python", "-P", "-m", "goreecloud_ai", "server", "--state-dir", "/data"]
