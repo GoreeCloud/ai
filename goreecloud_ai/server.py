@@ -269,7 +269,7 @@ class Handler(AccountPlaces, BaseHTTPRequestHandler):
     def _models(self, app):
         self._arrived()
         try:
-            sizes = self.server.gateway().context_sizes()
+            sizes = self.server.gateway().context_sizes() if self.server.models else {}
         except GatewayError as problem:  # The list itself does not depend on the model program.
             print(f"GoreeCloud AI server: {problem}", file=sys.stderr, flush=True)
             sizes = {}
@@ -301,6 +301,8 @@ class Handler(AccountPlaces, BaseHTTPRequestHandler):
         return body
 
     def _chat(self, app):
+        if not self.server.models:
+            raise Refused(503, "This server has no AI model", type="no_model")
         model, messages, stream, limit = read_question(self._body(), self.server.models)
         self._arrived()
         if not self.server.answers.acquire(blocking=False):
@@ -389,19 +391,24 @@ class Handler(AccountPlaces, BaseHTTPRequestHandler):
 class Server(HTTPServer):
     request_queue_size = 64
 
-    def __init__(self, address, *, access, engine, engine_token, models, tls=None, answers=2, accounts=None):
+    def __init__(self, address, *, access, engine=None, engine_token="", models=(), tls=None, answers=2, accounts=None,
+                 encrypted_in_front=False):
         ip = ipaddress.ip_address(address[0])
-        if tls is None and not ip.is_loopback:
+        if tls is None and not ip.is_loopback and not encrypted_in_front:
             raise AccessError("Other devices can connect only with encryption. Add a certificate and its private key")
-        if (not models or len(set(models)) != len(models)
+        if engine is None and (models or accounts is None):
+            raise AccessError("Name a model program and its models, or set up accounts")
+        if engine is not None and (not models or len(set(models)) != len(models)
                 or not all(isinstance(m, str) and 1 <= len(m) <= 256 and m == m.strip() and m.isprintable() for m in models)):
             raise AccessError("Name at least one model, each only once")
         if type(answers) is not int or not 1 <= answers <= 32:
             raise AccessError("Choose 1 to 32 answers at the same time")
-        LocalEndpoint.parse(engine)
-        self.gateway = lambda: ModelGateway(engine, engine_token)
-        self.gateway()  # Refuses a missing or invalid token now, not at the first question.
+        if engine is not None:
+            LocalEndpoint.parse(engine)
+            self.gateway = lambda: ModelGateway(engine, engine_token)
+            self.gateway()  # Refuses a missing or invalid token now, not at the first question.
         self.access, self.models, self.tls, self.accounts = access, tuple(models), tls, accounts
+        self.encrypted = tls is not None or encrypted_in_front
         self.answers = threading.BoundedSemaphore(answers)
         self._connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.address_family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
@@ -528,8 +535,10 @@ def main(argv=None):
     run.add_argument("--listen", type=_address, default=("127.0.0.1", 8480), help="address and port (default 127.0.0.1:8480)")
     run.add_argument("--certificate", help="needed when other devices connect directly")
     run.add_argument("--private-key")
-    run.add_argument("--engine", required=True, help="model program on this computer, such as http://127.0.0.1:8080")
-    run.add_argument("--model", action="append", required=True, help="model to offer. Repeat for more; the first is the default")
+    run.add_argument("--encrypted-in-front", action="store_true",
+                     help="a web server in front takes care of encryption, and nobody else can reach this address")
+    run.add_argument("--engine", help="model program on this computer, such as http://127.0.0.1:8080. Leave it out for a server that only keeps accounts")
+    run.add_argument("--model", action="append", default=[], help="model to offer. Repeat for more; the first is the default")
     run.add_argument("--answers", type=int, default=2, help="answers at the same time (default 2)")
     people = run.add_argument_group("accounts", "keep what signed-in people have. Give the first three together, or none")
     people.add_argument("--data-key", type=Path, help="the file from make-data-key")
@@ -576,11 +585,14 @@ def main(argv=None):
         else:
             if (a.certificate is None) != (a.private_key is None):
                 raise AccessError("Give both the certificate and its private key")
+            if (a.engine is None) != (not a.model):
+                raise AccessError("Give both the model program and at least one model")
             access.list()  # A folder that is not private stops the start, not the first request.
             tls = tls_context(a.certificate, a.private_key) if a.certificate else None
             accounts = _accounts(a)
             with Server(a.listen, access=access, engine=a.engine, engine_token=os.environ.pop(ENGINE_TOKEN, ""),
-                        models=a.model, tls=tls, answers=a.answers, accounts=accounts) as server:
+                        models=a.model, tls=tls, answers=a.answers, accounts=accounts,
+                        encrypted_in_front=a.encrypted_in_front) as server:
                 signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
                 host = f"[{server.server_name}]" if ":" in server.server_name else server.server_name
                 print(f"GoreeCloud AI server is ready at {'https' if tls else 'http'}://{host}:{server.server_port}",
