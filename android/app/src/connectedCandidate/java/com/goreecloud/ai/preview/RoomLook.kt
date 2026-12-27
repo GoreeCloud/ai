@@ -39,13 +39,14 @@ internal class RoomCounter {
     private var words = ""
     private var files = 0
     private var server: Int? = null
+    private var reach = ChatRoom.Reach.NORMAL
     private var room: ChatRoom? = null
 
-    fun of(history: OpenRouterHistory, text: String, bytes: Int, most: Int? = null): ChatRoom {
+    fun of(history: OpenRouterHistory, text: String, bytes: Int, back: ChatRoom.Reach, most: Int? = null): ChatRoom {
         if (chat !== history) { chat = history; sizes = ChatRoom.sizes(history); before = workBefore(history); room = null }
-        room?.let { if (words == text && files == bytes && server == most) return it }
-        words = text; files = bytes; server = most
-        return ChatRoom.of(sizes, text, most ?: ChatRoom.limit(SmartRouter.kind(text, bytes, before), false)).also { room = it }
+        room?.let { if (words == text && files == bytes && server == most && reach == back) return it }
+        words = text; files = bytes; server = most; reach = back
+        return ChatRoom.of(sizes, text, most ?: ChatRoom.limit(reach, SmartRouter.kind(text, bytes, before), false)).also { room = it }
     }
 }
 
@@ -57,7 +58,7 @@ internal fun ConnectedChatActivity.chatRoom(): ChatRoom? {
     if (!automatic || history.exchanges().isEmpty() || makesPicture()) return null
     val text = if (shown.phase == LocalTurnController.Phase.RUNNING) "" else prompt
     val files = (beside?.files ?: 0) + attached.filter { it.isWords }.sumOf { it.bytes }
-    return counter.of(history, text, files, serverRoom())
+    return counter.of(history, text, files, reach(), serverRoom())
 }
 
 @Composable

@@ -68,7 +68,7 @@ public class OwnServerTest {
         assertEquals("Qwen3-4B.gguf", ServerModels.chosen(again, "Qwen3-4B.gguf").id); assertEquals("small", ServerModels.chosen(again, "gone").id); assertNull(ServerModels.chosen(ServerModels.kept(null), "x"));
         for (String bad : new String[]{"", "[]", "{\"data\": {}}", "nothing"}) assertTrue(bad, ServerModels.read(bad).isEmpty());
         assertTrue(ServerModels.kept("x\n12\n9999999999 a\n5 b\u0007").isEmpty());
-        assertEquals(6_144, ServerModels.room(4_096)); assertEquals(OpenRouterHistory.MAX_CONTEXT_BYTES, ServerModels.room(262_144)); assertEquals(OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES, ServerModels.room(0));
+        assertEquals(6_144, ServerModels.room(4_096)); assertEquals(OpenRouterHistory.MAX_CONTEXT_BYTES, ServerModels.room(262_144)); assertEquals(OpenRouterHistory.SHORT_CONTEXT_BYTES, ServerModels.room(0));
     }
 
     @Test public void namesAndMemoryAreSaidPlainly() {

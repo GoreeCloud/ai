@@ -17,6 +17,9 @@ final class PromptStore extends SQLiteOpenHelper {
     private static final String[][] FIRST = {
         {"Explain it simply", "Explain [topic] so a ten-year-old would understand it. Use one everyday example.", "Family", "1"},
         {"Plan the week's dinners", "Plan five dinners for [number of people]. Avoid [foods]. End with one shopping list, sorted by store section.", "Family", "1"},
+    };
+    /** Examples of earlier versions, with the numbers after the ones above. They go away when nobody changed them (founder decision, 2026-12-27: two to start with). */
+    private static final String[][] FORMER = {
         {"Kind reply", "Write a warm reply to this message in two or three sentences:\n[message]", "Writing", "0"},
         {"Make it clearer", "Rewrite this so it is shorter and easier to understand. Keep every fact:\n[text]", "Writing", "0"},
         {"Homework helper", "Help me understand this problem without giving the answer first. Ask me one question at a time:\n[problem]", "Family", "0"},
@@ -43,23 +46,33 @@ final class PromptStore extends SQLiteOpenHelper {
 
     /** One of the examples, exactly as the app made it. */
     static boolean original(Prompt one) {
-        for (int i = 0; i < FIRST.length; i++) if (one.uid.equals(String.format(java.util.Locale.ROOT, "%032x", i + 1)))
-            return one.title.equals(FIRST[i][0]) && one.words.equals(FIRST[i][1]) && one.shelf.equals(FIRST[i][2]) && one.pinned == FIRST[i][3].equals("1");
+        for (int i = 0; i < FIRST.length + FORMER.length; i++) if (one.uid.equals(uid(i))) {
+            String[] made = i < FIRST.length ? FIRST[i] : FORMER[i - FIRST.length];
+            return one.title.equals(made[0]) && one.words.equals(made[1]) && one.shelf.equals(made[2]) && one.pinned == made[3].equals("1");
+        }
         return false;
     }
+
+    /** Fixed IDs, so the examples are the same prompts on every phone and a restore cannot double them. */
+    private static String uid(int i) { return String.format(java.util.Locale.ROOT, "%032x", i + 1); }
 
     PromptStore(Context context) { super(context, DATABASE, null, 1); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE prompts (uid TEXT PRIMARY KEY, title TEXT NOT NULL, words TEXT NOT NULL, shelf TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0)");
         for (int i = 0; i < FIRST.length; i++) {
-            // Fixed IDs, so the examples are the same prompts on every phone and a restore cannot double them.
-            String uid = String.format(java.util.Locale.ROOT, "%032x", i + 1);
-            put(db, new Prompt(uid, FIRST[i][0], FIRST[i][1], FIRST[i][2], FIRST[i][3].equals("1")));
+            put(db, new Prompt(uid(i), FIRST[i][0], FIRST[i][1], FIRST[i][2], FIRST[i][3].equals("1")));
         }
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         throw new IllegalStateException("Unsupported prompt database version; existing data preserved");
+    }
+
+    /** Takes away the examples of earlier versions that nobody changed or pinned. */
+    @Override public void onOpen(SQLiteDatabase db) {
+        if (db.isReadOnly()) return;
+        for (int i = 0; i < FORMER.length; i++)
+            db.delete("prompts", "uid=? AND title=? AND words=? AND shelf=? AND pinned=0", new String[]{uid(FIRST.length + i), FORMER[i][0], FORMER[i][1], FORMER[i][2]});
     }
 
     private static void put(SQLiteDatabase db, Prompt prompt) {

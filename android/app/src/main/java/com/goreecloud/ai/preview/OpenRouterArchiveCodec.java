@@ -93,7 +93,7 @@ final class OpenRouterArchiveCodec {
             OpenRouterHistory result = OpenRouterHistory.empty();
             for (int i = 1; i <= count; i++) {
                 String prompt = read(in, OpenRouterRequest.MAX_PROMPT_BYTES);
-                String reply = read(in, OpenRouterHistory.MAX_CONTEXT_BYTES);
+                String reply = read(in, OpenRouterHistory.MAX_REPLY_BYTES);
                 OpenRouterRun run = null;
                 if (version >= WORDS_ONLY) {
                     int recorded = in.readUnsignedByte();

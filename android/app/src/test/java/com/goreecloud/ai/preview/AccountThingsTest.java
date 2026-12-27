@@ -131,6 +131,7 @@ public class AccountThingsTest {
         String first = String.format("%032x", 1);
         assertTrue(PromptStore.original(new PromptStore.Prompt(first, "Explain it simply", "Explain [topic] so a ten-year-old would understand it. Use one everyday example.", "Family", true)));
         assertFalse(PromptStore.original(new PromptStore.Prompt(first, "Explain it simply", "Explain [topic].", "Family", true)));
+        assertTrue("one of an earlier version", PromptStore.original(new PromptStore.Prompt(String.format("%032x", 10), "Find the bug", "Find what is wrong in this code, fix it, and explain in one sentence why it broke:\n[code]", "Code", false)));
         assertFalse(PromptStore.original(new PromptStore.Prompt(PIC, "Explain it simply", "Explain [topic] so a ten-year-old would understand it. Use one everyday example.", "Family", true)));
     }
 }

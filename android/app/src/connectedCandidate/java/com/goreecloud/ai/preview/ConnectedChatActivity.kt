@@ -848,6 +848,8 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     internal fun chooseServerModel(id: String) { serverModel = id; preferences().edit().putString("server_model", id).apply() }
     private fun usedModel() = ServerModels.chosen(serverModels, serverModel)
+    /** How far back in a chat the model reads. */
+    internal fun reach() = ChatRoom.Reach.named(preferences().getString("chat_reach", null))
     /** How much of a chat goes along to the person's own server, or null for OpenRouter. */
     internal fun serverRoom(asked: Boolean = false) = if (own() || asked) ServerModels.room(usedModel()?.view ?: 0) else null
 
@@ -1304,7 +1306,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val on = one.base.carriesOn()
         if (one.own) return OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), one.text, one.base.recentFor(one.text, maxOf(serverRoom(true) ?: 0, OpenRouterHistory.size(one.text))), one.added.instructions, one.added.sources,
             one.extras, if (on) AddedWords.guide(one.guide) else one.guide)
-        val limit = ChatRoom.limit(one.choice.kind, on)
+        val limit = ChatRoom.limit(reach(), one.choice.kind, on)
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
             one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), if (on) AddedWords.guide(one.guide) else one.guide, true)
             .routedBy(one.mode, RouterMode.session(talk), freeKeepsData).offering(one.tools)
@@ -1318,7 +1320,7 @@ class ConnectedChatActivity : ComponentActivity() {
         away1 = false
         if (!mixed()) return null
         if (away) return HomeOrAway.away(HomeOrAway.Reason.STRONGER)
-        val along = base.recentFor(text, ChatRoom.limit(kind, base.carriesOn()))
+        val along = base.recentFor(text, ChatRoom.limit(reach(), kind, base.carriesOn()))
         return HomeOrAway.decide(server(), HomeOrAway.Message(kind, OpenRouterHistory.size(text) + along.exchanges().sumOf { OpenRouterHistory.size(it.prompt) + OpenRouterHistory.size(it.reply) }, files,
             given.any { !it.isWords } || along.exchanges().takeLast(3).any { one -> one.given.any { !it.isWords } || one.drawn.isNotEmpty() },
             HomeOrAway.mayNeed(text, tools.items.map { it.serverLabel + ": " + it.tool.title + " " + it.tool.name }), privateChat, stronger), routeLog, overDayLimit())

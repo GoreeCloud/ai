@@ -124,7 +124,14 @@ public final class ProjectFilesRuntimeTest {
     @Test public void promptsStartWithExamplesAndRestoreWithoutDoubling() throws Exception {
         try (PromptStore store = new PromptStore(context)) {
             java.util.List<PromptStore.Prompt> first = store.list();
-            assertTrue(first.size() >= 10 && first.get(0).pinned);
+            assertEquals("two to start with", 2, first.size());
+            assertTrue(first.get(0).pinned);
+            // An example of an earlier version goes away, unless somebody made it their own.
+            PromptStore.Prompt kind = new PromptStore.Prompt(String.format("%032x", 3), "Kind reply", "Write a warm reply to this message in two or three sentences:\n[message]", "Writing", false);
+            PromptStore.Prompt bug = new PromptStore.Prompt(String.format("%032x", 10), "Find the bug", "Find what is wrong in this code:\n[code]", "Code", false);
+            store.save(kind); store.save(bug);
+            try (PromptStore again = new PromptStore(context)) { assertEquals(3, again.list().size()); assertTrue(again.list().stream().anyMatch(p -> p.uid.equals(bug.uid))); }
+            store.remove(bug.uid);
             PromptStore.Prompt mine = new PromptStore.Prompt(ChatLibrary.newId(), "Synthetic prompt", "Say [this]", "Work", false);
             store.save(mine);
             store.save(new PromptStore.Prompt(mine.uid, "Synthetic prompt two", "Say [that]", "Work", true));

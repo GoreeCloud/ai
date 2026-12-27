@@ -7,6 +7,13 @@ package com.goreecloud.ai.preview;
  */
 final class ChatRoom {
     enum State { OPEN, ALMOST, FULL }
+    /** How far back the model reads. Short costs the least. */
+    enum Reach {
+        SHORT(OpenRouterHistory.SHORT_CONTEXT_BYTES, 2 * OpenRouterHistory.SHORT_CONTEXT_BYTES), NORMAL(OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES, OpenRouterHistory.MAX_CONTEXT_BYTES);
+        final int usual, building;
+        Reach(int usual, int building) { this.usual = usual; this.building = building; }
+        static Reach named(String name) { for (Reach one : values()) if (one.name().equals(name)) return one; return NORMAL; }
+    }
     /** From here on the person is told, while there is still time to finish the thought. */
     static final int ALMOST = 80;
     final State state;
@@ -24,9 +31,8 @@ final class ChatRoom {
     }
 
     /** The most of a chat that goes along. Work on a page or on code needs more of it in view. */
-    static int limit(SmartRouter.Kind kind, boolean carriesOn) {
-        return kind == SmartRouter.Kind.BUILD || kind == SmartRouter.Kind.CODE || carriesOn
-                ? OpenRouterHistory.MAX_CONTEXT_BYTES : OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES;
+    static int limit(Reach reach, SmartRouter.Kind kind, boolean carriesOn) {
+        return kind == SmartRouter.Kind.BUILD || kind == SmartRouter.Kind.CODE || carriesOn ? reach.building : reach.usual;
     }
 
     /** The size of each question with its answer. Worked out once for a chat, because it reads every word. */
