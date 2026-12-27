@@ -156,7 +156,7 @@ internal fun ConnectedChatActivity.Arrived() {
 
 /** A page of its own with the app's green on top. Very large text scrolls as a whole. */
 @Composable
-private fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @Composable ColumnScope.() -> Unit = {}, foot: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
+internal fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @Composable ColumnScope.() -> Unit = {}, foot: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
     val p = palette
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().background(p.canvas).imePadding().testTag(tag)) {
@@ -173,7 +173,7 @@ private fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @Co
 }
 
 @Composable
-private fun Quiet(text: String, tag: String, color: Color = palette.text, enabled: Boolean = true, onClick: () -> Unit) =
+internal fun Quiet(text: String, tag: String, color: Color = palette.text, enabled: Boolean = true, onClick: () -> Unit) =
     TextButton(onClick, Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp).testTag(tag), enabled) { Text(text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = if (enabled) color else palette.soft) }
 
 @Composable
@@ -230,10 +230,10 @@ private fun ConnectedChatActivity.Alone() {
 }
 
 @Composable
-private fun Fact(icon: Int, title: String, detail: String, end: @Composable () -> Unit = {}) = FactRow(Modifier, icon, title, detail, end = end)
+internal fun Fact(icon: Int, title: String, detail: String, end: @Composable () -> Unit = {}) = FactRow(Modifier, icon, title, detail, end = end)
 
 @Composable
-private fun FactRow(modifier: Modifier, icon: Int, title: String, detail: String, color: Color = palette.text, end: @Composable () -> Unit = {}) {
+internal fun FactRow(modifier: Modifier, icon: Int, title: String, detail: String, color: Color = palette.text, end: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().then(modifier).heightIn(min = 68.dp).padding(horizontal = 24.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(icon, if (color == palette.text) palette.action else color, size = 26)
         Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {

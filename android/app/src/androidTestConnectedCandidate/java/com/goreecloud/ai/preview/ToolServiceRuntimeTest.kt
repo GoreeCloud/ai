@@ -1,0 +1,167 @@
+package com.goreecloud.ai.preview
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.io.IOException
+import java.util.Collections
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+/** Connecting services on real Android, with a stand-in for the service's sign-in and without a browser. The way back, the sealed store, the pages and the rules are the app's own. Refuses any other target. */
+class ToolServiceRuntimeTest {
+    private val tools = InstrumentationRegistry.getInstrumentation()
+    private val app: Context = tools.targetContext.also { assertEquals("disposable-connected-chats", InstrumentationRegistry.getArguments().getString("gcConnectedFixture")); assertTrue(it.packageName.endsWith(".connected")) }
+    private val real = ToolSigning.net
+    private lateinit var screen: ConnectedChatActivity
+
+    /** Takes new apps, wants the proof, and gives a new stay each time. */
+    private inner class Service(val server: String) : ToolSignIn.Net {
+        private val home = "https://login.example.org"
+        var challenge = ""; var stay = ""; var turn = 0; var ended = false; var another: String? = null
+        val revoked: MutableList<String> = Collections.synchronizedList(ArrayList())
+        fun sees(address: String) = Uri.parse(address).let { challenge = it.getQueryParameter("code_challenge")!!; another = it.getQueryParameter("prompt"); assertEquals(server, it.getQueryParameter("resource")); assertEquals("made-up-app", it.getQueryParameter("client_id")) }
+        @Synchronized override fun ask(address: String, form: Map<String, String>?, json: String?): SignIn.Reply {
+            if (json != null) { assertTrue(json.contains(SigningIn.back(app)) || json.contains(SigningIn.back(app).replace("/", "\\/"))); return SignIn.Reply(201, """{"client_id":"made-up-app","token_endpoint_auth_method":"none"}""") }
+            if (address.contains("oauth-protected-resource")) return SignIn.Reply(200, """{"resource":"$server","authorization_servers":["$home"],"scopes_supported":["user:read"]}""")
+            if (form == null) return SignIn.Reply(200, """{"issuer":"$home","authorization_endpoint":"$home/ask","token_endpoint":"$home/token","registration_endpoint":"$home/apps","revocation_endpoint":"$home/end","code_challenge_methods_supported":["S256"]}""")
+            if (address.endsWith("/end")) { revoked += form["token"]!!; return SignIn.Reply(200, "") }
+            val good = form["resource"] == server && if (form["grant_type"] == "authorization_code") form["code"] == "one-time" && SignIn.challenge(form["code_verifier"]!!) == challenge else !ended && form["refresh_token"] == stay
+            if (!good) return SignIn.Reply(400, """{"error":"invalid_grant"}""")
+            stay = "made-up-stay-${++turn}"
+            return SignIn.Reply(200, """{"access_token":"made-up-access-$turn","token_type":"bearer","expires_in":300,"refresh_token":"$stay"}""")
+        }
+    }
+    private val service = Service(ToolService.CLOUDFLARE.endpoint)
+    private var browser: String? = null
+
+    private fun until(what: String, seconds: Int = 30, yes: () -> Boolean) { repeat(seconds * 10) { var is1 = false; tools.runOnMainSync { is1 = yes() }; if (is1) return; Thread.sleep(100) }; fail("Not seen: $what") }
+    private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(tools.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+    private fun picture(name: String) { Thread.sleep(900); shell("mkdir -p /data/local/tmp/services"); shell("screencap -p /data/local/tmp/services/$name.png") }
+    private fun on(task: () -> Unit) = tools.runOnMainSync(task)
+    private fun mine(one: ToolService) = screen.accountsOf(one)
+
+    @Before fun open() {
+        on { ToolSigning.cancel(); ToolSigning.net = service }
+        app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        until("the app") { Accounts.screens[AccountSpace.FIRST]?.shelf?.servers != null && !Accounts.screens[AccountSpace.FIRST]?.projects.isNullOrEmpty() }
+        screen = Accounts.screens[AccountSpace.FIRST]!!
+    }
+    @After fun close() {
+        on { screen.shelf.servers.orEmpty().filter { it.service != null }.forEach { screen.shelf.remove(it) { } }; screen.projects.orEmpty().forEach { screen.shelf.choose(it.id, null) } }
+        until("nothing is left") { screen.shelf.servers.orEmpty().none { it.service != null } }
+        on { ToolSigning.cancel(); ToolSigning.net = real; screen.finish() }
+        until("the screen closes") { Accounts.screens.isEmpty() }
+        shell("cmd uimode night no")
+    }
+
+    private fun signIn(name: String, onlyIn: Set<Long>?, another: Boolean = false, rest: String? = null) {
+        browser = null
+        on { screen.startConnect(ToolService.CLOUDFLARE); ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.CLOUDFLARE, name, onlyIn, ToolService.CLOUDFLARE.endpoint), null, another) { browser = it; service.sees(it); true } }
+        until("the browser is asked for") { ToolSigning.now == ToolSigning.Now.BROWSER }
+        assertEquals("login.example.org", ToolSigning.host)
+        rest?.let { comesBack(it); Thread.sleep(500); on { assertEquals("a stranger's answer changes nothing", ToolSigning.Now.BROWSER, ToolSigning.now) } }
+        comesBack("?state=" + Uri.parse(browser).getQueryParameter("state") + "&code=one-time")
+        until("$name is connected") { mine(ToolService.CLOUDFLARE).any { it.account == name && it.server.on } && ToolSigning.now == ToolSigning.Now.READY }
+    }
+    private fun comesBack(rest: String) = app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SigningIn.back(app) + rest)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    /** What a service would have answered, because this emulator has no connection. */
+    private fun offers(one: ToolShelf.Shelved, vararg all: McpTool) {
+        until("its first check is over") { one.place.id !in screen.shelf.checking && mine(one.service!!).any { it.place.id == one.place.id && it.server.problem != null } }
+        McpToolStore(app).use { it.offered(one.place.id, McpClient.Listing(all.toList(), 0, false), System.currentTimeMillis()) }
+        on { screen.shelf.load() }
+        until("its tools") { screen.shelf.find(one.place.id)!!.server.tools.size == all.size }
+    }
+    private fun tool(name: String, title: String, about: String, reads: Boolean) = McpTool(name, title, about, """{"type":"object"}""", reads)
+
+    @Test fun twoAccountsOfOneServiceStayApartAndGoOnlyWhereTheyMay() {
+        val project = screen.projects!!.first()
+        val other = screen.projects!!.last()
+        signIn("Family", null, rest = "?state=wrong&code=one-time")
+        signIn("Work", setOf(project.id), another = true)
+        assertEquals("a second account asks who it is", "select_account", service.another)
+        val (family, work) = mine(ToolService.CLOUDFLARE).let { all -> all.single { it.account == "Family" } to all.single { it.account == "Work" } }
+        offers(family, tool("sites", "List websites", "Shows your websites and their addresses", true), tool("publish", "Publish a website", "Puts a new version online", false), tool("remove", "Delete a website", "It is gone for everyone", false))
+        offers(work, tool("sites", "List websites", "Shows your websites and their addresses", true))
+        fun offered(id: Long) = screen.shelf.offer(id).items.map { it.serverLabel }.filter { it.startsWith("Cloudflare") }.toSet()
+        on {
+            assertEquals(setOf("Cloudflare Pages Family"), offered(0))
+            assertEquals(setOf("Cloudflare Pages Family", "Cloudflare Pages Work"), offered(project.id))
+            screen.shelf.choose(other.id, setOf(work.place.id))
+        }
+        until("the project chose") { screen.shelf.where.chooses(other.id) }
+        on { assertEquals("only what the project chose", setOf("Cloudflare Pages Work"), offered(other.id)); screen.shelf.choose(other.id, null) }
+
+        // Sealed, one file for each account, and nothing of it can be read.
+        val files = File(app.noBackupFilesDir, McpKeys.PASSES).listFiles()!!
+        assertEquals(setOf("${family.place.id}.bin", "${work.place.id}.bin"), files.map { it.name }.toSet())
+        files.forEach { assertFalse(String(it.readBytes(), Charsets.ISO_8859_1).contains("made-up")) }
+        assertThrows("it opens for no other address", IOException::class.java) { ToolDoor.key(app, family.place.id, "https://evil.example/mcp") }
+
+        on { screen.shelf.allow(family.place.id, family0().server.find("sites").tool, McpTool.Permission.ALWAYS); screen.shelf.allow(family.place.id, family0().server.find("remove").tool, McpTool.Permission.NEVER) }
+        until("the choices") { family0().server.find("remove").permission == McpTool.Permission.NEVER }
+        on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; picture("plugins")
+        on { screen.openService(ToolService.CLOUDFLARE) }; picture("service")
+        on { screen.openServer(work.place.id) }; picture("account")
+        on { screen.startConnect(ToolService.GMAIL) }; Thread.sleep(500)
+        on { screen.openProject(project.id); screen.openPage(ConnectedChatActivity.Page.PROJECT_TOOLS); screen.shelf.choose(project.id, setOf(family.place.id)) }; picture("project")
+        shell("cmd uimode night yes"); Thread.sleep(1_500)
+        screen = Accounts.screens[AccountSpace.FIRST]!!
+        on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; picture("plugins-dark")
+        on { screen.openService(ToolService.CLOUDFLARE) }; picture("service-dark")
+        shell("cmd uimode night no"); shell("settings put system font_scale 2.0"); Thread.sleep(1_500)
+        screen = Accounts.screens[AccountSpace.FIRST]!!
+        on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; picture("plugins-large")
+        shell("settings put system font_scale 1.0"); Thread.sleep(1_500)
+        screen = Accounts.screens[AccountSpace.FIRST]!!
+    }
+    private fun family0() = mine(ToolService.CLOUDFLARE).single { it.account == "Family" }
+
+    @Test fun aSignInIsRenewedOnceAndEndsWhenTheServiceSaysSo() {
+        signIn("Family", null)
+        val one = family0()
+        val key = ToolDoor.key(app, one.place.id, one.place.endpoint)!!
+        assertEquals("made-up-access-1", key.concatToString())
+        assertEquals("not renewed without a reason", "made-up-access-1", ToolDoor.key(app, one.place.id, one.place.endpoint)!!.concatToString())
+        assertEquals("made-up-access-2", ToolDoor.key(app, one.place.id, one.place.endpoint, key)!!.concatToString())
+        assertEquals("somebody else renewed it already", "made-up-access-2", ToolDoor.key(app, one.place.id, one.place.endpoint, key)!!.concatToString())
+        service.ended = true
+        try { ToolDoor.key(app, one.place.id, one.place.endpoint, "made-up-access-2".toCharArray()); fail() } catch (failed: SignIn.Failed) { assertEquals(SignIn.Why.AGAIN, failed.why) }
+        on { screen.shelf.remove(one) { } }
+        until("it is gone here") { mine(ToolService.CLOUDFLARE).isEmpty() }
+        assertFalse(McpKeys.passes(app).has(one.place.id))
+        until("and at the service") { service.revoked == listOf("made-up-stay-2") }
+    }
+
+    @Test fun anAccountThatCannotBeKeptLeavesNothingBehind() {
+        signIn("Family", null)
+        // The same name again: refused, and the new sign-in is ended at the service.
+        on { ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.CLOUDFLARE, "family", null, ToolService.CLOUDFLARE.endpoint), null, true) { browser = it; service.sees(it); true } }
+        until("the browser") { ToolSigning.now == ToolSigning.Now.BROWSER }
+        comesBack("?state=" + Uri.parse(browser).getQueryParameter("state") + "&code=one-time")
+        until("it is refused") { screen.shelf.problem == "You already have an account with that name" && ToolSigning.got == null }
+        until("and ended") { service.revoked == listOf("made-up-stay-2") }
+        on { assertEquals(1, mine(ToolService.CLOUDFLARE).size) }
+        // A key instead of a sign-in, only for one project.
+        val project = screen.projects!!.first()
+        var made = 0L
+        on { screen.shelf.connect(ToolService.GITHUB, "GoreeCloud", setOf(project.id), "made-up-key".toCharArray(), null, { made = it }) }
+        until("it is there") { made != 0L && mine(ToolService.GITHUB).size == 1 }
+        on { val hub = mine(ToolService.GITHUB).single(); assertTrue(hub.hasKey && !hub.signedIn); assertFalse(screen.shelf.uses(hub, 0)); assertTrue(screen.shelf.uses(hub, project.id)) }
+    }
+
+    /** Only the page with a field for a key is protected from being captured. */
+    @Test fun thePageForConnectingSaysWhatWillHappen() {
+        on { screen.startConnect(ToolService.DESKTOP) }
+        Thread.sleep(1_000)
+        picture("connect")
+        on { screen.startConnect(ToolService.GMAIL) }; Thread.sleep(600)
+        picture("connect-google")
+    }
+}

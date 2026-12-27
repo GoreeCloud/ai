@@ -240,7 +240,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
     internal companion object { private const val FROM = "from"; private const val EMPTY = "empty"; const val NOTE = "note"; private const val REMOVE = "remove" }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, ARCHIVE, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, SERVICE, CONNECT, PROJECT_TOOLS, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -429,10 +429,10 @@ class ConnectedChatActivity : ComponentActivity() {
             LaunchedEffect(locked) { if (locked) { stopTurn(); menuOpen = false; accountStep = null } }
             val room = room().takeIf { page != Page.ACCOUNT && accountStep == null && !locked }
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || accountStep != null || welcoming())
+            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || page == Page.PLUGINS || page == Page.RECENT || page == Page.ARCHIVE || page == Page.SERVICE || page == Page.CONNECT || page == Page.PROJECT_TOOLS || accountStep != null || welcoming())
                 RoomColors(RoomColors.parse(room.takeIf { !welcoming() } ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             // The page for the AI key takes care of itself.
-            val typing = page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
+            val typing = page == Page.SERVER || page == Page.ADD_SERVER || page == Page.CONNECT && openedService.way == ToolService.Way.KEY || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
             DisposableEffect(typing) { val secret = if (typing) Screens.shared.protectSecret() else null; onDispose { secret?.close() } }
             LaunchedEffect(ai?.state?.chosen, ai?.state?.serverAddress) { aiChanged() }
             LaunchedEffect(wantedDo, ai != null, guide, diskBusy) { doWanted() }
@@ -926,7 +926,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val known = try { WorkspaceStore(applicationContext).use { it.projects() } } catch (_: RuntimeException) { null }
         runOnUiThread {
             projects = known ?: emptyList()
-            if (page == Page.PROJECT && viewedProject() == null) page = Page.PROJECTS
+            if ((page == Page.PROJECT || page == Page.PROJECT_TOOLS) && viewedProject() == null) page = Page.PROJECTS
             if (listing == null) libraryStatus = "Saved chats are unavailable right now."
             else {
                 chats = listing.chats
@@ -1068,6 +1068,65 @@ class ConnectedChatActivity : ComponentActivity() {
                     if (chatId == changed.id) { chatTitle = changed.title; chatProject = changed.project; failure = null }
                     libraryStatus = null
                 }
+            }
+        }
+    }
+
+    /** Chats chosen in a list, or null while nobody chooses. */
+    internal var picking by mutableStateOf<Set<String>?>(null)
+    internal var movingPicked by mutableStateOf(false)
+    internal var deletingPicked by mutableStateOf(false)
+    /** What just happened to chats, and how to take it back. */
+    internal class Undo(val said: String, val icon: Int, val back: (() -> Unit)?)
+    internal var undo by mutableStateOf<Undo?>(null)
+
+    internal fun archiveChats(all: List<ChatLibrary.Summary>, archived: Boolean) = changeChats(all, { library.archive(it.id, archived) }) { done ->
+        val before = all.filter { one -> done.any { it.id == one.id } }
+        undo = Undo(howMany(done.size) + if (archived) (if (done.size == 1) " is" else " are") + " in the archive" else (if (done.size == 1) " is" else " are") + " back in the list", R.drawable.gcai_glyph_archive) {
+            changeChats(before, { library.archive(it.id, it.archived).let { now -> if (it.pinned) library.pin(it.id, true) else now } }) { undo = null }
+        }
+    }
+    internal fun movePicked(project: Long) {
+        val all = picked()
+        movingPicked = false
+        changeChats(all, { library.move(it.id, project) }) { done ->
+            val before = all.filter { one -> done.any { it.id == one.id } }
+            val name = projects?.firstOrNull { it.id == project }?.name
+            undo = Undo(howMany(done.size) + (if (done.size == 1) " is" else " are") + if (name == null) " in no project now" else " in " + name + " now", R.drawable.gcai_glyph_move) { changeChats(before, { library.move(it.id, it.project) }) { undo = null } }
+        }
+    }
+    internal fun deletePicked() {
+        val all = picked()
+        deletingPicked = false
+        if (!idle()) { sayBusy(); return }
+        diskBusy = true
+        onDisk {
+            val gone = all.filter { chat -> try { chatFiles.removeAll(chat.id); library.remove(chat.id); true } catch (_: Exception) { false } }
+            runOnUiThread {
+                diskBusy = false; picking = null
+                val ids = gone.mapTo(HashSet()) { it.id }
+                chats = chats.filter { it.id !in ids }
+                Keeping.soon(applicationContext)
+                if (chatId in ids) resetConversation()
+                libraryStatus = if (gone.size < all.size) howMany(all.size - gone.size) + " could not be deleted." else null
+                if (gone.isNotEmpty()) undo = Undo(howMany(gone.size) + (if (gone.size == 1) " is" else " are") + " deleted", R.drawable.gcai_glyph_trash, null)
+            }
+        }
+    }
+    internal fun picked() = picking.orEmpty().let { ids -> chats.filter { it.id in ids } }
+    private fun howMany(count: Int) = if (count == 1) "1 chat" else "$count chats"
+
+    /** Several chats, one after the other. What worked stays, and the rest is named. */
+    private fun changeChats(all: List<ChatLibrary.Summary>, change: (ChatLibrary.Summary) -> ChatLibrary.Summary, done: (List<ChatLibrary.Summary>) -> Unit) {
+        if (!idle()) { sayBusy(); return }
+        diskBusy = true
+        onDisk {
+            val changed = all.mapNotNull { try { change(it) } catch (_: Exception) { null } }
+            runOnUiThread {
+                diskBusy = false; picking = null
+                changed.forEach { showSummary(it); if (chatId == it.id) chatProject = it.project }
+                if (changed.isNotEmpty()) { Keeping.soon(applicationContext); done(changed) }
+                libraryStatus = if (changed.size < all.size) howMany(all.size - changed.size) + " could not be changed." else null
             }
         }
     }
@@ -1611,7 +1670,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** The color the whole app wears right now, or null for its own. */
     private fun room(): String? = when (page) {
         Page.EDIT -> editor?.color
-        Page.PROJECT -> viewedProject()?.color
+        Page.PROJECT, Page.PROJECT_TOOLS -> viewedProject()?.color
         Page.CHAT -> project()?.color
         else -> null
     }
@@ -1994,7 +2053,7 @@ class ConnectedChatActivity : ComponentActivity() {
             ownNow = review.own
             askedModel = if (review.own) usedModel()?.id else null
             shelf.forgetUses()
-            toolTurn = if (review.tools.isEmpty()) null else shelf.Turn(review.tools).also { turn.withTools(it, ::nextLease) }
+            toolTurn = if (review.tools.isEmpty()) null else shelf.Turn(review.tools, chatProject).also { turn.withTools(it, ::nextLease) }
             turnCall = turn
             imageCall = null
             sending = review.sources.size
@@ -2020,6 +2079,17 @@ class ConnectedChatActivity : ComponentActivity() {
         OwnAi.Line(line(), GoreeAiProvider.OpenRouter)
 
     internal fun openServer(id: Long) { openedServer = id; openPage(Page.SERVER) }
+    internal var openedService by mutableStateOf(ToolService.DESKTOP)
+    internal fun openService(one: ToolService) { openedService = one; openPage(Page.SERVICE) }
+    internal fun keepTool(got: ToolSigning.Got) {
+        if (!ToolSigning.claim(got)) return
+        val failed = { ToolSigning.taken(got, false) }
+        val service = got.wish.service
+        if (got.wish.again != 0L) shelf.again(got.wish.again, got, { ToolSigning.taken(got, true) }, failed)
+        else if (service == null) failed()
+        else shelf.connect(service, got.wish.account, got.wish.projects, null, got, { ToolSigning.taken(got, true); if (page == Page.CONNECT) openService(service) }, failed)
+    }
+    internal fun startConnect(one: ToolService) { openedService = one; shelf.problem = null; ToolSigning.cancel(); openPage(Page.CONNECT) }
 
     /** One tap. The key setup screen already stated where messages go, who pays and the price limit. */
     private fun sendAutomatic() {
@@ -2639,6 +2709,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     internal fun openPage(next: Page) {
+        picking = null; undo = null
         notice = null
         failure = null
         libraryStatus = null
@@ -2659,11 +2730,16 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.AI -> { val from = aiFrom; openPage(from) }
             Page.HELP, Page.HEY -> openPage(Page.SETTINGS)
+            Page.RECENT -> if (picking != null) picking = null else openPage(Page.HOME)
+            Page.ARCHIVE -> if (picking != null) picking = null else openPage(Page.RECENT)
             Page.REPORT -> { reportProblem = null; openPage(Page.HELP) }
             Page.REPORT_READ -> { reportProblem = null; openPage(Page.REPORT) }
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
             Page.TASK -> if (taskEdit?.let { it.changed() && (it.old != null || it.words.isNotBlank() || it.title.isNotBlank()) } == true) leaveTask = true else { taskEdit = null; openPage(Page.SCHEDULED) }
-            Page.SERVER, Page.ADD_SERVER -> openPage(Page.PLUGINS)
+            Page.SERVER -> { val service = shelf.find(openedServer)?.service; if (service == null) openPage(Page.PLUGINS) else openService(service) }
+            Page.CONNECT -> { ToolSigning.cancel(); if (shelf.servers.orEmpty().any { it.service == openedService }) openPage(Page.SERVICE) else openPage(Page.PLUGINS) }
+            Page.ADD_SERVER, Page.SERVICE -> openPage(Page.PLUGINS)
+            Page.PROJECT_TOOLS -> openProject(viewed)
             Page.DOCUMENT -> { stopDocument(); docs.finish(); val from = docFrom; openPage(from) }
             else -> openPage(Page.HOME)
         }
@@ -2806,13 +2882,15 @@ class ConnectedChatActivity : ComponentActivity() {
         // Whoever goes to another page has finished speaking and listening on this one.
         LaunchedEffect(page) { if (talking == null) ear.close(); if (page != Page.CHAT) player.stop() }
         LaunchedEffect(menuOpen) { if (menuOpen && talking == null) ear.rest() }
+        // A service signed the person in while the browser was in front. It is kept by the account that asked for it.
+        ToolSigning.got?.let { got -> if (got.wish.space == account) LaunchedEffect(got) { keepTool(got) } }
         // Signed out: nothing of this account is shown until the same person signs in again.
         if (locked) { SignInPage(true); return }
         if (guide != null) { GuidePage(); return }
         if (accountStep != null) { AccountFlow(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
         if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
-        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page != Page.PROJECT_TOOLS && page != Page.SERVICE && page != Page.CONNECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
@@ -2830,10 +2908,14 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.PROJECTS -> ProjectsPage(::rest)
                 Page.AGENTS -> AgentsPage()
                 Page.ACCOUNT -> AccountPage { rest(); goBack() }
-                Page.RECENT -> RecentPage(::rest)
+                Page.RECENT -> ChatsPage(false, ::rest)
+                Page.ARCHIVE -> ChatsPage(true, ::rest)
                 Page.PLUGINS -> PluginsPage()
                 Page.DOCUMENT -> DocumentPage({ goBack() }, ::rest)
-                Page.SERVER -> shelf.find(openedServer)?.let { PlainPage(it.place.label, { rest(); goBack() }) { room -> ServerPage(it, room) } } ?: Spacer(Modifier.fillMaxSize())
+                Page.SERVER -> shelf.find(openedServer)?.let { PlainPage(it.account, { rest(); goBack() }) { room -> ServerPage(it, room) } } ?: Spacer(Modifier.fillMaxSize())
+                Page.SERVICE -> ServicePage(openedService) { rest(); goBack() }
+                Page.CONNECT -> ConnectPage(openedService) { rest(); goBack() }
+                Page.PROJECT_TOOLS -> viewedProject()?.let { ProjectToolsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
                 Page.ADD_SERVER -> PlainPage("Add a tool server", { rest(); goBack() }) { AddServerPage(it) }
                 Page.PROMPTS -> PromptsPage(::rest)
                 Page.SCHEDULED -> ScheduledPage(::rest)
@@ -3113,6 +3195,17 @@ class ConnectedChatActivity : ComponentActivity() {
                 } },
                 confirmButton = { TextButton(onClick = { moving = null }) { Text("Cancel") } })
         }
+        if (movingPicked) AlertDialog(onDismissRequest = { movingPicked = false }, title = { Text("Move to a project") },
+            text = { LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                if (picked().any { it.project != 0L }) item { MoveRow("No project", null, false) { movePicked(0) } }
+                items(projects.orEmpty(), key = { it.id }) { MoveRow(it.name, it, false) { movePicked(it.id) } }
+            } },
+            confirmButton = { TextButton(onClick = { movingPicked = false }) { Text("Cancel") } })
+        if (deletingPicked) picked().let { all -> AlertDialog(onDismissRequest = { deletingPicked = false },
+            title = { Text(if (all.size == 1) "Delete this chat?" else "Delete ${all.size} chats?") },
+            text = { Text((if (all.size == 1) "\u201c" + all[0].title + "\u201d is" else "They are") + " deleted for good" + (if (Accounts.list(this@ConnectedChatActivity).all.any { it.id == account && it.home == AccountList.Home.SERVER }) ", here and on your server" else "") + ". Only a backup you made can bring back what is gone. To keep them out of the way, archive them instead.") },
+            confirmButton = { TextButton(enabled = foreground, onClick = { deletePicked() }, modifier = Modifier.testTag("picked-delete-yes")) { Text("Delete", color = palette.danger) } },
+            dismissButton = { TextButton(onClick = { deletingPicked = false }) { Text("Keep") } }) }
         deletingProject?.let { project ->
             val inside = chats.count { it.project == project.id }
             AlertDialog(onDismissRequest = { deletingProject = null }, title = { Text("Delete this project?") },

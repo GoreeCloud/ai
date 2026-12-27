@@ -65,7 +65,7 @@ internal class AccountPhone(private val context: Context, private val store: Syn
     private fun chats(all: Snapshot, names: Map<Long, String>, known: Set<String>) {
         val listing = library.list()
         for (chat in listing.chats) {
-            all.add(Thing(AccountThings.CHAT, chat.id, Json.write(AccountThings.Talk(chat.title, chat.updatedAt, names[chat.project] ?: if (chat.project == 0L) store.belongs(chat.id) else "", chat.pinned).value())))
+            all.add(Thing(AccountThings.CHAT, chat.id, Json.write(AccountThings.Talk(chat.title, chat.updatedAt, names[chat.project] ?: if (chat.project == 0L) store.belongs(chat.id) else "", chat.pinned, chat.archived).value())))
             val stamp = library.stamp(chat.id)
             val place = "$account/${chat.id}"
             val now = seen[place]?.takeIf { it.stamp == stamp } ?: try {
@@ -289,10 +289,10 @@ internal class AccountPhone(private val context: Context, private val store: Syn
                 val history = AccountThings.history(all.map { it.exchange })
                 if (history == null) { refused += new.came.keys.filter { id -> stored.none { it.id == id } }.map { "${AccountThings.MESSAGE}/$it" }; return@change now }
                 val room = talk?.project.orEmpty().let { uid -> if (uid.isEmpty()) 0L else WorkspaceStore(context).use { it.find(uid) } }
-                val head = talk?.let { ChatLibrary.Summary(chat, it.title, it.updated, room, it.pinned) } ?: now?.chat ?: ChatLibrary.Summary(chat, ChatLibrary.title(all[0].exchange.prompt), 0)
+                val head = talk?.let { ChatLibrary.Summary(chat, it.title, it.updated, room, it.pinned, it.archived) } ?: now?.chat ?: ChatLibrary.Summary(chat, ChatLibrary.title(all[0].exchange.prompt), 0)
                 store.places(chat, all.map { it.id }, all.map { it.n })
                 if (talk != null) store.belongs(chat, if (room == 0L) talk!!.project else "")
-                if (now != null && ChatLibrary.same(now.history, history) && now.chat.title == head.title && now.chat.updatedAt == head.updatedAt && now.chat.project == head.project && now.chat.pinned == head.pinned) return@change now
+                if (now != null && ChatLibrary.same(now.history, history) && now.chat.title == head.title && now.chat.updatedAt == head.updatedAt && now.chat.project == head.project && now.chat.pinned == head.pinned && now.chat.archived == head.archived) return@change now
                 changed = true
                 ChatLibrary.Kept(head, history)
             }

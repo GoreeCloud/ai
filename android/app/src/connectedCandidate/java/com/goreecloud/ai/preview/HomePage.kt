@@ -39,7 +39,7 @@ import androidx.compose.ui.window.DialogProperties
 internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     val p = palette
     val open = unsavedChat()
-    val latest = if (open == null) chats.maxByOrNull { it.updatedAt } else null
+    val latest = if (open == null) chats.filter { !it.archived }.maxByOrNull { it.updatedAt } else null
     val project = projects?.firstOrNull { it.id == (latest?.project ?: chatProject) && (latest != null || open != null) }
     val list = rememberLazyListState()
     val first = open == null && latest == null
@@ -88,7 +88,7 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
                         }
                     }
                 }
-                val again = chats.filter { it.id != latest?.id && (open == null || it.id != chatId) }.sortedByDescending { it.updatedAt }.take(4)
+                val again = chats.filter { !it.archived && it.id != latest?.id && (open == null || it.id != chatId) }.sortedByDescending { it.updatedAt }.take(4)
                 if (again.isNotEmpty()) item(key = "again") { Section("Recent") }
                 items(again, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.HOME, showProject = true, rest, words = collected?.words?.get(it.id).orEmpty(), icon = chatIcon(it)) } }
                 val made = collected?.made.orEmpty().take(10)

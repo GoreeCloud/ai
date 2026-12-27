@@ -1,8 +1,10 @@
 # Changelog
 
-Internal document revision: rev.66. Last edited: 2026-12-27T21:14:25+00:00
+Internal document revision: rev.67. Last edited: 2026-12-27T21:46:20+00:00
 
 ## Unreleased
+- Connect services in Plugins of the connected Android app: Remote Desktop Commander, Gmail, GitHub and Cloudflare Pages, with several accounts of each. The person signs in in the browser, chooses where an account may be used, and every project can choose its own tools. Not tried with the real services yet.
+- Choose several chats at once to move, archive or delete them. The archive keeps chats out of the way, and search still finds them.
 - Let the model see eight times as much of a long chat in the connected Android app: about 65,000 tokens, or 98,000 for code and pages. Saved chats can be four times as long. Start the prompt library with two examples instead of eleven; examples of earlier versions that nobody changed go away.
 - Add the part that writes Word, Excel and PowerPoint files on the phone, with every sum worked out. It is not on a screen yet.
 - Keep an account on the person's own GoreeCloud AI server from the connected Android app: chats, projects, files, documents, prompts, tasks, tool servers and settings. The app works on without a connection and sends the rest later. Two phones can write in the same chat without losing a message. Keys, permissions of tools and private chats never leave the phone, and tasks arrive turned off so that nobody pays twice. An account that was only on the phone can move to the server and is compared there afterwards.

@@ -27,9 +27,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Asks the server and Identity. Always encrypted, never through a proxy, never on to another address. */
-private object SignInLine : SignIn.Net {
-    private const val MOST = 65_536
-    override fun ask(address: String, form: Map<String, String>?): SignIn.Reply {
+internal object SignInLine : SignIn.Net, ToolSignIn.Net {
+    private const val MOST = 256 * 1024
+    override fun ask(address: String, form: Map<String, String>?): SignIn.Reply = ask(address, form, null)
+    override fun ask(address: String, form: Map<String, String>?, json: String?): SignIn.Reply {
         val place = URL(address)
         if (place.protocol != "https") throw IOException("Not encrypted")
         val line = place.openConnection(Proxy.NO_PROXY) as HttpURLConnection
@@ -39,12 +40,12 @@ private object SignInLine : SignIn.Net {
             line.connectTimeout = 10_000
             line.readTimeout = 20_000
             line.setRequestProperty("Accept", "application/json")
-            if (form != null) {
-                val body = form.entries.joinToString("&") { (name, value) -> URLEncoder.encode(name, "UTF-8") + "=" + URLEncoder.encode(value, "UTF-8") }.toByteArray()
+            if (form != null || json != null) {
+                val body = (json ?: form!!.entries.joinToString("&") { (name, value) -> URLEncoder.encode(name, "UTF-8") + "=" + URLEncoder.encode(value, "UTF-8") }).toByteArray()
                 line.requestMethod = "POST"
                 line.doOutput = true
                 line.setFixedLengthStreamingMode(body.size)
-                line.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                line.setRequestProperty("Content-Type", if (json != null) "application/json" else "application/x-www-form-urlencoded")
                 line.outputStream.use { it.write(body) }
             }
             val code = line.responseCode
@@ -245,7 +246,8 @@ internal object Sessions {
 class SignInBack : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val waited = SigningIn.answer(applicationContext, intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString)
+        val said = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+        val waited = ToolSigning.answer(said) || SigningIn.answer(applicationContext, said)
         startActivity(Intent(this, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             .putExtra(Accounts.ACCOUNT, Accounts.list(this).open).putExtra(ConnectedChatActivity.NOTE, if (waited) null else "Android closed the app while you signed in. Start the sign-in again."))
         finish()

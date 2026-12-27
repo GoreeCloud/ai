@@ -70,6 +70,22 @@ final class ToolSignIn {
         @Override public String toString() { return "Pass"; }
     }
 
+    /** A sign-in as it is kept, sealed: where it is for, and what opens it. */
+    static final class Kept { final Place place; final Pass pass; private Kept(Place place, Pass pass) { this.place = place; this.pass = pass; } @Override public String toString() { return "Kept"; } }
+    static String keep(Place place, Pass pass) {
+        Map<String, Object> all = new LinkedHashMap<>();
+        all.put("place", place.write()); all.put("access", pass.access); all.put("stay", pass.stay); all.put("until", String.valueOf(pass.until));
+        return Json.write(all);
+    }
+    static Kept kept(String sealed) throws SignIn.Failed {
+        try {
+            Map<String, Object> all = Json.object(sealed);
+            String access = Json.text(all, "access"), stay = Json.text(all, "stay"), until = Json.text(all, "until");
+            if (access == null || access.isEmpty() || stay == null || until == null) throw wrong();
+            return new Kept(Place.read(Json.text(all, "place")), new Pass(access, stay, Long.parseLong(until)));
+        } catch (SignIn.Failed failed) { throw failed; } catch (RuntimeException bad) { throw wrong(); }
+    }
+
     private final Net net; private final SecureRandom random;
     ToolSignIn(Net net, SecureRandom random) { this.net = net; this.random = random; }
 

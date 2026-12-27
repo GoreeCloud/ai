@@ -44,21 +44,23 @@ final class AccountThings {
     // ---------------------------------------------------------------- Chats
 
     static final class Talk {
-        final String title, project; final long updated; final boolean pinned;
-        Talk(String title, long updated, String project, boolean pinned) {
+        final String title, project; final long updated; final boolean pinned, archived;
+        Talk(String title, long updated, String project, boolean pinned) { this(title, updated, project, pinned, false); }
+        Talk(String title, long updated, String project, boolean pinned, boolean archived) {
             String name = WorkspaceRules.text(title, ChatLibrary.MAX_TITLE_BYTES, true).trim();
             if (name.indexOf('\n') >= 0 || name.indexOf('\t') >= 0 || updated < 0) throw new IllegalArgumentException("Invalid chat");
-            this.title = name; this.updated = updated; this.project = idOrNone(project); this.pinned = pinned;
+            this.title = name; this.updated = updated; this.project = idOrNone(project); this.pinned = pinned && !archived; this.archived = archived;
         }
         Map<String, Object> value() {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("title", title); out.put("updated", updated);
             if (!project.isEmpty()) out.put("project", project);
             if (pinned) out.put("pinned", true);
+            if (archived) out.put("archived", true);
             return out;
         }
     }
-    static Talk chat(String id, Map<String, Object> value) throws Odd { return checked(() -> { id(id); return new Talk(need(value, "title"), number(value, "updated"), words(value, "project"), yes(value, "pinned")); }); }
+    static Talk chat(String id, Map<String, Object> value) throws Odd { return checked(() -> { id(id); return new Talk(need(value, "title"), number(value, "updated"), words(value, "project"), yes(value, "pinned"), yes(value, "archived")); }); }
 
     /** One message and its answer. [n] says where it stands; two devices can use the same place, and then the ID decides. */
     static final class Message {

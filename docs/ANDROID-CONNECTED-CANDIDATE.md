@@ -443,7 +443,9 @@ icons, and the app must not look like a prototype. The founder approved the desi
 - The page for choosing one has a row of categories, and a search that also knows what people mean: "car" finds fuel and tires.
   Icons that suit a project's name are offered first. Both use a fixed list of words in `assets/project_icon_words.tsv` on the phone.
 - A project page has Chats, Files and Instructions, and its message box starts a new chat there.
-- Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
+- Holding a chat, or its menu, can pin, rename, move to a project, archive, save as text or delete it.
+- In Chats, several can be chosen at once and moved, archived or deleted together. Moving and archiving can be undone for a moment. Deleting asks first and cannot be undone.
+- An archived chat keeps everything and stays out of the lists. Search finds it, and a new message brings it back. A backup made with this version does not say which chats were archived.
 - Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
 - Tool servers are listed in Plugins, with a page for each. Drafts and tool servers of one project keep their own page, opened from there.
 
@@ -480,11 +482,23 @@ key is sealed with an Android Keystore key bound to the server and its exact add
 only there. Pictures in results and tools that ask for more input are not supported yet; such answers are reported as
 what they are.
 
-**Signing in to a tool server (built, not on a screen yet).** `ToolSignIn` finds out whom a server believes, gives this
-app's name there and signs the person in with the phone's browser and PKCE. A server can only speak for itself, so it
-cannot get a pass that opens another one. Services that want to know the app first, such as Gmail and GitHub, need a
-name from there. What Cloudflare, Remote Desktop Commander and Google say about their sign-in was read on December 27,
-2026 and fits; nobody has signed in with it yet.
+**Services the app knows.** Plugins lists GoreeCloud's own tools first, then other services: Remote Desktop Commander, Gmail,
+GitHub and Cloudflare Pages, and servers added by their address. A service is recognized by its address, never by its
+name. GoreeCloud Mesh, Commander and Work are listed and cannot be connected yet: Mesh has no entrance for this app,
+Commander is reached through Mesh, and Work has no running server.
+
+- **Several accounts** of one service can be connected, each with a name, its own sign-in and its own choices.
+- **Where an account may be used:** in every chat, or only in projects the person picks. A project uses the same tools as
+  every chat, or only those that are on in it. This is checked when the message is prepared and again right before each
+  use. If it cannot be read, no tool is used. An account whose only project is deleted is used nowhere, not everywhere.
+- **Signing in** (`ToolSignIn`, `ToolSigning`) finds out whom a server believes, gives this app's name there and signs
+  the person in with the phone's browser and PKCE. A server can only speak for itself, so it cannot get a pass that opens
+  another one. What a sign-in leaves is sealed like an access key, for this server and address only. It is renewed when it
+  runs out or is refused once, and removing the account ends it at the service. Google wants to know an app first, so
+  Gmail needs a client ID from there. GitHub takes an access token.
+- **Only on this phone:** sign-ins, and for now also where an account may be used.
+- What Cloudflare, Remote Desktop Commander and Google say about their sign-in was read on December 27, 2026 and fits.
+  The tests use a stand-in. Nobody has signed in to a real service with it yet.
 
 What a server writes is untrusted: invisible and direction-changing characters are removed, sizes are bounded, tools
 with unusable descriptions are left out and counted, and the model is told that results are information, not

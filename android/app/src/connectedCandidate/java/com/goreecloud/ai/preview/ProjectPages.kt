@@ -78,6 +78,7 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = p.raised, shape = RoundedCornerShape(20.dp)) {
                     MenuLine(if (isPinned(project)) "Unpin project" else "Pin project", if (isPinned(project)) R.drawable.gcai_glyph_unpin else R.drawable.gcai_glyph_pinned) { menu = false; turnPin(project) }
                     MenuLine("Edit project", R.drawable.gcai_glyph_edit) { menu = false; afterInstructions { startEditor(project) } }
+                    MenuLine("Tools", R.drawable.gcai_glyph_plugins) { menu = false; afterInstructions { openPage(ConnectedChatActivity.Page.PROJECT_TOOLS) } }
                     MenuLine("Drafts and tool servers", R.drawable.gcai_glyph_tools) { menu = false; afterInstructions { openWorkspace(project.id) } }
                     MenuLine("Delete project", R.drawable.gcai_glyph_trash, p.danger) { menu = false; deletingProject = project }
                 }
@@ -96,7 +97,7 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
             stickyHeader(key = "tabs") { Tabs(rest) }
             when (tab) {
                 ConnectedChatActivity.Tab.CHATS -> {
-                    val inside = chats.filter { it.project == project.id }.sortedByDescending { it.pinned }
+                    val inside = chats.filter { it.project == project.id && !it.archived }.sortedByDescending { it.pinned }
                     item(key = "space") { Spacer(Modifier.height(10.dp)) }
                     items(inside, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.PROJECT, showProject = false, rest) } }
                     if (inside.isEmpty()) item(key = "none") {

@@ -192,7 +192,7 @@ private fun ConnectedChatActivity.ChatsPanel() = LazyColumn(Modifier.fillMaxSize
     item(key = "pinned") { PanelHead("Pinned", "menu-pinned") { menuOpen = false; go(ConnectedChatActivity.Page.PINNED) } }
     items(pinned.take(4), key = { "p" + it.id }) { PanelChat(it, pin = true) }
     item(key = "recent") { PanelHead("Recent Chats", "menu-recent") { menuOpen = false; go(ConnectedChatActivity.Page.RECENT) } }
-    val latest = chats.filter { !it.pinned }.take(20)
+    val latest = chats.filter { !it.pinned && !it.archived }.take(20)
     items(latest, key = { it.id }) { PanelChat(it, pin = false) }
     if (chats.isEmpty()) item(key = "none") { PanelSaid(if (saveChats) "Your chats will be listed here." else "Saving chats is off.") }
 }
@@ -206,7 +206,7 @@ private fun ConnectedChatActivity.ProjectsPanel() = Column {
         items(rooms, key = { it.id }) { project ->
             if (top.isNotEmpty() && project === top.first()) PanelLabel("Pinned")
             if (top.isNotEmpty() && others.isNotEmpty() && project === others.first()) PanelLabel("Recent", Modifier.padding(top = 12.dp))
-            val inside = chats.count { it.project == project.id }
+            val inside = chats.count { it.project == project.id && !it.archived }
             PanelRow(project.name, if (inside == 0) "No chats yet" else chatsLabel(inside), "menu-project", here = page == ConnectedChatActivity.Page.PROJECT && viewed == project.id,
                 end = if (project in top) R.drawable.gcai_glyph_pin else null, lead = { Emblem(project.glyph, project.color, 44.dp, Modifier.requiredSize(44.dp)) }) { menuOpen = false; leaving { afterInstructions { openProject(project.id) } } }
         }
@@ -333,14 +333,6 @@ internal fun ConnectedChatActivity.PinnedPage(rest: () -> Unit) = ListPage("Pinn
 }
 
 @Composable
-internal fun ConnectedChatActivity.RecentPage(rest: () -> Unit) = ListPage("Recent Chats", "recent-page",
-    { GlyphButton(R.drawable.gcai_glyph_search, "Search chats and projects", "connected-search", tint = palette.text, size = 24) { openPage(ConnectedChatActivity.Page.SEARCH) } }) {
-    if (chats.isEmpty()) item { Said(if (saveChats) "Your chats will be listed here, encrypted on this phone." else "Saving chats is off. You can turn it on in Settings.") }
-    unsavedChat()?.let { open -> item(key = "open") { OpenChatRow(open) } }
-    items(chats, key = { it.id }) { ChatRow(it, ConnectedChatActivity.Page.RECENT, showProject = true, rest) }
-}
-
-@Composable
 internal fun ConnectedChatActivity.ProjectsPage(rest: () -> Unit) {
     val (top, others) = remember(projects, pins, pinLimit) { sortedProjects() }
     val rooms = top + others
@@ -354,7 +346,7 @@ internal fun ConnectedChatActivity.ProjectsPage(rest: () -> Unit) {
                 Emblem(project.glyph, project.color, 60.dp)
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Text(project.name, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val inside = chats.count { it.project == project.id }
+                    val inside = chats.count { it.project == project.id && !it.archived }
                     Text(if (inside == 0) "No chats yet" else chatsLabel(inside), style = MaterialTheme.typography.bodyMedium, color = palette.soft)
                 }
                 if (project in top) Glyph(R.drawable.gcai_glyph_pin, palette.soft, Modifier.padding(start = 8.dp), size = 18)

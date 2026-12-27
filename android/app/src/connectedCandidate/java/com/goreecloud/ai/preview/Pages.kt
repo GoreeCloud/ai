@@ -135,6 +135,8 @@ internal fun ConnectedChatActivity.ChatMenu(chat: ChatLibrary.Summary, open: Boo
         MenuLine(if (chat.pinned) "Unpin" else "Pin", if (chat.pinned) R.drawable.gcai_glyph_unpin else R.drawable.gcai_glyph_pin) { close(); pinChat(chat) }
         MenuLine("Rename", R.drawable.gcai_glyph_edit) { close(); renaming = chat }
         if (!projects.isNullOrEmpty() || chat.project != 0L) MenuLine("Move to a project", R.drawable.gcai_glyph_move) { close(); moving = chat }
+        if (chat.archived) MenuLine("Take out of the archive", R.drawable.gcai_glyph_archive) { close(); archiveChats(listOf(chat), false) }
+        else MenuLine("Archive", R.drawable.gcai_glyph_archive) { close(); archiveChats(listOf(chat), true) }
         MenuLine("Save as text file", R.drawable.gcai_glyph_file) { close(); startText(chat) }
         MenuLine("Delete", R.drawable.gcai_glyph_trash, palette.danger) { close(); deleting = chat }
     }
