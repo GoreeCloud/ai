@@ -51,7 +51,7 @@ class AccountPlaces:
         host = self.headers.get("Host", "")
         if not re.fullmatch(r"[A-Za-z0-9.:\[\]-]{1,255}", host):
             host = "localhost"
-        self._json(200, {"resource": f"http{'s' if self.server.tls else ''}://{host}", "resource_name": "GoreeCloud AI",
+        self._json(200, {"resource": f"http{'s' if self.server.encrypted else ''}://{host}", "resource_name": "GoreeCloud AI",
                          "authorization_servers": [self.server.accounts.issuer], "bearer_methods_supported": ["header"],
                          "scopes_supported": ["ai.data.read", "ai.data.write"]})
 
