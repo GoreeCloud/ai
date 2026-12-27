@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.61. Last edited: 2026-12-27T00:16:42+00:00
+Internal document revision: rev.62. Last edited: 2026-12-27T00:16:58+00:00
 
 ## Unreleased
+- Call the connected Android app with "Hey GoreeCloud" and ask. The answer is shown and read aloud. It is off until turned on, and listens while the phone charges, always, or only while the app is open. The call is recognized on the phone, and nothing before it is kept or sent. On the locked screen only general questions are answered, or none. In development: not tested yet with real voices in a real room.
 - Let the connected Android app keep several accounts and change between them. Each has its own chats, projects, files, tasks, tools, settings, spending and AI connections, in places and under keys of its own. An answer goes on after changing. What was on the phone before is the first account and has not moved. In development: signing in to a server is not built yet, so an added account lives only on the phone.
 - Let people sign in to the GoreeCloud AI server with GoreeCloud Identity. The server checks the sign-in completely and asks Identity again for every request, so signing out works at once. It proves who it is with a key of its own. Tested with a stand-in for Identity, not yet with the real one.
 - Offer 1,494 project icons in 32 categories in the connected Android app instead of 475 in 14, on a page of their own with a row of categories and a search that knows what people mean. Icons that suit the project's name are offered first. Every icon chosen earlier stays as it is.
