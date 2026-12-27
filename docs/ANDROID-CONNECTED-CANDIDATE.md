@@ -356,14 +356,14 @@ The person calls "Hey GoreeCloud" and asks. The answer is shown and read aloud. 
 
 | What was heard | Taken for a call |
 | --- | --- |
-| The call, in a quiet room | 221 of 240 (92%) |
-| The call, very quiet, as from across the room | 214 of 240 (89%) |
-| The call, with loud noise (10 dB below the voice) | 146 of 240 (61%) |
-| The call, with noise almost as loud as the voice (3 dB) | 70 of 240 (29%) |
-| 480 sentences that sound alike, such as "Hey, the glory cloud is here" | 9 (2%) |
-| 5.4 hours of real people reading aloud | none |
+| The call, in a quiet room | 232 of 240 (97%) |
+| The call, very quiet, as from across the room | 222 of 240 (93%) |
+| The call, with loud noise (10 dB below the voice) | 127 of 240 (53%) |
+| The call, with noise almost as loud as the voice (3 dB) | 19 of 240 (8%) |
+| 480 sentences that sound alike, such as "Hey, the glory cloud is here" | 12 (3%) |
+| 5.8 hours of real people reading aloud, with half a second between the sentences | none |
 
-Most calls that were missed had a "hey" that the made voice swallowed. **Not measured yet:** real voices in a real room, music, and battery use.
+Each call began at a random moment, and the sound went the same way as in the app: resting ear, louder quiet voices, three ears. With loud music or a television close by, the call is often missed. The microphone button and the power button work there. **Not measured yet:** real voices in a real room, music, and battery use.
 
 The library and the model are fetched by the build at fixed checksums (`android/app/recognizer.gradle`) and listed in [IMPORTS.md](../IMPORTS.md).
 

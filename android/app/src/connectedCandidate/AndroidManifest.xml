@@ -36,7 +36,7 @@
             <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
         </service>
         <activity android:name="com.goreecloud.ai.preview.HeyActivity" android:exported="false" android:launchMode="singleTask" android:taskAffinity="${applicationId}.hey"
-            android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:theme="@style/Hey"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
         <service android:name="com.goreecloud.ai.preview.TaskJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
