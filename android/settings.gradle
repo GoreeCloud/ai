@@ -13,7 +13,7 @@ include ':app'
 def uiSource = providers.environmentVariable('GC_UI_SOURCE').orNull
 if (uiSource == null) throw new GradleException('Set GC_UI_SOURCE to the verified GC UI checkout')
 def uiRoot = new File(uiSource)
-def expectedUi = '917c489eea8ca055d995dbda74d9c69541929886'
+def expectedUi = 'e57fd765a2c331bb6b4094c8e72dbdb5a030c271'
 def uiRevision = providers.exec {
     workingDir uiRoot
     commandLine 'git', 'rev-parse', 'HEAD'

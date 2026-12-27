@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: GoreeCloud/gc-ui
-          ref: 917c489eea8ca055d995dbda74d9c69541929886
+          ref: e57fd765a2c331bb6b4094c8e72dbdb5a030c271
           path: .gc-ui
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
       - name: Verify pinned shared UI source
         run: |
-          test "$(git -C "$GC_UI_SOURCE" rev-parse HEAD)" = 917c489eea8ca055d995dbda74d9c69541929886
+          test "$(git -C "$GC_UI_SOURCE" rev-parse HEAD)" = e57fd765a2c331bb6b4094c8e72dbdb5a030c271
           test -z "$(git -C "$GC_UI_SOURCE" status --porcelain)"
           (cd "$GC_UI_SOURCE"; node scripts/generate-compose-tokens.mjs --check)
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
