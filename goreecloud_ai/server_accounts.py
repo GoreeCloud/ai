@@ -1,6 +1,7 @@
 """The part of the server that apps use for a signed-in person's data. See docs/SERVER-ACCOUNTS.md."""
 from dataclasses import dataclass
 import json
+import re
 import sys
 from typing import Callable
 from urllib.parse import parse_qsl, urlsplit
@@ -32,6 +33,10 @@ class Accounts:
     """
     data: AccountData
     who: Callable[[str, str], tuple[str, str]]
+    issuer: str | None = None  # Where people sign in. An app asks for it before anybody is signed in.
+
+
+SIGN_IN = "/.well-known/oauth-protected-resource"  # RFC 9728
 
 
 def is_account(path):
@@ -40,6 +45,15 @@ def is_account(path):
 
 class AccountPlaces:
     """Added to the server's handler. An app's access token opens nothing here, and a person's token nothing else."""
+
+    def _where_to_sign_in(self):
+        """The only thing that a stranger may know: which Identity this server believes. An app cannot sign anybody in without it."""
+        host = self.headers.get("Host", "")
+        if not re.fullmatch(r"[A-Za-z0-9.:\[\]-]{1,255}", host):
+            host = "localhost"
+        self._json(200, {"resource": f"http{'s' if self.server.tls else ''}://{host}", "resource_name": "GoreeCloud AI",
+                         "authorization_servers": [self.server.accounts.issuer], "bearer_methods_supported": ["header"],
+                         "scopes_supported": ["ai.data.read", "ai.data.write"]})
 
     def _account(self, refused):
         try:
