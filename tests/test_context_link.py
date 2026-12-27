@@ -31,6 +31,12 @@ if mode == "name": entries[1]["id"] = "trip\x1b[2J"; text = text.replace("[file:
 if mode == "empty": entries, text = [], "There are no rules or files for this request."
 if mode == "big": entries[1]["content"] = "x" * 20000
 if mode == "long": text += "x" * 80000
+# Files as long as Context was told to give, or one byte more.
+allowed = int(sys.argv[sys.argv.index("-budget") + 1]) if "-budget" in sys.argv else 4096
+if mode in ("fill", "over"):
+    entries[1]["content"] = "x" * (allowed - len("Be kind.") + (mode == "over"))
+    text = "[file: trip]\n> " + entries[1]["content"] + "\n\n[rule: house]\nBe kind."
+if mode == "policy" and allowed > 8192: mode = "refused"
 if mode == "nolist": entries = None
 # A Context that can search. Two parts of one file match, and one file does not.
 schema, extra = {"type": "object", "properties": {"max_bytes": {"type": "integer"}}}, {}
@@ -81,7 +87,7 @@ for line in sys.stdin:
         with open(os.path.join(os.path.dirname(sys.argv[0]), "calls"), "a") as f: f.write(json.dumps([sys.argv[1:], q["params"]["arguments"]]) + "\n")
         # Like the real program, which allows no more than its own limit.
         if q["params"]["arguments"].get("max_bytes", 1) > 4096: mode = "refuses"
-        says = {"refuses": "context refused\x1b the request " + "z" * 400, "changed": "What came back was not signed by this Context for this question, so it was thrown away. No context is available. Tell the user, because someone may be tampering with it.", "busy": "Context is busy, so this question was not answered. Wait a few seconds, then ask it once more. If it is still busy, tell the user.",
+        says = {"refused": "Context refused the request. No context is available.", "refuses": "context refused\x1b the request " + "z" * 400, "changed": "What came back was not signed by this Context for this question, so it was thrown away. No context is available. Tell the user, because someone may be tampering with it.", "busy": "Context is busy, so this question was not answered. Wait a few seconds, then ask it once more. If it is still busy, tell the user.",
                 "away": "Context cannot check the owner's files at the place they come from right now. Its copies could be out of date, so it gave none of them. Do not guess what they say. Tell the user that this may work again in a few minutes.",
                 "shut": "Context cannot read one of the owner's approved files any more at the place they come from, so it gave none of them. Do not guess what they say. Tell the user that the owner has to look at it."}
         r.update(content=[{"type": "text", "text": says.get(mode, text)}], isError=mode in says)
@@ -102,6 +108,14 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def do_GET(self):
+        """What the model program says about its model, if it says anything."""
+        data = json.dumps({"data": [{"id": name, "meta": {"n_ctx": self.server.room}} for name in ("local-model", "qwen3-4b")]}).encode()
+        self.send_response(200 if self.server.room else 404)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def log_message(self, *_):
         pass
 
@@ -110,7 +124,7 @@ class Setup:
     def __init__(self, tmp_path, monkeypatch, capsys):
         self.dir, self.capsys = tmp_path, capsys
         self.server = http.server.HTTPServer(("127.0.0.1", 0), Model)
-        self.server.seen, self.server.status, self.server.delay = [], 200, 0
+        self.server.seen, self.server.status, self.server.delay, self.server.room = [], 200, 0, None
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.state = tmp_path / "state"
         self.store = AccountStore(self.state)
@@ -511,3 +525,72 @@ def test_a_person_hears_what_was_left_out(ctx, mode, before, after):
 def test_names_of_sections_are_read_like_context_writes_them():
     for section, label in {"A > B": "A > B", "a\r\nb\vc\x85d\u2029e": "a b c d e", "\n\nx\n": "x", "x\x1b[2J\x00": "x(2J", "a\tb": "a\tb", "[rule: x]": "(rule: x)", "\x9b\x7f": ""}.items():
         assert context_link._label({"section": section}) == label
+
+
+def test_a_person_chooses_how_much_context_may_send(ctx):
+    ctx.connect("fill")
+    assert ctx.link.status("home")["bytes_per_question"] == 4096
+    assert ctx.chat("--allow-context")[0] == 0 and "-budget" not in ctx.calls[-1][0]
+    for kb in (8, 16, 24, 4):
+        code, out, _ = ctx.run("context-amount", "--id", "home", "--kb", str(kb))
+        assert code == 0 and json.loads(out)["bytes_per_question"] == kb * 1024
+        assert ctx.chat("--allow-context")[0] == 0
+        assert ctx.calls[-1][0][-2:] == (["-budget", str(kb * 1024)] if kb > 4 else ["-destination", "local"])
+        assert sum(i["bytes"] for i in ctx.link.records("home")[0]["items"]) == kb * 1024
+        assert len(ctx.server.seen[-1]["messages"][0]["content"]) > kb * 1024
+    for wrong in (0, 4095, 32768, True, "8192", None, 8192.0):
+        with pytest.raises(HistoryError, match="Choose 4, 8, 16 or 24 KB"):
+            ctx.link.allow("home", wrong)
+    with pytest.raises(HistoryError, match="not connected"):
+        ctx.link.allow("other", 8192)
+    # Another profile and a new connection start with the smallest amount.
+    ctx.connect("fill", account="other")
+    ctx.link.allow("home", 24576)
+    assert ctx.link.status("other")["bytes_per_question"] == 4096
+    ctx.link.disconnect("home")
+    ctx.connect("fill")
+    assert ctx.link.status("home")["bytes_per_question"] == 4096
+
+
+@pytest.mark.parametrize("amount", [4096, 24576])
+def test_more_than_allowed_never_reaches_the_model(ctx, amount):
+    ctx.connect("over")
+    ctx.link.allow("home", amount)
+    code, _, err = ctx.chat("--allow-context")
+    assert code == 1 and "unexpected" in err and ctx.server.seen == [] and ctx.states() == ["failed"]
+
+
+# Waiting for the founder's approval.
+REFUSED = "Context refused this question. Nothing was sent to the AI. Check that your files are approved. The 16 KB chosen under Connection may also be more than your policy allows, or too little for your rules."
+TOO_SMALL = "Context refused this question. Nothing was sent to the AI. Check that your files are approved. This model also has room for only 4 KB, which may be too little for your rules."
+
+
+def test_a_refusal_says_what_to_check(ctx):
+    ctx.connect("policy")
+    ctx.link.allow("home", 8192)
+    assert ctx.chat("--allow-context")[0] == 0
+    ctx.link.allow("home", 16384)
+    code, _, err = ctx.chat("--allow-context")
+    assert code == 1 and REFUSED in err and len(ctx.server.seen) == 1
+    ctx.link.disconnect("home")
+    ctx.connect("refused")
+    assert REFUSED.replace("16 KB", "4 KB") in ctx.chat("--allow-context")[2]
+    ctx.link.allow("home", 16384)
+    ctx.server.room = 4096
+    assert TOO_SMALL in ctx.chat("--allow-context")[2] and len(ctx.server.seen) == 1
+
+
+ROOM = "This model has room for less, so Context was asked for 8 KB."
+
+
+@pytest.mark.parametrize("room,chosen,asked", [(None, 24576, 24576), (32768, 24576, 24576), (10240, 24576, 24576), (10239, 24576, 16384), (4780, 16384, 8192), (4778, 16384, 4096), (100, 16384, 4096), (100, 4096, 4096)])
+def test_no_more_than_the_model_can_keep_in_view(ctx, room, chosen, asked):
+    ctx.connect("fill")
+    ctx.server.room = room
+    ctx.link.allow("home", chosen)
+    q = context_link.Question(ctx.store, "home", os.environ)
+    q.prepare("Where are the tents?")
+    assert sum(i["bytes"] for i in q.items) == asked and q.lowered == (asked if asked < chosen else 0)
+    assert (ROOM in q.describe().splitlines()) == (asked == 8192)
+    assert ("room for less" in q.describe()) == (asked < chosen)
+    q.decline()

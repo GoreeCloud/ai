@@ -1,6 +1,6 @@
 # Using GoreeCloud Context
 
-Internal document revision: rev.5. Last edited: 2026-12-27T00:06:06+00:00.
+Internal document revision: rev.6. Last edited: 2026-12-27T07:24:15+00:00.
 
 A profile can ask [GoreeCloud Context](https://github.com/GoreeCloud/context) for
 files you approved, and give them to the local model with your question. This is
@@ -52,6 +52,7 @@ them. Type `yes` to allow it for that one question.
 | `context-connect` | Saves which Context to use. It stays off |
 | `context-on`, `context-off` | The switch for this profile |
 | `context-status` | Shows the connection |
+| `context-amount --kb 16` | How much Context may send for one question: 4, 8, 16 or 24 KB |
 | `context-window` | Opens the window |
 | `context-log` | Shows each use, newest first |
 | `context-log-clear --confirm-clear` | Deletes that record |
@@ -77,6 +78,9 @@ Context can also answer with nothing, and then nothing is sent:
 - **"This answer was changed on the way"** means that Context did not sign what
   came back for your question. Try once more. If it happens again, turn Context
   off and find out what sits between this app and Context.
+- **"Context refused this question"** can mean that the approval has run out, that the
+  policy allows less than you chose under Connection, or that the rules that must always
+  go along need more. Context does not say which.
 - **"Context is busy"** means that too many questions came at once from your
   system account. Try again in a few seconds.
 - **"Context cannot check your files in GoreeCloud Drive right now"** means that Drive
@@ -112,8 +116,12 @@ newest 500 are kept for each profile.
   only says "spaniel". It searches the first 2,048 bytes of a long question.
 - A Context from before 2026-12-23 cannot search. It sends whole files, in the order
   of their names, until its size limit is reached.
-- Context gives at most 4,096 bytes for one question here. If the sections of your rules
-  that must always go along are longer, it refuses every question.
+- Context gives at most 4 KB for one question unless you choose more under Connection.
+  The policy's `max_budget` can allow less. If the sections of your rules that must
+  always go along do not fit, Context refuses every question.
+- More text takes a model longer. If the model program says how much its model can keep
+  in view, GoreeCloud AI asks for no more than fits and tells you. This is an estimate
+  with some reserve. A model program that says nothing can still refuse a long question.
 - `context-off` stops everything that has not been sent. It cannot take back what
   the model already has.
 - These chats are not saved, and cannot be combined with web search, memory,

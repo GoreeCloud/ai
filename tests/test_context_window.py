@@ -1,4 +1,5 @@
 import json
+import os
 import stat
 import sys
 import threading
@@ -11,7 +12,7 @@ from goreecloud_ai.accounts import Account
 from goreecloud_ai.context_link import NOT_SENT, WAS_SENT
 from goreecloud_ai.context_window import RESULTS, SETTLE_SECONDS, Desk, launch, pages, size, when
 from goreecloud_ai.history import HistoryError
-from test_context_link import AWAY, BUSY, CHANGED, SHUT, ctx  # noqa: F401  (the same stand-ins)
+from test_context_link import AWAY, BUSY, CHANGED, ROOM, SHUT, ctx  # noqa: F401  (the same stand-ins)
 
 
 class Window:
@@ -380,3 +381,35 @@ def test_the_note_about_rules_waits_for_the_answer(ctx, window):
 def test_nothing_is_said_when_no_rule_is_left_out(ctx, window):
     w = window("search-parts-none")
     assert w.ask()["message"] == "" and w.send()["message"] == ""
+
+
+def test_choosing_how_much_in_the_window(ctx, window):
+    w = window("fill")
+    # Only on the page that shows it, and only what it offers.
+    w.do("allow", to="8192")
+    s = w.do("go", to="connection")
+    assert s["context"]["amount"] == "4096" and [a["text"] for a in s["context"]["amounts"]] == ["4 KB", "8 KB", "16 KB", "24 KB"]
+    for wrong in ("8191", "", "all", 8192):
+        w.do("allow", to=wrong)
+    assert w.s["context"]["amount"] == "4096"
+    s = w.do("allow", to="16384")
+    assert s["screen"] == "connection" and s["context"]["amount"] == "16384" and s["message"] == ""
+    w.do("go", to="ask")
+    ctx.server.room = 4780
+    s = w.ask()
+    assert s["message"] == ROOM and ctx.calls[-1][0][-1] == "8192"
+
+
+def test_both_notes_fit_beside_each_other(ctx, window):
+    w = window("search-parts")
+    ctx.link.allow("home", 16384)
+    ctx.server.room = 4780
+    assert w.ask()["message"] == ROOM + " 3 more parts of your rules match too. The model will not see them."
+    assert w.send()["message"] == "The model did not see 3 parts of your rules that match this question."
+
+
+def test_a_window_that_closes_at_the_wrong_moment(ctx):
+    program = ctx.dir / "window"
+    program.write_text("#!" + sys.executable + "\nimport os\nos.close(0)\nos.write(1, b'{\"do\": \"ready\"}\\n')\n")
+    program.chmod(0o755)
+    launch(ctx.store, "home", {**os.environ, "DISPLAY": ":0", "GCAI_CONTEXT_WINDOW": str(program)})

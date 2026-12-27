@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.64. Last edited: 2026-12-27T07:24:15+00:00
+Internal document revision: rev.65. Last edited: 2026-12-27T07:24:15+00:00
 
 ## Unreleased
+- Let the person choose how much GoreeCloud Context may send for one question: 4, 8, 16 or 24 KB. Rules that always go along and are longer than 4 KB made every question fail before. The policy and the model can allow less, and GoreeCloud AI says so.
 - Work with long documents of rules that GoreeCloud Context sends in sections; before, such an answer was thrown away as unexpected. When rules that match are left out, GoreeCloud AI says so before the person decides and again beside the answer. Two reasons why Context gives nothing, about files from GoreeCloud Drive, have plain words.
 - Call the connected Android app with "Hey GoreeCloud" and ask. The answer is shown and read aloud. It is off until turned on, and listens while the phone charges, always, or only while the app is open. The call is recognized on the phone, and nothing before it is kept or sent. On the locked screen only general questions are answered, or none. In development: not tested yet with real voices in a real room.
 - Let the connected Android app keep several accounts and change between them. Each has its own chats, projects, files, tasks, tools, settings, spending and AI connections, in places and under keys of its own. An answer goes on after changing. What was on the phone before is the first account and has not moved. In development: signing in to a server is not built yet, so an added account lives only on the phone.

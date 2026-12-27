@@ -6,6 +6,7 @@ Every decision stays here, and that program gets no token, key or file path that
 it does not have to show.
 """
 import calendar
+import contextlib
 import html
 import json
 import os
@@ -16,7 +17,7 @@ import time
 from pathlib import Path
 
 from .accounts import AccountError
-from .context_link import (WAS_SENT, ContextLink, NothingFound, Question, fingerprint, left_out, names, place, readable, visible)
+from .context_link import (AMOUNTS, WAS_SENT, ContextLink, NothingFound, Question, fingerprint, left_out, names, place, readable, visible)
 from .gateway import GatewayError
 from .history import HistoryError
 
@@ -166,7 +167,8 @@ class Desk:
             s["rows"] = self._rows(500 if self.screen == "record" else 3) if self.screen in ("ask", "record") else []
         except PROBLEMS as problem:
             link, s["rows"], s["message"] = {"connected": False, "on": False}, [], self.message or str(problem)
-        s["context"] = {"connected": link["connected"], "on": link["on"], "program": visible(link.get("program", "")), "folder": visible(link.get("agent_folder", ""))}
+        s["context"] = {"connected": link["connected"], "on": link["on"], "program": visible(link.get("program", "")), "folder": visible(link.get("agent_folder", "")),
+                        "amount": str(link.get("bytes_per_question", AMOUNTS[0])), "amounts": [{"value": str(a), "text": f"{a >> 10} KB"} for a in AMOUNTS]}
         if self.screen == "ask" and not link["connected"]:
             s["screen"] = "connect"
         q = self.question
@@ -175,7 +177,7 @@ class Desk:
             s["review"] = {"number": q.number, "question": readable(self.asked), "exact": readable(q.prompt), "can_send": bool(q.items), "files": files,
                            "rules": len(q.items) - sum(i["kind"] != "instruction" for i in q.items), "parts": pages(q.items, q.text, self.asked)}
             # Not left to the model: a small one may forget to say it.
-            s["message"] = s["message"] or ("" if self.screen == "answering" else left_out(q.rules_left_out, self.screen == "answer"))
+            s["message"] = s["message"] or ("" if self.screen == "answering" else left_out(q.rules_left_out, True) if self.screen == "answer" else " ".join(q.notes))
         elif self.screen == "nothing":
             s["review"] = {"number": 0, "question": readable(self.asked), "exact": "", "can_send": False, "files": 0, "rules": 0, "parts": []}
         if self.screen == "answer":
@@ -306,6 +308,15 @@ class Desk:
             return self.show("connection", str(problem))
         self.show("ask", "Disconnected. The record stays.")
 
+    def _allow(self, amount):
+        if self.screen != "connection" or amount not in map(str, AMOUNTS):
+            return
+        try:
+            self.link.allow(self.account, int(amount))
+        except PROBLEMS as problem:
+            return self.show("connection", str(problem))
+        self.show("connection")
+
     def _clear(self):
         if self.screen != "record":
             return
@@ -332,6 +343,7 @@ class Desk:
             self.closed = True
 
     ACTIONS = {
+        "allow": ({"to": str}, _allow),
         "ready": ({}, _ready), "go": ({"to": str}, _go), "find": ({"question": str}, _find), "send": ({"number": int}, _send),
         "switch": ({"on": bool}, _switch), "connect": ({"program": str, "home": str, "key_file": str}, _connect),
         "disconnect": ({}, _disconnect), "clear": ({}, _clear), "look": ({"to": str}, _set_look),
@@ -370,7 +382,8 @@ def launch(accounts, account, env, theme=None):
             desk.handle(message)
     finally:
         desk.close()
-        window.stdin.close()
+        with contextlib.suppress(OSError):
+            window.stdin.close()  # Something may still wait to be written to a window that is gone.
         window.stdout.close()
         try:
             code = window.wait(5)

@@ -15,7 +15,7 @@ from .document_sources import extract_document, MAX_DOCUMENT_BYTES, DocumentSour
 from .retrieval import ProjectRetrieval, MAX_QUERY_BYTES
 from .chat_blocks import message_blocks
 from .web_search import search_web, search_prompt, MAX_SEARCH_QUERY_BYTES
-from .context_link import ContextLink, Question, left_out, readable, MAX_RECORDS as MAX_CONTEXT_RECORDS
+from .context_link import AMOUNTS as CONTEXT_AMOUNTS, ContextLink, Question, left_out, readable, MAX_RECORDS as MAX_CONTEXT_RECORDS
 from .terminal import ask_yes
 from .mcp_profiles import MCPProfiles, PURPOSES
 from .mcp_library import library_entry
@@ -148,6 +148,7 @@ def main(argv):
                           ("context-on", "Let chats ask Context, with permission each time"),
                           ("context-off", "Stop every Context request that has not been sent yet"),
                           ("context-status", "Show the Context connection"),
+                          ("context-amount", "Choose how much Context may send for one question; its policy can allow less"),
                           ("context-window", "Open a window to ask with Context, see the files first, and use the switch"),
                           ("context-log", "Show when Context was used, and which files were sent"),
                           ("context-log-clear", "Delete the record of Context use"),
@@ -158,6 +159,8 @@ def main(argv):
             q.add_argument("--program", required=True, help="full path of the gc-context program")
             q.add_argument("--home", required=True, help="full path of the agent's Context folder")
             q.add_argument("--agent-key-file", required=True, help="full path of agent.key; only its path is saved")
+        if action == "context-amount":
+            q.add_argument("--kb", type=int, choices=[a >> 10 for a in CONTEXT_AMOUNTS], required=True, help="more lets longer rules go along; answers take longer")
         if action == "context-window":
             q.add_argument("--theme", choices=("computer", "light", "dark"), help="for this window only; the choice in its settings stays")
         if action == "context-log":
@@ -468,6 +471,9 @@ def main(argv):
                 print(json.dumps(link.connect(a.id, program=a.program, home=a.home, key_file=a.agent_key_file), ensure_ascii=True))
             elif a.action in ("context-on", "context-off"):
                 link.switch(a.id, a.action == "context-on")
+                print(json.dumps(link.status(a.id), ensure_ascii=True))
+            elif a.action == "context-amount":
+                link.allow(a.id, a.kb << 10)
                 print(json.dumps(link.status(a.id), ensure_ascii=True))
             elif a.action == "context-status":
                 print(json.dumps(link.status(a.id), ensure_ascii=True))
