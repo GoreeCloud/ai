@@ -1,9 +1,10 @@
 # Changelog
 
-Internal document revision: rev.64. Last edited: 2026-12-27T07:27:06+00:00
+Internal document revision: rev.66. Last edited: 2026-12-27T21:14:25+00:00
 
 ## Unreleased
 - Keep an account on the person's own GoreeCloud AI server from the connected Android app: chats, projects, files, documents, prompts, tasks, tool servers and settings. The app works on without a connection and sends the rest later. Two phones can write in the same chat without losing a message. Keys, permissions of tools and private chats never leave the phone, and tasks arrive turned off so that nobody pays twice. An account that was only on the phone can move to the server and is compared there afterwards.
+- Let the GoreeCloud AI server keep accounts without an AI model, and run it in a locked-down container behind a web server. See `deploy/README.md`.
 - Take an empty test screen out of the connected Android app. A library had brought it along, and any other app could open it. It showed nothing and held nothing. The package check now refuses every open door that is not on its list.
 - Sign in to a GoreeCloud AI server from the connected Android app, with GoreeCloud Identity in the phone's browser. The app never sees the password. The page has a drawing and movements of its own, says plainly what is wrong when something is, and locks an account when its person signs out.
 - Call the connected Android app with "Hey GoreeCloud" and ask. The answer is shown and read aloud. It is off until turned on, and listens while the phone charges, always, or only while the app is open. The call is recognized on the phone, and nothing before it is kept or sent. On the locked screen only general questions are answered, or none. In development: not tested yet with real voices in a real room.

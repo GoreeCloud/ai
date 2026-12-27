@@ -34,6 +34,8 @@ Agents and scheduled tasks are meant to work while the phone is off, so the serv
 
 ## Run it
 
+A server can keep accounts without an AI model: leave out `--engine` and `--model`. [deploy/README.md](../deploy/README.md) runs it in a container.
+
 It needs the Python packages [cryptography](https://cryptography.io) (Apache-2.0 or BSD-3-Clause) and [PyJWT](https://pyjwt.readthedocs.io) (MIT). The rest of the server works without them.
 
 ```sh
