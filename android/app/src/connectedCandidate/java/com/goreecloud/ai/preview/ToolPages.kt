@@ -90,7 +90,7 @@ internal fun ConnectedChatActivity.ServerPage(one: ToolShelf.Shelved, modifier: 
     LaunchedEffect(one.place.id) { shelf.freshen(10 * 60_000L) }
     Column(modifier.verticalScroll(rememberScrollState()).testTag("server-page")) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (server.on) "On in " + (one.projectName ?: usedIn(one)) else "Off", style = MaterialTheme.typography.bodyLarge, color = palette.soft, modifier = Modifier.weight(1f))
+            Text(if (server.on) usedIn(one) else "Off", style = MaterialTheme.typography.bodyLarge, color = palette.soft, modifier = Modifier.weight(1f))
             Switch(checked = server.on, onCheckedChange = { shelf.turn(one.place.id, it) }, modifier = Modifier.testTag("server-page-on").semantics { contentDescription = "Use in chats" })
         }
         if (busy) ToolWords("Checking what it offers", tag = "server-checking") else server.problem?.let { ToolWords(it + if (server.tools.isEmpty()) "" else " What you see is from the last time it answered.", problem = true, tag = "server-problem") }

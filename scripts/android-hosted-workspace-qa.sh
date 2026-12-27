@@ -568,8 +568,8 @@ def choose(name, before, after, tag):
     tap(wait(lambda n: tagged(n,"permission-"+tag), after));
     if tag=="always": shot("light-permission")
     tap(wait(lambda n: tagged(n,"permission-done"), "done")); find_visible(tool_row(name,after), name + " " + after)
-def server(): open_menu("plugins"); tap(wait(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server")); wait(lambda n: tagged(n,"server-page"), "server page")
-open_menu("plugins"); wait(lambda n: n.get("text")=="4 tools: 1 always, 2 ask, 1 never", "how the tools are set"); shot("light-plugins"); server(); shot("light-server")
+def server(): open_menu("plugins"); tap(find_visible(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server")); wait(lambda n: tagged(n,"server-page"), "server page")
+open_menu("plugins"); find_visible(lambda n: n.get("text")=="4 tools: 1 always, 2 ask, 1 never", "how the tools are set"); shot("light-plugins"); server(); shot("light-server")
 find_visible(tool_row("Look up events","Always allow"), "seeded choice"); find_visible(tool_row("Delete an event","Never allow"), "seeded refusal", down=False)
 choose("Add an event","Ask every time","Always allow","always"); choose("Change an event","Ask every time","Never allow","never")
 tap(find_visible(lambda n: tagged(n,"tool-start"), "new tools")); wait(lambda n: tagged(n,"permission-sheet"), "choices for new tools")
@@ -584,7 +584,8 @@ tap(find_visible(lambda n: tagged(n,"server-add") and n.get("enabled")=="true", 
 clear_field(find_visible(lambda n: tagged(n,"server-address") and n.get("class")=="android.widget.EditText", "address")); type_in("server-address","shed.example.invalid/mcp")
 tap(find_visible(lambda n: tagged(n,"server-add") and n.get("enabled")=="true", "add")); wait(lambda n: tagged(n,"server-page"), "its own page"); find_visible(lambda n: tagged(n,"server-problem"), "not answering"); shot("light-server-away")
 tap(find_visible(lambda n: tagged(n,"server-remove"), "remove")); tap(wait(button("Remove"), "confirm")); wait(lambda n: tagged(n,"plugins-page"), "back to all"); time.sleep(1)
-assert not any(n.get("text")=="Shed lights" for n in nodes()), "removed server still listed"
+# The end of the list, so that a server that is still there would be seen.
+find_visible(lambda n: tagged(n,"connected-open-workspace"), "end of the list"); assert not any(n.get("text")=="Shed lights" for n in nodes()), "removed server still listed"
 # What tools did stays with the reply, with what was sent and what came back.
 open_row("Tile delivery"); tap(find_visible(lambda n: tagged(n,"tool-used") and any(c.get("text")=="Add an event" for c in n.iter("node")), "tool that was used", down=False))
 find_visible(lambda n: "2026-12-29T08:00" in n.get("text",""), "what was sent", down=False); find_visible(lambda n: n.get("text")=="Added.", "what came back", down=False); shot("light-tools-used")

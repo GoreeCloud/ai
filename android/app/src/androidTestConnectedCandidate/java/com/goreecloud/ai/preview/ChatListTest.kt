@@ -25,18 +25,27 @@ class ChatListTest {
     private fun talk(vararg words: String) = words.fold(OpenRouterHistory.empty()) { all, one -> all.appendNext(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Question about $one", "Answer about $one", null)) }
     private fun chat(id: String) = library.list().chats.single { it.id == id }
 
+    /** Rooms of this test, so that it needs nothing from the ones before. */
+    private var rooms = emptyList<Long>()
+    private fun build() {
+        rooms = WorkspaceStore(app).use { all -> listOf("Kitchen remodel", "Garden").map { name -> all.create(name).also { all.update(it, 0, name, "", "", "", "folder", "#3D5FB3", "system") } } }
+        app.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE).edit().putBoolean("welcomed", true).commit()
+        Accounts.change(app) { it.open(AccountSpace.FIRST) }
+        app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Accounts.ACCOUNT, AccountSpace.FIRST))
+    }
+    private fun clear() { if (::screen.isInitialized) on { screen.finish() }; until("the screen closes") { Accounts.screens.isEmpty() }; WorkspaceStore(app).use { all -> rooms.forEach { all.remove(it) } } }
+
     @Before fun open() {
         shell("settings put global hide_error_dialogs 1")
         val day = 86_400_000L
         val now = System.currentTimeMillis()
         made.forEachIndexed { i, id -> library.save(id, names[i], now - i * day, talk(names[i])) }
-        app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        until("the app") { Accounts.screens[AccountSpace.FIRST]?.let { one -> !one.projects.isNullOrEmpty() && made.all { id -> one.chats.any { it.id == id } } } == true }
+        build()
+        until("the app") { Accounts.screens[AccountSpace.FIRST]?.let { one -> one.projects.orEmpty().count { it.id in rooms } == 2 && made.all { id -> one.chats.any { it.id == id } } } == true }
         screen = Accounts.screens[AccountSpace.FIRST]!!
     }
     @After fun close() {
-        on { screen.finish() }
-        until("the screen closes") { Accounts.screens.isEmpty() }
+        clear()
         val here = library.list().chats.mapTo(HashSet()) { it.id }
         made.filter { it in here }.forEach { library.remove(it) }
         shell("cmd uimode night no")
@@ -51,7 +60,7 @@ class ChatListTest {
         assertFalse("nobody else is archived", chat(made[1]).archived)
         // Renaming and moving leave it where it is.
         assertTrue(library.rename(made[0], "Another name").archived)
-        assertTrue(library.move(made[0], screen.projects!!.first().id).archived)
+        assertTrue(library.move(made[0], screen.projects!!.single { it.id == rooms[0] }.id).archived)
         val more = talk(names[0], "one more")
         library.keep(made[0], "Another name", System.currentTimeMillis(), 0, false, before, more)
         assertFalse(chat(made[0]).archived)
@@ -61,7 +70,7 @@ class ChatListTest {
     }
 
     @Test fun severalChatsAreArchivedMovedAndDeletedTogetherAndCanComeBack() {
-        val room = screen.projects!!.first()
+        val room = screen.projects!!.single { it.id == rooms[0] }
         on { screen.pinChat(screen.chats.single { it.id == made[1] }) }
         until("it is pinned") { screen.chats.single { it.id == made[1] }.pinned }
         on { screen.openPage(ConnectedChatActivity.Page.RECENT) }

@@ -45,12 +45,12 @@ private val head = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = 
 
 internal fun ConnectedChatActivity.accountsOf(service: ToolService) = shelf.servers.orEmpty().filter { it.service == service }
 
-/** Where an account may be used, in a few words. */
+/** Where an account may be used, as a short sentence. */
 internal fun ConnectedChatActivity.usedIn(one: ToolShelf.Shelved): String {
-    if (one.projectName != null) return "only the project " + one.projectName
-    if (shelf.where.everywhere(one.place.id)) return "every chat"
+    if (one.projectName != null) return "Only in the project " + one.projectName
+    if (shelf.where.everywhere(one.place.id)) return "In every chat"
     val names = shelf.where.projectsOf(one.place.id).mapNotNull { id -> projects?.firstOrNull { it.id == id }?.name }
-    return when (names.size) { 0 -> "no project yet"; 1 -> "only the project " + names[0]; else -> "only " + names.size + " projects" }
+    return when (names.size) { 0 -> "In no project yet"; 1 -> "Only in the project " + names[0]; else -> "Only in " + names.size + " projects" }
 }
 
 /** One line of a list. The colors come from what it stands on. */
@@ -132,7 +132,7 @@ internal fun ConnectedChatActivity.ServicePage(service: ToolService, back: () ->
                 Face(one.account.take(1).uppercase(), faceColor(one.account), 42.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
                     Text(one.account, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = p.text)
-                    Text(if (busy) "Checking" else if (!one.server.on) "Off" else if (wrong) one.server.problem!! else "In " + usedIn(one), fontSize = 15.sp, lineHeight = 21.sp, color = if (wrong) p.danger else p.soft, modifier = Modifier.testTag("service-account-state"))
+                    Text(if (busy) "Checking" else if (!one.server.on) "Off" else if (wrong) one.server.problem!! else usedIn(one), fontSize = 15.sp, lineHeight = 21.sp, color = if (wrong) p.danger else p.soft, modifier = Modifier.testTag("service-account-state"))
                 }
                 Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 18)
             }

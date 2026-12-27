@@ -43,21 +43,34 @@ class ToolServiceRuntimeTest {
     private fun until(what: String, seconds: Int = 30, yes: () -> Boolean) { repeat(seconds * 10) { var is1 = false; tools.runOnMainSync { is1 = yes() }; if (is1) return; Thread.sleep(100) }; fail("Not seen: $what") }
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(tools.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
     private fun picture(name: String) { Thread.sleep(900); shell("mkdir -p /data/local/tmp/services"); shell("screencap -p /data/local/tmp/services/$name.png") }
+    private fun holds(node: android.view.accessibility.AccessibilityNodeInfo?, words: String): Boolean = node != null && (node.text?.contains(words) == true || (0 until node.childCount).any { holds(node.getChild(it), words) })
+    /** What a person or a screen reader finds on the page. */
+    private fun seen(words: String) { repeat(300) { if (holds(tools.uiAutomation.rootInActiveWindow, words)) return; Thread.sleep(100) }; fail("Not on the page: $words") }
     private fun on(task: () -> Unit) = tools.runOnMainSync(task)
     private fun mine(one: ToolService) = screen.accountsOf(one)
+
+    /** Rooms of this test, so that it needs nothing from the ones before. */
+    private var rooms = emptyList<Long>()
+    private fun build() {
+        rooms = WorkspaceStore(app).use { all -> listOf("Kitchen remodel", "Garden").map { name -> all.create(name).also { all.update(it, 0, name, "", "", "", "folder", "#3D5FB3", "system") } } }
+        app.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE).edit().putBoolean("welcomed", true).commit()
+        Accounts.change(app) { it.open(AccountSpace.FIRST) }
+        app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Accounts.ACCOUNT, AccountSpace.FIRST))
+    }
+    private fun clear() { if (::screen.isInitialized) on { screen.finish() }; until("the screen closes") { Accounts.screens.isEmpty() }; WorkspaceStore(app).use { all -> rooms.forEach { all.remove(it) } } }
 
     @Before fun open() {
         shell("settings put global hide_error_dialogs 1")
         on { ToolSigning.cancel(); ToolSigning.net = service }
-        app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        until("the app") { Accounts.screens[AccountSpace.FIRST]?.shelf?.servers != null && !Accounts.screens[AccountSpace.FIRST]?.projects.isNullOrEmpty() }
+        build()
+        until("the app") { Accounts.screens[AccountSpace.FIRST]?.let { one -> one.shelf.servers != null && one.projects.orEmpty().count { it.id in rooms } == 2 } == true }
         screen = Accounts.screens[AccountSpace.FIRST]!!
     }
     @After fun close() {
-        on { screen.shelf.servers.orEmpty().filter { it.service != null }.forEach { screen.shelf.remove(it) { } }; screen.projects.orEmpty().forEach { screen.shelf.choose(it.id, null) } }
-        until("nothing is left") { screen.shelf.servers.orEmpty().none { it.service != null } }
-        on { ToolSigning.cancel(); ToolSigning.net = real; screen.finish() }
-        until("the screen closes") { Accounts.screens.isEmpty() }
+        if (::screen.isInitialized) on { screen.shelf.servers.orEmpty().filter { it.service != null }.forEach { screen.shelf.remove(it) { } } }
+        if (::screen.isInitialized) until("nothing is left") { screen.shelf.servers.orEmpty().none { it.service != null } }
+        on { ToolSigning.cancel(); ToolSigning.net = real }
+        clear()
         shell("cmd uimode night no")
     }
 
@@ -82,8 +95,8 @@ class ToolServiceRuntimeTest {
     private fun tool(name: String, title: String, about: String, reads: Boolean) = McpTool(name, title, about, """{"type":"object"}""", reads)
 
     @Test fun twoAccountsOfOneServiceStayApartAndGoOnlyWhereTheyMay() {
-        val project = screen.projects!!.first()
-        val other = screen.projects!!.last()
+        val project = screen.projects!!.single { it.id == rooms[0] }
+        val other = screen.projects!!.single { it.id == rooms[1] }
         signIn("Family", null, rest = "?state=wrong&code=one-time")
         signIn("Work", setOf(project.id), another = true)
         assertEquals("a second account asks who it is", "select_account", service.another)
@@ -107,11 +120,11 @@ class ToolServiceRuntimeTest {
 
         on { screen.shelf.allow(family.place.id, family0().server.find("sites").tool, McpTool.Permission.ALWAYS); screen.shelf.allow(family.place.id, family0().server.find("remove").tool, McpTool.Permission.NEVER) }
         until("the choices") { family0().server.find("remove").permission == McpTool.Permission.NEVER }
-        on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; picture("plugins")
-        on { screen.openService(ToolService.CLOUDFLARE) }; picture("service")
-        on { screen.openServer(work.place.id) }; picture("account")
+        on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; seen("Other services"); picture("plugins")
+        on { screen.openService(ToolService.CLOUDFLARE) }; seen("Family may"); picture("service")
+        on { screen.openServer(work.place.id) }; seen("Where may it be used?"); seen("Only in the project"); picture("account")
         on { screen.startConnect(ToolService.GMAIL) }; Thread.sleep(500)
-        on { screen.openProject(project.id); screen.openPage(ConnectedChatActivity.Page.PROJECT_TOOLS); screen.shelf.choose(project.id, setOf(family.place.id)) }; picture("project")
+        on { screen.openProject(project.id); screen.openPage(ConnectedChatActivity.Page.PROJECT_TOOLS); screen.shelf.choose(project.id, setOf(family.place.id)) }; seen("Only these"); picture("project")
         shell("cmd uimode night yes"); Thread.sleep(1_500)
         screen = Accounts.screens[AccountSpace.FIRST]!!
         on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; picture("plugins-dark")
@@ -150,7 +163,7 @@ class ToolServiceRuntimeTest {
         until("and ended") { service.revoked == listOf("made-up-stay-2") }
         on { assertEquals(1, mine(ToolService.CLOUDFLARE).size) }
         // A key instead of a sign-in, only for one project.
-        val project = screen.projects!!.first()
+        val project = screen.projects!!.single { it.id == rooms[0] }
         var made = 0L
         on { screen.shelf.connect(ToolService.GITHUB, "GoreeCloud", setOf(project.id), "made-up-key".toCharArray(), null, { made = it }) }
         until("it is there") { made != 0L && mine(ToolService.GITHUB).size == 1 }
