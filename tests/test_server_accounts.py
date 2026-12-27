@@ -227,3 +227,31 @@ def test_nothing_private_is_printed(server, capfd):
     call(server, "GET", "/files/" + digest)
     out, err = capfd.readouterr()
     assert SECRET not in out + err and "mine" not in out + err and digest not in out + err
+
+
+def test_a_server_can_keep_accounts_without_a_model(access, identity, tmp_path):  # noqa: F811
+    from test_server import running
+    accounts = Accounts(AccountData(tmp_path / "accounts", KEY), identity)
+    with running(server_module.Server(("127.0.0.1", 0), access=access, accounts=accounts)) as alone:
+        assert save(alone, change())[0] == 200
+        app = access.add("Phone")
+        status, answer, _ = ask(alone, path="/v1/models", token=app)
+        assert (status, json.loads(answer)["data"]) == (200, [])
+        status, answer, _ = chat(alone, app)
+        assert status == 503 and json.loads(answer)["error"]["type"] == "no_model"
+        assert ask(alone, path="/v1/models")[0] == 401  # Strangers still learn nothing.
+    for wrong in ({}, {"models": ["small"], "accounts": accounts}, {"engine": "http://127.0.0.1:9", "engine_token": "x", "accounts": accounts}):
+        with pytest.raises(server_module.AccessError):
+            server_module.Server(("127.0.0.1", 0), access=access, **wrong)
+
+
+def test_only_who_says_so_may_listen_without_encryption(access, identity, tmp_path, capsys):  # noqa: F811
+    accounts = Accounts(AccountData(tmp_path / "accounts", KEY), identity)
+    with pytest.raises(server_module.AccessError):
+        server_module.Server(("0.0.0.0", 0), access=access, accounts=accounts)
+    server_module.Server(("0.0.0.0", 0), access=access, accounts=accounts, encrypted_in_front=True).server_close()
+    (tmp_path / "state").mkdir(mode=0o700)
+    assert server_module.main(["--state-dir", str(tmp_path / "state"), "run", "--engine", "http://127.0.0.1:9"]) == 1
+    assert "at least one model" in capsys.readouterr().err
+    assert server_module.main(["--state-dir", str(tmp_path / "state"), "run"]) == 1
+    assert "or set up accounts" in capsys.readouterr().err

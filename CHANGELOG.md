@@ -3,6 +3,7 @@
 Internal document revision: rev.63. Last edited: 2026-12-27T04:21:14+00:00
 
 ## Unreleased
+- Let the GoreeCloud AI server keep accounts without an AI model, and run it in a locked-down container behind a web server. See `deploy/README.md`.
 - Call the connected Android app with "Hey GoreeCloud" and ask. The answer is shown and read aloud. It is off until turned on, and listens while the phone charges, always, or only while the app is open. The call is recognized on the phone, and nothing before it is kept or sent. On the locked screen only general questions are answered, or none. In development: not tested yet with real voices in a real room.
 - Let the connected Android app keep several accounts and change between them. Each has its own chats, projects, files, tasks, tools, settings, spending and AI connections, in places and under keys of its own. An answer goes on after changing. What was on the phone before is the first account and has not moved. In development: signing in to a server is not built yet, so an added account lives only on the phone.
 - Let an app ask the GoreeCloud AI server where people sign in, before anybody is signed in. The server says only which GoreeCloud Identity it believes.
