@@ -128,6 +128,7 @@ public final class HeyTest {
 
     @Test public void talkingAboutItIsNoCall() {
         noCall("S EY1 G AO1 R IY0 K L AW1 D");
+        noCall("W IY1 HH AE1 V T AH0 P EY1 G AO1 R IY0 K L AW1 D");
         noCall("DH AH0 G AO1 R IY0 K L AW1 D S ER1 V ER0");
         noCall("M AY1 G AO1 R IY0 K L AW1 D");
         noCall("DH IH1 S IH1 Z AH0 G AO1 R IY0 K L AW1 D AE1 P");

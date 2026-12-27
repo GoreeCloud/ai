@@ -352,7 +352,18 @@ The person calls "Hey GoreeCloud" and asks. The answer is shown and read aloud. 
 - **`HeyRecognition`** is there because Android expects every assistant to bring a recognizer and then gives it to other apps. It only passes on to the recognizer that is already on the phone.
 - **Movement:** drawn once for each frame in one canvas (`HeyScreen`). With Android's animations turned off, nothing moves.
 
-**Measured** on December 26, 2026 with made voices (80 speakers, three ways to say it), real people reading aloud, and the same matching code: see the pull request. Not measured yet: real voices in a real room, and battery use.
+**Measured** on December 26, 2026. 80 made voices said the call in three ways. 120 other made voices said sentences that sound alike. The false alarms come from real people reading aloud ([LibriSpeech](https://www.openslr.org/12/), test-clean).
+
+| What was heard | Taken for a call |
+| --- | --- |
+| The call, in a quiet room | 221 of 240 (92%) |
+| The call, very quiet, as from across the room | 214 of 240 (89%) |
+| The call, with loud noise (10 dB below the voice) | 146 of 240 (61%) |
+| The call, with noise almost as loud as the voice (3 dB) | 70 of 240 (29%) |
+| 480 sentences that sound alike, such as "Hey, the glory cloud is here" | 9 (2%) |
+| 5.4 hours of real people reading aloud | none |
+
+Most calls that were missed had a "hey" that the made voice swallowed. **Not measured yet:** real voices in a real room, music, and battery use.
 
 The library and the model are fetched by the build at fixed checksums (`android/app/recognizer.gradle`) and listed in [IMPORTS.md](../IMPORTS.md).
 
