@@ -250,6 +250,11 @@ def test_only_who_says_so_may_listen_without_encryption(access, identity, tmp_pa
     with pytest.raises(server_module.AccessError):
         server_module.Server(("0.0.0.0", 0), access=access, accounts=accounts)
     server_module.Server(("0.0.0.0", 0), access=access, accounts=accounts, encrypted_in_front=True).server_close()
+    from test_server import running
+    signs = Accounts(AccountData(tmp_path / "more", KEY), identity, HERE)
+    with running(server_module.Server(("127.0.0.1", 0), access=access, accounts=signs, encrypted_in_front=True)) as behind:
+        said = json.loads(ask(behind, "GET", "/.well-known/oauth-protected-resource", headers={"Host": "ai.example"})[1])
+        assert said["resource"] == "https://ai.example"
     (tmp_path / "state").mkdir(mode=0o700)
     assert server_module.main(["--state-dir", str(tmp_path / "state"), "run", "--engine", "http://127.0.0.1:9"]) == 1
     assert "at least one model" in capsys.readouterr().err

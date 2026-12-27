@@ -408,6 +408,7 @@ class Server(HTTPServer):
             self.gateway = lambda: ModelGateway(engine, engine_token)
             self.gateway()  # Refuses a missing or invalid token now, not at the first question.
         self.access, self.models, self.tls, self.accounts = access, tuple(models), tls, accounts
+        self.encrypted = tls is not None or encrypted_in_front
         self.answers = threading.BoundedSemaphore(answers)
         self._connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.address_family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
