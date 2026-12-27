@@ -161,6 +161,9 @@ NOW = int(time.time())
     {"azp": "other"}, {"client_id": "other"}, {"sub": ""}, {"sub": 7}, {"sub": "x" * 256}, {"scope": ["ai.data.read"]}, {"exp": NOW + 3000},
     {"iat": NOW - 400, "exp": NOW - 100}, {"iat": NOW + 200, "exp": NOW + 400}, {"nbf": NOW + 200}, {"iat": True}, {"exp": "soon"}, {"cnf": {}}, {"act": {"sub": "x"}}, {"may_act": {}}])
 def test_a_token_that_is_not_exactly_right_is_refused_without_asking(realm, identity, changes):
+    # NOW is from the start of the whole run, which can be many minutes ago.
+    late = int(time.time()) - NOW
+    changes = {name: value + late if name in ("iat", "exp", "nbf") and type(value) is int else value for name, value in changes.items()}
     with pytest.raises(NotSignedIn):
         identity(token(realm, **changes), "read")
     assert not realm.used
