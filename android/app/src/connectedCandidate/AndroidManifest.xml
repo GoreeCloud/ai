@@ -52,6 +52,9 @@
         </activity>
         <service android:name="com.goreecloud.ai.preview.TaskJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <!-- Saves what changed to the person's own server after the app was left, once there is a connection. -->
+        <service android:name="com.goreecloud.ai.preview.KeepJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:name="com.goreecloud.ai.preview.TaskAlarm" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

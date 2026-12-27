@@ -140,8 +140,9 @@ internal class Asking(private val context: Context) {
             if (place != 0) return place == 1
             // Read again: it may have been renamed, moved or continued since the question went out.
             val latest = library.list().chats.firstOrNull { it.id == chat } ?: return false
-            if (library.load(latest.id).exchanges().size != size) return false
-            library.save(latest.id, latest.title, System.currentTimeMillis(), latest.project, latest.pinned, made)
+            val before = library.load(latest.id)
+            if (before.exchanges().size != size) return false
+            library.keep(latest.id, latest.title, System.currentTimeMillis(), latest.project, latest.pinned, before, made)
             landed(context)
             return true
         }

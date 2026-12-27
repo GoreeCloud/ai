@@ -69,7 +69,7 @@ final class SignIn {
     static final class Pass {
         final String issuer, person, name, access, stay;
         final long until;
-        private Pass(String issuer, String person, String name, String access, String stay, long until) {
+        Pass(String issuer, String person, String name, String access, String stay, long until) {
             this.issuer = issuer; this.person = person; this.name = name; this.access = access; this.stay = stay; this.until = until;
         }
         /** A little early, so that it does not end on the way. */

@@ -25,13 +25,31 @@ final class AccountSync {
     static final int MAX_CHANGES = 200, MAX_BYTES = 3_000_000, MAX_VALUE = 1_000_000, ROUNDS = 5;
     /** From this many things on, losing more than half of them at once is taken for a fault of the phone and not for a wish. */
     private static final int MANY = 20;
+    /** The same when every chat is gone at once. */
+    private static final int FEW = 3;
 
     /** One thing as the app has it now. The same content always has to give the same text. */
     static final class Thing {
-        final String kind, id, value;
-        Thing(String kind, String id, String value) { this.kind = kind; this.id = id; this.value = value; }
+        interface Later { String value() throws IOException; }
+        final String kind, id;
+        /** The app made it by itself, and the person never changed it. It gives way to whatever the server says. */
+        final boolean ours;
+        private final Later later;
+        private String value, mark;
+        Thing(String kind, String id, String value) { this(kind, id, value, false); }
+        Thing(String kind, String id, String value, boolean ours) { this.kind = kind; this.id = id; this.value = value; this.ours = ours; this.later = null; }
+        /** Its text is only read when it is needed. [mark] is what {@link AccountSync#hex} gives for it. */
+        Thing(String kind, String id, String mark, Later later) { this.kind = kind; this.id = id; this.mark = mark; this.later = later; this.ours = false; }
         String key() { return kind + "/" + id; }
+        String value() throws IOException {
+            // It may have changed since the mark was made. What is sent decides.
+            if (value == null) { value = later.value(); mark = null; }
+            return value;
+        }
+        String mark() { if (mark == null) mark = hex(value.getBytes(StandardCharsets.UTF_8)); return mark; }
     }
+    /** This app cannot use what the server has, such as something from a newer version. It stays on the server as it is. */
+    static final class Odd extends IOException { Odd(String why) { super(why); } }
     /** Everything of this account, and what is there but could not be read. A private chat is in neither. */
     static final class Snapshot {
         final Map<String, Thing> things = new LinkedHashMap<>();
@@ -45,8 +63,10 @@ final class AccountSync {
         /** Keeps what the server has, and gives back the thing as the app has it afterwards. A message can come before its chat. */
         Thing put(String kind, String id, Map<String, Object> value) throws IOException;
         void remove(String kind, String id) throws IOException;
+        /** Everything that was put or removed is really kept now. Gives back the keys of what could not be. */
+        default Set<String> settle() throws IOException { return new HashSet<>(); }
         /** Both places changed it. Gives back what both should have. */
-        Map<String, Object> join(String kind, String id, Map<String, Object> here, Map<String, Object> there);
+        Map<String, Object> join(String kind, String id, Map<String, Object> here, Map<String, Object> there) throws IOException;
         /** The SHA-256 of every file that belongs to it. They stand in the value itself, so another device finds them too. */
         List<String> files(String kind, Map<String, Object> value);
         boolean has(String sha) throws IOException;
@@ -75,8 +95,10 @@ final class AccountSync {
         void forget() throws IOException;
     }
     static final class Known {
-        /** In place of a mark: deleted in both places, still to be sent, and not taken because the one here cannot be read. */
-        static final String GONE = "-", OPEN = "", WAITS = "?";
+        /** In place of a mark: deleted in both places, still to be sent, not taken because the one here cannot be read, and not taken because this app cannot use it. */
+        static final String GONE = "-", OPEN = "", WAITS = "?", ODD = "!";
+        /** Whether the app should have it. */
+        boolean here() { return !mark.equals(GONE) && !mark.equals(ODD); }
         final long revision;
         final String mark;
         Known(long revision, String mark) { this.revision = revision; this.mark = mark; }
@@ -121,7 +143,7 @@ final class AccountSync {
         }
     }
 
-    static String mark(Thing thing) { return hex(thing.value.getBytes(StandardCharsets.UTF_8)); }
+    private static String mark(Thing thing) { return thing.mark(); }
     static String hex(byte[] content) {
         try {
             StringBuilder out = new StringBuilder(64);
@@ -139,6 +161,30 @@ final class AccountSync {
         try { return Long.parseLong(Json.write(value)); } catch (RuntimeException odd) { throw new IOException("The server's answer cannot be read"); }
     }
 
+    /** Reads everything on the server once more and gives back the keys of what is not the same there as here. Changes nothing. */
+    Set<String> differs() throws IOException {
+        Map<String, Thing> here = new HashMap<>(phone.now().things);
+        Set<String> wrong = new LinkedHashSet<>();
+        String epoch = null;
+        for (long after = 0; ; ) {
+            Map<String, Object> news = json("GET", "/changes?after=" + after + (epoch == null ? "" : "&epoch=" + epoch), null);
+            if (!(news.get("epoch") instanceof String)) throw new IOException("The server's answer cannot be read");
+            epoch = (String) news.get("epoch");
+            for (Object one : Json.list(news.get("records"))) {
+                Map<String, Object> record = Json.object(one);
+                String key = Json.text(record, "kind") + "/" + Json.text(record, "id");
+                Thing mine = here.remove(key);
+                if (mine != null && (record.get("value") == null || !hex(Json.write(record.get("value")).getBytes(StandardCharsets.UTF_8)).equals(mark(mine)))) wrong.add(key);
+            }
+            long next = number(news.get("next"));
+            if (!Boolean.TRUE.equals(news.get("more"))) break;
+            if (next <= after) throw new IOException("The server does not move on");
+            after = next;
+        }
+        wrong.addAll(here.keySet());
+        return wrong;
+    }
+
     // What is new on the server
 
     private void fetch() throws IOException {
@@ -154,6 +200,11 @@ final class AccountSync {
             if (!(epoch instanceof String) || !((String) epoch).matches("[A-Za-z0-9_-]{1,64}")) throw new IOException("The server's answer cannot be read");
             Map<String, Known> learned = new HashMap<>();
             for (Object one : Json.list(news.get("records"))) take(here, Json.object(one), learned);
+            for (String key : phone.settle()) {
+                Known known = learned.containsKey(key) ? learned.get(key) : memory.known().get(key);
+                if (known != null) learned.put(key, new Known(known.revision, Known.ODD));
+                here.things.remove(key);
+            }
             memory.learn(learned);
             long next = number(news.get("next"));
             if (next < after || Boolean.TRUE.equals(more) && next == after) throw new IOException("The server does not move on");
@@ -173,7 +224,7 @@ final class AccountSync {
         // It is there but cannot be read now. Nothing is written over it, and nothing about it is sent.
         if (here.unreadable.contains(key)) { learned.put(key, new Known(revision, Known.WAITS)); return; }
         Thing mine = here.things.get(key);
-        boolean changed = mine != null && (old == null || !mark(mine).equals(old.mark));
+        boolean changed = mine != null && !mine.ours && (old == null || !mark(mine).equals(old.mark));
         if (Boolean.TRUE.equals(record.get("deleted"))) {
             // Deleted there and changed here: the change is worth more than the deletion.
             if (changed) { learned.put(key, new Known(revision, Known.OPEN)); return; }
@@ -183,15 +234,25 @@ final class AccountSync {
         }
         Map<String, Object> theirs = Json.object(record.get("value"));
         String sent = Json.write(theirs);
-        if (mine != null && mine.value.equals(sent)) { learned.put(key, new Known(revision, mark(mine))); return; }
+        if (mine != null && mark(mine).equals(hex(sent.getBytes(StandardCharsets.UTF_8)))) { learned.put(key, new Known(revision, mark(mine))); return; }
         for (String sha : phone.files(kind, theirs)) if (!phone.has(sha)) {
             byte[] content = server.ask("GET", "/files/" + sha, null);
             if (!hex(content).equals(sha)) throw new IOException("A file arrived damaged");
             phone.keep(sha, content);
         }
-        Map<String, Object> both = changed ? phone.join(kind, id, Json.object(mine.value), theirs) : theirs;
-        boolean differs = !Json.write(both).equals(sent);
-        Thing now = phone.put(kind, id, both);
+        Map<String, Object> both;
+        Thing now;
+        boolean differs;
+        try {
+            both = changed ? phone.join(kind, id, Json.object(mine.value()), theirs) : theirs;
+            differs = !Json.write(both).equals(sent);
+            now = phone.put(kind, id, both);
+        } catch (Odd strange) {
+            // What is here stays here, and what is there stays there. Neither is written over the other.
+            learned.put(key, new Known(revision, Known.ODD));
+            here.things.remove(key);
+            return;
+        }
         here.add(now);
         learned.put(key, new Known(revision, differs ? Known.OPEN : mark(now)));
     }
@@ -200,12 +261,16 @@ final class AccountSync {
 
     private boolean lost() throws IOException {
         Snapshot here = phone.now();
-        int missing = 0, known = 0;
-        for (Map.Entry<String, Known> one : memory.known().entrySet()) if (!one.getValue().mark.equals(Known.GONE)) {
+        int missing = 0, known = 0, chats = 0, left = 0;
+        for (Map.Entry<String, Known> one : memory.known().entrySet()) if (one.getValue().here()) {
+            boolean gone = !here.things.containsKey(one.getKey()) && !here.unreadable.contains(one.getKey());
+            // Messages go with their chat, so only chats are counted.
+            if (one.getKey().startsWith("message/")) continue;
+            if (one.getKey().startsWith("chat/")) { chats++; if (!gone) left++; }
             known++;
-            if (!here.things.containsKey(one.getKey()) && !here.unreadable.contains(one.getKey())) missing++;
+            if (gone) missing++;
         }
-        return known >= MANY && missing * 2 > known;
+        return known >= MANY && missing * 2 > known || chats >= FEW && left == 0;
     }
 
     private void send() throws IOException {
@@ -215,11 +280,12 @@ final class AccountSync {
         tooLarge.clear();
         for (Thing one : here.things.values()) {
             Known old = known.get(one.key());
-            if (old != null && mark(one).equals(old.mark)) continue;
-            if (one.value.getBytes(StandardCharsets.UTF_8).length > MAX_VALUE) tooLarge.add(one.key()); else keys.add(one.key());
+            // What this app cannot use on the server is not replaced by what is here.
+            if (old != null && (mark(one).equals(old.mark) || old.mark.equals(Known.ODD))) continue;
+            if (one.value().getBytes(StandardCharsets.UTF_8).length > MAX_VALUE) tooLarge.add(one.key()); else keys.add(one.key());
         }
         for (Map.Entry<String, Known> one : known.entrySet())
-            if (!one.getValue().mark.equals(Known.GONE) && !here.things.containsKey(one.getKey()) && !here.unreadable.contains(one.getKey())) keys.add(one.getKey());
+            if (one.getValue().here() && !here.things.containsKey(one.getKey()) && !here.unreadable.contains(one.getKey())) keys.add(one.getKey());
         for (int at = 0; at < keys.size(); ) {
             StringBuilder body = new StringBuilder("{\"changes\":[");
             Set<String> files = new LinkedHashSet<>();
@@ -244,7 +310,7 @@ final class AccountSync {
         }
     }
 
-    private String change(String key, Thing one, Known old, Set<String> files) {
+    private String change(String key, Thing one, Known old, Set<String> files) throws IOException {
         byte[] fresh = new byte[12];
         random.nextBytes(fresh);
         StringBuilder mark = new StringBuilder();
@@ -252,9 +318,9 @@ final class AccountSync {
         int cut = key.indexOf('/');
         String head = "{\"kind\":" + Json.quote(key.substring(0, cut)) + ",\"id\":" + Json.quote(key.substring(cut + 1)) + ",\"base\":" + (old == null ? 0 : old.revision) + ",\"change\":\"" + mark + "\"";
         if (one == null) return head + ",\"deleted\":true}";
-        List<String> its = phone.files(one.kind, Json.object(one.value));
+        List<String> its = phone.files(one.kind, Json.object(one.value()));
         files.addAll(its);
-        return head + ",\"value\":" + one.value + (its.isEmpty() ? "" : ",\"files\":" + Json.write(its)) + "}";
+        return head + ",\"value\":" + one.value() + (its.isEmpty() ? "" : ",\"files\":" + Json.write(its)) + "}";
     }
 
     private void give(Set<String> files) throws IOException {

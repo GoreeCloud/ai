@@ -410,19 +410,7 @@ class ConnectedChatActivity : ComponentActivity() {
             if (!welcomed) { if (opened.state.saved.isNotEmpty() && !preferences().contains("guide_step")) seen() else resumeGuide() }
             ai = opened
         }
-        routerMode = RouterMode.named(preferences().getString("router_mode", null))
-        freeKeepsData = preferences().getBoolean("free_keeps_data", false)
-        pins = PinnedProjects.read(preferences().getString("project_pins", null))
-        pinLimit = PinnedProjects.limit(preferences().getInt("project_pin_limit", PinnedProjects.USUAL))
-        saveChats = preferences().getBoolean("save_chats", true)
-        finishAway = preferences().getBoolean("finish_away", true)
-        interactive = preferences().getBoolean("interactive_answers", false)
-        strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
-        dayLimit = preferences().getInt("router_day_limit", 50)
-        glass = preferences().getBoolean("glass", true)
-        captions = preferences().getBoolean("talk_captions", true)
-        imageQuality = ImageRequest.Quality.entries.firstOrNull { it.name == preferences().getString("image_quality", null) } ?: ImageRequest.Quality.LOW
-        imageShape = ImageRequest.Shape.entries.firstOrNull { it.name == preferences().getString("image_shape", null) } ?: ImageRequest.Shape.SQUARE
+        readSettings()
         lastBackup = preferences().getLong("backup_at", 0L)
         if (savedInstanceState == null) {
             // Working files are shared. Another account that waits behind this one may still need them.
@@ -478,6 +466,7 @@ class ConnectedChatActivity : ComponentActivity() {
         readNotify()
         // Shows a sign-in that ended elsewhere, such as on another device. Without a connection nothing changes.
         if (Accounts.list(this).find(account).home == AccountList.Home.SERVER && !Sessions.locked(applicationContext)) lifecycleScope.launch { try { Sessions.fresh(applicationContext) } catch (_: SignIn.Failed) { } }
+        clock.removeCallbacks(keeps); clock.post(keeps)
         if (own() || mixed()) askForModels()
         refreshChats()
         refreshPrompts()
@@ -491,6 +480,8 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     override fun onStop() {
         foreground = false
+        clock.removeCallbacks(keeps)
+        Keeping.later(applicationContext)
         Hey.screen(applicationContext, this, false)
         // The microphone and the voice never go on out of sight.
         talking?.rest()
@@ -563,6 +554,9 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var cameFrom by mutableStateOf<String?>(null)
     /** Asks before the account of somebody who is signed out is deleted from this phone. */
     internal var removingLocked by mutableStateOf(false)
+    /** The sign-in is for the account that is open, which then moves to the server. */
+    internal var movesHome by mutableStateOf(false)
+    internal var askingGone by mutableStateOf(false)
     internal var startsEmpty by mutableStateOf(false)
         private set
 
@@ -638,6 +632,15 @@ class ConnectedChatActivity : ComponentActivity() {
         accountWork = true
         stopTurn()
         lifecycleScope.launch { failure = Sessions.leave(applicationContext); accountWork = false }
+    }
+
+    /** Everything in this account goes to the server of the person who just signed in. The copy here stays. */
+    internal fun moveToServer() {
+        val one = Accounts.list(this).find(account)
+        try { Accounts.change(this) { it.change(AccountList.Account(one.id, one.name, one.color, AccountList.Home.SERVER)) } } catch (failed: RuntimeException) { failure = failed.message; return }
+        SigningIn.changed()
+        accountStep = AccountStep.MOVE
+        Keeping.move(applicationContext)
     }
 
     /** Goes to the first account, which deletes this one once nothing of it is open any more. */
@@ -884,6 +887,23 @@ class ConnectedChatActivity : ComponentActivity() {
             catalogStatus = "Choose OpenRouter in Settings, under AI."
         }
     }
+    /** At the start, and again when they were changed on another device. */
+    private fun readSettings() {
+        routerMode = RouterMode.named(preferences().getString("router_mode", null))
+        freeKeepsData = preferences().getBoolean("free_keeps_data", false)
+        pins = PinnedProjects.read(preferences().getString("project_pins", null))
+        pinLimit = PinnedProjects.limit(preferences().getInt("project_pin_limit", PinnedProjects.USUAL))
+        saveChats = preferences().getBoolean("save_chats", true)
+        finishAway = preferences().getBoolean("finish_away", true)
+        interactive = preferences().getBoolean("interactive_answers", false)
+        strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
+        dayLimit = preferences().getInt("router_day_limit", 50)
+        glass = preferences().getBoolean("glass", true)
+        captions = preferences().getBoolean("talk_captions", true)
+        imageQuality = ImageRequest.Quality.entries.firstOrNull { it.name == preferences().getString("image_quality", null) } ?: ImageRequest.Quality.LOW
+        imageShape = ImageRequest.Shape.entries.firstOrNull { it.name == preferences().getString("image_shape", null) } ?: ImageRequest.Shape.SQUARE
+    }
+
     private fun preferences() = applicationContext.getSharedPreferences("gcai.connected.settings", MODE_PRIVATE)
 
     private fun changeSaving(enabled: Boolean) {
@@ -919,6 +939,9 @@ class ConnectedChatActivity : ComponentActivity() {
         chats = (chats.filter { it.id != summary.id } + summary).sortedByDescending { it.updatedAt }
     }
 
+    /** What this screen knew of the open chat when it was last read or saved. Another device may have added to it since. */
+    @Volatile private var knownChat: Pair<String, OpenRouterHistory>? = null
+
     /** Runs after every completed reply. Failed, stopped and partial replies are never saved. */
     private fun persistChat() {
         if (!saveChats || privateChat || history.exchanges().isEmpty()) return
@@ -931,11 +954,15 @@ class ConnectedChatActivity : ComponentActivity() {
         val given = snapshot.exchanges().flatMap { it.stored() }.mapNotNull { one -> carried[one.id]?.let { one to it } }
         onDisk {
             var saved: ChatLibrary.Summary? = null
+            var all = snapshot
             var problem: String? = null
             try {
                 // What was given is kept first, so a saved chat never points at something that is not there.
                 given.forEach { (one, content) -> if (!chatFiles.has(id, one.id)) chatFiles.put(id, one, content) }
-                saved = library.save(id, title, System.currentTimeMillis(), project, pinned, snapshot)
+                val kept = library.keep(id, title, System.currentTimeMillis(), project, pinned, knownChat?.takeIf { it.first == id }?.second, snapshot)
+                knownChat = id to snapshot
+                saved = kept.chat
+                all = kept.history
             }
             catch (_: ChatLibrary.FullException) {
                 problem = "Chat storage is full, so this chat is not saved. Delete an older chat to make room."
@@ -944,10 +971,37 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             runOnUiThread {
                 saved?.let { showSummary(it); if (chatId == id) savedCount = snapshot.exchanges().size }
+                // Something came from another device meanwhile. It is shown as soon as nothing is being written.
+                if (saved != null && all !== snapshot) showNow(id, saved, all)
                 libraryStatus = problem
+                Keeping.soon(applicationContext)
             }
         }
     }
+
+    /** Shows what a chat holds now, unless this screen has something of its own that is not saved yet. True when it did. */
+    private fun showNow(id: String, chat: ChatLibrary.Summary, now: OpenRouterHistory): Boolean {
+        if (chatId != id || privateChat || session.snapshot().phase == LocalTurnController.Phase.RUNNING || replaced != null) return false
+        val known = knownChat?.takeIf { it.first == id }?.second ?: return false
+        if (history.exchanges().size != known.exchanges().size || savedCount < history.exchanges().size) return false
+        history = now; historyFull = now.full(); savedCount = now.exchanges().size
+        chatTitle = chat.title; chatProject = chat.project
+        knownChat = id to now
+        return true
+    }
+
+    /** Something changed on another device and is on this phone now. */
+    internal fun arrived(changed: Set<String>, other: Boolean) {
+        refreshChats()
+        chatId?.takeIf { it in changed }?.let { id -> onDisk {
+            val now = try { library.open(id) } catch (_: Exception) { null } ?: return@onDisk
+            runOnUiThread { showNow(id, now.chat, now.history) }
+        } }
+        if (other) { readSettings(); refreshPrompts(); refreshTasks(); docs.load(); shelf.load(); if (viewed != 0L) loadFiles() }
+    }
+
+    /** Now and then while the app is open, for what other devices did and for what is easy to miss here. */
+    private val keeps = object : Runnable { override fun run() { Keeping.now(applicationContext); clock.postDelayed(this, 45_000) } }
 
     internal fun idle() = foreground && !diskBusy && !catalogLoading &&
         session.snapshot().phase != LocalTurnController.Phase.RUNNING
@@ -971,6 +1025,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     chatTitle = chat.title
                     chatProject = chat.project
                     savedCount = loaded.exchanges().size
+                    knownChat = chat.id to loaded
                     libraryStatus = null
                     markRead(chat.id)
                     openedChats++; answers.clear()
@@ -1007,6 +1062,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 if (changed == null) libraryStatus = problem
                 else {
                     showSummary(changed)
+                    Keeping.soon(applicationContext)
                     if (chatId == changed.id) { chatTitle = changed.title; chatProject = changed.project; failure = null }
                     libraryStatus = null
                 }
@@ -1025,6 +1081,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 if (!removed) libraryStatus = "That chat could not be deleted."
                 else {
                     chats = chats.filter { it.id != chat.id }
+                    Keeping.soon(applicationContext)
                     if (chatId == chat.id) { resetConversation(); if (page == Page.CHAT) leaveChat() }
                     libraryStatus = null
                 }
@@ -1205,7 +1262,7 @@ class ConnectedChatActivity : ComponentActivity() {
             val now = try { library.load(chat) } catch (_: Exception) { null } ?: return@onDisk
             runOnUiThread {
                 if (chatId == chat && session.snapshot().phase != LocalTurnController.Phase.RUNNING && replaced == null && now.exchanges().size > history.exchanges().size) {
-                    history = now; historyFull = now.full(); savedCount = now.exchanges().size }
+                    history = now; historyFull = now.full(); savedCount = now.exchanges().size; knownChat = chat to now }
             }
         }
     }
@@ -2464,7 +2521,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 runOnUiThread {
                     if (current != null && chatId == open) {
-                        history = current.second; historyFull = history.full(); savedCount = history.exchanges().size
+                        history = current.second; historyFull = history.full(); savedCount = history.exchanges().size; knownChat = current.first.id to current.second
                         chatProject = current.first.project; openedChats++; answers.clear()
                     }
                     refreshChats()
@@ -2786,6 +2843,7 @@ class ConnectedChatActivity : ComponentActivity() {
         AccountsSheet()
         ModeSheet()
         ScreensSheet()
+        GoneSheet()
         RoomSheet()
         Viewer()
         Reviews()

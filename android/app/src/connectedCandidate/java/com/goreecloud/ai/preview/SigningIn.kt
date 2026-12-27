@@ -98,7 +98,7 @@ internal object SigningIn {
         val mine = ++turn
         this.server = server; into = account; start = null; now = Now.ASKING; why = null; extra = null
         // The browser may remember somebody. For another account the person has to be asked.
-        val again = askAgain || account == null && Accounts.list(context).all.any { it.home == AccountList.Home.SERVER }
+        val again = askAgain || (account == null || SignInStore(account).who() == null) && Accounts.list(context).all.any { it.home == AccountList.Home.SERVER }
         scope.launch {
             try {
                 val one = withContext(Dispatchers.IO) { signIn().let { it.start(it.findFor(server), back(context), again, System.currentTimeMillis()) } }
@@ -136,12 +136,11 @@ internal object SigningIn {
 
     private suspend fun take(context: Context, one: Got, account: Context?) {
         start = null
-        if (account == null) {
+        if (account == null || SignInStore(account).who() == null) {
             val here = Accounts.list(context).all.firstOrNull { it.home == AccountList.Home.SERVER && SignInStore(AccountSpace.of(context, it.id)).who()?.same(one.pass.issuer, one.pass.person) == true }
             if (here != null) { name = here.name; trouble(null, Extra.ALREADY_HERE); end(one.place, one.pass.stay); return }
-            askAgain = false; now = Now.READY; got = one
-            return
         }
+        if (account == null) { askAgain = false; now = Now.READY; got = one; return }
         val who = SignInStore(account).who()
         if (who != null && !who.same(one.pass.issuer, one.pass.person)) { name = who.name; askAgain = true; trouble(null, Extra.OTHER_PERSON); end(one.place, one.pass.stay); return }
         if (!keep(account, one)) { trouble(null, Extra.NOT_KEPT); end(one.place, one.pass.stay); return }
@@ -189,6 +188,9 @@ internal object Sessions {
         }
     }
     fun forget(id: String) { held.remove(id) }
+
+    /** The server did not take this pass any more. */
+    fun stale(context: Context, pass: SignIn.Pass) { of(context).let { if (it.pass === pass) it.pass = null } }
 
     /** An account on a server that nobody is signed in to. Its things stay on this phone, and the app does not show or use them. */
     fun locked(context: Context): Boolean = Accounts.list(context).all.any { it.id == AccountSpace.id(context) && it.home == AccountList.Home.SERVER } && !SignInStore(context).signedIn()

@@ -66,9 +66,10 @@ internal object Accounts {
 
     /** What was deleted is deleted for good, so the list forgets the account only after its data is gone. */
     fun remove(context: Context, id: String) {
-        AccountSpace.remove(context, id)
-        change(context) { it.without(id) }
+        // What is being saved to a server stops first, or it would write into what was just deleted.
+        Keeping.stopped(id) { AccountSpace.remove(context, id); change(context) { it.without(id) } }
         OwnAi.forget(id)
         Sessions.forget(id)
+        android.os.Handler(android.os.Looper.getMainLooper()).post { Keeping.forget(id) }
     }
 }
