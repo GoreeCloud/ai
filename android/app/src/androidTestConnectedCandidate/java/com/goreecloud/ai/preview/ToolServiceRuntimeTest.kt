@@ -47,6 +47,7 @@ class ToolServiceRuntimeTest {
     private fun mine(one: ToolService) = screen.accountsOf(one)
 
     @Before fun open() {
+        shell("settings put global hide_error_dialogs 1")
         on { ToolSigning.cancel(); ToolSigning.net = service }
         app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         until("the app") { Accounts.screens[AccountSpace.FIRST]?.shelf?.servers != null && !Accounts.screens[AccountSpace.FIRST]?.projects.isNullOrEmpty() }

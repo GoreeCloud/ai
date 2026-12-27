@@ -72,7 +72,7 @@ internal fun PermissionRow(title: String, detail: String, value: McpTool.Permiss
             Text(title, style = rowTitle, color = p.text)
             if (detail.isNotEmpty()) Text(detail, style = rowDetail, color = p.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text(value.label, style = rowDetail.copy(fontWeight = FontWeight.SemiBold), color = when (value) { McpTool.Permission.ALWAYS -> p.quiet; McpTool.Permission.ASK -> p.text; else -> p.soft },
+        Text(value.label, style = rowDetail.copy(fontWeight = FontWeight.SemiBold), color = when (value) { McpTool.Permission.ALWAYS -> p.quiet; McpTool.Permission.ASK -> p.text; else -> p.danger },
             modifier = Modifier.padding(start = 14.dp, end = 6.dp).testTag("$tag-value"))
         Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 14)
     }

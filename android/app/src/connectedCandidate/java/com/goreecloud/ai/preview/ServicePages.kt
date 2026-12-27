@@ -252,7 +252,7 @@ internal fun ConnectedChatActivity.ConnectPage(service: ToolService, back: () ->
         if (named) {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 14.dp)) {
                 Text("Client ID from Google", fontSize = 15.sp, lineHeight = 20.sp, color = p.soft)
-                Entry(app, "It ends with apps.googleusercontent.com", "connect-app") { if (it.length <= 200) app = it.trim() }
+                Entry(app, "…googleusercontent.com", "connect-app") { if (it.length <= 200) app = it.trim() }
                 Text("Google has to know an app before it may touch mail. You do this once: make a client of the type Android with these two values, allow its custom address there, and turn on the Gmail service.", fontSize = 15.sp, lineHeight = 22.sp, color = p.soft, modifier = Modifier.padding(top = 12.dp))
                 SelectionContainer { Text(context.packageName + "\n" + remember { fingerprint(context.packageManager, context.packageName) }, fontSize = 14.sp, lineHeight = 21.sp, color = p.text, modifier = Modifier.padding(top = 8.dp)) }
                 TextButton({ if (!browse("https://console.cloud.google.com/auth/clients")) odd = "This phone has no browser." }, Modifier.testTag("connect-help")) { Text("Open Google", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.quiet) }
@@ -283,7 +283,9 @@ private fun Entry(value: String, hint: String, tag: String, change: (String) -> 
 
 /** What Google asks for beside the name, so that nobody else can use it. It is public. */
 private fun fingerprint(packages: PackageManager, name: String): String = try {
-    val signer = packages.getPackageInfo(name, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo!!.apkContentsSigners.first()
+    // Android 8 knows only the older way to ask. The answer is shown and decides nothing.
+    val signer = (if (android.os.Build.VERSION.SDK_INT >= 28) packages.getPackageInfo(name, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+        else @Suppress("DEPRECATION") packages.getPackageInfo(name, PackageManager.GET_SIGNATURES).signatures)!!.first()
     MessageDigest.getInstance("SHA-1").digest(signer.toByteArray()).joinToString(":") { "%02X".format(it) }
 } catch (_: Exception) { "" }
 
@@ -293,7 +295,10 @@ internal fun ConnectedChatActivity.ProjectToolsPage(project: WorkspaceStore.Proj
     val p = palette
     val all = shelf.servers.orEmpty().filter { it.project == McpDefinitionStore.PERSONAL || it.project == project.id }
     val chooses = shelf.where.chooses(project.id)
-    AccountFrame("Tools", back, "project-tools", top = { Text(project.name, fontSize = 15.sp, lineHeight = 20.sp, color = p.onFieldSoft, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp)) }) {
+    AccountFrame(null, back, "project-tools", top = {
+        Text(project.name, fontSize = 15.sp, lineHeight = 20.sp, color = p.onFieldSoft, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp))
+        Text("Tools", style = titleLine(30), color = p.onField, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp).semantics { heading() })
+    }) {
         Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 6.dp).fillMaxWidth().clip(CircleShape).background(p.raised).padding(4.dp).selectableGroup()) {
             listOf("Same as in chats" to false, "Only these" to true).forEach { (label, own) ->
                 val on = chooses == own

@@ -26,6 +26,7 @@ class ChatListTest {
     private fun chat(id: String) = library.list().chats.single { it.id == id }
 
     @Before fun open() {
+        shell("settings put global hide_error_dialogs 1")
         val day = 86_400_000L
         val now = System.currentTimeMillis()
         made.forEachIndexed { i, id -> library.save(id, names[i], now - i * day, talk(names[i])) }
