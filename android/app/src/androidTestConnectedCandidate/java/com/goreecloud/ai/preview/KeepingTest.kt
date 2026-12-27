@@ -14,12 +14,13 @@ import java.time.LocalTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
  * An account kept on a server, on real Android: two accounts of one person stand for two phones, with the app's own storage,
- * locks and network code. The server is a stand-in with the rules of docs/SERVER-ACCOUNTS.md. Refuses any other target.
+ * locks and network code. The server is a stand-in with the rules of docs/SERVER-ACCOUNTS.md, and for one test the real program. Refuses any other target.
  */
 class KeepingTest {
     private val tools = InstrumentationRegistry.getInstrumentation()
@@ -28,6 +29,8 @@ class KeepingTest {
     private val there = "00000000000000f2"
     private fun place(id: String) = AccountSpace.of(app, id)
     private val address = "https://ai.example.home"
+    /** Where scripts/qa_account_server.py can be reached, or null. */
+    private val real: String? = InstrumentationRegistry.getArguments().getString("gcAccountServer")
     private val identity = "https://id.example.home/realms/family"
 
     private class Row(var revision: Long, var seq: Long, var value: String?)
@@ -80,8 +83,8 @@ class KeepingTest {
 
     private fun pass() = SignIn.Pass(identity, "person-1", "Alex", server.pass, "made-up-stay", System.currentTimeMillis() + 600_000)
     @Before fun begin() {
-        server = Server().also { it.pass = "made-up-access" }
-        AccountLine.opens = { place -> if (!place.toString().startsWith("$address/v1/account/")) throw IOException("Not its own server: $place"); URL(server.at + place.path + (place.query?.let { "?$it" } ?: "")).openConnection() as HttpURLConnection }
+        server = Server().also { it.pass = InstrumentationRegistry.getArguments().getString("gcAccountPass") ?: "made-up-access" }
+        AccountLine.opens = { place -> if (!place.toString().startsWith("$address/v1/account/")) throw IOException("Not its own server: $place"); URL((real ?: server.at) + place.path + (place.query?.let { "?$it" } ?: "")).openConnection() as HttpURLConnection }
         for ((id, name) in listOf(here to "First phone", there to "Second phone")) {
             Accounts.change(app) { it.add(AccountList.Account(id, name, 0x3F4FA8, AccountList.Home.SERVER)) }
             assertTrue(runBlocking { Sessions.open(place(id), address, pass()) })
@@ -212,6 +215,22 @@ class KeepingTest {
         keep(there); assertEquals(4, ChatLibrary(place(there)).list().chats.size)
         tools.runOnMainSync { Keeping.getBack(place(here)) }
         until("it is back") { ChatLibrary(place(here)).list().chats.size == 4 }
+    }
+
+    /** The same with the real server program. It runs only when that is there, and the script asks the server afterwards what it holds. */
+    @Test fun theRealServerKeepsTheSame() {
+        assumeTrue("The real server is not running", real != null)
+        val (chat, _) = fill(here)
+        keep(here); keep(there); same()
+        assertArrayEquals(photo, ChatFiles(place(there)).get(chat, ChatLibrary(place(there)).load(chat).exchanges()[0].given.single()))
+        SyncStore(place(there)).use { assertTrue(AccountSync(AccountPhone(place(there), it), AccountLine(place(there), address), it).differs().isEmpty()) }
+        val one = ChatLibrary(place(here)); val two = ChatLibrary(place(there))
+        one.keep(chat, "", 1_800_000_002_000, 0, false, one.load(chat), say(one.load(chat), "From one", "1"))
+        two.keep(chat, "", 1_800_000_003_000, 0, false, two.load(chat), say(two.load(chat), "From two", "2"))
+        two.list().chats.first { it.id != chat }.let { two.remove(it.id) }
+        both(); keep(there); same()
+        assertEquals(4, asked(here, chat).size); assertEquals(1, one.list().chats.size)
+        assertTrue("nothing went to the stand-in", server.rows.isEmpty())
     }
 
     /** The open chat, the account page and the move, as a person sees them. */

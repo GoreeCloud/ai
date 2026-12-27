@@ -372,7 +372,7 @@ The phone holds a complete copy to work with, also without a connection. The ser
 
 `SyncStore` remembers in the account's own place what the server had last, as checksums, revisions and IDs, so nothing is sent twice. A thing whose content has to wait there is sealed with a key of the account. Its memory can be lost without harm: everything is then compared again.
 
-**Tested** on Android 16 with two accounts of one person in place of two phones and a stand-in for the server (`KeepingTest`), and `AccountSync` against the real server program. Not tested yet: the app against the real server over a real network, two real phones, very large accounts and a phone that runs full.
+**Tested** on Android 16 with two accounts of one person in place of two phones and a stand-in for the server (`KeepingTest`), and then with the real server program on the same computer (`scripts/qa_account_server.py`, with a stand-in for Identity). Not tested yet: the app with the real server over an encrypted line and a real network, two real phones, very large accounts and a phone that runs full.
 
 ## Hey GoreeCloud (off by default)
 
