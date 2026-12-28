@@ -109,16 +109,17 @@ class MadeFileRuntimeTest {
         try {
             val said = "Two places that work in any weather.\n\n- [Children\u2019s museum](https://museum.example/visit)\n- [City aquarium](https://aquarium.example/?who=alex)"
             val used = listOf(ToolUse("GoreeCloud Mesh", "Search", ToolUse.Outcome.ALWAYS, "museum", "{\"url\":\"https://museum.example/visit\"}", false, 1))
-            var chat = OpenRouterHistory.empty().appendNext(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Where can we go with the kids on Saturday if it rains?", said, null), null, emptyList(), used)
-            chat = chat.appendNext(LocalTurnController.Snapshot(2, LocalTurnController.Phase.COMPLETE, "And this one? https://pool.example/family And https://pool.example/old", "That works too.", null))
-            library.save(ids[0], "Saturday with the kids", System.currentTimeMillis(), chat)
+            val chat = OpenRouterHistory.empty().appendNext(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Where can we go with the kids on Saturday if it rains?", said, null), null, emptyList(), used)
+            val mine = OpenRouterHistory.empty().appendNext(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "And this one? https://pool.example/family And https://pool.example/old", "That works too.", null))
+            library.save(ids[0], "Saturday with the kids", System.currentTimeMillis(), chat); library.save(ids[1], "Pool", System.currentTimeMillis() - 1000, mine)
             app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Accounts.ACCOUNT, AccountSpace.FIRST))
-            until("the app") { Accounts.screens[AccountSpace.FIRST]?.chats?.any { it.id == ids[0] } == true }
+            until("the app") { Accounts.screens[AccountSpace.FIRST]?.chats?.let { all -> ids.all { id -> all.any { it.id == id } } } == true }
             screen = Accounts.screens[AccountSpace.FIRST]!!
             on { screen.openChat(screen.chats.single { it.id == ids[0] }, ConnectedChatActivity.Page.HOME) }
-            seen("City aquarium"); seen("aquarium.example"); seen("pool.example/old")
+            seen("City aquarium"); seen("aquarium.example"); until("the picture") { LinkPeek.known("https://museum.example/visit")?.picture != null }; picture("links")
+            on { screen.openChat(screen.chats.single { it.id == ids[1] }, ConnectedChatActivity.Page.HOME) }; seen("pool.example/old")
             until("the given ones are there") { LinkPeek.known("https://museum.example/visit")?.picture != null && LinkPeek.known("https://pool.example/family")?.picture != null && LinkPeek.known("https://pool.example/old") != null }
-            picture("links")
+            picture("links-mine")
             assertTrue(asked.toString(), "https://pool.example/family" in asked && "https://pool.example/pool.jpg" in asked)
             assertTrue("an address that only the model wrote is not asked: $asked", asked.none { "aquarium" in it }); assertTrue("nor one at home: $asked", asked.none { "192.168" in it })
             assertTrue("the picture is small in memory", LinkPeek.known("https://pool.example/family")!!.picture!!.width <= 700)

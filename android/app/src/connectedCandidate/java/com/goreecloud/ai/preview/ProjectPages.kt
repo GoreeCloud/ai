@@ -99,7 +99,7 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
             when (tab) {
                 ConnectedChatActivity.Tab.CHATS -> {
                     val inside = chats.filter { it.project == project.id && !it.archived }.sortedByDescending { it.pinned }
-                    item(key = "space") { PageTitle("Chats", Modifier.then(pageSides).padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 4.dp), 20) }
+                    item(key = "space") { PageTitle("Chats", Modifier.then(pageSides).padding(top = 24.dp, bottom = 4.dp), 20) }
                     items(inside, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.PROJECT, showProject = false, rest) } }
                     if (inside.isEmpty()) item(key = "none") {
                         Text("No chats here yet. Start one below, or move a chat here from its menu.",

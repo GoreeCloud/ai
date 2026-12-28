@@ -48,7 +48,7 @@ internal fun ConnectedChatActivity.PromptsPage(rest: () -> Unit) {
         if (found.isEmpty()) item { Text(if (prompts.isEmpty()) "No prompts yet. Add one you use often." else "No prompt matches.", style = MaterialTheme.typography.bodyLarge,
             color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) }
         if (prompts.isNotEmpty()) item(key = "where") {
-            PageTitle("Where to use one", Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 4.dp), 20)
+            PageTitle("Where to use one", Modifier.padding(top = 22.dp, bottom = 4.dp), 20)
             PromptUse.entries.forEach { one -> FactRow(Modifier.clickable(role = Role.Button) { rest(); using = one }.testTag("prompts-use-" + one.name.lowercase()), one.icon, one.title, one.does) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) } }
         }
     }

@@ -218,7 +218,7 @@ private fun ConnectedChatActivity.ProjectsPanel() = Column {
 internal fun Made?.said() = when (this?.kind) { Made.Kind.PAGE -> "Web page"; Made.Kind.FILE -> type.label; else -> "Interactive" }
 internal fun Made?.icon() = when (this?.kind) {
     Made.Kind.PAGE -> R.drawable.gcai_glyph_browser
-    Made.Kind.FILE -> when (type) { MadeFile.Type.EXCEL -> R.drawable.gcai_glyph_kind_csv; MadeFile.Type.PDF -> R.drawable.gcai_glyph_kind_pdf; MadeFile.Type.SLIDES -> R.drawable.gcai_glyph_pages; else -> R.drawable.gcai_glyph_kind_doc }
+    Made.Kind.FILE -> when (type) { MadeFile.Type.EXCEL -> R.drawable.gcai_glyph_table; MadeFile.Type.PDF -> R.drawable.gcai_glyph_kind_pdf; MadeFile.Type.SLIDES -> R.drawable.gcai_glyph_pages; else -> R.drawable.gcai_glyph_kind_doc }
     else -> R.drawable.gcai_glyph_interactive
 }
 

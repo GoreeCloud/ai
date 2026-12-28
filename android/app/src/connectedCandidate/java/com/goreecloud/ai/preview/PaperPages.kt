@@ -76,7 +76,7 @@ internal object PaperPages {
     private fun sign(canvas: Canvas, one: Doc.Block, number: Int, x: Float, top: Float, line: Float) {
         val middle = top + line * .47f
         when (one.kind) {
-            Doc.Kind.NUMBER -> pen().let { it.textAlign = Paint.Align.RIGHT; canvas.drawText("$number.", x - 5f, top - it.ascent() + .6f, it) }
+            Doc.Kind.NUMBER -> pen().let { it.textAlign = Paint.Align.RIGHT; canvas.drawText("$number.", x - 5f, top - it.ascent(), it) }
             Doc.Kind.BULLET -> canvas.drawCircle(x - 9f, middle, if (one.level == 0) 1.9f else 1.5f, fill(green))
             else -> {
                 val box = RectF(x - 14f, middle - 4.6f, x - 4.8f, middle + 4.6f)

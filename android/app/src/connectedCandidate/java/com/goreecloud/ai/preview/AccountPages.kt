@@ -156,7 +156,7 @@ internal fun ConnectedChatActivity.Arrived() {
 
 /** A page of its own with the app's green on top. Very large text scrolls as a whole. */
 @Composable
-internal fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @Composable ColumnScope.() -> Unit = {}, foot: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
+internal fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @Composable ColumnScope.() -> Unit = {}, foot: (@Composable ColumnScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     val p = palette
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().background(p.canvas).imePadding().testTag(tag)) {
@@ -167,8 +167,9 @@ internal fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @C
                 top()
             }
             Column(Modifier.fillMaxWidth().then(pageSides), content = body)
+            if (foot == null) Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
-        Column(Modifier.fillMaxWidth().then(pageSides).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp), content = foot)
+        if (foot != null) Column(Modifier.fillMaxWidth().then(pageSides).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp), content = foot)
     }
 }
 
