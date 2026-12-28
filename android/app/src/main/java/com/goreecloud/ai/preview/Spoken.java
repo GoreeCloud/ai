@@ -17,7 +17,7 @@ final class Spoken {
     static String plain(String answer) {
         StringBuilder out = new StringBuilder();
         StringBuilder words = new StringBuilder();
-        for (MadeFile.Piece piece : MadeFile.split(answer)) words.append(piece.file == null ? piece.words : piece.file.title + " is on the screen, as a file for " + piece.file.type.label + ".").append('\n');
+        for (MadeFile.Piece piece : MadeFile.split(Levels.words(answer))) words.append(piece.file == null ? piece.words : piece.file.title + " is on the screen, as a file for " + piece.file.type.label + ".").append('\n');
         boolean code = false;
         for (String raw : words.toString().split("\n", -1)) {
             String start = raw.trim();

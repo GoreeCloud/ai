@@ -68,6 +68,12 @@ public class MadeFileTest {
         assertTrue(MadeFile.split(MadeFile.GUIDE).get(1).file.whole);
     }
 
+    @Test public void aReplyWithAFileCanBecomeADocument() {
+        Doc.Draft one = Doc.kept("Here it is.\n````docx Packing list\n- Tent\n- Lamp\n````", "Trip"); assertEquals("Packing list", one.title); assertEquals("Here it is.\n\n- Tent\n- Lamp", one.body);
+        assertEquals("Trip", Doc.kept(REPLY, "Trip").title); assertTrue(Doc.kept(REPLY, "Trip").body.contains("| Soil | 4 |"));
+        assertEquals("nothing changes without one", "Plain.", Doc.kept("Plain.", "Trip").body);
+    }
+
     @Test public void listsAndTheVoiceNameFilesInsteadOfReadingThem() {
         List<Made> made = Made.find(REPLY); assertEquals(3, made.size());
         assertEquals(Made.Kind.FILE, made.get(0).kind); assertEquals("Garden budget", made.get(0).title); assertEquals(MadeFile.Type.EXCEL, made.get(0).type);

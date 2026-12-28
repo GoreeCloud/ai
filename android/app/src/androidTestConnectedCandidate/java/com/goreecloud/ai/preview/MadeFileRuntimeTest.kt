@@ -84,6 +84,19 @@ class MadeFileRuntimeTest {
         assertTrue(PaperPages.draw("x".repeat(120), Doc.read("word ".repeat(40_000))).pages > 40)
     }
 
+    @Test fun aQuestionThatAToolAnsweredShowsBarsAndWhatComesNext() {
+        val said = "**36 GB are free** on the built-in drive. That is little: it is 84% full. The external drive has plenty of room.\n\n```levels\nBuilt-in drive | 36 GB free | 84 | low\nExternal drive | 1.2 TB free | 38\n```\n\n```next\nWhat takes the most room?\nWhich backups are old?\n```"
+        val used = listOf(ToolUse("GoreeCloud Mesh", "Find", ToolUse.Outcome.ALWAYS, "storage", "disk.free", false, 1), ToolUse("GoreeCloud Mesh", "Read", ToolUse.Outcome.ALWAYS, "disk.free", "36 GB", false, 2))
+        library.save(ids[0], "Storage at home", System.currentTimeMillis(), OpenRouterHistory.empty().appendNext(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "How much storage is remaining on my Home Server?", said, null), null, emptyList(), used))
+        app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Accounts.ACCOUNT, AccountSpace.FIRST))
+        until("the app") { Accounts.screens[AccountSpace.FIRST]?.chats?.any { it.id == ids[0] } == true }
+        screen = Accounts.screens[AccountSpace.FIRST]!!
+        on { screen.openChat(screen.chats.single { it.id == ids[0] }, ConnectedChatActivity.Page.HOME) }
+        seen("Asked GoreeCloud Mesh, 2 steps"); seen("36 GB free"); seen("1.2 TB free"); seen("What takes the most room?"); picture("levels")
+        assertNull("the lines themselves are not shown", find(tools.uiAutomation.rootInActiveWindow, "Built-in drive |"))
+        shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!; seen("36 GB free"); picture("levels-dark")
+    }
+
     @Test fun filesOfAReplyAreRowsThatOtherAppsCanBeLent() {
         val said = "All three are ready. The budget adds itself up when you change a price.\n\n" + budget + letter + slides
         library.save(ids[0], "Garden plan", System.currentTimeMillis(), OpenRouterHistory.empty().appendNext(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Make a budget for the garden in Excel, a letter to the town as PDF, and slides for the family.", said, null)))

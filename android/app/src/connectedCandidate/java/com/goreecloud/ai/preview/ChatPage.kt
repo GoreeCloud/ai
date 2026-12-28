@@ -155,6 +155,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                         canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
                         onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(history.whole(index)) }),
                         onRead = if (exchange.drawn.isNotEmpty()) null else ({ if (player.on == exchange.id) player.stop() else { failure = null; player.read(exchange.id, said) } }), reading = player.on == exchange.id)
+                    if (!onward && index == exchanges.lastIndex && !live && automatic) NextQuestions(exchange.reply) { askNext(it) }
                 }
                 if (unseen > exchanges.lastIndex && index == exchanges.lastIndex) RoomLine(Modifier.padding(bottom = 22.dp))
             }
@@ -207,6 +208,23 @@ private fun Given(count: Int) = Row(Modifier.padding(bottom = 12.dp), verticalAl
 }
 
 /** A pulse while the model has not written anything. Still when system animations are off. */
+/** Questions that may come next. A tap asks one at once, and what stands in the message box stays there. */
+@Composable
+private fun NextQuestions(reply: String, ask: (String) -> Unit) {
+    val all = remember(reply) { Levels.next(reply) }
+    if (all.isEmpty()) return
+    val p = palette
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).testTag("next-questions")) {
+        all.forEachIndexed { index, one ->
+            if (index > 0) HorizontalDivider(color = p.line)
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Ask this") { ask(one) }.testTag("next-question").heightIn(min = 54.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(R.drawable.gcai_glyph_undo, p.quiet, size = 22)
+                Text(one, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = p.text, modifier = Modifier.padding(start = 18.dp))
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConnectedChatActivity.Waiting() {
     val moving = remember { motionAllowed(applicationContext) }

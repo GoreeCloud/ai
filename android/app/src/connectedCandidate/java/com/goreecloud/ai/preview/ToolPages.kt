@@ -238,10 +238,25 @@ private fun RowScope.AskButton(label: String, tag: String, first: Boolean, onCli
         modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag(tag)) { Text(label, style = rowTitle.copy(fontWeight = FontWeight.SemiBold), maxLines = 1) }
 }
 
-/** What tools did for one reply. Each line opens to show what was sent and what came back. */
+/** What tools did for one reply. When all went well it is one quiet line that opens; anything else is in view at once. */
 @Composable
 internal fun UsedTools(used: List<ToolUse>, modifier: Modifier = Modifier) {
     if (used.isEmpty()) return
+    val p = palette
+    if (used.any { !it.reached() || it.problem || it.outcome == ToolUse.Outcome.FAILED }) { ToolSteps(used, modifier); return }
+    var all by remember(used.first().at) { mutableStateOf(false) }
+    val servers = used.map { it.server }.distinct()
+    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (all) "Hide the steps" else "Show the steps") { all = !all }.testTag("tools-asked").heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(if (servers == listOf("GoreeCloud Mesh")) R.drawable.gcai_glyph_mesh else R.drawable.gcai_glyph_tools, p.quiet, size = 20)
+        Text("Asked " + (if (servers.size == 1) servers[0] else servers.dropLast(1).joinToString(", ") + " and " + servers.last()) + if (used.size > 1) ", ${used.size} steps" else "", style = rowDetail, color = p.soft, modifier = Modifier.weight(1f, fill = false).padding(horizontal = 10.dp))
+        Glyph(R.drawable.gcai_glyph_expand, p.soft, size = 14)
+    }
+    if (all) ToolSteps(used)
+}
+
+/** Each line opens to show what was sent and what came back. */
+@Composable
+private fun ToolSteps(used: List<ToolUse>, modifier: Modifier = Modifier) {
     val p = palette
     Column(modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("tools-used")) {
         used.forEachIndexed { index, one ->

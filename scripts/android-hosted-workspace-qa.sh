@@ -587,7 +587,7 @@ tap(find_visible(lambda n: tagged(n,"server-remove"), "remove")); tap(wait(butto
 # The end of the list, so that a server that is still there would be seen.
 find_visible(lambda n: tagged(n,"connected-open-workspace"), "end of the list"); assert not any(n.get("text")=="Shed lights" for n in nodes()), "removed server still listed"
 # What tools did stays with the reply, with what was sent and what came back.
-open_row("Tile delivery"); tap(find_visible(lambda n: tagged(n,"tool-used") and any(c.get("text")=="Add an event" for c in n.iter("node")), "tool that was used", down=False))
+open_row("Tile delivery"); tap(find_visible(lambda n: tagged(n,"tools-asked"), "what was asked", down=False)); tap(find_visible(lambda n: tagged(n,"tool-used") and any(c.get("text")=="Add an event" for c in n.iter("node")), "tool that was used", down=False))
 find_visible(lambda n: "2026-12-29T08:00" in n.get("text",""), "what was sent", down=False); find_visible(lambda n: n.get("text")=="Added.", "what came back", down=False); shot("light-tools-used")
 # Documents: written, saved by itself, found again, undone, made from a reply, deleted.
 line = lambda words: lambda n: tagged(n,"doc-line") and n.get("text","").replace("\u200b","")==words
@@ -945,7 +945,7 @@ PY_CONNECTED
   "$adb" -s "$serial" install "$seed_apk"
   "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (29 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (30 tests)' "$out/widget-taps.txt"
   # The app keeps an account on the real server program. Afterwards the server itself is asked what it holds.
   python3 -c 'import cryptography' || python3 -m pip install --user --break-system-packages --only-binary=:all: --require-hashes -r requirements-test.txt
   keep="$RUNNER_TEMP/gcai-account-server"

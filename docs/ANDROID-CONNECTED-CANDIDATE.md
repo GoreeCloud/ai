@@ -845,3 +845,9 @@ program is asked. The reply stays the only thing that is stored, so a file can b
 - A block that was not finished is shown as such and is not offered.
 - Tests: `MadeFileTest` (Java) and `MadeFileRuntimeTest` (on a throwaway phone: pages counted line by line, rows in a
   chat, what another app can read).
+
+## Bars and next questions
+
+When tools are on for a message, the model may end its words with a `levels` block (`name | short value | 0 to 100 | low`)
+and a `next` block with up to three questions. `Levels` reads both strictly. A line that does not fit is shown as it is.
+Copying, keeping as a document and reading aloud get plain words. A tap on a next question sends it at once.

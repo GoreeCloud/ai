@@ -264,9 +264,29 @@ private fun ReplyBlock(block: ResponseBlocks.Block, body: TextStyle) {
             Text(inline(block.text), style = body, color = p.soft, modifier = Modifier.padding(start = 14.dp))
         }
         ResponseBlocks.Kind.RULE -> HorizontalDivider(color = p.line)
-        ResponseBlocks.Kind.CODE -> CodeBlock(block)
+        // Bars where a reply says how full things are. The next questions stand below the reply, not in it.
+        ResponseBlocks.Kind.CODE -> if (block.language == "levels") { val levels = remember(block.text) { Levels.read(block.text) }; if (levels == null) CodeBlock(block) else LevelBars(levels) }
+            else if (block.language != "next") CodeBlock(block)
         ResponseBlocks.Kind.TABLE -> TableBlock(block)
         else -> Text(inline(remember(block.text) { block.text.trim('\n').lines().joinToString("\n") { it.trimStart() } }), style = body)
+    }
+}
+
+@Composable
+private fun LevelBars(levels: List<Levels.Level>) {
+    val p = palette
+    Column(Modifier.fillMaxWidth().testTag("levels")) {
+        levels.forEach { one ->
+            Column(Modifier.fillMaxWidth().padding(top = 13.dp).semantics(mergeDescendants = true) { stateDescription = Levels.percent(one) + " full" + if (one.low) ", needs attention" else "" }) {
+                Row {
+                    Text(one.name, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = p.text, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                    Text(one.said, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = if (one.low) p.danger else p.text)
+                }
+                Box(Modifier.padding(top = 9.dp, bottom = 13.dp).fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(p.glass.track)) {
+                    if (one.full > 0) Box(Modifier.fillMaxHeight().fillMaxWidth((one.full / 100).coerceIn(.02f, 1f)).background(if (one.low) p.danger else p.action, RoundedCornerShape(4.dp))) }
+                HorizontalDivider(color = p.line)
+            }
+        }
     }
 }
 
@@ -370,7 +390,7 @@ internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, 
     LaunchedEffect(open) { if (open) { withFrameNanos {}; details.bringIntoView() } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.offset(x = (-14).dp)) {
-            CopyButton("Copy reply", whole, "connected-copy-reply")
+            CopyButton("Copy reply", if (raw) whole else remember(whole) { Levels.words(whole) }, "connected-copy-reply")
             if (onRead != null) GlyphButton(if (reading) R.drawable.gcai_glyph_stop else R.drawable.gcai_glyph_speaker, if (reading) "Stop reading" else "Read aloud", "connected-read", onClick = onRead)
             if (latest) GlyphButton(R.drawable.gcai_glyph_retry, "Ask again", "connected-retry", enabled = canRetry, onClick = onRetry)
             if (onKeep != null) GlyphButton(R.drawable.gcai_glyph_save, "Save as document", "connected-keep-document", onClick = onKeep)

@@ -3,6 +3,7 @@
 Internal document revision: rev.67. Last edited: 2026-12-27T21:46:20+00:00
 
 ## Unreleased
+- Answers that used a tool can show how full something is as bars, and offer one or two next questions that a tap asks. What tools did is one quiet line that opens; anything that went wrong stays in view.
 - Real Excel, Word, PowerPoint and PDF files in replies of the connected Android app, made on the phone, with Open and Share. Totals in Excel files are formulas. A new kind of message, "Documents and files", lets the router pick a fitting model, and artifacts list the files.
 - Let the connected Android app look things up through GoreeCloud Mesh, for an account that lives on a GoreeCloud AI server. The entrance is on that server, takes a sign-in of its own, and cannot change anything.
 - Connect services in Plugins of the connected Android app: Remote Desktop Commander, Gmail, GitHub and Cloudflare Pages, with several accounts of each. The person signs in in the browser, chooses where an account may be used, and every project can choose its own tools. Not tried with the real services yet.
