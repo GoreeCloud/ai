@@ -133,7 +133,7 @@ def scroll(down):
     else:
         left,top,right,bottom=0,0,width,height
     # Pages scroll beneath the message box, but a swipe that starts on the box moves nothing.
-    box = next((n for n in seen if tagged(n,"connected-prompt")), None)
+    box = next((n for n in seen if tagged(n,"connected-prompt") or tagged(n,"project-new-chat")), None)
     if box is not None and viewport is not None:
         edge = int(re.findall(r"\d+",box.get("bounds","")).pop(1)) - 24
         if edge > top + 100: bottom = min(bottom, edge)
@@ -299,6 +299,14 @@ call("shell","wm","size","1080x2280"); call("shell","wm","density","420")
 width,height,density = 1080,2280,420
 project_row = lambda name: lambda n: tagged(n,"home-project") and any(c.get("text")==name for c in n.iter("node"))
 def projects(): open_menu("projects"); wait(lambda n: tagged(n,"projects-page"), "projects page")
+def above_dock(predicate, label, dock):
+    # The list of a page goes on under what stands at its lower edge. A tap there would reach that instead.
+    edges = lambda n: list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+    for _ in range(6):
+        n = find_visible(predicate, label); top = next((edges(d)[1] for d in nodes() if tagged(d,dock)), height)
+        if edges(n)[3] <= top: return n
+        scroll(True); time.sleep(0.8)
+    failure(label + " above the dock")
 def project(name): projects(); tap(find_visible(project_row(name), name)); wait(lambda n: tagged(n,"project-name"), name + " page")
 def tab(name): tap(wait(lambda n: tagged(n,"project-tab-"+name), name + " tab")); time.sleep(0.6)
 for theme in ("light","dark"):
@@ -316,7 +324,7 @@ for theme in ("light","dark"):
     for _ in range(5): scroll(False)
     shot(theme+"-reply")
     project("Kitchen remodel"); shot(theme+"-project")
-    tap(find_visible(row("Counter height"), "project chat")); wait(lambda n: n.get("text")=="Synthetic height answer", "project chat"); shot(theme+"-project-chat")
+    tap(above_dock(row("Counter height"), "project chat", "project-new-chat")); wait(lambda n: n.get("text")=="Synthetic height answer", "project chat"); shot(theme+"-project-chat")
     back(); wait(lambda n: tagged(n,"project-name"), "back to its project")
     tab("files"); wait(lambda n: tagged(n,"project-file"), "files listed"); shot(theme+"-project-files")
     tap(wait(lambda n: tagged(n,"connected-back"), "back to the project")); time.sleep(0.6)
@@ -453,7 +461,7 @@ for value, result in (("not-the-passphrase","That passphrase did not open the ba
     phrase("connected-phrase",value)
     tap(wait(lambda n: tagged(n,"connected-restore-start") and n.get("enabled")=="true", "start restore"))
     find_visible(starts(result), result)
-shot("restored"); project("Kitchen remodel"); wait(row("Counter height"), "chat back in its project"); shot("restored-project")
+shot("restored"); project("Kitchen remodel"); find_visible(row("Counter height"), "chat back in its project"); shot("restored-project")
 tab("files"); wait(lambda n: n.get("text")=="Measurements.csv", "file back"); wait(starts("About 1 of 24 pages"), "file still switched on")
 tab("instructions"); wait(lambda n: n.get("text")=="Answer in short steps. Use metric units.", "instructions back")
 open_row("Tile for the backsplash"); wait(lambda n: tagged(n,"given-picture") and any(c.get("content-desc")=="Wall.jpg" for c in n.iter("node")), "restored picture"); wait(lambda n: tagged(n,"given-file"), "restored file")
@@ -490,9 +498,9 @@ tab("instructions"); wait(lambda n: tagged(n,"project-save-instructions") and n.
 tap(wait(lambda n: tagged(n,"project-instructions"), "write instructions")); time.sleep(1)
 call("shell","input","text","Use%splain%swords."); time.sleep(1); hide_ime()
 back(); wait(lambda n: n.get("text")=="Save your changes?", "unsaved instructions are not lost"); tap(wait(button("Save"), "save on leaving"))
-wait(lambda n: tagged(n,"projects-page"), "projects after saving"); project("Book club"); tab("instructions")
+wait(lambda n: tagged(n,"project-tab-instructions"), "the project after saving"); tab("instructions")
 wait(lambda n: n.get("text")=="Use plain words.", "instructions kept")
-tab("files"); local = Path(os.environ["QA_OUT"],"Reading-list.txt"); local.write_text("Synthetic chapter one\nSynthetic chapter two\n")
+back(); time.sleep(1); tab("files"); local = Path(os.environ["QA_OUT"],"Reading-list.txt"); local.write_text("Synthetic chapter one\nSynthetic chapter two\n")
 subprocess.check_call(adb+["push",str(local),"/sdcard/Download/Reading-list.txt"])
 tap(find_visible(lambda n: tagged(n,"project-add-files"), "add files"))
 tap(anywhere(picker(lambda n: n.get("text")=="Reading-list.txt"), "file in system picker"))
@@ -502,7 +510,7 @@ wait(lambda n: n.get("text")=="Synthetic chapter one\nSynthetic chapter two\n", 
 tap(wait(button("Done"), "close file")); tap(wait(lambda n: tagged(n,"project-file-switch"), "switch"))
 wait(lambda n: tagged(n,"project-file-switch") and n.get("checked")=="false", "file switched off"); wait(starts("About 0 of 24 pages"), "nothing sent when off")
 chat_option("Beta notes two","Move to a project"); tap(wait(button("Book club"), "move to project")); time.sleep(1)
-project("Book club"); wait(row("Beta notes two"), "moved chat is in its project")
+project("Book club"); find_visible(row("Beta notes two"), "moved chat is in its project")
 tap(wait(lambda n: tagged(n,"project-options"), "project menu")); shot("light-project-menu"); tap(wait(button("Delete project"), "delete project"))
 wait(holds("Its 1 chat will be kept on Home."), "deletion explained"); shot("light-project-delete")
 tap(wait(button("Delete project"), "confirm project deletion")); wait(lambda n: tagged(n,"projects-page"), "projects after deletion")
