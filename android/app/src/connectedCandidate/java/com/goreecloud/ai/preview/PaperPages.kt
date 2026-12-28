@@ -67,7 +67,7 @@ internal object PaperPages {
         }
     }
     private fun laid(text: CharSequence, pen: TextPaint, wide: Float, right: Boolean = false): StaticLayout = StaticLayout.Builder.obtain(text, 0, text.length, pen, wide.toInt().coerceAtLeast(8))
-        .setAlignment(if (right) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.18f).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build()
+        .setAlignment(if (right) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.18f).setIncludePad(false).build()
     /** Some lines of a text as a text of their own, so that nothing of the other lines is on the page, not even unseen. */
     private fun lines(all: StaticLayout, from: Int, until: Int, right: Boolean = false) =
         if (from == 0 && until == all.lineCount) all else laid(all.text.subSequence(all.getLineStart(from), all.getLineEnd(until - 1)).trimEnd('\n'), all.paint, all.width.toFloat(), right)

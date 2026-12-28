@@ -114,7 +114,7 @@ internal fun AnswerBody(message: String, answers: Answers?, phase: AnswerPhase, 
 private fun WordsAndFiles(text: String, streaming: Boolean, writing: Boolean, modifier: Modifier = Modifier) {
     val pieces = remember(text) { if (text.contains("```") || text.contains("~~~")) MadeFile.split(text) else emptyList() }
     if (pieces.none { it.file != null }) { ReplyBody(text, streaming = streaming, raw = false, modifier = modifier); return }
-    val app = androidx.compose.ui.platform.LocalContext.current as? ConnectedChatActivity
+    val app = androidx.activity.compose.LocalActivity.current as? ConnectedChatActivity
     Column(modifier.fillMaxWidth()) {
         pieces.forEachIndexed { index, piece ->
             key(index) {
