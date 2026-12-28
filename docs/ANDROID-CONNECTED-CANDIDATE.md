@@ -851,3 +851,14 @@ program is asked. The reply stays the only thing that is stored, so a file can b
 When tools are on for a message, the model may end its words with a `levels` block (`name | short value | 0 to 100 | low`)
 and a `next` block with up to three questions. `Levels` reads both strictly. A line that does not fit is shown as it is.
 Copying, keeping as a document and reading aloud get plain words. A tap on a next question sends it at once.
+
+## Link previews
+
+`Links` finds up to six links of a message and `LinkPeek` asks the site for its title and picture. A model could write an
+address that carries words of the chat to a stranger. So an address is loaded only when exactly the same one stands in a
+message of the person or in what a tool brought back. Others show their name and site and open with a tap.
+
+- Only HTTPS on the usual port, at most three steps onward, and each step is checked again. Computers at home and other
+  private addresses are never asked. No cookies and no page before are sent. The site sees the address of the phone.
+- Private chats load nothing. Pictures and titles stay in memory and are gone when the app closes.
+- The switch is Settings, Link previews. It is on at first.

@@ -97,6 +97,34 @@ class MadeFileRuntimeTest {
         shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!; seen("36 GB free"); picture("levels-dark")
     }
 
+    @Test fun linksAreRowsAndOnlyGivenOnesAreLoaded() {
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val photo = Bitmap.createBitmap(1_200, 800, Bitmap.Config.ARGB_8888).apply { android.graphics.Canvas(this).apply { drawColor(0xFF9CC7DB.toInt()); drawCircle(900f, 250f, 130f, android.graphics.Paint().apply { color = 0xFFF5D46B.toInt() }); drawRect(0f, 560f, 1_200f, 800f, android.graphics.Paint().apply { color = 0xFF2F7F9E.toInt() }) } }
+            .let { one -> java.io.ByteArrayOutputStream().also { one.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray() }
+        LinkPeek.forget()
+        LinkPeek.net = { at, _ -> asked += at.toString(); when {
+            at.path.endsWith(".jpg") -> LinkPeek.Reply("image/jpeg", null, photo)
+            at.path == "/old" -> LinkPeek.Reply("", "https://192.168.1.1/admin", ByteArray(0))
+            else -> LinkPeek.Reply("text/html; charset=utf-8", null, "<head><meta property='og:title' content='Indoor pool, family day'><meta property='og:image' content='/pool.jpg'></head>".toByteArray()) } }
+        try {
+            val said = "Two places that work in any weather.\n\n- [Children\u2019s museum](https://museum.example/visit)\n- [City aquarium](https://aquarium.example/?who=alex)"
+            val used = listOf(ToolUse("GoreeCloud Mesh", "Search", ToolUse.Outcome.ALWAYS, "museum", "{\"url\":\"https://museum.example/visit\"}", false, 1))
+            var chat = OpenRouterHistory.empty().appendNext(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Where can we go with the kids on Saturday if it rains?", said, null), null, emptyList(), used)
+            chat = chat.appendNext(LocalTurnController.Snapshot(2, LocalTurnController.Phase.COMPLETE, "And this one? https://pool.example/family And https://pool.example/old", "That works too.", null))
+            library.save(ids[0], "Saturday with the kids", System.currentTimeMillis(), chat)
+            app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Accounts.ACCOUNT, AccountSpace.FIRST))
+            until("the app") { Accounts.screens[AccountSpace.FIRST]?.chats?.any { it.id == ids[0] } == true }
+            screen = Accounts.screens[AccountSpace.FIRST]!!
+            on { screen.openChat(screen.chats.single { it.id == ids[0] }, ConnectedChatActivity.Page.HOME) }
+            seen("City aquarium"); seen("aquarium.example"); seen("pool.example/old")
+            until("the given ones are there") { LinkPeek.known("https://museum.example/visit")?.picture != null && LinkPeek.known("https://pool.example/family")?.picture != null && LinkPeek.known("https://pool.example/old") != null }
+            picture("links")
+            assertTrue(asked.toString(), "https://pool.example/family" in asked && "https://pool.example/pool.jpg" in asked)
+            assertTrue("an address that only the model wrote is not asked: $asked", asked.none { "aquarium" in it }); assertTrue("nor one at home: $asked", asked.none { "192.168" in it })
+            assertTrue("the picture is small in memory", LinkPeek.known("https://pool.example/family")!!.picture!!.width <= 700)
+        } finally { LinkPeek.net = { _, _ -> throw java.io.IOException("closed") }; LinkPeek.forget() }
+    }
+
     @Test fun filesOfAReplyAreRowsThatOtherAppsCanBeLent() {
         val said = "All three are ready. The budget adds itself up when you change a price.\n\n" + budget + letter + slides
         library.save(ids[0], "Garden plan", System.currentTimeMillis(), OpenRouterHistory.empty().appendNext(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Make a budget for the garden in Excel, a letter to the town as PDF, and slides for the family.", said, null)))

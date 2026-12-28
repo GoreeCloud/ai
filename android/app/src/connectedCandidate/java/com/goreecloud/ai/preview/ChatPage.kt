@@ -142,11 +142,13 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                 Column(Modifier.padding(bottom = 22.dp).alpha(if (index < unseen) 0.7f else 1f)) {
                     GivenWith(chatId, exchange.given)
                     UserMessage(exchange.prompt)
+                    LinkRows(exchange.prompt, { givenTexts() }, linkPreviews && !privateChat, mine = true) { openLink(it) }
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
                     filesSent[exchange.id]?.let { Given(it) }
                     UsedTools(exchange.used)
                     if (exchange.drawn.isEmpty()) AnswerBody(if (before == null) exchange.reply else remember(exchange.id) { AddedWords.fresh(before, exchange.reply) }, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
+                    if (original != exchange.id && exchange.drawn.isEmpty()) LinkRows(exchange.reply, { givenTexts() }, linkPreviews && !privateChat, mine = false) { openLink(it) }
                     if (!onward) Spacer(Modifier.height(4.dp))
                     val said = if (before == null) exchange.reply else history.whole(index)
                     if (player.on == exchange.id) PlayerBar()
@@ -163,6 +165,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                 Column(Modifier.padding(bottom = 22.dp)) {
                     GivenWith(chatId, givenNow)
                     UserMessage(shown.prompt)
+                    LinkRows(shown.prompt.orEmpty(), { givenTexts() }, linkPreviews && !privateChat, mine = true) { openLink(it) }
                     val before = exchanges.lastOrNull()?.takeIf { it.cut }?.reply
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))

@@ -899,6 +899,7 @@ class ConnectedChatActivity : ComponentActivity() {
         saveChats = preferences().getBoolean("save_chats", true)
         finishAway = preferences().getBoolean("finish_away", true)
         interactive = preferences().getBoolean("interactive_answers", false)
+        linkPreviews = preferences().getBoolean("link_previews", true)
         strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
         dayLimit = preferences().getInt("router_day_limit", 50)
         glass = preferences().getBoolean("glass", true)
@@ -2221,6 +2222,10 @@ class ConnectedChatActivity : ComponentActivity() {
     // ---------------------------------------------------------------- Pictures and files in messages
 
     internal fun canInteract() = automatic
+    internal var linkPreviews by mutableStateOf(true)
+    /** What the person wrote and what tools brought back in this chat. Only links from here are loaded. */
+    internal fun givenTexts(): List<String> = history.exchanges().flatMap { one -> listOf(one.prompt) + one.used.map { it.got } } + shown.prompt.orEmpty()
+    internal fun openLink(address: String) { if (Links.safe(address) == null || !browse(address)) notice = "This phone has no browser for that link." to true }
     /** Pictures come from OpenRouter only. */
     internal fun canDraw() = automatic && !own()
 
@@ -3099,6 +3104,10 @@ class ConnectedChatActivity : ComponentActivity() {
                 Switch(checked = interactive, enabled = !running, onCheckedChange = {
                     interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
+            }
+            Setting("Link previews", if (linkPreviews) "Loads the title and picture of links that you wrote or a tool gave. The site then sees this phone's address. Never in private chats." else "Off. Links show their name and site only.", R.drawable.gcai_glyph_globe) {
+                Switch(checked = linkPreviews, onCheckedChange = { linkPreviews = it; preferences().edit().putBoolean("link_previews", it).apply(); if (!it) LinkPeek.forget() },
+                    modifier = Modifier.testTag("settings-links").semantics { contentDescription = "Link previews" })
             }
             Group("Voice")
             Setting("Hey GoreeCloud", if (Hey.on(this@ConnectedChatActivity)) Hey.state.said else "Off. Call it without touching the phone", R.drawable.gcai_glyph_mic, Modifier.clickable(role = Role.Button) { failure = null; openPage(Page.HEY) }.testTag("settings-hey")) {

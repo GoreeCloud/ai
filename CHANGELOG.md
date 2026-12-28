@@ -3,6 +3,7 @@
 Internal document revision: rev.67. Last edited: 2026-12-27T21:46:20+00:00
 
 ## Unreleased
+- Links in replies and in own messages of the connected Android app are rows with a picture, a title and the site, and open in the browser. Only links that the person wrote or a tool gave are loaded beforehand. This can be turned off in Settings.
 - Answers that used a tool can show how full something is as bars, and offer one or two next questions that a tap asks. What tools did is one quiet line that opens; anything that went wrong stays in view.
 - Real Excel, Word, PowerPoint and PDF files in replies of the connected Android app, made on the phone, with Open and Share. Totals in Excel files are formulas. A new kind of message, "Documents and files", lets the router pick a fitting model, and artifacts list the files.
 - Let the connected Android app look things up through GoreeCloud Mesh, for an account that lives on a GoreeCloud AI server. The entrance is on that server, takes a sign-in of its own, and cannot change anything.
