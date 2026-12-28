@@ -32,6 +32,7 @@ internal class PromptEdit(val old: PromptStore.Prompt?) {
 internal fun ConnectedChatActivity.PromptsPage(rest: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var shelf by remember { mutableStateOf("All") }
+    var using by remember { mutableStateOf<PromptUse?>(null) }
     val wanted = query.trim()
     val found = prompts.filter { (shelf == "All" || it.shelf == shelf) && (wanted.isEmpty() || it.title.contains(wanted, true) || it.words.contains(wanted, true)) }
     ListPage("Prompt Library", "prompts-page", { NewButton("New", "prompts-new") { rest(); editPrompt(null) } }) {
@@ -46,8 +47,35 @@ internal fun ConnectedChatActivity.PromptsPage(rest: () -> Unit) {
         items(found, key = { it.uid }) { PromptRow(it, edit = true) }
         if (found.isEmpty()) item { Text(if (prompts.isEmpty()) "No prompts yet. Add one you use often." else "No prompt matches.", style = MaterialTheme.typography.bodyLarge,
             color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) }
+        if (prompts.isNotEmpty()) item(key = "where") {
+            PageTitle("Where to use one", Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 4.dp), 20)
+            PromptUse.entries.forEach { one -> FactRow(Modifier.clickable(role = Role.Button) { rest(); using = one }.testTag("prompts-use-" + one.name.lowercase()), one.icon, one.title, one.does) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) } }
+        }
     }
+    using?.let { one -> UsePrompt(one) { using = null } }
 }
+
+/** The three places a prompt can go to. */
+private enum class PromptUse(val title: String, val does: String, val icon: Int) {
+    CHAT("In a new chat", "Goes into the message box", R.drawable.gcai_glyph_chat), PROJECT("In a project", "It is one tap away in every new chat there", R.drawable.gcai_glyph_folders), TASK("As a scheduled task", "Asks by itself at a set time", R.drawable.gcai_glyph_clock)
+}
+
+/** First which prompt, then for a project also where. */
+@Composable
+private fun ConnectedChatActivity.UsePrompt(use: PromptUse, close: () -> Unit) {
+    var chosen by remember { mutableStateOf<PromptStore.Prompt?>(null) }
+    val rooms = projects.orEmpty()
+    AlertDialog(onDismissRequest = close, containerColor = palette.raised, title = { Text(if (chosen == null) "Which prompt?" else "In which project?") }, confirmButton = { TextButton(onClick = close) { Text("Cancel") } }, text = {
+        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).testTag("prompt-choice")) {
+            val prompt = chosen
+            if (prompt == null) prompts.forEach { one -> ChoiceLine(one.title) { when (use) { PromptUse.CHAT -> { close(); usePrompt(one) }; PromptUse.PROJECT -> chosen = one; PromptUse.TASK -> { close(); editTask(TaskEdit(null, one.title.take(TaskStore.MAX_TITLE), one.words)) } } } }
+            else if (rooms.isEmpty()) Text("There is no project yet. Make one in Projects.", style = MaterialTheme.typography.bodyLarge)
+            else rooms.forEach { room -> ChoiceLine(room.name) { choosePrompt(room.id, prompt, true); close(); openProject(room.id); openPage(ConnectedChatActivity.Page.PROJECT_PROMPTS) } }
+        }
+    })
+}
+@Composable
+private fun ChoiceLine(text: String, onClick: () -> Unit) = Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).testTag("prompt-choice-line").heightIn(min = 52.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) { Text(text, style = rowTitle, color = palette.text) }
 
 @Composable
 private fun Shelf(name: String, on: Boolean, onClick: () -> Unit) {

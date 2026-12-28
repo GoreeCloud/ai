@@ -72,6 +72,7 @@ class ProjectOwnRuntimeTest {
         on { screen.openProject(lab, ConnectedChatActivity.Tab.INSTRUCTIONS) }; seen("Every chat in this project follows these."); picture("own-instructions")
         on { screen.openProject(lab, ConnectedChatActivity.Tab.FILES) }; seen("Add files"); picture("own-files")
         on { screen.newChatIn(lab) }; seen("What are you working on?"); seen(screen.prompts.first().title); assertEquals(lab, screen.chatProject); picture("own-new-chat")
+        on { screen.openPage(ConnectedChatActivity.Page.PROMPTS) }; seen("Where to use one"); seen("As a scheduled task"); picture("own-prompt-library")
         shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!
         on { screen.openProject(lab) }; seen("Memory and cache"); picture("own-project-dark"); on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; seen("Cache"); picture("own-memory-dark")
     }

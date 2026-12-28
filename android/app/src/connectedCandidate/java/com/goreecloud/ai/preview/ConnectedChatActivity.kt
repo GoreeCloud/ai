@@ -400,6 +400,8 @@ class ConnectedChatActivity : ComponentActivity() {
         place = AccountSpace.of(this, account)
         super.onCreate(savedInstanceState)
         welcomed = preferences().getBoolean("welcomed", false)
+        // Made here and not by the first page that asks, because Compose cannot read what a page makes while it is drawn.
+        memory.load()
         serverModels = OwnAi.knownModels(applicationContext)
         serverModel = preferences().getString("server_model", null)
         picks = OwnAi.picksFor(applicationContext)
@@ -854,7 +856,7 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun reachOfApp() = ChatRoom.Reach.named(preferences().getString("chat_reach", null))
     /** A project can read further back, or less far. */
     internal fun reach() = memory.rules(chatProject).reach.let { if (it.isEmpty()) reachOfApp() else ChatRoom.Reach.named(it) }
-    internal val memory by lazy { MemoryDesk(applicationContext) { onDisk(it) }.also { it.load() } }
+    internal val memory by lazy { MemoryDesk(applicationContext) { onDisk(it) } }
 
     /** Which prompts a project has close by. Only their numbers are kept here. */
     private var chosenPrompts by mutableStateOf<Map<Long, Set<String>>?>(null)
