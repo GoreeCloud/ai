@@ -4,7 +4,7 @@ Copyright 2026 GoreeCloud
 Original GoreeCloud code is licensed Apache-2.0.
 Selected pgvector-python files are licensed MIT by Andrew Kane; see engines/pgvector_python/LICENSE.txt and IMPORTS.md.
 
-GoreeCloud UI Material 3 Expressive source adapter: MIT, Copyright (c) 2026 GoreeCloud. See GC-UI-LICENSE.txt. Source: https://github.com/GoreeCloud/gc-ui/tree/e57fd765a2c331bb6b4094c8e72dbdb5a030c271/android/material3-expressive
+GoreeCloud UI Material 3 Expressive source adapter: MIT, Copyright (c) 2026 GoreeCloud. See GC-UI-LICENSE.txt. Source: https://github.com/GoreeCloud/gc-ui/tree/7158bb3b3d00a16269106b081bbf2b4887bf2a84/android/material3-expressive
 
 Making videos smaller on the phone: AndroidX Media3 (Transformer, Effect, Muxer, ExoPlayer), Apache-2.0, Copyright The Android Open Source Project. Source: https://github.com/androidx/media
 
