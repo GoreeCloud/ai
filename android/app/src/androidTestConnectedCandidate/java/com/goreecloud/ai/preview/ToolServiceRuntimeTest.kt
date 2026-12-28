@@ -21,13 +21,16 @@ class ToolServiceRuntimeTest {
     private lateinit var screen: ConnectedChatActivity
 
     /** Takes new apps, wants the proof, and gives a new stay each time. */
-    private inner class Service(val server: String) : ToolSignIn.Net {
+    private inner class Service(val server: String, val app0: String = "made-up-app", val entrance: Boolean = true) : ToolSignIn.Net {
         private val home = "https://login.example.org"
         var challenge = ""; var stay = ""; var turn = 0; var ended = false; var another: String? = null
         val revoked: MutableList<String> = Collections.synchronizedList(ArrayList())
-        fun sees(address: String) = Uri.parse(address).let { challenge = it.getQueryParameter("code_challenge")!!; another = it.getQueryParameter("prompt"); assertEquals(server, it.getQueryParameter("resource")); assertEquals("made-up-app", it.getQueryParameter("client_id")) }
+        fun sees(address: String) = Uri.parse(address).let { challenge = it.getQueryParameter("code_challenge")!!; another = it.getQueryParameter("prompt"); assertEquals(server, it.getQueryParameter("resource")); assertEquals(app0, it.getQueryParameter("client_id")) }
         @Synchronized override fun ask(address: String, form: Map<String, String>?, json: String?): SignIn.Reply {
-            if (json != null) { assertTrue(json.contains(SigningIn.back(app)) || json.contains(SigningIn.back(app).replace("/", "\\/"))); return SignIn.Reply(201, """{"client_id":"made-up-app","token_endpoint_auth_method":"none"}""") }
+            if (json != null) { assertEquals("only a service that takes new apps is asked to", "made-up-app", app0); assertTrue(json.contains(SigningIn.back(app)) || json.contains(SigningIn.back(app).replace("/", "\\/"))); return SignIn.Reply(201, """{"client_id":"made-up-app","token_endpoint_auth_method":"none"}""") }
+            // The AI server at the same address has a sign-in of its own, and answers when Mesh does not.
+            if (!entrance && address.endsWith("/mesh/mcp")) return SignIn.Reply(404, "")
+            if (!entrance && address.contains("oauth-protected-resource")) return SignIn.Reply(200, """{"resource":"${server.removeSuffix("/mesh/mcp")}","authorization_servers":["$home"],"scopes_supported":["ai.data.read"]}""")
             if (address.contains("oauth-protected-resource")) return SignIn.Reply(200, """{"resource":"$server","authorization_servers":["$home"],"scopes_supported":["user:read"]}""")
             if (form == null) return SignIn.Reply(200, """{"issuer":"$home","authorization_endpoint":"$home/ask","token_endpoint":"$home/token","registration_endpoint":"$home/apps","revocation_endpoint":"$home/end","code_challenge_methods_supported":["S256"]}""")
             if (address.endsWith("/end")) { revoked += form["token"]!!; return SignIn.Reply(200, "") }
@@ -136,6 +139,34 @@ class ToolServiceRuntimeTest {
         screen = Accounts.screens[AccountSpace.FIRST]!!
     }
     private fun family0() = mine(ToolService.CLOUDFLARE).single { it.account == "Family" }
+
+    @Test fun meshIsReachedThroughTheServerOfTheAccountAndOnlyThere() {
+        val server = "https://ai.example.home"
+        on { assertNull("an account on the phone alone has no Mesh", screen.shelf.mesh()); screen.openPage(ConnectedChatActivity.Page.PLUGINS) }
+        seen("Needs an account on your GoreeCloud server")
+        SignInStore(app).save(SignInStore.Who(server, "https://id.example.home/realms/family", "person-1", "Alex"), "made-up-stay")
+        try {
+            on { assertEquals("$server/mesh/mcp", screen.shelf.mesh()); screen.shelf.load(); screen.startConnect(ToolService.MESH) }
+            seen("It only looks things up"); picture("connect-mesh")
+            // A server without the entrance says so, and nobody is signed in to anything else instead.
+            fun ask(net: Service) = on { ToolSigning.cancel(); ToolSigning.net = net; ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.MESH, "", null, "$server/mesh/mcp"), ToolService.MESH_APP, false) { browser = it; net.sees(it); true } }
+            browser = null
+            ask(Service("$server/mesh/mcp", ToolService.MESH_APP, entrance = false))
+            until("it says so") { ToolSigning.now == ToolSigning.Now.TROUBLE && ToolSigning.why == SignIn.Why.NONE }
+            assertNull(browser); seen("Your server has no entrance to Mesh.")
+            ask(Service("$server/mesh/mcp", ToolService.MESH_APP))
+            until("the browser") { ToolSigning.now == ToolSigning.Now.BROWSER }
+            comesBack("?state=" + Uri.parse(browser).getQueryParameter("state") + "&code=one-time")
+            until("Mesh is connected") { mine(ToolService.MESH).size == 1 && ToolSigning.now == ToolSigning.Now.READY }
+            val mesh = mine(ToolService.MESH).single()
+            assertEquals("GoreeCloud Mesh", mesh.place.label); assertEquals("GoreeCloud Mesh", mesh.account)
+            offers(mesh, tool("find", "Find", "Search every connected app for a capability", true), tool("read", "Read", "Run a read-only capability", true))
+            on { assertEquals(setOf("GoreeCloud Mesh"), screen.shelf.offer(0).items.map { it.serverLabel }.filter { it.startsWith("GoreeCloud") }.toSet()); screen.openPage(ConnectedChatActivity.Page.PLUGINS) }
+            seen("Works through GoreeCloud Mesh"); picture("plugins-mesh")
+            on { screen.shelf.remove(mesh) { } }
+            until("it is gone") { mine(ToolService.MESH).isEmpty() }
+        } finally { app.getSharedPreferences("gcai.signin", Context.MODE_PRIVATE).edit().clear().commit(); on { screen.shelf.load() } }
+    }
 
     @Test fun aSignInIsRenewedOnceAndEndsWhenTheServiceSaysSo() {
         signIn("Family", null)

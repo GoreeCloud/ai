@@ -23,9 +23,9 @@ internal class ToolShelf(context: Context) {
     private val passes = McpKeys.passes(this.context)
     private val placesFile = this.context.getSharedPreferences(PLACES, Context.MODE_PRIVATE)
 
-    class Shelved(val place: McpDefinitionStore.Definition, val project: Long, val projectName: String?, val server: McpToolStore.Server, val hasKey: Boolean, val signedIn: Boolean = false) {
+    class Shelved(val place: McpDefinitionStore.Definition, val project: Long, val projectName: String?, val server: McpToolStore.Server, val hasKey: Boolean, val signedIn: Boolean, home: String?) {
         /** Null for a server that was added by its address. */
-        val service = ToolService.of(place.endpoint)
+        val service = ToolService.of(place.endpoint, home)
         /** What the person calls it. */
         val account get() = service?.account(place.label) ?: place.label
     }
@@ -54,9 +54,15 @@ internal class ToolShelf(context: Context) {
     private fun <T> places(task: (WorkspaceStore, McpDefinitionStore) -> T): T =
         WorkspaceStore(context).use { projects -> McpDefinitionStore(context, projects).use { task(projects, it) } }
 
+    /** The server this account lives on, or null. */
+    private fun home() = SignInStore(context).who()?.server
+    /** Where Mesh is for this account, or null when the account lives only on this phone. */
+    fun mesh(): String? = ToolService.mesh(home())
+
     private fun read(): List<Shelved> = places { projects, places ->
+        val home = home()
         val scopes = listOf(McpDefinitionStore.PERSONAL to null) + projects.projects().map { it.id to it.name }
-        val all = scopes.flatMap { (scope, name) -> places.list(scope).definitions.map { Shelved(it, scope, name, store.read(it.id), keys.has(it.id), passes.has(it.id)) } }
+        val all = scopes.flatMap { (scope, name) -> places.list(scope).definitions.map { Shelved(it, scope, name, store.read(it.id), keys.has(it.id), passes.has(it.id), home) } }
         val here = all.map { it.place.id }.toSet()
         keys.keepOnly(here); passes.keepOnly(here)
         val before = ToolPlaces.read(placesFile.getString(PLACES, null))
@@ -148,7 +154,7 @@ internal class ToolShelf(context: Context) {
         val task = {
             try {
                 val label = service.kept(account)
-                val endpoint = McpDefinitionStore.endpoint(service.endpoint)
+                val endpoint = McpDefinitionStore.endpoint(requireNotNull(if (service == ToolService.MESH) mesh() else service.endpoint) { "This account has no server" })
                 if (key != null) McpInventoryAuthorization.validate(key)
                 made = places { _, places ->
                     if (places.list(McpDefinitionStore.PERSONAL).definitions.any { it.label.equals(label, true) }) throw IllegalArgumentException("You already have an account with that name")

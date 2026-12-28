@@ -46,6 +46,8 @@ internal object ToolSigning {
                 val one = withContext(Dispatchers.IO) {
                     val signIn = ToolSignIn(net, SecureRandom())
                     val found = signIn.find(wish.endpoint, null, app)
+                    // The AI server at the same address has a sign-in too. Without an entrance to Mesh, that one would answer.
+                    if (wish.service == ToolService.MESH && found.resource != wish.endpoint) throw SignIn.Failed(SignIn.Why.NONE, "No entrance to Mesh")
                     val place = signIn.introduce(found.asking(wish.service?.rights(found.rights) ?: found.rights), back)
                     signIn.start(place, back, another, System.currentTimeMillis())
                 }

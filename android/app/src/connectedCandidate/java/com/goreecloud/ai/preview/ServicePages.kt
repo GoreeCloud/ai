@@ -83,9 +83,20 @@ internal fun ConnectedChatActivity.PluginsPage() {
             item(key = "own") {
                 Column(Modifier.fillMaxWidth().background(p.field).padding(bottom = 10.dp)) {
                     Text("GoreeCloud", style = head, color = p.onField, modifier = pageSides.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp).semantics { heading() })
+                    val mesh = servers.firstOrNull { it.service == ToolService.MESH }
+                    val place = shelf.mesh()
                     ToolService.entries.filter { it.own }.forEachIndexed { i, one ->
                         if (i > 0) HorizontalDivider(color = p.onField.copy(alpha = 0.18f))
-                        Line(one.icon, one.label, one.about, "service-" + one.name.lowercase(), p.onField, p.onFieldSoft, p.onField, null)
+                        val open = one == ToolService.MESH && (mesh != null || place != null)
+                        Line(one.icon, one.label, when {
+                            one == ToolService.MESH && mesh == null && place == null -> "Needs an account on your GoreeCloud server"
+                            one == ToolService.MESH && mesh != null && !mesh.server.on -> "Off"
+                            one == ToolService.MESH && mesh?.server?.problem != null -> mesh.server.problem
+                            one == ToolService.COMMANDER && mesh != null -> "Works through GoreeCloud Mesh"
+                            else -> one.about
+                        }, "service-" + one.name.lowercase(), p.onField, p.onFieldSoft, p.onField, if (!open) null else ({ if (mesh == null) startConnect(one) else openServer(mesh.place.id) })) {
+                            if (open && mesh == null) Text("Connect", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.onField) else if (open) Glyph(R.drawable.gcai_glyph_chevron, p.onFieldSoft, size = 18)
+                        }
                     }
                 }
             }
@@ -197,7 +208,7 @@ internal fun ConnectedChatActivity.signInAgain(one: ToolShelf.Shelved) {
 
 private const val GOOGLE_APP = "gcai_google_app"
 private fun ConnectedChatActivity.googleApp() = applicationContext.getSharedPreferences(GOOGLE_APP, 0).getString("id", null)
-private fun ConnectedChatActivity.signIn(wish: ToolWish, another: Boolean) = ToolSigning.begin(applicationContext, wish, if (wish.service?.way == ToolService.Way.NAMED) googleApp() else null, another) { browse(it) }
+private fun ConnectedChatActivity.signIn(wish: ToolWish, another: Boolean) = ToolSigning.begin(applicationContext, wish, when (wish.service?.way) { ToolService.Way.NAMED -> googleApp(); ToolService.Way.OWN -> ToolService.MESH_APP; else -> null }, another) { browse(it) }
 
 /** A new account of a service, in one page. The same page follows the sign-in while the browser is in front. */
 @Composable
@@ -217,13 +228,14 @@ internal fun ConnectedChatActivity.ConnectPage(service: ToolService, back: () ->
     val waits = now == ToolSigning.Now.BROWSER
     val named = service.way == ToolService.Way.NAMED
     val keyed = service.way == ToolService.Way.KEY
-    val ready = name.isNotBlank() && (!named || app.isNotBlank()) && (!keyed || key.text.isNotEmpty())
+    val mesh = service == ToolService.MESH
+    val ready = (mesh || name.isNotBlank()) && (!named || app.isNotBlank()) && (!keyed || key.text.isNotEmpty())
     val trouble = odd ?: shelf.problem ?: if (now != ToolSigning.Now.TROUBLE) null else if (ToolSigning.noBrowser) "This phone has no browser that could open the sign-in." else when (ToolSigning.why) {
         SignIn.Why.STOPPED -> "You did not sign in. Nothing was connected."
         SignIn.Why.LATER -> service.signer() + " is not answering. Try again in a moment."
         SignIn.Why.AGAIN -> "That took too long. Start the sign-in again."
         SignIn.Why.NOT_ALLOWED -> service.signer() + " did not let this app in." + if (named) " Check the client ID." else ""
-        SignIn.Why.NONE -> service.signer() + " does not know this app yet."
+        SignIn.Why.NONE -> if (mesh) "Your server has no entrance to Mesh." else service.signer() + " does not know this app yet."
         else -> "The answer did not fit, so the app stopped. Nothing was connected."
     }
     AccountFrame("Connect " + service.label, back, "connect-page", foot = {
@@ -233,18 +245,19 @@ internal fun ConnectedChatActivity.ConnectPage(service: ToolService, back: () ->
             odd = null; shelf.problem = null
             if (waits) { ToolSigning.openAgain { browse(it) }; return@Button }
             try { service.kept(name) } catch (why: IllegalArgumentException) { odd = why.message; return@Button }
-            if (mine.any { it.account.equals(name.trim(), true) }) { odd = "You already have an account with that name."; return@Button }
+            if (mesh && mine.isNotEmpty()) { odd = "Mesh is already connected."; return@Button }
+            if (!mesh && mine.any { it.account.equals(name.trim(), true) }) { odd = "You already have an account with that name."; return@Button }
             if (keyed) { sent = true; shelf.connect(service, name, onlyIn, key.take(), null, { sent = false; if (page == ConnectedChatActivity.Page.CONNECT) openService(service) }, { sent = false }) }
             else {
                 if (named) applicationContext.getSharedPreferences(GOOGLE_APP, 0).edit().putString("id", app.trim()).apply()
-                signIn(ToolWish(account, service, name.trim(), onlyIn, service.endpoint), another = mine.isNotEmpty())
+                signIn(ToolWish(account, service, name.trim(), onlyIn, (if (mesh) shelf.mesh() else service.endpoint) ?: return@Button), another = mine.isNotEmpty())
             }
         }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("connect-go"), enabled = (ready || waits) && !works, colors = quietButton()) {
             Text(when { works -> "One moment"; waits -> "Open the browser again"; keyed -> "Connect"; else -> "Sign in with " + service.signer() }, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
         }
         if (waits) Quiet("Cancel", "connect-cancel") { ToolSigning.cancel() }
     }) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp)) {
+        if (!mesh) Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp)) {
             Text("Call this account", fontSize = 15.sp, lineHeight = 20.sp, color = p.soft)
             Entry(name, "Personal, Family, Work", "connect-name") { if (it.length <= ToolService.MAX_ACCOUNT) name = it.replace("\n", "") }
         }
@@ -267,7 +280,10 @@ internal fun ConnectedChatActivity.ConnectPage(service: ToolService, back: () ->
             }
             HorizontalDivider(color = p.line)
         } else Fact(R.drawable.gcai_glyph_globe, "You sign in in your browser", service.signer() + " asks for your password. This app never sees it")
-        Fact(R.drawable.gcai_glyph_shield, "It asks before it changes anything", "You can change that for each tool later")
+        if (mesh) {
+            Fact(R.drawable.gcai_glyph_shield, "It only looks things up", "This entrance cannot change anything")
+            Fact(R.drawable.gcai_glyph_sparkle, "What it finds goes to the AI that answers", "It asks you before each look, until you allow it")
+        } else Fact(R.drawable.gcai_glyph_shield, "It asks before it changes anything", "You can change that for each tool later")
     }
 }
 

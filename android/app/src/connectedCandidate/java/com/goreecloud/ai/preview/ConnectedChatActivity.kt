@@ -2087,8 +2087,10 @@ class ConnectedChatActivity : ComponentActivity() {
         val service = got.wish.service
         if (got.wish.again != 0L) shelf.again(got.wish.again, got, { ToolSigning.taken(got, true) }, failed)
         else if (service == null) failed()
-        else shelf.connect(service, got.wish.account, got.wish.projects, null, got, { ToolSigning.taken(got, true); if (page == Page.CONNECT) openService(service) }, failed)
+        else shelf.connect(service, got.wish.account, got.wish.projects, null, got, { ToolSigning.taken(got, true); if (page == Page.CONNECT) openConnected(service, it) }, failed)
     }
+    /** The page of what was just connected. Mesh has one account, so it opens that. */
+    internal fun openConnected(service: ToolService, id: Long) = if (service == ToolService.MESH) openServer(id) else openService(service)
     internal fun startConnect(one: ToolService) { openedService = one; shelf.problem = null; ToolSigning.cancel(); openPage(Page.CONNECT) }
 
     /** One tap. The key setup screen already stated where messages go, who pays and the price limit. */
@@ -2736,8 +2738,8 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.REPORT_READ -> { reportProblem = null; openPage(Page.REPORT) }
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
             Page.TASK -> if (taskEdit?.let { it.changed() && (it.old != null || it.words.isNotBlank() || it.title.isNotBlank()) } == true) leaveTask = true else { taskEdit = null; openPage(Page.SCHEDULED) }
-            Page.SERVER -> { val service = shelf.find(openedServer)?.service; if (service == null) openPage(Page.PLUGINS) else openService(service) }
-            Page.CONNECT -> { ToolSigning.cancel(); if (shelf.servers.orEmpty().any { it.service == openedService }) openPage(Page.SERVICE) else openPage(Page.PLUGINS) }
+            Page.SERVER -> { val service = shelf.find(openedServer)?.service; if (service == null || service == ToolService.MESH) openPage(Page.PLUGINS) else openService(service) }
+            Page.CONNECT -> { ToolSigning.cancel(); if (openedService != ToolService.MESH && shelf.servers.orEmpty().any { it.service == openedService }) openPage(Page.SERVICE) else openPage(Page.PLUGINS) }
             Page.ADD_SERVER, Page.SERVICE -> openPage(Page.PLUGINS)
             Page.PROJECT_TOOLS -> openProject(viewed)
             Page.DOCUMENT -> { stopDocument(); docs.finish(); val from = docFrom; openPage(from) }

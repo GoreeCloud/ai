@@ -10,13 +10,18 @@ import org.junit.Test;
 public class ToolServiceTest {
     @Test public void aServiceIsKnownByItsAddressAndNotByItsName() {
         for (ToolService one : ToolService.values()) if (one.endpoint != null) { assertEquals(one, ToolService.of(one.endpoint)); assertEquals(one.endpoint, McpDefinitionStore.endpoint(one.endpoint)); }
-        assertEquals(ToolService.MESH, ToolService.of("https://MESH.goreecloud.com/mcp"));
+        // Mesh is where the account of the person says, and nowhere else.
+        assertEquals("https://ai.example.home/mesh/mcp", ToolService.mesh("https://ai.example.home")); assertNull(ToolService.mesh(null)); assertNull(ToolService.mesh(""));
+        assertEquals(ToolService.MESH, ToolService.of("https://ai.example.home/mesh/mcp", "https://ai.example.home"));
+        for (String other : Arrays.asList("https://ai.evil.example/mesh/mcp", "https://ai.example.home/mesh/mcp/", "https://ai.example.home/mcp")) assertNull(other, ToolService.of(other, "https://ai.example.home"));
+        assertNull(ToolService.of("https://ai.example.home/mesh/mcp", null)); assertEquals(ToolService.GITHUB, ToolService.of(ToolService.GITHUB.endpoint, "https://ai.example.home"));
         for (String other : Arrays.asList("https://mcp.cloudflare.com.example.org/mcp", "https://evil-mcp.cloudflare.com/mcp", "https://example.com/mcp.cloudflare.com", "", "not an address", "https:///x")) assertNull(other, ToolService.of(other));
     }
 
     @Test public void twoServicesCanHaveAnAccountWithTheSameName() {
         Set<String> all = new HashSet<>();
-        for (ToolService one : ToolService.values()) { String kept = one.kept("  Work   mail "); assertTrue(all.add(kept)); assertEquals("Work mail", one.account(kept)); assertEquals(kept, McpDefinitionStore.label(one.kept("A".repeat(ToolService.MAX_ACCOUNT)).isEmpty() ? "" : kept)); }
+        for (ToolService one : ToolService.values()) if (one != ToolService.MESH) { String kept = one.kept("  Work   mail "); assertTrue(all.add(kept)); assertEquals("Work mail", one.account(kept)); assertEquals(kept, McpDefinitionStore.label(one.kept("A".repeat(ToolService.MAX_ACCOUNT)).isEmpty() ? "" : kept)); }
+        assertEquals("GoreeCloud Mesh", ToolService.MESH.kept("anything")); assertEquals("GoreeCloud Mesh", ToolService.MESH.account("GoreeCloud Mesh"));
         // Something that was added by hand before keeps its own name.
         assertEquals("My mail", ToolService.GMAIL.account("My mail"));
     }
@@ -32,7 +37,7 @@ public class ToolServiceTest {
     }
 
     @Test public void onlyWhatWorksCanBeConnected() {
-        for (ToolService one : ToolService.values()) assertEquals(one.label, one.way == ToolService.Way.NOT_YET, one.endpoint == null);
+        for (ToolService one : ToolService.values()) assertEquals(one.label, one.way == ToolService.Way.NOT_YET || one.way == ToolService.Way.OWN, one.endpoint == null);
     }
 
     @Test public void aKeptSignInOpensAgainAsItWas() throws Exception {

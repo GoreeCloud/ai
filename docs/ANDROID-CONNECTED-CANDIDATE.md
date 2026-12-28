@@ -484,8 +484,10 @@ what they are.
 
 **Services the app knows.** Plugins lists GoreeCloud's own tools first, then other services: Remote Desktop Commander, Gmail,
 GitHub and Cloudflare Pages, and servers added by their address. A service is recognized by its address, never by its
-name. GoreeCloud Mesh, Commander and Work are listed and cannot be connected yet: Mesh has no entrance for this app,
-Commander is reached through Mesh, and Work has no running server.
+name. GoreeCloud Mesh is connected through the server of the account, at `/mesh/mcp`
+beside the AI server, with a second sign-in at GoreeCloud Identity (`aimesh-android`). That entrance only reads. A server
+without it is recognized, and an account that lives only on the phone has none. Commander is reached through Mesh, and
+Work has no running server.
 
 - **Several accounts** of one service can be connected, each with a name, its own sign-in and its own choices.
 - **Where an account may be used:** in every chat, or only in projects the person picks. A project uses the same tools as

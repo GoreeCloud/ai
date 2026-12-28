@@ -3,6 +3,7 @@
 Internal document revision: rev.67. Last edited: 2026-12-27T21:46:20+00:00
 
 ## Unreleased
+- Let the connected Android app look things up through GoreeCloud Mesh, for an account that lives on a GoreeCloud AI server. The entrance is on that server, takes a sign-in of its own, and cannot change anything.
 - Connect services in Plugins of the connected Android app: Remote Desktop Commander, Gmail, GitHub and Cloudflare Pages, with several accounts of each. The person signs in in the browser, chooses where an account may be used, and every project can choose its own tools. Not tried with the real services yet.
 - Choose several chats at once to move, archive or delete them. The archive keeps chats out of the way, and search still finds them.
 - Let the model see eight times as much of a long chat in the connected Android app: about 65,000 tokens, or 98,000 for code and pages. Saved chats can be four times as long. Start the prompt library with two examples instead of eleven; examples of earlier versions that nobody changed go away.

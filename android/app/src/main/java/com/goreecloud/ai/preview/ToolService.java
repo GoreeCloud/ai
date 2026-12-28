@@ -11,7 +11,8 @@ import java.util.Locale;
  * read from its address, never from its name, so a server cannot call itself something else.
  */
 enum ToolService {
-    MESH("GoreeCloud Mesh", null, true, "mesh.goreecloud.com", Way.NOT_YET, "Its entrance for this app is not ready yet"),
+    /** Its entrance for this app is on the person's own AI server, so its address comes from the account. See [mesh]. */
+    MESH("GoreeCloud Mesh", null, true, null, Way.OWN, "Your servers, Drive, websites and more"),
     COMMANDER("GoreeCloud Commander", null, true, null, Way.NOT_YET, "Comes with GoreeCloud Mesh"),
     WORK("GoreeCloud Work", null, true, null, Way.NOT_YET, "Its server is not ready yet"),
     DESKTOP("Remote Desktop Commander", "https://mcp.desktopcommander.app", false, "mcp.desktopcommander.app", Way.SIGN_IN, "Files and commands on your computers"),
@@ -19,8 +20,11 @@ enum ToolService {
     GITHUB("GitHub", "https://api.githubcopilot.com/mcp/", false, "api.githubcopilot.com", Way.KEY, "Code, issues and pull requests"),
     CLOUDFLARE("Cloudflare Pages", "https://mcp.cloudflare.com/mcp", false, "mcp.cloudflare.com", Way.SIGN_IN, "Your websites and their addresses");
 
-    /** SIGN_IN: in the browser. NAMED: the same, after the service was told about this app once. KEY: with an access key. */
-    enum Way { SIGN_IN, NAMED, KEY, NOT_YET }
+    /** SIGN_IN: in the browser. NAMED: the same, after the service was told about this app once. OWN: the same, with GoreeCloud Identity. KEY: with an access key. */
+    enum Way { SIGN_IN, NAMED, OWN, KEY, NOT_YET }
+
+    /** The name GoreeCloud Identity has for this app at Mesh. It opens only what looks things up. */
+    static final String MESH_APP = "aimesh-android";
 
     /** The longest name an account may have: with the name of its service it has to fit a stored connection. */
     static final int MAX_ACCOUNT = 28;
@@ -29,9 +33,16 @@ enum ToolService {
     ToolService(String label, String endpoint, boolean own, String host, Way way, String about) { this.label = label; this.endpoint = endpoint; this.own = own; this.host = host; this.way = way; this.about = about; }
 
     /** Who asks for the password. */
-    String signer() { switch (this) { case DESKTOP: return "Desktop Commander"; case GMAIL: return "Google"; case CLOUDFLARE: return "Cloudflare"; default: return label; } }
+    String signer() { switch (this) { case DESKTOP: return "Desktop Commander"; case GMAIL: return "Google"; case CLOUDFLARE: return "Cloudflare"; case MESH: return "GoreeCloud"; default: return label; } }
 
-    /** Null for a server that the person added by its address. */
+    /** Where Mesh's entrance is for an account on [server], such as https://ai.example.home. Null for an account that lives only on this phone. */
+    static String mesh(String server) { return server == null || server.isEmpty() ? null : server + "/mesh/mcp"; }
+
+    /** Null for a server that the person added by its address. Only the account's own [server] can be Mesh. */
+    static ToolService of(String endpoint, String server) {
+        if (endpoint != null && endpoint.equals(mesh(server))) return MESH;
+        return of(endpoint);
+    }
     static ToolService of(String endpoint) {
         String at; try { at = URI.create(endpoint).getHost(); } catch (RuntimeException odd) { return null; }
         if (at != null) for (ToolService one : values()) if (at.toLowerCase(Locale.ROOT).equals(one.host)) return one;
@@ -40,6 +51,8 @@ enum ToolService {
 
     /** How an account is kept: "Gmail Family". Two services can both have an account called Work. */
     String kept(String account) {
+        // There is one Mesh for one account of this app, so it needs no name.
+        if (this == MESH) return label;
         String name = account == null ? "" : account.trim().replaceAll(" +", " ");
         if (name.isEmpty() || name.length() > MAX_ACCOUNT) throw new IllegalArgumentException("Give the account a short name");
         if (!name.matches("[A-Za-z0-9 ._-]+")) throw new IllegalArgumentException("Use letters without accents, numbers, spaces, dots and dashes for the name");
