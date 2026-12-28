@@ -4,4 +4,6 @@
     <files-path name="report" path="report/"/>
     <!-- The same picture in another account. Only the one file that is sent is ever handed out. -->
     <files-path name="accounts" path="accounts/"/>
+    <!-- A file that a reply made, for the app that the person opens it with or sends it to. -->
+    <cache-path name="made" path="made/"/>
 </paths>

@@ -57,7 +57,7 @@ public final class ChatRoomTest {
     }
     @Test public void pagesAndCodeKeepMoreInView() {
         for (SmartRouter.Kind kind : SmartRouter.Kind.values()) {
-            boolean more = kind == SmartRouter.Kind.BUILD || kind == SmartRouter.Kind.CODE;
+            boolean more = kind == SmartRouter.Kind.BUILD || kind == SmartRouter.Kind.CODE || kind == SmartRouter.Kind.FILES;
             assertEquals(more ? 393_216 : 262_144, ChatRoom.limit(ChatRoom.Reach.NORMAL, kind, false));
             assertEquals(393_216, ChatRoom.limit(ChatRoom.Reach.NORMAL, kind, true));
             assertEquals(more ? 65_536 : 32_768, ChatRoom.limit(ChatRoom.Reach.SHORT, kind, false));

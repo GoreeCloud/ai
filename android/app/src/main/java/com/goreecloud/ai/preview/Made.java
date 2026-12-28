@@ -7,9 +7,12 @@ import java.util.regex.Pattern;
 
 /** Finds what a reply made besides words: interactive answers and whole web pages. Nothing here is run. */
 final class Made {
-    enum Kind { INTERACTIVE, PAGE }
+    enum Kind { INTERACTIVE, PAGE, FILE }
     final Kind kind; final String title;
-    private Made(Kind kind, String title) { this.kind = kind; this.title = title; }
+    /** Which program opens it, for a file. */
+    final MadeFile.Type type;
+    private Made(Kind kind, String title) { this(kind, title, null); }
+    private Made(Kind kind, String title, MadeFile.Type type) { this.kind = kind; this.title = title; this.type = type; }
 
     private static final Pattern FENCE = Pattern.compile("(?ms)^ {0,3}(`{3,32}|~{3,32})[ \\t]*([A-Za-z0-9_+.-]*)[^\\n]*\\n(.*?)^ {0,3}\\1[ \\t]*$");
     private static final Pattern HEADING = Pattern.compile("\\bHeading\\(\\s*\"((?:[^\"\\\\\\n]|\\\\.){1,120})\"");
@@ -19,7 +22,12 @@ final class Made {
     static List<Made> find(String reply) {
         List<Made> made = new ArrayList<>();
         if (!reply.contains("```") && !reply.contains("~~~")) return made;
-        Matcher fence = FENCE.matcher(reply);
+        StringBuilder words = new StringBuilder();
+        for (MadeFile.Piece piece : MadeFile.split(reply)) {
+            if (piece.file == null) words.append(piece.words).append('\n');
+            else if (piece.file.whole) made.add(new Made(Kind.FILE, piece.file.title, piece.file.type));
+        }
+        Matcher fence = FENCE.matcher(words);
         while (fence.find() && made.size() < 16) {
             String language = fence.group(2).toLowerCase(java.util.Locale.ROOT), body = fence.group(3);
             if (language.equals("iui")) made.add(new Made(Kind.INTERACTIVE, interactive(body)));
@@ -33,7 +41,9 @@ final class Made {
 
     /** The opening words of a reply on one line, without code or marks, for Home. */
     static String gist(String reply) {
-        String words = FENCE.matcher(reply).replaceAll("\n");
+        StringBuilder rest = new StringBuilder();
+        for (MadeFile.Piece piece : MadeFile.split(reply)) if (piece.file == null) rest.append(piece.words).append('\n');
+        String words = FENCE.matcher(rest).replaceAll("\n");
         int open = words.indexOf("```");
         if (open >= 0) words = words.substring(0, open);
         words = words.replaceAll("(?m)^ {0,3}(#{1,6}|>|[-+*]|\\d{1,3}[.)]) +", "").replaceAll("(?m)^\\|.*$", "").replaceAll("[*`]{1,3}(?=\\S)|(?<=\\S)[*`]{1,3}|(?<!\\w)_{1,2}(?=\\S)|(?<=\\S)_{1,2}(?!\\w)", "")

@@ -16,11 +16,13 @@ final class Spoken {
 
     static String plain(String answer) {
         StringBuilder out = new StringBuilder();
+        StringBuilder words = new StringBuilder();
+        for (MadeFile.Piece piece : MadeFile.split(answer)) words.append(piece.file == null ? piece.words : piece.file.title + " is on the screen, as a file for " + piece.file.type.label + ".").append('\n');
         boolean code = false;
-        for (String raw : answer.split("\n", -1)) {
+        for (String raw : words.toString().split("\n", -1)) {
             String start = raw.trim();
             if (start.startsWith("```") || start.startsWith("~~~")) {
-                if (!code) line(out, start.length() > 3 && start.substring(3).trim().startsWith("interactive") ? "There is something to try on the screen." : "The code is on the screen.");
+                if (!code) line(out, start.length() > 3 && start.replaceFirst("^[`~]+", "").trim().startsWith("iui") ? "There is something to try on the screen." : "The code is on the screen.");
                 code = !code; continue;
             }
             if (code || RULE.matcher(raw).matches() || TABLE.matcher(raw).matches() && raw.indexOf('-') >= 0) continue;

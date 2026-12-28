@@ -829,3 +829,19 @@ automatic link opening, tool execution, or clipboard action is introduced.
 This is a limited presentation subset, not full CommonMark/GFM conformance.
 Parser JVM fixtures cover source preservation, malformed fences, literal
 untrusted content and bounds; rendered-device acceptance remains required.
+
+## Finished files in replies
+
+A model writes a file as a fenced block whose first line is the type (`xlsx`, `docx`, `pptx`, `pdf`) and a short name.
+`MadeFile` finds the blocks and names them safely, `Workbook` and `OfficeFiles` make the Office files, and `PaperPages`
+draws a PDF on US Letter with Android's own text, so it can be searched. Nothing leaves the phone for this and no other
+program is asked. The reply stays the only thing that is stored, so a file can be made again at any time.
+
+- The model is told how only when a message names a kind of file or the last reply had one (`MadeFile.about`).
+- Formulas are limited to the functions `Workbook` knows. Anything else stays text, and the row says so.
+- Open and Share lend one copy to the app the person chooses, through the file provider of the app. Copies are deleted
+  after a day, and at once when an account is removed from the phone. If no app opens a kind of file, the row says so and
+  offers to keep a copy.
+- A block that was not finished is shown as such and is not offered.
+- Tests: `MadeFileTest` (Java) and `MadeFileRuntimeTest` (on a throwaway phone: pages counted line by line, rows in a
+  chat, what another app can read).

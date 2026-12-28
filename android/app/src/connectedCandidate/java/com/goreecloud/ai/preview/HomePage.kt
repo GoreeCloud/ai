@@ -236,8 +236,7 @@ private fun soon(at: Long): String {
 private fun ConnectedChatActivity.chatIcon(chat: ChatLibrary.Summary): Int {
     val made = collected?.made?.firstOrNull { it.chat.id == chat.id }?.made
     return when {
-        made?.kind == Made.Kind.PAGE -> R.drawable.gcai_glyph_browser
-        made != null -> R.drawable.gcai_glyph_interactive
+        made != null -> made.icon()
         collected?.words?.get(chat.id) == ImageCall.SAID -> R.drawable.gcai_glyph_paint
         else -> R.drawable.gcai_glyph_chat
     }
@@ -258,10 +257,9 @@ private fun ConnectedChatActivity.FirstDay(rest: () -> Unit) {
 @Composable
 private fun MadeThing(one: Kept, onClick: () -> Unit) {
     val p = palette
-    val page = one.made?.kind == Made.Kind.PAGE
     Column(Modifier.width(128.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).testTag("home-made")) {
         Box(Modifier.fillMaxWidth().height(88.dp).background(p.raised, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-            Glyph(if (page) R.drawable.gcai_glyph_browser else R.drawable.gcai_glyph_interactive, p.quiet, size = 36) }
+            Glyph(one.made.icon(), p.quiet, size = 36) }
         Text(one.made?.title.orEmpty(), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 7.dp, bottom = 4.dp, start = 2.dp, end = 2.dp))
     }

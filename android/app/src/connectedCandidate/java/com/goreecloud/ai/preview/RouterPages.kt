@@ -27,6 +27,7 @@ private fun kindIcon(kind: SmartRouter.Kind) = when (kind) {
     SmartRouter.Kind.THINKING -> R.drawable.gcai_glyph_brain
     SmartRouter.Kind.CODE -> R.drawable.gcai_glyph_code
     SmartRouter.Kind.BUILD -> R.drawable.gcai_glyph_browser
+    SmartRouter.Kind.FILES -> R.drawable.gcai_glyph_kind_doc
 }
 
 /** One short reason for each thing that decided the level, in the order that mattered. */
@@ -38,6 +39,7 @@ internal fun reasons(choice: SmartRouter.Choice): List<Pair<Int, String>> {
         SmartRouter.Kind.THINKING -> "This needs several steps of thinking."
         SmartRouter.Kind.CODE -> "This is about code."
         SmartRouter.Kind.BUILD -> "You asked for something to be built, which small models often get wrong."
+        SmartRouter.Kind.FILES -> "You asked for a finished file."
     }
     val out = mutableListOf(kindIcon(choice.kind) to if (SmartRouter.Why.FOLLOWS in choice.why) "It continues earlier work: " + choice.kind.label.lowercase() + "." else kind)
     choice.why.forEach {

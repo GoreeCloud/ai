@@ -215,6 +215,13 @@ private fun ConnectedChatActivity.ProjectsPanel() = Column {
     }
 }
 
+internal fun Made?.said() = when (this?.kind) { Made.Kind.PAGE -> "Web page"; Made.Kind.FILE -> type.label; else -> "Interactive" }
+internal fun Made?.icon() = when (this?.kind) {
+    Made.Kind.PAGE -> R.drawable.gcai_glyph_browser
+    Made.Kind.FILE -> when (type) { MadeFile.Type.EXCEL -> R.drawable.gcai_glyph_kind_csv; MadeFile.Type.PDF -> R.drawable.gcai_glyph_kind_pdf; MadeFile.Type.SLIDES -> R.drawable.gcai_glyph_pages; else -> R.drawable.gcai_glyph_kind_doc }
+    else -> R.drawable.gcai_glyph_interactive
+}
+
 /** Opens the chat something was made or given in, at that message. */
 private fun ConnectedChatActivity.openKept(kept: Kept) { menuOpen = false; openAtMessage(kept) }
 
@@ -224,11 +231,10 @@ private fun ConnectedChatActivity.ArtifactsPanel() = Column {
     val made = collected?.made
     LazyColumn(Modifier.fillMaxSize().testTag("artifacts-panel")) {
         items(made.orEmpty()) { one ->
-            val page = one.made?.kind == Made.Kind.PAGE
-            PanelRow(one.made?.title.orEmpty(), (if (page) "Web page, " else "Interactive, ") + whenSaid(one.chat.updatedAt), "artifact-row",
-                lead = { Glyph(if (page) R.drawable.gcai_glyph_browser else R.drawable.gcai_glyph_interactive, palette.quiet, size = 24) }) { openKept(one) }
+            PanelRow(one.made?.title.orEmpty(), one.made.said() + ", " + whenSaid(one.chat.updatedAt), "artifact-row",
+                lead = { Glyph(one.made.icon(), palette.quiet, size = 24) }) { openKept(one) }
         }
-        if (made != null && made.isEmpty()) item { PanelSaid("Interactive answers and web pages from your saved chats are kept here. Try asking for a calculator or a quiz.") }
+        if (made != null && made.isEmpty()) item { PanelSaid("Files, interactive answers and web pages from your saved chats are kept here. Try asking for a budget in Excel, a calculator or a quiz.") }
     }
 }
 

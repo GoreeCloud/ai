@@ -32,7 +32,7 @@ final class ChatRoom {
 
     /** The most of a chat that goes along. Work on a page or on code needs more of it in view. */
     static int limit(Reach reach, SmartRouter.Kind kind, boolean carriesOn) {
-        return kind == SmartRouter.Kind.BUILD || kind == SmartRouter.Kind.CODE || carriesOn ? reach.building : reach.usual;
+        return kind == SmartRouter.Kind.BUILD || kind == SmartRouter.Kind.CODE || kind == SmartRouter.Kind.FILES || carriesOn ? reach.building : reach.usual;
     }
 
     /** The size of each question with its answer. Worked out once for a chat, because it reads every word. */

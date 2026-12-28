@@ -61,7 +61,7 @@ internal fun ConnectedChatActivity.ChatPage(back: () -> Unit, rest: () -> Unit) 
                 ChatMenu(saved, menu) { menu = false }
             }
         }
-    }, dock = { Composer(if (canAdd()) "Add something while it writes" else if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else "Reply", null, it, rest) }) { room ->
+    }, dock = { Composer(if (canAdd()) "Add something while it writes" else if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else if (remember(history) { MadeFile.`in`(history.exchanges().last().reply) }) "Say what to change" else "Reply", null, it, rest) }) { room ->
         Box(Modifier.fillMaxSize().then(pageSides), contentAlignment = Alignment.TopCenter) {
             val wide = Modifier.fillMaxSize().widthIn(max = 720.dp)
             if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) Blank(wide, room, rest) else Transcript(wide, room)

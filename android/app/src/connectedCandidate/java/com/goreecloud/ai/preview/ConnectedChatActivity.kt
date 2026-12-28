@@ -403,6 +403,7 @@ class ConnectedChatActivity : ComponentActivity() {
         serverModel = preferences().getString("server_model", null)
         picks = OwnAi.picksFor(applicationContext)
         tip = Tip.entries.getOrNull(preferences().getInt("tip", -1))
+        if (savedInstanceState == null) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { MadeFiles.forget(applicationContext) }
         lifecycleScope.launch {
             val opened = OwnAi.open(applicationContext)
             OwnAi.readPicks(applicationContext, opened)
@@ -1410,7 +1411,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 // Free models cannot take the sounds and videos of earlier messages either. The request then says they were left out.
                 val lasting = if (mode == RouterMode.FREE) base.exchanges().flatMap { it.given }.filter { it.isMedia }.map { it.id }.toSet() else emptySet()
                 val extras = OpenRouterRequest.Extras(given, added.contents.filterKeys { it !in lasting })
-                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, mode, own || place?.home == true, place)
+                val one = Attempt(text, base, added, extras, guide(want, base, text), choice, clear, tools, mode, own || place?.home == true, place)
                 val request = routedRequest(one)
                 attempt = one
                 switches = 0
@@ -2215,8 +2216,12 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun canDraw() = automatic && !own()
 
     /** What the model must know to write a tool: when asked for one, when changing one, or always if the person chose that. */
-    private fun guide(want: Boolean, base: OpenRouterHistory): String {
+    private fun guide(want: Boolean, base: OpenRouterHistory, text: String): String {
         if (talking != null) return Spoken.GUIDE
+        val last = base.exchanges().lastOrNull()?.reply.orEmpty()
+        return toolGuide(want, base) + if (MadeFile.about(text) || MadeFile.`in`(last)) "\n" + MadeFile.GUIDE else ""
+    }
+    private fun toolGuide(want: Boolean, base: OpenRouterHistory): String {
         if (!interactive && !want && base.exchanges().lastOrNull()?.let { Answers.hasTool(it.reply) } != true) return ""
         return answers.guide().trimEnd() + if (want) "\n\nThe user asked for an interactive answer to this message. Include an interface if the request allows one.\n" else "\n"
     }
@@ -2829,6 +2834,19 @@ class ConnectedChatActivity : ComponentActivity() {
         picker { try { startActivity(android.content.Intent.createChooser(send, "Share document")) } catch (_: RuntimeException) { docProblem = "This document is too long to share as text. Save a copy instead." } }
     }
 
+    private var fileCopy: ByteArray? = null
+    private val saveFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { finishFile(it) }
+    internal fun keepFile(file: MadeFile, bytes: ByteArray) { fileCopy = bytes; picker { saveFile.launch(file.name()) } }
+    private fun finishFile(uri: android.net.Uri?) {
+        val bytes = fileCopy
+        fileCopy = null
+        if (uri == null) return
+        onDisk {
+            val failed = try { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes!!) }; false } catch (_: Exception) { discard(uri); true }
+            runOnUiThread { notice = if (failed) "The copy could not be saved. Try again." to true else "The copy is saved." to false }
+        }
+    }
+
     private var documentCopy: String? = null
     internal fun exportDocument() { docs.keep(); documentCopy = documentText(); picker { saveDocument.launch(ChatBackup.fileName(Doc.title(docs.title.text), ".md")) } }
     private fun finishDocument(uri: android.net.Uri?) {
@@ -2860,7 +2878,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 refreshTurn()
                 check(!historyFull)
                 val request = OpenRouterRequest.approvedWithHistory(model, provider, tokens.toIntOrNull() ?: 0, text,
-                    base, added.instructions, added.sources, OpenRouterRequest.Extras(given, added.contents), guide(want, base), true)
+                    base, added.instructions, added.sources, OpenRouterRequest.Extras(given, added.contents), guide(want, base, text), true)
                 reviewedPrompt = text
                 pending = request
             } catch (_: RuntimeException) {

@@ -125,7 +125,7 @@ final class OfficeFiles {
         return yes > no;
     }
     private static final String FIGURE = "[-+\u2212$\u20ac\u00a3]*[\\d.,]+%?";
-    private static boolean figures(List<List<String>> rows, int column) {
+    static boolean figures(List<List<String>> rows, int column) {
         int yes = 0, no = 0;
         for (List<String> row : rows.subList(1, rows.size())) { String said = row.get(column).replace("**", ""); if (said.matches(FIGURE)) yes++; else if (!said.isEmpty()) no++; }
         return yes > no;

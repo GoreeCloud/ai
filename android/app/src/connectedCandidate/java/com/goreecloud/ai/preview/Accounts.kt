@@ -70,6 +70,7 @@ internal object Accounts {
         Keeping.stopped(id) { AccountSpace.remove(context, id); change(context) { it.without(id) } }
         OwnAi.forget(id)
         Sessions.forget(id)
+        MadeFiles.forget(context, Long.MAX_VALUE)
         android.os.Handler(android.os.Looper.getMainLooper()).post { Keeping.forget(id) }
     }
 }
