@@ -44,7 +44,7 @@ final class ImageCall implements LocalTurnSession.ProviderCall {
     }
 
     String model() { return model; }
-    OpenRouterRun run() { return new OpenRouterRun(model, -1, -1, cost, finishedAt == 0 ? OpenRouterRun.UNKNOWN : (finishedAt - startedAt) / 1_000_000); }
+    OpenRouterRun run() { return new OpenRouterRun(model, -1, -1, cost, finishedAt == 0 ? OpenRouterRun.UNKNOWN : (finishedAt - startedAt) / 1_000_000, request.mayKeep); }
 
     @Override public void start(String prompt, LocalTurnSession.Listener listener) {
         if (!started.compareAndSet(false, true)) throw new IllegalStateException("Call already used");

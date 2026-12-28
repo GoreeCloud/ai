@@ -130,7 +130,22 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var beside by mutableStateOf<Beside?>(null)
     internal val counter = RoomCounter()
     /** Only for messages that cost nothing, and only once the person turned it on. */
-    private var freeKeepsData by mutableStateOf(false)
+    internal var dataRule by mutableStateOf(DataRule.NEVER)
+        private set
+    /** What the person tapped and has not confirmed yet, on the page about providers that collect data. */
+    internal var dataWanted by mutableStateOf<DataRule?>(null)
+    private var dataFrom = Page.SETTINGS
+    internal fun openData() { if (page != Page.DATA) dataFrom = page; dataWanted = null; openPage(Page.DATA) }
+    /** Less is taken at once. More opens the warning first, and only [confirmed] from there turns it on. */
+    internal fun chooseData(rule: DataRule, confirmed: Boolean = false) {
+        if (dataRule.warnsFor(rule) && !confirmed) { dataWanted = rule; return }
+        if (!preferences().edit().putString(DataRule.KEPT, rule.name).remove("free_keeps_data").commit()) { failure = "That could not be saved, so nothing changed."; return }
+        dataRule = rule; dataWanted = null
+        // A message that waits for its review was made under the old choice, and the list of models too.
+        clearReview(); catalog = emptyList(); catalogOpen = false
+    }
+    /** Whether the next message of this chat could reach a provider that keeps data. */
+    internal fun mayBeKept() = dataRule != DataRule.NEVER && !privateChat && !own() && hasAi()
     /** The message being typed asks for a picture, but the person wants words. */
     internal var wordsInstead by mutableStateOf(false)
     /** Words added while a tool was at work. They go in when it is done. */
@@ -240,7 +255,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
     internal companion object { private const val FROM = "from"; private const val EMPTY = "empty"; const val NOTE = "note"; private const val REMOVE = "remove" }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, ARCHIVE, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, SERVICE, CONNECT, PROJECT_TOOLS, PROJECT_MEMORY, PROJECT_FACTS, PROJECT_PROMPTS, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, ARCHIVE, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, SERVICE, CONNECT, PROJECT_TOOLS, PROJECT_MEMORY, PROJECT_FACTS, PROJECT_PROMPTS, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, DATA, HELP, REPORT, REPORT_READ, HEY }
     private val OWN_PAGES = setOf(Page.PROJECT_TOOLS, Page.PROJECT_MEMORY, Page.PROJECT_FACTS, Page.PROJECT_PROMPTS)
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
@@ -433,7 +448,7 @@ class ConnectedChatActivity : ComponentActivity() {
             LaunchedEffect(locked) { if (locked) { stopTurn(); menuOpen = false; accountStep = null } }
             val room = room().takeIf { page != Page.ACCOUNT && accountStep == null && !locked }
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || page == Page.PLUGINS || page == Page.RECENT || page == Page.ARCHIVE || page == Page.SERVICE || page == Page.CONNECT || page in OWN_PAGES || accountStep != null || welcoming())
+            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || page == Page.PLUGINS || page == Page.RECENT || page == Page.ARCHIVE || page == Page.SERVICE || page == Page.CONNECT || page == Page.DATA || page in OWN_PAGES || accountStep != null || welcoming())
                 RoomColors(RoomColors.parse(room.takeIf { !welcoming() } ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             // The page for the AI key takes care of itself.
             val typing = page == Page.SERVER && shelf.find(openedServer)?.signedIn != true || page == Page.ADD_SERVER || page == Page.CONNECT && openedService.way == ToolService.Way.KEY || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
@@ -889,7 +904,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!foreground || diskBusy || catalogLoading || shown.phase == LocalTurnController.Phase.RUNNING) return
         catalogReview = false
         try {
-            val call = OpenRouterCatalogCall(OwnAi.Line(line(), GoreeAiProvider.OpenRouter))
+            val call = OpenRouterCatalogCall(OwnAi.Line(line(), GoreeAiProvider.OpenRouter), dataRule.lets(privateChat, false))
             catalogCall = call
             catalogLoading = true
             catalog = emptyList()
@@ -917,7 +932,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** At the start, and again when they were changed on another device. */
     private fun readSettings() {
         routerMode = RouterMode.named(preferences().getString("router_mode", null))
-        freeKeepsData = preferences().getBoolean("free_keeps_data", false)
+        dataRule = DataRule.read(preferences().getString(DataRule.KEPT, null))
         pins = PinnedProjects.read(preferences().getString("project_pins", null))
         pinLimit = PinnedProjects.limit(preferences().getInt("project_pin_limit", PinnedProjects.USUAL))
         saveChats = preferences().getBoolean("save_chats", true)
@@ -1394,7 +1409,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val limit = ChatRoom.limit(reach(), one.choice.kind, on)
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
             one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), if (on) AddedWords.guide(one.guide) else one.guide, true)
-            .routedBy(one.mode, if (memory.rules(chatProject).reuse) RouterMode.session(talk) else "", freeKeepsData).offering(one.tools)
+            .routedBy(one.mode, if (memory.rules(chatProject).reuse) RouterMode.session(talk) else "").letKeep(dataRule.lets(privateChat, one.mode == RouterMode.FREE)).offering(one.tools)
     }
 
     /** What the server is like right now, as far as this phone knows. */
@@ -1651,7 +1666,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun makeImage(text: String, given: List<Attachment>, clear: Boolean, begin: () -> Unit = {}) {
         try {
             val quality = if (overDayLimit()) ImageRequest.Quality.LOW else imageQuality
-            val request = ImageRequest(text, quality, imageShape, given.map { carried.getValue(it.id) })
+            val request = ImageRequest(text, quality, imageShape, given.map { carried.getValue(it.id) }, dataRule.lets(privateChat, false))
             val call = ImageCall(request, ::nextLease, worker, stopper) { bytes ->
                 try { imageMade = Pictures.made(bytes, "Picture.jpg"); true } catch (_: Exception) { false } }
             begin()
@@ -2011,7 +2026,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** The model of that server, before it said itself who answers. */
     internal var askedModel: String? = null
 
-    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = explained(problem, mode, own, freeKeepsData)
+    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = explained(problem, mode, own, dataRule != DataRule.NEVER && !privateChat)
 
     private fun resetConversation() {
         if (session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
@@ -2779,6 +2794,7 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.AI -> { val from = aiFrom; openPage(from) }
             Page.HELP, Page.HEY -> openPage(Page.SETTINGS)
+            Page.DATA -> if (dataWanted != null) dataWanted = null else { val from = dataFrom; openPage(from) }
             Page.RECENT -> if (picking != null) picking = null else openPage(Page.HOME)
             Page.ARCHIVE -> if (picking != null) picking = null else openPage(Page.RECENT)
             Page.REPORT -> { reportProblem = null; openPage(Page.HELP) }
@@ -2823,7 +2839,7 @@ class ConnectedChatActivity : ComponentActivity() {
             val mode = inWords(routerMode.forMessage(choice.kind, false, overDayLimit()))
             val home = own() || mixed() && HomeOrAway.decide(server(), HomeOrAway.Message(choice.kind, OpenRouterHistory.size(ask), OpenRouterHistory.size(body), false, false, false, false), routeLog, overDayLimit()).home
             val request = if (home) OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), ask, OpenRouterHistory.empty(), "", sources, OpenRouterRequest.Extras.NONE, Doc.GUIDE)
-                else OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true).routedBy(mode, "", freeKeepsData)
+                else OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true).routedBy(mode, "").letKeep(dataRule.lets(false, mode == RouterMode.FREE))
             val turn = OwnAi.call(line(), request, worker, stopper)
             val own = LocalTurnSession()
             val document = docs.id
@@ -2921,7 +2937,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 refreshTurn()
                 check(!historyFull)
                 val request = OpenRouterRequest.approvedWithHistory(model, provider, tokens.toIntOrNull() ?: 0, text,
-                    base, added.instructions, added.sources, OpenRouterRequest.Extras(given, added.contents), guide(want, base, text), true)
+                    base, added.instructions, added.sources, OpenRouterRequest.Extras(given, added.contents), guide(want, base, text), true).letKeep(dataRule.lets(privateChat, false))
                 reviewedPrompt = text
                 pending = request
             } catch (_: RuntimeException) {
@@ -2953,7 +2969,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (accountStep != null) { AccountFlow(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
         if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
-        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page !in OWN_PAGES && page != Page.SERVICE && page != Page.CONNECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page !in OWN_PAGES && page != Page.DATA && page != Page.SERVICE && page != Page.CONNECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
@@ -2978,6 +2994,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.SERVER -> shelf.find(openedServer)?.let { PlainPage(it.account, { rest(); goBack() }) { room -> ServerPage(it, room) } } ?: Spacer(Modifier.fillMaxSize())
                 Page.SERVICE -> ServicePage(openedService) { rest(); goBack() }
                 Page.CONNECT -> ConnectPage(openedService) { rest(); goBack() }
+                Page.DATA -> dataWanted?.let { DataWarning(it) { rest(); goBack() } } ?: DataPage { rest(); goBack() }
                 Page.PROJECT_TOOLS -> viewedProject()?.let { ProjectToolsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
                 Page.PROJECT_MEMORY -> viewedProject()?.let { ProjectMemoryPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
                 Page.PROJECT_FACTS -> viewedProject()?.let { ProjectFactsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
@@ -3120,10 +3137,8 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             Setting("Daily limit", (if (dayLimit > 0) dollars(dayLimit / 100.0) else "None") + ", with " + dollars(spentToday()) + " used today", R.drawable.gcai_glyph_cost,
                 Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("settings-day-limit")) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
-            Setting("Free models that keep data", if (freeKeepsData) "On. The provider of a free model may keep what you send, or train on it. Paid models are not affected."
-                else "Off. Turn on to give Free Router more models. Their providers may keep what you send, or train on it.", R.drawable.gcai_glyph_shield) {
-                Switch(checked = freeKeepsData, enabled = !running, onCheckedChange = { freeKeepsData = it; preferences().edit().putBoolean("free_keeps_data", it).apply() },
-                    modifier = Modifier.testTag("settings-free-data").semantics { contentDescription = "Free models that keep data" })
+            Setting("Providers that collect data", dataRule.label, R.drawable.gcai_glyph_shield, Modifier.clickable(enabled = !running, role = Role.Button) { openData() }.testTag("settings-data")) {
+                Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
             }
             Group("Replies")
@@ -3365,7 +3380,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text("Model: " + review.model)
                         Text("Provider: " + review.provider)
                         Text("Output limit: " + review.maxTokens)
-                        Text("Zero-retention routing requested; upstream policy is not independently verified. No fallback.")
+                        Text(if (review.mayKeep) "This provider may keep what you send, or train on it. You allowed that in Settings. No fallback." else "Zero-retention routing requested; upstream policy is not independently verified. No fallback.")
                         if (review.guide.isNotEmpty()) {
                             Text("How to write interactive answers, sent first", style = MaterialTheme.typography.titleSmall)
                             Text(review.guide)

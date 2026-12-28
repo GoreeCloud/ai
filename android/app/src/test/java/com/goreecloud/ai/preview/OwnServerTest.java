@@ -31,7 +31,7 @@ public class OwnServerTest {
         String text = new String(request.body(), StandardCharsets.UTF_8);
         for (String never : new String[]{"openrouter", "max_price", "provider", "plugins", "session_id", "tools"}) assertFalse(never, text.contains(never));
         assertTrue(request.own); assertFalse(request.isAutomatic());
-        assertThrows(IllegalArgumentException.class, () -> request.routedBy(RouterMode.SMART, "", false));
+        assertThrows(IllegalArgumentException.class, () -> request.routedBy(RouterMode.SMART, ""));
         assertFalse(body(OpenRouterRequest.forServer("", "Hi", OpenRouterHistory.empty(), "", Collections.<OpenRouterRequest.Source>emptyList(), OpenRouterRequest.Extras.NONE, "")).containsKey("model"));
         byte[] jpeg = new byte[900]; jpeg[0] = (byte) 0xFF; jpeg[1] = (byte) 0xD8; jpeg[2] = (byte) 0xFF; contents.put(picture.id, jpeg);
         assertThrows(IllegalArgumentException.class, () -> ask("Look", OpenRouterHistory.empty(), new OpenRouterRequest.Extras(Collections.singletonList(picture), contents)));

@@ -124,7 +124,7 @@ internal fun HeyScreen(hey: HeyTalk) {
                     Arrangement.Start, Modifier.testTag("hey-answer"))
             }
         }
-        Text(hey.said(), fontSize = 16.sp, lineHeight = 22.sp, color = Quiet, textAlign = TextAlign.Center,
+        Text(hey.said() + if (hey.mayKeep) "\nAn OpenRouter provider may keep what you say" else "", fontSize = 16.sp, lineHeight = 22.sp, color = Quiet, textAlign = TextAlign.Center,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 26.dp).padding(bottom = 30.dp)
                 .graphicsLayer { alpha = shown * near((motion.time - 0.5f) * 4) }.semantics { liveRegion = LiveRegionMode.Polite }.testTag("hey-state"))
     }

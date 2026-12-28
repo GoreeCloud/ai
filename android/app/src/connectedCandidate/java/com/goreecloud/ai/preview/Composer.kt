@@ -223,7 +223,7 @@ private fun ConnectedChatActivity.PictureTray() {
     }
     TrayTitle("Quality")
     Line(ImageRequest.Quality.entries, imageQuality, { it.label }, { "picture-" + it.name.lowercase() }) { chooseQuality(it) }
-    Text("One picture costs " + imageQuality.price + ". Only providers that keep no data are asked.", style = MaterialTheme.typography.bodyMedium, color = p.glass.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 8.dp))
+    Text("One picture costs " + imageQuality.price + (if (dataRule.lets(privateChat, false)) ". The provider may keep it." else ". Only providers that keep no data are asked."), style = MaterialTheme.typography.bodyMedium, color = p.glass.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 8.dp))
     TrayTitle("Shape")
     Line(ImageRequest.Shape.entries, imageShape, { it.label }, { "picture-" + it.name.lowercase() }) { chooseShape(it) }
 }

@@ -103,7 +103,7 @@ internal fun ConnectedChatActivity.DocumentPage(back: () -> Unit, rest: () -> Un
                 }
             }
         }
-    }, dock = { DocumentDock(it, rest) }) { room ->
+    }, dock = { Column { DataLine(); DocumentDock(it, rest) } }) { room ->
         Box(Modifier.fillMaxSize().then(pageSides), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.fillMaxSize().widthIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(room).padding(horizontal = 24.dp).padding(top = 10.dp, bottom = 30.dp).testTag("doc-page")) {
                 val name = titleLine(32).copy(color = p.text)

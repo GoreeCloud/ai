@@ -49,7 +49,7 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     LaunchedEffect(chats, projects) { collect() }
     // A task that was answered meanwhile brings its chat along.
     LaunchedEffect(Tasks.changes.intValue) { refreshTasks(); refreshChats() }
-    Docked(dock = { Column { Arrived(); Composer("Ask anything", 0L, it, rest) } }) { room ->
+    Docked(dock = { Column { Arrived(); DataLine(); Composer("Ask anything", 0L, it, rest) } }) { room ->
         Column(Modifier.fillMaxSize()) {
             FieldBar(Modifier.behindName(mark, 200.dp, 40.dp, 10.dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
                 MenuButton(p.onField)

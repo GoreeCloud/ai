@@ -43,7 +43,7 @@ internal object Accounts {
     fun open(context: Context): List<Context> = every(context).filterNot { Sessions.locked(it) }
 
     /** How the app works and looks. Never what was said, spent or connected. */
-    private val SETTINGS = setOf("asked_notify", "finish_away", "free_keeps_data", "glass", "image_quality", "image_shape", "interactive_answers", "link_previews", "project_pin_limit", "router_day_limit",
+    private val SETTINGS = setOf("asked_notify", "finish_away", "glass", "image_quality", "image_shape", "interactive_answers", "link_previews", "project_pin_limit", "router_day_limit",
         "router_level", "router_mode", "save_chats", "talk_captions")
     /** Belongs to the connections, so it comes along only with them. */
     private val CONNECTED = setOf("pick_for_me", "server_model", "server_models", "server_pace")

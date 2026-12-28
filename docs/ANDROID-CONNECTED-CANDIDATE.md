@@ -876,3 +876,19 @@ message of the person or in what a tool brought back. Others show their name and
   "Reuse what was just read" sends OpenRouter the same session mark for one chat, so a provider can reuse its own cache.
 - **Prompts.** Chosen ones stand in every new chat of the project.
 - Tests: `ProjectMemoryTest` (Java) and `ProjectOwnRuntimeTest` (on a throwaway phone).
+
+## Providers that collect data
+
+Founder decision, December 27, 2026: a person may allow providers that collect data, turns it on alone, and is warned.
+`DataRule` holds the choice: `NEVER` (where everybody starts), `FREE` or `ALL`.
+
+- Every request is built with `data_collection: deny` and zero retention. Only `OpenRouterRequest.letKeep` takes both out,
+  for one message, and its tool steps follow it. Price limits and everything else stay. Pictures follow the same rule.
+- `DataRule.lets` answers for each message. A private chat is always refused, whatever the choice is.
+- Letting more providers in opens the warning. The large button keeps it off, and the other one needs the check mark.
+  Letting fewer in happens at once, also for a message that waits for its review.
+- The choice stays on this phone and in this account. It is not sent to a server or copied to a new account. Something
+  unreadable counts as never.
+- While it is on, a line stands above the message box, in Talk and in the answer to "Hey GoreeCloud". A reply that such a
+  provider could have written says "May keep data", also after it was saved (archive version 8).
+- Tests: `DataRuleTest` (Java) and `DataRuleRuntimeTest` (on a throwaway phone, with real taps).

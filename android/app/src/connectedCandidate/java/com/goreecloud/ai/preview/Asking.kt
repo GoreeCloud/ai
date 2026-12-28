@@ -62,7 +62,7 @@ internal class Asking(private val context: Context) {
                 val request = if (own) OwnAi.model(context).let { model -> OpenRouterRequest.forServer(model?.id.orEmpty(), words, before(minOf(question.along, ServerModels.room(model?.view ?: 0))), question.instructions, sources, OpenRouterRequest.Extras.NONE, question.guide) }
                     else OpenRouterRequest.automatic(words, before(question.along), question.instructions, sources, OpenRouterRequest.Extras.NONE,
                     choice.level, choice.avoid, SmartRouter.replyLimit(choice.kind), question.guide, true)
-                    .routedBy(mode, "", kept.getBoolean("free_keeps_data", false))
+                    .routedBy(mode, "").letKeep(DataRule.read(kept.getString(DataRule.KEPT, null)).lets(false, mode == RouterMode.FREE))
                 val call = OwnAi.call(ai, request, worker, stopper)
                 val id = session.start(words, call)
                 turn = session to id

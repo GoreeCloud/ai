@@ -8,8 +8,12 @@ final class OpenRouterRun {
     final String model;
     final long inputTokens, outputTokens, millis;
     final double cost;
+    /** The provider was one that may keep what it was sent. */
+    final boolean mayKeep;
 
-    OpenRouterRun(String model, long inputTokens, long outputTokens, double cost, long millis) {
+    OpenRouterRun(String model, long inputTokens, long outputTokens, double cost, long millis) { this(model, inputTokens, outputTokens, cost, millis, false); }
+    OpenRouterRun(String model, long inputTokens, long outputTokens, double cost, long millis, boolean mayKeep) {
+        this.mayKeep = mayKeep;
         this.model = model == null || !OpenRouterReply.validModel(model) ? "" : model;
         this.inputTokens = Math.max(UNKNOWN, inputTokens);
         this.outputTokens = Math.max(UNKNOWN, outputTokens);

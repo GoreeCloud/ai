@@ -23,7 +23,7 @@ final class AccountThings {
     static final String CHAT = "chat", MESSAGE = "message", PROJECT = "project", FILE = "file", PROMPT = "prompt", DOCUMENT = "document", TASK = "task", TOOL = "tool", SETTING = "setting";
     /** Settings that are the same on every device of a person. What a phone spent, and what it was asked, stays with that phone. */
     static final Set<String> TEXTS = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("router_mode", "router_level", "image_quality", "image_shape", "project_pins")));
-    static final Set<String> SWITCHES = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("free_keeps_data", "interactive_answers", "glass", "finish_away", "talk_captions", "save_chats")));
+    static final Set<String> SWITCHES = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("interactive_answers", "glass", "finish_away", "talk_captions", "save_chats")));
     static final Set<String> NUMBERS = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("router_day_limit", "project_pin_limit")));
     private AccountThings() {}
 
@@ -78,6 +78,7 @@ final class AccountThings {
                 run.put("model", exchange.run.model); run.put("in", exchange.run.inputTokens); run.put("out", exchange.run.outputTokens);
                 // As text, because programs write the same small number in different ways.
                 run.put("cost", Double.toString(exchange.run.cost)); run.put("ms", exchange.run.millis);
+                if (exchange.run.mayKeep) run.put("mayKeep", true);
                 out.put("run", run);
             }
             if (exchange.cut) out.put("cut", true);
@@ -140,7 +141,7 @@ final class AccountThings {
             OpenRouterRun run = null;
             if (value.get("run") != null) {
                 Map<String, Object> r = Json.object(value.get("run"));
-                run = new OpenRouterRun(words(r, "model"), number(r, "in"), number(r, "out"), Double.parseDouble(need(r, "cost")), number(r, "ms"));
+                run = new OpenRouterRun(words(r, "model"), number(r, "in"), number(r, "out"), Double.parseDouble(need(r, "cost")), number(r, "ms"), Boolean.TRUE.equals(r.get("mayKeep")));
             }
             Map<String, String> shas = new HashMap<>();
             List<Attachment> given = described(list(value, "given"), shas), drawn = described(list(value, "drawn"), shas);

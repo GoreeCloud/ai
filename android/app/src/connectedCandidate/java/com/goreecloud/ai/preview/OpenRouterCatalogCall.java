@@ -16,11 +16,14 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Explicit one-use GET; never reads project data, prompts, or stored keys. */
 final class OpenRouterCatalogCall implements AutoCloseable {
-    static final URI ENDPOINT = URI.create("https://openrouter.ai/api/v1/models?limit=1000&output_modalities=text&input_modalities=text&zdr=true");
+    static final URI ENDPOINT = URI.create("https://openrouter.ai/api/v1/models?limit=1000&output_modalities=text&input_modalities=text&zdr=true"),
+        /** Also models whose providers keep data, for a person who allowed that for every model. */
+        EVERY = URI.create("https://openrouter.ai/api/v1/models?limit=1000&output_modalities=text&input_modalities=text");
+    private final URI from;
     private final OpenRouterTurnCall.CredentialLease lease;
     private final AtomicBoolean started = new AtomicBoolean(), stopped = new AtomicBoolean();
     private final AtomicReference<HttpsURLConnection> active = new AtomicReference<>();
-    OpenRouterCatalogCall(OpenRouterTurnCall.CredentialLease lease) { this.lease = lease; }
+    OpenRouterCatalogCall(OpenRouterTurnCall.CredentialLease lease, boolean every) { this.lease = lease; from = every ? EVERY : ENDPOINT; }
 
     List<OpenRouterCatalog.Model> fetch() throws IOException {
         if (!started.compareAndSet(false,true)) throw new IOException("Catalog call already used");
@@ -31,7 +34,7 @@ final class OpenRouterCatalogCall implements AutoCloseable {
             String authorization = OpenRouterTurnCall.authorization(secret);
             Arrays.fill(secret, '\0'); secret = null;
             check();
-            HttpsURLConnection c = (HttpsURLConnection) ENDPOINT.toURL().openConnection(Proxy.NO_PROXY);
+            HttpsURLConnection c = (HttpsURLConnection) from.toURL().openConnection(Proxy.NO_PROXY);
             active.set(c);
             check();
             c.setInstanceFollowRedirects(false);

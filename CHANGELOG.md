@@ -3,6 +3,8 @@
 Internal document revision: rev.67. Last edited: 2026-12-27T21:46:20+00:00
 
 ## Unreleased
+- A person can allow providers that collect data: never, only with free models, or with every model. It starts at never and needs a full-page warning and a check mark. Private chats never use such providers. A line above the message box and the foot of each reply say so while it is on. It replaces the switch "Free models that keep data", which does not carry over.
+- Fixed: with that switch on, a private chat in the Free Router could reach a provider that keeps data. It cannot any more.
 - The page of a project is a list of what belongs to it: instructions, files, tools, prompts, memory and cache. Each project remembers for itself, decides how far back the model reads, and keeps answers of tools that only look things up for a short time. A reply that used a tool teaches nothing.
 - Links in replies and in own messages of the connected Android app are rows with a picture, a title and the site, and open in the browser. Only links that the person wrote or a tool gave are loaded beforehand. This can be turned off in Settings.
 - Answers that used a tool can show how full something is as bars, and offer one or two next questions that a tap asks. What tools did is one quiet line that opens; anything that went wrong stays in view.

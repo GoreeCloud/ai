@@ -94,7 +94,7 @@ internal fun ConnectedChatActivity.RouterPart(running: Boolean) {
         style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
     if (routeLog.isNotEmpty()) TextButton(enabled = !running, onClick = { forgetLearned() }, modifier = Modifier.padding(horizontal = 12.dp).testTag("router-forget")) { Text("Forget everything it learned") }
     Head("Where it can send work")
-    Place(R.drawable.gcai_glyph_cloud, "OpenRouter", "Connected. Only providers listed as keeping no data, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
+    Place(R.drawable.gcai_glyph_cloud, "OpenRouter", "Connected. " + (when (dataRule) { DataRule.NEVER -> "Only providers listed as keeping no data"; DataRule.FREE -> "Free models may keep data. Paid ones only from providers listed as keeping none"; else -> "Also providers that may keep data" }) + ", at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
         OpenRouterRequest.MAX_OUTPUT_PRICE + " written. At that limit, the longest reply with the most to read costs about 30 cents.")
     Place(R.drawable.gcai_glyph_server, "Your own GoreeCloud AI server", if (mixed()) "Asked first when it is good enough for the question." else "Choose it in Settings, under AI. Then every question goes there and none to OpenRouter.")
     Text("To use one exact model and review every message before it is sent, tap Change.", style = MaterialTheme.typography.bodyMedium, color = p.soft,
