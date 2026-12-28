@@ -569,7 +569,15 @@ def choose(name, before, after, tag):
     tap(wait(lambda n: tagged(n,"permission-"+tag), after));
     if tag=="always": shot("light-permission")
     tap(wait(lambda n: tagged(n,"permission-done"), "done")); find_visible(tool_row(name,after), name + " " + after)
-def server(): open_menu("plugins"); tap(find_visible(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server")); wait(lambda n: tagged(n,"server-page"), "server page")
+def on_page(predicate, label, page):
+    # A row that is half below the edge of its page has its middle outside of it, so a tap there reaches nothing. Bring all of it in first.
+    low = lambda n: int(re.findall(r"\d+",n.get("bounds",""))[3])
+    for _ in range(5):
+        n = find_visible(predicate, label); edge = next((low(p) for p in nodes() if tagged(p,page)), height)
+        if low(n) <= edge: return n
+        scroll(True); time.sleep(0.8)
+    failure(label + " as a whole")
+def server(): open_menu("plugins"); tap(on_page(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server", "plugins-page")); wait(lambda n: tagged(n,"server-page"), "server page")
 open_menu("plugins"); find_visible(lambda n: n.get("text")=="4 tools: 1 always, 2 ask, 1 never", "how the tools are set"); shot("light-plugins"); server(); shot("light-server")
 find_visible(tool_row("Look up events","Always allow"), "seeded choice"); find_visible(tool_row("Delete an event","Never allow"), "seeded refusal", down=False)
 choose("Add an event","Ask every time","Always allow","always"); choose("Change an event","Ask every time","Never allow","never")
