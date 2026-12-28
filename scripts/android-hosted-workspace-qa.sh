@@ -319,6 +319,7 @@ for theme in ("light","dark"):
     tap(find_visible(row("Counter height"), "project chat")); wait(lambda n: n.get("text")=="Synthetic height answer", "project chat"); shot(theme+"-project-chat")
     back(); wait(lambda n: tagged(n,"project-name"), "back to its project")
     tab("files"); wait(lambda n: tagged(n,"project-file"), "files listed"); shot(theme+"-project-files")
+    tap(wait(lambda n: tagged(n,"connected-back"), "back to the project")); time.sleep(0.6)
     tab("instructions"); wait(lambda n: tagged(n,"project-instructions"), "instructions"); shot(theme+"-project-instructions")
     projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project")); wait(lambda n: tagged(n,"project-editor"), "editor"); shot(theme+"-new-project")
     settings(); shot(theme+"-settings")
@@ -943,9 +944,9 @@ print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
-  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest \
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest,com.goreecloud.ai.preview.ProjectOwnRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (31 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (33 tests)' "$out/widget-taps.txt"
   # The app keeps an account on the real server program. Afterwards the server itself is asked what it holds.
   python3 -c 'import cryptography' || python3 -m pip install --user --break-system-packages --only-binary=:all: --require-hashes -r requirements-test.txt
   keep="$RUNNER_TEMP/gcai-account-server"

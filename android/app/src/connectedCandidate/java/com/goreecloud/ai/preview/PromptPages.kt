@@ -61,8 +61,8 @@ private fun Shelf(name: String, on: Boolean, onClick: () -> Unit) {
 /** Tapping starts a new chat with the words filled in. Nothing is sent. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ConnectedChatActivity.PromptRow(prompt: PromptStore.Prompt, edit: Boolean) {
-    Row(Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onLongClickLabel = "Edit " + prompt.title, onLongClick = { editPrompt(prompt) }) { usePrompt(prompt) }
+internal fun ConnectedChatActivity.PromptRow(prompt: PromptStore.Prompt, edit: Boolean, here: Boolean = false) {
+    Row(Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onLongClickLabel = "Edit " + prompt.title, onLongClick = { editPrompt(prompt) }) { if (here) fillPrompt(prompt) else usePrompt(prompt) }
         .testTag("prompt-row").padding(start = 24.dp, end = if (edit) 12.dp else 24.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(prompt.title, style = rowTitle.copy(fontWeight = FontWeight.SemiBold), color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

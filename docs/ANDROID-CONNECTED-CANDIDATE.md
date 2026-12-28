@@ -862,3 +862,17 @@ message of the person or in what a tool brought back. Others show their name and
   private addresses are never asked. No cookies and no page before are sent. The site sees the address of the phone.
 - Private chats load nothing. Pictures and titles stay in memory and are gone when the app closes.
 - The switch is Settings, Link previews. It is on at first.
+
+## What a project remembers and keeps
+
+- **Memory.** When a project allows it, the model may end a reply with a `remember` block. `ProjectMemory` takes at most
+  three short facts from it, never from a reply that used a tool, because a page or a mail could have written them. The
+  chat says what was remembered, with Undo. Facts are encrypted on the phone (`MemoryStore`), can be changed and deleted,
+  and are told to the model as facts, not as instructions. They stay in the project unless the person shares them.
+  Private chats neither learn nor get them. Memory is not yet part of a backup or of the account on a server.
+- **How far back it reads.** Short, Normal or Long for each project (`ChatRoom.Reach`).
+- **Cache.** `ToolCache` keeps answers in memory for 10 minutes or an hour, by project, account, tool and input, and only
+  of tools that say they look something up. A permission is checked before it is used. Any other tool empties it.
+  "Reuse what was just read" sends OpenRouter the same session mark for one chat, so a provider can reuse its own cache.
+- **Prompts.** Chosen ones stand in every new chat of the project.
+- Tests: `ProjectMemoryTest` (Java) and `ProjectOwnRuntimeTest` (on a throwaway phone).

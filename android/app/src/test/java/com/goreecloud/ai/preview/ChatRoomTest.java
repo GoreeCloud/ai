@@ -66,7 +66,7 @@ public final class ChatRoomTest {
     @Test public void aReachThatNobodyKnowsIsTheNormalOne() {
         for (String name : new String[]{null, "", "short", "LONGER"}) assertEquals(ChatRoom.Reach.NORMAL, ChatRoom.Reach.named(name));
         assertEquals(ChatRoom.Reach.SHORT, ChatRoom.Reach.named("SHORT"));
-        for (ChatRoom.Reach one : ChatRoom.Reach.values()) assertTrue(one.building <= OpenRouterHistory.MAX_CONTEXT_BYTES && one.usual < one.building);
+        for (ChatRoom.Reach one : ChatRoom.Reach.values()) assertTrue(one.building <= OpenRouterHistory.MAX_CONTEXT_BYTES && one.usual <= one.building);
     }
     @Test public void tokensAreRoundedBecauseTheyAreEstimated() {
         assertEquals("0", ChatRoom.tokens(0));

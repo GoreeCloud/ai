@@ -1,0 +1,78 @@
+package com.goreecloud.ai.preview
+
+import android.content.Context
+import android.content.Intent
+import android.os.ParcelFileDescriptor
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+/** The page of a project and what belongs to it: memory, cache, prompts. With the app's own storage. Refuses any other target. */
+class ProjectOwnRuntimeTest {
+    private val tools = InstrumentationRegistry.getInstrumentation()
+    private val app: Context = tools.targetContext.also { assertEquals("disposable-connected-chats", InstrumentationRegistry.getArguments().getString("gcConnectedFixture")); assertTrue(it.packageName.endsWith(".connected")) }
+    private lateinit var screen: ConnectedChatActivity
+    private var rooms = emptyList<Long>()
+
+    private fun until(what: String, seconds: Int = 30, yes: () -> Boolean) { repeat(seconds * 10) { var is1 = false; tools.runOnMainSync { is1 = yes() }; if (is1) return; Thread.sleep(100) }; fail("Not seen: $what") }
+    private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(tools.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+    private fun picture(name: String) { Thread.sleep(900); shell("mkdir -p /data/local/tmp/services"); shell("screencap -p /data/local/tmp/services/$name.png") }
+    private fun on(task: () -> Unit) = tools.runOnMainSync(task)
+    private fun holds(node: android.view.accessibility.AccessibilityNodeInfo?, words: String): Boolean = node != null && (node.text?.contains(words) == true || (0 until node.childCount).any { holds(node.getChild(it), words) })
+    private fun seen(words: String) { repeat(300) { if (holds(tools.uiAutomation.rootInActiveWindow, words)) return; Thread.sleep(100) }; fail("Not on the page: $words") }
+    private fun stored() = MemoryStore(app).use { it.facts() to it.rules() }
+
+    @Before fun open() {
+        shell("settings put global hide_error_dialogs 1")
+        rooms = WorkspaceStore(app).use { all -> listOf("Home lab", "Garden").map { name -> all.create(name).also { all.update(it, 0, name, "Servers, backups and the network at home", "Explain it simply, name the way back", "", "folder", "#1F7A55", "system") } } }
+        app.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE).edit().putBoolean("welcomed", true).commit()
+        Accounts.change(app) { it.open(AccountSpace.FIRST) }
+        app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Accounts.ACCOUNT, AccountSpace.FIRST))
+        until("the app") { Accounts.screens[AccountSpace.FIRST]?.let { one -> one.projects.orEmpty().count { it.id in rooms } == 2 && one.memory.ready } == true }
+        screen = Accounts.screens[AccountSpace.FIRST]!!
+    }
+    @After fun close() {
+        on { screen.finish() }; until("the screen closes") { Accounts.screens.isEmpty() }
+        MemoryStore(app).use { all -> rooms.forEach { all.leave(it) }; all.clear(ProjectMemory.SHARED) }
+        WorkspaceStore(app).use { all -> rooms.forEach { all.remove(it) } }
+        shell("cmd uimode night no")
+    }
+
+    @Test fun aProjectRemembersForItselfAndForgetsWhenAsked() {
+        val (lab, garden) = rooms
+        on { screen.memory.learn(1, lab, "Fine.\n\n```remember\nBackups run at 3 AM\nThe Home Server is a laptop\n```", false) }
+        until("two facts") { screen.memory.mine(lab).size == 2 && screen.memory.fresh?.first == 1L }
+        assertEquals("another project does not know them", "", screen.memory.told(garden)); assertEquals("nor a chat without one", "", screen.memory.told(0))
+        assertTrue(screen.memory.told(lab).contains("- Backups run at 3 AM"))
+        // The file on the phone does not show the words.
+        val raw = app.getDatabasePath(MemoryStore.DATABASE).readBytes().toString(Charsets.ISO_8859_1); assertFalse("Backups run" in raw)
+        on { screen.memory.learn(2, lab, "```remember\nfrom a page\n```", true); screen.memory.learn(3, 0, "```remember\nno project\n```", false) }; Thread.sleep(800); assertEquals(2, stored().first.size)
+        on { screen.memory.undo() }; until("taken back") { screen.memory.mine(lab).isEmpty() && screen.memory.fresh == null }; assertTrue(stored().first.isEmpty())
+
+        on { screen.memory.change(lab, ProjectMemory.Rules.FIRST.here(false)) }; until("shared") { !screen.memory.rules(lab).here }
+        on { screen.memory.learn(4, lab, "```remember\nAlex likes plain words\n```", false) }; until("one for all") { screen.memory.facts.size == 1 }
+        assertTrue(screen.memory.told(0).contains("plain words")); assertEquals("a project that keeps to itself does not read them either", "", screen.memory.told(garden))
+        on { screen.memory.change(lab, screen.memory.rules(lab).remember(false)) }; until("off") { !screen.memory.rules(lab).remember }
+        assertEquals("", screen.memory.told(lab)); on { screen.memory.learn(5, lab, "```remember\nnot this\n```", false) }; Thread.sleep(800); assertEquals(1, stored().first.size)
+        on { screen.memory.change(lab, ProjectMemory.Rules.FIRST.reach("LONG")) }; until("long") { screen.memory.rules(lab).reach == "LONG" }
+        assertEquals("LONG", stored().second[lab]!!.reach); assertNull("nothing is written for the other", stored().second[garden])
+    }
+
+    @Test fun thePagesAreAsDrawnAndEverythingLeadsSomewhere() {
+        val lab = rooms[0]
+        MemoryStore(app).use { all -> all.add(List(14) { ProjectMemory.Fact(ChatLibrary.newId(), lab, "Fact number ${it + 1}", 1_000L + it) }) }
+        on { screen.memory.load(); screen.refreshPrompts() }; until("facts") { screen.memory.mine(lab).size == 14 && screen.prompts.size >= 2 }
+        on { screen.prompts.take(2).forEach { screen.choosePrompt(lab, it, true) }; screen.openProject(lab) }
+        for (line in listOf("Instructions", "Explain it simply", "Files", "Tools", "Prompts", "2 prompts, one tap away", "Memory and cache", "Remembers 14 things, only here", "New chat in Home lab")) seen(line); picture("own-project")
+        on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; for (line in listOf("Remember things from here", "Keep them in this project", "14 things", "How far back it reads", "Up to 65,000 tokens. Longer costs more.", "Reuse what was just read")) seen(line); picture("own-memory")
+        on { screen.openPage(ConnectedChatActivity.Page.PROJECT_FACTS) }; seen("Fact number 14"); picture("own-facts")
+        on { screen.openPage(ConnectedChatActivity.Page.PROJECT_PROMPTS) }; seen(screen.prompts.first().title); picture("own-prompts")
+        on { screen.openProject(lab, ConnectedChatActivity.Tab.INSTRUCTIONS) }; seen("Every chat in this project follows these."); picture("own-instructions")
+        on { screen.openProject(lab, ConnectedChatActivity.Tab.FILES) }; seen("Add files"); picture("own-files")
+        on { screen.newChatIn(lab) }; seen("What are you working on?"); seen(screen.prompts.first().title); assertEquals(lab, screen.chatProject); picture("own-new-chat")
+        shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!
+        on { screen.openProject(lab) }; seen("Memory and cache"); picture("own-project-dark"); on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; seen("Cache"); picture("own-memory-dark")
+    }
+}

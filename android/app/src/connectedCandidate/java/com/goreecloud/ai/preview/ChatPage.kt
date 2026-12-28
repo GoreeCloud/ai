@@ -89,7 +89,8 @@ private fun ConnectedChatActivity.Blank(modifier: Modifier, room: PaddingValues,
         } else {
             Text("What are you working on?", style = titleLine(28), color = p.text, modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() }.testTag("chat-blank"))
             Spacer(Modifier.height(10.dp))
-            prompts.take(6).forEach { PromptRow(it, edit = false) }
+            val here = if (chatProject == 0L) emptyList() else promptsOf(chatProject)
+            (here.ifEmpty { prompts.take(6) }).forEach { PromptRow(it, edit = false, here = true) }
             TextButton(onClick = { rest(); go(ConnectedChatActivity.Page.PROMPTS) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("All prompts") }
         }
     }
@@ -157,6 +158,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                         canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
                         onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(history.whole(index)) }),
                         onRead = if (exchange.drawn.isNotEmpty()) null else ({ if (player.on == exchange.id) player.stop() else { failure = null; player.read(exchange.id, said) } }), reading = player.on == exchange.id)
+                    memory.fresh?.takeIf { it.first == exchange.id && !privateChat }?.let { (_, facts) -> Learned(facts) { memory.undo() } }
                     if (!onward && index == exchanges.lastIndex && !live && automatic) NextQuestions(exchange.reply) { askNext(it) }
                 }
                 if (unseen > exchanges.lastIndex && index == exchanges.lastIndex) RoomLine(Modifier.padding(bottom = 22.dp))
@@ -211,6 +213,17 @@ private fun Given(count: Int) = Row(Modifier.padding(bottom = 12.dp), verticalAl
 }
 
 /** A pulse while the model has not written anything. Still when system animations are off. */
+/** What was just remembered, with the way back beside it. */
+@Composable
+private fun Learned(facts: List<ProjectMemory.Fact>, undo: () -> Unit) {
+    val p = palette
+    Row(Modifier.fillMaxWidth().testTag("learned"), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(R.drawable.gcai_glyph_brain, p.quiet, size = 20)
+        Text("Will remember: " + facts.joinToString(" ") { it.words }, style = rowDetail, color = p.soft, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+        TextButton(onClick = undo, modifier = Modifier.testTag("learned-undo")) { Text("Undo") }
+    }
+}
+
 /** Questions that may come next. A tap asks one at once, and what stands in the message box stays there. */
 @Composable
 private fun NextQuestions(reply: String, ask: (String) -> Unit) {

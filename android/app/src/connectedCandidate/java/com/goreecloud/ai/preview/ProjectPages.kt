@@ -65,20 +65,20 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
     val big = tab == ConnectedChatActivity.Tab.CHATS
     val side = if (big) 320.dp else 210.dp
     val past = if (big) 96.dp else 44.dp
+    val label = if (tab == ConnectedChatActivity.Tab.FILES) "Files" else "Instructions"
     val bar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 56.dp.toPx() }
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
     var menu by remember { mutableStateOf(false) }
-    Docked(dock = { if (tab == ConnectedChatActivity.Tab.INSTRUCTIONS) SaveInstructions(it, rest) else Composer("New chat in " + project.name, project.id, it, rest) }) { room -> Column(Modifier.fillMaxSize()) {
+    Docked(dock = { if (tab == ConnectedChatActivity.Tab.INSTRUCTIONS) SaveInstructions(it, rest) else if (tab == ConnectedChatActivity.Tab.CHATS) NewChatHere(project, it, rest) }) { room -> Column(Modifier.fillMaxSize()) {
         FieldBar(Modifier.behindName(project.glyph, side, past, (-6).dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
             GlyphButton(R.drawable.gcai_glyph_back, "Back", "connected-back", tint = p.onField, size = 24, onClick = back)
-            Text(if (scrolled) project.name else "", style = titleLine(20), color = p.onField, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(if (scrolled) (if (big) project.name else label) else "", style = titleLine(20), color = p.onField, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
             Box {
                 GlyphButton(R.drawable.gcai_glyph_more, "Project options", "project-options", enabled = !diskBusy, tint = p.onField, size = 24) { rest(); menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = p.raised, shape = RoundedCornerShape(20.dp)) {
                     MenuLine(if (isPinned(project)) "Unpin project" else "Pin project", if (isPinned(project)) R.drawable.gcai_glyph_unpin else R.drawable.gcai_glyph_pinned) { menu = false; turnPin(project) }
                     MenuLine("Edit project", R.drawable.gcai_glyph_edit) { menu = false; afterInstructions { startEditor(project) } }
-                    MenuLine("Tools", R.drawable.gcai_glyph_plugins) { menu = false; afterInstructions { openPage(ConnectedChatActivity.Page.PROJECT_TOOLS) } }
                     MenuLine("Drafts and tool servers", R.drawable.gcai_glyph_tools) { menu = false; afterInstructions { openWorkspace(project.id) } }
                     MenuLine("Delete project", R.drawable.gcai_glyph_trash, p.danger) { menu = false; deletingProject = project }
                 }
@@ -88,20 +88,21 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
             item(key = "name") {
                 Column(Modifier.fillMaxWidth().background(p.field).behindName(project.glyph, side, past, (-6).dp) { bar }
                     .then(pageSides).padding(start = 24.dp, end = 24.dp, top = if (big) 56.dp else 10.dp, bottom = if (big) 26.dp else 20.dp)) {
-                    Text(project.name, style = titleLine(if (big) 38 else 28), color = p.onField, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    if (!big) Text(project.name, fontSize = 15.sp, lineHeight = 20.sp, color = p.onFieldSoft)
+                    Text(if (big) project.name else label, style = titleLine(if (big) 38 else 30), color = p.onField, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { heading() }.testTag("project-name"))
                     if (big && project.description.isNotBlank()) Text(project.description, style = MaterialTheme.typography.bodyLarge, color = p.onFieldSoft,
                         maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 }
             }
-            stickyHeader(key = "tabs") { Tabs(rest) }
+            if (big) item(key = "belongings") { Belongings(project, rest) }
             when (tab) {
                 ConnectedChatActivity.Tab.CHATS -> {
                     val inside = chats.filter { it.project == project.id && !it.archived }.sortedByDescending { it.pinned }
-                    item(key = "space") { Spacer(Modifier.height(10.dp)) }
+                    item(key = "space") { PageTitle("Chats", Modifier.then(pageSides).padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 4.dp), 20) }
                     items(inside, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.PROJECT, showProject = false, rest) } }
                     if (inside.isEmpty()) item(key = "none") {
-                        Text("No chats here yet. Ask something below to start the first one, or move a chat here from its menu.",
+                        Text("No chats here yet. Start one below, or move a chat here from its menu.",
                             style = MaterialTheme.typography.bodyLarge, color = p.soft, modifier = pageSides.padding(horizontal = 24.dp, vertical = 10.dp))
                     }
                 }
@@ -112,24 +113,17 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
     } }
 }
 
+/** Everything that belongs to the project, one line each. */
 @Composable
-private fun ConnectedChatActivity.Tabs(rest: () -> Unit) {
-    val p = palette
-    Column(Modifier.fillMaxWidth().background(p.canvas)) {
-        Row(pageSides.padding(start = 10.dp)) {
-            for ((which, label) in listOf(ConnectedChatActivity.Tab.CHATS to "Chats", ConnectedChatActivity.Tab.FILES to "Files",
-                ConnectedChatActivity.Tab.INSTRUCTIONS to "Instructions")) {
-                val chosen = tab == which
-                Column(Modifier.width(IntrinsicSize.Max).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab) { rest(); if (!chosen) afterInstructions { tab = which } }
-                    .semantics { selected = chosen }.testTag("project-tab-" + label.lowercase()).padding(horizontal = 14.dp)) {
-                    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = if (chosen) p.action else p.soft,
-                        maxLines = 1, modifier = Modifier.padding(top = 14.dp, bottom = 11.dp))
-                    Box(Modifier.fillMaxWidth().height(3.dp).background(if (chosen) p.action else Color.Transparent, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
-                }
-            }
-        }
-        HorizontalDivider(color = p.line)
-    }
+private fun ConnectedChatActivity.Belongings(project: WorkspaceStore.Project, rest: () -> Unit) = Column(pageSides) {
+    @Composable fun line(icon: Int, title: String, detail: String, tag: String, open: () -> Unit) = FactRow(Modifier.clickable(role = Role.Button) { rest(); open() }.testTag("project-tab-" + tag), icon, title, detail) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
+    val here = shelf.servers.orEmpty().filter { (it.project == McpDefinitionStore.PERSONAL || it.project == project.id) && it.server.on && shelf.uses(it, project.id) }.map { it.service?.label?.removePrefix("GoreeCloud ") ?: it.place.label }.distinct()
+    line(R.drawable.gcai_glyph_words, "Instructions", project.instructions.trim().lineSequence().firstOrNull()?.let { if (it.length > 60) it.take(59).trim() + "\u2026" else it }?.ifEmpty { null } ?: "How it should answer here", "instructions") { tab = ConnectedChatActivity.Tab.INSTRUCTIONS }
+    val all = files?.items.orEmpty()
+    line(R.drawable.gcai_glyph_files, "Files", if (files == null) "" else if (all.isEmpty()) "Nothing added yet" else "${all.count { it.on }} of ${all.size} are used", "files") { tab = ConnectedChatActivity.Tab.FILES }
+    line(R.drawable.gcai_glyph_plugins, "Tools", if (here.isEmpty()) "None" else if (here.size <= 2) here.joinToString(" and ") else here.take(2).joinToString(", ") + " and ${here.size - 2} more", "tools") { openPage(ConnectedChatActivity.Page.PROJECT_TOOLS) }
+    line(R.drawable.gcai_glyph_prompts, "Prompts", promptsSaid(promptsOf(project.id).size), "prompts") { openPage(ConnectedChatActivity.Page.PROJECT_PROMPTS) }
+    line(R.drawable.gcai_glyph_brain, "Memory and cache", memorySaid(project.id), "memory") { openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }
 }
 
 internal fun kindIcon(kind: String) = when (kind) {
@@ -206,6 +200,14 @@ private fun ConnectedChatActivity.Instructions(project: WorkspaceStore.Project) 
                 }
             })
     }
+}
+
+@Composable
+private fun ConnectedChatActivity.NewChatHere(project: WorkspaceStore.Project, backdrop: Backdrop, rest: () -> Unit) = Column(Modifier.fillMaxWidth()
+    .frosted(backdrop, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp), palette.glass.dock, palette.glass.dock.copy(alpha = 1f), palette.glass.rim).padding(top = 6.dp)) {
+    StatusLines(pageSides.padding(horizontal = 24.dp))
+    Box(Modifier.then(pageSides).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 16.dp)) {
+        GuideButton("New chat in " + project.name, "project-new-chat") { rest(); newChatIn(project.id) } }
 }
 
 @Composable

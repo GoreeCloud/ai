@@ -209,6 +209,10 @@ internal class ToolShelf(context: Context) {
     /** The person's answer, only to the question they are looking at. */
     fun reply(to: Question, answer: Answer) { if (question === to) { question = null; to.answer.complete(answer) } }
 
+    /** Answers of tools that only look something up, and how long a project keeps them. */
+    val cache = ToolCache()
+    var minutesOf: (Long) -> Int = { 0 }
+
     fun forgetUses() { used = emptyList() }
 
     fun close() { io.shutdown() }
@@ -269,8 +273,13 @@ internal class ToolShelf(context: Context) {
             }
             if (outcome == ToolUse.Outcome.ALWAYS && saved.permission == McpTool.Permission.ASK) refresh()
             alive()
+            // The same question a moment ago was already answered. Only for tools that say they look something up.
+            val minutes = if (item.tool.saysReads) minutesOf(project) else 0
+            val key = ToolCache.key(project, item.server, item.tool, arguments); val now = System.currentTimeMillis()
+            cache.find(key, minutes, now)?.let { old -> uses.add(ToolUse(item.serverLabel, item.tool.title + ", kept answer", outcome, sent, old.answer, false, now)); val all = uses.toList(); main.post { used = all }; return old.answer }
             main.post { using = item }
-            try { return use(item, arguments, server.legacy, outcome, sent) } finally { main.post { using = null } }
+            fun keeping(answer: String): String { if (!item.tool.saysReads) cache.clear() else if (minutes > 0 && uses.lastOrNull()?.let { it.reached() && !it.problem } == true) cache.keep(key, answer, System.currentTimeMillis()); return answer }
+            try { return keeping(use(item, arguments, server.legacy, outcome, sent)) } finally { main.post { using = null } }
         }
 
         private fun refresh() { val now = try { read() } catch (_: Exception) { return }; main.post { servers = now } }

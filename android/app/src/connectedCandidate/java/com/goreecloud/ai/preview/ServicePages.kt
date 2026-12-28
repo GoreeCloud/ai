@@ -311,10 +311,7 @@ internal fun ConnectedChatActivity.ProjectToolsPage(project: WorkspaceStore.Proj
     val p = palette
     val all = shelf.servers.orEmpty().filter { it.project == McpDefinitionStore.PERSONAL || it.project == project.id }
     val chooses = shelf.where.chooses(project.id)
-    AccountFrame(null, back, "project-tools", top = {
-        Text(project.name, fontSize = 15.sp, lineHeight = 20.sp, color = p.onFieldSoft, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp))
-        Text("Tools", style = titleLine(30), color = p.onField, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp).semantics { heading() })
-    }) {
+    OwnFrame(project, "Tools", "project-tools", back) {
         Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 6.dp).fillMaxWidth().clip(CircleShape).background(p.raised).padding(4.dp).selectableGroup()) {
             listOf("Same as in chats" to false, "Only these" to true).forEach { (label, own) ->
                 val on = chooses == own

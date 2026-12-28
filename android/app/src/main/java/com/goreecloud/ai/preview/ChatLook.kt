@@ -266,7 +266,7 @@ private fun ReplyBlock(block: ResponseBlocks.Block, body: TextStyle) {
         ResponseBlocks.Kind.RULE -> HorizontalDivider(color = p.line)
         // Bars where a reply says how full things are. The next questions stand below the reply, not in it.
         ResponseBlocks.Kind.CODE -> if (block.language == "levels") { val levels = remember(block.text) { Levels.read(block.text) }; if (levels == null) CodeBlock(block) else LevelBars(levels) }
-            else if (block.language != "next") CodeBlock(block)
+            else if (block.language != "next" && block.language != "remember") CodeBlock(block)
         ResponseBlocks.Kind.TABLE -> TableBlock(block)
         else -> Text(inline(remember(block.text) { block.text.trim('\n').lines().joinToString("\n") { it.trimStart() } }), style = body)
     }

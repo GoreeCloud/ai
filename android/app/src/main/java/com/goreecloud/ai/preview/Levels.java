@@ -49,7 +49,7 @@ final class Levels {
     /** The words of a reply for copying, keeping and reading aloud: bars become lines, and the next questions stay out. */
     static String words(String reply) {
         if (!reply.contains("```") && !reply.contains("~~~")) return reply;
-        String text = NEXT.matcher(reply).replaceAll("").replaceAll("\\s+$", "");
+        String text = NEXT.matcher(ProjectMemory.without(reply)).replaceAll("").replaceAll("\\s+$", "");
         java.util.regex.Matcher block = BARS.matcher(text);
         StringBuffer out = new StringBuffer();
         while (block.find()) {

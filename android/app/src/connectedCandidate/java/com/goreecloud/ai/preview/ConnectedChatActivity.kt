@@ -195,7 +195,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** A tool someone asked for is always drawn. The switch only decides whether every message invites one. */
     internal fun tools(): Answers = answers
     /** Tool servers and what the person allows. [toolTurn] belongs to the message being answered. */
-    internal val shelf by lazy { ToolShelf(applicationContext) }
+    internal val shelf by lazy { ToolShelf(applicationContext).also { one -> one.minutesOf = { memory.minutes(it) } } }
     private var toolTurn: ToolShelf.Turn? = null
     /** Documents written here, and the change being asked for. That request is separate from any chat. */
     private val docStore by lazy { DocStore(applicationContext) }
@@ -240,7 +240,8 @@ class ConnectedChatActivity : ComponentActivity() {
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
     internal companion object { private const val FROM = "from"; private const val EMPTY = "empty"; const val NOTE = "note"; private const val REMOVE = "remove" }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, ARCHIVE, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, SERVICE, CONNECT, PROJECT_TOOLS, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, ARCHIVE, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, SERVICE, CONNECT, PROJECT_TOOLS, PROJECT_MEMORY, PROJECT_FACTS, PROJECT_PROMPTS, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
+    private val OWN_PAGES = setOf(Page.PROJECT_TOOLS, Page.PROJECT_MEMORY, Page.PROJECT_FACTS, Page.PROJECT_PROMPTS)
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -430,7 +431,7 @@ class ConnectedChatActivity : ComponentActivity() {
             LaunchedEffect(locked) { if (locked) { stopTurn(); menuOpen = false; accountStep = null } }
             val room = room().takeIf { page != Page.ACCOUNT && accountStep == null && !locked }
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || page == Page.PLUGINS || page == Page.RECENT || page == Page.ARCHIVE || page == Page.SERVICE || page == Page.CONNECT || page == Page.PROJECT_TOOLS || accountStep != null || welcoming())
+            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || page == Page.PLUGINS || page == Page.RECENT || page == Page.ARCHIVE || page == Page.SERVICE || page == Page.CONNECT || page in OWN_PAGES || accountStep != null || welcoming())
                 RoomColors(RoomColors.parse(room.takeIf { !welcoming() } ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             // The page for the AI key takes care of itself.
             val typing = page == Page.SERVER && shelf.find(openedServer)?.signedIn != true || page == Page.ADD_SERVER || page == Page.CONNECT && openedService.way == ToolService.Way.KEY || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
@@ -850,7 +851,28 @@ class ConnectedChatActivity : ComponentActivity() {
     internal fun chooseServerModel(id: String) { serverModel = id; preferences().edit().putString("server_model", id).apply() }
     private fun usedModel() = ServerModels.chosen(serverModels, serverModel)
     /** How far back in a chat the model reads. */
-    internal fun reach() = ChatRoom.Reach.named(preferences().getString("chat_reach", null))
+    internal fun reachOfApp() = ChatRoom.Reach.named(preferences().getString("chat_reach", null))
+    /** A project can read further back, or less far. */
+    internal fun reach() = memory.rules(chatProject).reach.let { if (it.isEmpty()) reachOfApp() else ChatRoom.Reach.named(it) }
+    internal val memory by lazy { MemoryDesk(applicationContext) { onDisk(it) }.also { it.load() } }
+
+    /** Which prompts a project has close by. Only their numbers are kept here. */
+    private var chosenPrompts by mutableStateOf<Map<Long, Set<String>>?>(null)
+    private fun chosen() = chosenPrompts ?: preferences().all.filterKeys { it.startsWith("prompts.") }.mapNotNull { (name, value) -> (name.substring(8).toLongOrNull() ?: return@mapNotNull null) to (value as? Set<*>).orEmpty().filterIsInstance<String>().toSet() }.toMap()
+    internal fun promptsOf(project: Long): List<PromptStore.Prompt> { val here = chosen()[project].orEmpty(); return prompts.filter { it.uid in here } }
+    internal fun choosePrompt(project: Long, prompt: PromptStore.Prompt, on: Boolean) {
+        val now = promptsOf(project).map { it.uid }.toSet().let { if (on) it + prompt.uid else it - prompt.uid }
+        preferences().edit().putStringSet("prompts.$project", now).apply(); chosenPrompts = chosen() + (project to now)
+    }
+    /** Puts a prompt into the message box of the chat that is open. Nothing is sent. */
+    internal fun fillPrompt(prompt: PromptStore.Prompt) {
+        val blank = PromptStore.blank(prompt.words)
+        draft = TextFieldValue(prompt.words, if (blank == null) TextRange(prompt.words.length) else TextRange(blank[0], blank[1])); focusComposer = true
+    }
+    /** An empty chat that already belongs to the project. */
+    internal fun newChatIn(project: Long) = leaving { afterInstructions {
+        if (!idle()) sayBusy() else fresh(sends = false) { resetConversation(); chatProject = project; chatFrom = Page.PROJECT; openPage(Page.CHAT); focusComposer = true }
+    } }
     /** How much of a chat goes along to the person's own server, or null for OpenRouter. */
     internal fun serverRoom(asked: Boolean = false) = if (own() || asked) ServerModels.room(usedModel()?.view ?: 0) else null
 
@@ -928,7 +950,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val known = try { WorkspaceStore(applicationContext).use { it.projects() } } catch (_: RuntimeException) { null }
         runOnUiThread {
             projects = known ?: emptyList()
-            if ((page == Page.PROJECT || page == Page.PROJECT_TOOLS) && viewedProject() == null) page = Page.PROJECTS
+            if ((page == Page.PROJECT || page in OWN_PAGES) && viewedProject() == null) page = Page.PROJECTS
             if (listing == null) libraryStatus = "Saved chats are unavailable right now."
             else {
                 chats = listing.chats
@@ -1370,7 +1392,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val limit = ChatRoom.limit(reach(), one.choice.kind, on)
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
             one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), if (on) AddedWords.guide(one.guide) else one.guide, true)
-            .routedBy(one.mode, RouterMode.session(talk), freeKeepsData).offering(one.tools)
+            .routedBy(one.mode, if (memory.rules(chatProject).reuse) RouterMode.session(talk) else "", freeKeepsData).offering(one.tools)
     }
 
     /** What the server is like right now, as far as this phone knows. */
@@ -1681,7 +1703,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** The color the whole app wears right now, or null for its own. */
     private fun room(): String? = when (page) {
         Page.EDIT -> editor?.color
-        Page.PROJECT, Page.PROJECT_TOOLS -> viewedProject()?.color
+        Page.PROJECT, in OWN_PAGES -> viewedProject()?.color
         Page.CHAT -> project()?.color
         else -> null
     }
@@ -1771,8 +1793,9 @@ class ConnectedChatActivity : ComponentActivity() {
             inside.forEach { library.move(it.id, 0) }
             projectFiles.removeAll(project.id)
             TaskStore(applicationContext).use { it.leave(project.id) }
+            MemoryStore(applicationContext).use { it.leave(project.id) }
             store.remove(project.id)
-        }) { preferences().edit().remove("opened.${project.id}").apply(); keepPins(PinnedProjects.without(pins, project.uid)); if (chatProject == project.id) chatProject = 0L; page = Page.PROJECTS; refreshChats() }
+        }) { preferences().edit().remove("opened.${project.id}").remove("prompts.${project.id}").apply(); chosenPrompts = null; shelf.cache.clear(project.id); memory.load(); keepPins(PinnedProjects.without(pins, project.uid)); if (chatProject == project.id) chatProject = 0L; page = Page.PROJECTS; refreshChats() }
     }
 
     private fun loadFiles() {
@@ -1889,6 +1912,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 if (imageCall != null) addSpent(turnRun()?.cost ?: 0.0)
                 imageMade = null
                 remember(history.exchanges().last().id, SmartRouter.Outcome.KEPT)
+                if (!privateChat) memory.learn(history.exchanges().last().id, chatProject, shown.reply, toolTurn?.uses?.any { it.reached() } == true)
                 if (sending > 0) history.exchanges().lastOrNull()?.let { filesSent[it.id] = sending }
                 replaced = null
                 replyKept = true
@@ -2231,9 +2255,11 @@ class ConnectedChatActivity : ComponentActivity() {
 
     /** What the model must know to write a tool: when asked for one, when changing one, or always if the person chose that. */
     private fun guide(want: Boolean, base: OpenRouterHistory, text: String, tools: ToolOffer = ToolOffer.NONE): String {
-        if (talking != null) return Spoken.GUIDE
+        // What is known goes along in every kind of chat but a private one. New facts come only from a project that allows it.
+        val known = if (privateChat) "" else memory.told(chatProject)
+        if (talking != null) return Spoken.GUIDE + known
         val last = base.exchanges().lastOrNull()?.reply.orEmpty()
-        return toolGuide(want, base) + (if (tools.isEmpty) "" else "\n" + Levels.GUIDE) + if (MadeFile.about(text) || MadeFile.`in`(last)) "\n" + MadeFile.GUIDE else ""
+        return toolGuide(want, base) + (if (tools.isEmpty) "" else "\n" + Levels.GUIDE) + (if (MadeFile.about(text) || MadeFile.`in`(last)) "\n" + MadeFile.GUIDE else "") + (if (!privateChat && memory.learns(chatProject)) "\n" + ProjectMemory.GUIDE else "") + (if (known.isEmpty()) "" else "\n" + known)
     }
     private fun toolGuide(want: Boolean, base: OpenRouterHistory): String {
         if (!interactive && !want && base.exchanges().lastOrNull()?.let { Answers.hasTool(it.reply) } != true) return ""
@@ -2746,7 +2772,7 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.HOME -> if (shown.phase == LocalTurnController.Phase.RUNNING && finishAway || Accounts.screens.any { it.key != account && !it.value.isFinishing }) moveTaskToBack(true)
                 else { clearReview(); stopTurn(); finish() }
             Page.CHAT -> if (privateChat) leaving { openPage(Page.HOME) } else leaveChat()
-            Page.PROJECT -> afterInstructions { openPage(Page.PROJECTS) }
+            Page.PROJECT -> afterInstructions { if (tab == Tab.CHATS) openPage(Page.PROJECTS) else tab = Tab.CHATS }
             Page.EDIT -> leaveEditor()
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.AI -> { val from = aiFrom; openPage(from) }
@@ -2760,7 +2786,8 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.SERVER -> { val service = shelf.find(openedServer)?.service; if (service == null || service == ToolService.MESH) openPage(Page.PLUGINS) else openService(service) }
             Page.CONNECT -> { ToolSigning.cancel(); if (openedService != ToolService.MESH && shelf.servers.orEmpty().any { it.service == openedService }) openPage(Page.SERVICE) else openPage(Page.PLUGINS) }
             Page.ADD_SERVER, Page.SERVICE -> openPage(Page.PLUGINS)
-            Page.PROJECT_TOOLS -> openProject(viewed)
+            Page.PROJECT_FACTS -> openPage(Page.PROJECT_MEMORY)
+            Page.PROJECT_TOOLS, Page.PROJECT_MEMORY, Page.PROJECT_PROMPTS -> openProject(viewed)
             Page.DOCUMENT -> { stopDocument(); docs.finish(); val from = docFrom; openPage(from) }
             else -> openPage(Page.HOME)
         }
@@ -2924,7 +2951,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (accountStep != null) { AccountFlow(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
         if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
-        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page != Page.PROJECT_TOOLS && page != Page.SERVICE && page != Page.CONNECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page !in OWN_PAGES && page != Page.SERVICE && page != Page.CONNECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
@@ -2950,6 +2977,9 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.SERVICE -> ServicePage(openedService) { rest(); goBack() }
                 Page.CONNECT -> ConnectPage(openedService) { rest(); goBack() }
                 Page.PROJECT_TOOLS -> viewedProject()?.let { ProjectToolsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
+                Page.PROJECT_MEMORY -> viewedProject()?.let { ProjectMemoryPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
+                Page.PROJECT_FACTS -> viewedProject()?.let { ProjectFactsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
+                Page.PROJECT_PROMPTS -> viewedProject()?.let { ProjectPromptsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
                 Page.ADD_SERVER -> PlainPage("Add a tool server", { rest(); goBack() }) { AddServerPage(it) }
                 Page.PROMPTS -> PromptsPage(::rest)
                 Page.SCHEDULED -> ScheduledPage(::rest)
