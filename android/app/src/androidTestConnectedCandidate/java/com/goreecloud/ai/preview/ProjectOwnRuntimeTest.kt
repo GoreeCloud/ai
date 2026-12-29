@@ -3,6 +3,7 @@ package com.goreecloud.ai.preview
 import android.content.Context
 import android.content.Intent
 import android.os.ParcelFileDescriptor
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.*
@@ -22,6 +23,26 @@ class ProjectOwnRuntimeTest {
     private fun on(task: () -> Unit) = tools.runOnMainSync(task)
     private fun holds(node: android.view.accessibility.AccessibilityNodeInfo?, words: String): Boolean = node != null && (node.text?.contains(words) == true || (0 until node.childCount).any { holds(node.getChild(it), words) })
     private fun seen(words: String) { repeat(300) { if (holds(tools.uiAutomation.rootInActiveWindow, words)) return; Thread.sleep(100) }; fail("Not on the page: $words") }
+    // Project belongings are in a LazyColumn. The title can enter the viewport before its subtitle.
+    private fun scrollForward(node: AccessibilityNodeInfo?): Boolean {
+        if (node == null) return false
+        if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+        return (0 until node.childCount).any { scrollForward(node.getChild(it)) }
+    }
+    private fun projectSeen(words: String) {
+        repeat(5) {
+            repeat(20) {
+                if (holds(tools.uiAutomation.rootInActiveWindow, words)) return
+                Thread.sleep(100)
+            }
+            if (!scrollForward(tools.uiAutomation.rootInActiveWindow)) {
+                seen(words)
+                return
+            }
+            Thread.sleep(600)
+        }
+        seen(words)
+    }
     private fun stored() = MemoryStore(app).use { it.facts() to it.rules() }
 
     @Before fun open() {
@@ -64,8 +85,14 @@ class ProjectOwnRuntimeTest {
         val lab = rooms[0]
         MemoryStore(app).use { all -> all.add(List(14) { ProjectMemory.Fact(ChatLibrary.newId(), lab, "Fact number ${it + 1}", 1_000L + it) }) }
         on { screen.memory.load(); screen.refreshPrompts() }; until("facts") { screen.memory.mine(lab).size == 14 && screen.prompts.size >= 2 }
-        on { screen.prompts.take(2).forEach { screen.choosePrompt(lab, it, true) }; screen.openProject(lab) }
-        for (line in listOf("Instructions", "Explain it simply", "Files", "Tools", "Prompts", "2 prompts, one tap away", "Memory and cache", "Remembers 14 things, only here", "New chat in Home lab")) seen(line); picture("own-project")
+        on {
+            val wanted = screen.prompts.take(2)
+            wanted.forEach { screen.choosePrompt(lab, it, true) }
+            assertEquals("Exactly the chosen prompt IDs belong to this project", wanted.map { it.uid }.toSet(), screen.promptsOf(lab).map { it.uid }.toSet())
+            screen.openProject(lab)
+        }
+        seen("Instructions"); picture("own-project")
+        for (line in listOf("Explain it simply", "Files", "Tools", "Prompts", "2 prompts, one tap away", "Memory and cache", "Remembers 14 things, only here", "New chat in Home lab")) projectSeen(line)
         on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; for (line in listOf("Remember things from here", "Keep them in this project", "14 things", "How far back it reads", "Up to 65,000 tokens. Longer costs more.", "Reuse what was just read")) seen(line); picture("own-memory")
         on { screen.openPage(ConnectedChatActivity.Page.PROJECT_FACTS) }; seen("Fact number 14"); picture("own-facts")
         on { screen.openPage(ConnectedChatActivity.Page.PROJECT_PROMPTS) }; seen(screen.prompts.first().title); picture("own-prompts")
