@@ -23,13 +23,13 @@ class ProjectOwnRuntimeTest {
     private fun on(task: () -> Unit) = tools.runOnMainSync(task)
     private fun holds(node: android.view.accessibility.AccessibilityNodeInfo?, words: String): Boolean = node != null && (node.text?.contains(words) == true || (0 until node.childCount).any { holds(node.getChild(it), words) })
     private fun seen(words: String) { repeat(300) { if (holds(tools.uiAutomation.rootInActiveWindow, words)) return; Thread.sleep(100) }; fail("Not on the page: $words") }
-    // Project belongings are in a LazyColumn. The title can enter the viewport before its subtitle.
+    // Project pages scroll. A title can enter the viewport before its subtitle.
     private fun scrollForward(node: AccessibilityNodeInfo?): Boolean {
         if (node == null) return false
         if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
         return (0 until node.childCount).any { scrollForward(node.getChild(it)) }
     }
-    private fun projectSeen(words: String) {
+    private fun pageSeen(words: String) {
         repeat(5) {
             repeat(20) {
                 if (holds(tools.uiAutomation.rootInActiveWindow, words)) return
@@ -92,15 +92,16 @@ class ProjectOwnRuntimeTest {
             screen.openProject(lab)
         }
         seen("Instructions"); picture("own-project")
-        for (line in listOf("Explain it simply", "Files", "Tools", "Prompts", "2 prompts, one tap away", "Memory and cache", "Remembers 14 things, only here", "New chat in Home lab")) projectSeen(line)
-        on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; for (line in listOf("Remember things from here", "Keep them in this project", "14 things", "How far back it reads", "Up to 65,000 tokens. Longer costs more.", "Reuse what was just read")) seen(line); picture("own-memory")
-        on { screen.openPage(ConnectedChatActivity.Page.PROJECT_FACTS) }; seen("Fact number 14"); picture("own-facts")
+        for (line in listOf("Explain it simply", "Files", "Tools", "Prompts", "2 prompts, one tap away", "Memory and cache", "Remembers 14 things, only here", "New chat in Home lab")) pageSeen(line)
+        on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; seen("Remember things from here"); picture("own-memory")
+        for (line in listOf("Keep them in this project", "14 things", "How far back it reads", "Up to 65,000 tokens. Longer costs more.", "Reuse what was just read")) pageSeen(line)
+        on { screen.openPage(ConnectedChatActivity.Page.PROJECT_FACTS) }; pageSeen("Fact number 14"); picture("own-facts")
         on { screen.openPage(ConnectedChatActivity.Page.PROJECT_PROMPTS) }; seen(screen.prompts.first().title); picture("own-prompts")
-        on { screen.openProject(lab, ConnectedChatActivity.Tab.INSTRUCTIONS) }; seen("Every chat in this project follows these."); picture("own-instructions")
-        on { screen.openProject(lab, ConnectedChatActivity.Tab.FILES) }; seen("Add files"); picture("own-files")
+        on { screen.openProject(lab, ConnectedChatActivity.Tab.INSTRUCTIONS) }; pageSeen("Every chat in this project follows these."); picture("own-instructions")
+        on { screen.openProject(lab, ConnectedChatActivity.Tab.FILES) }; pageSeen("Add files"); picture("own-files")
         on { screen.newChatIn(lab) }; seen("What are you working on?"); seen(screen.prompts.first().title); assertEquals(lab, screen.chatProject); Thread.sleep(2_500); picture("own-new-chat")
-        on { screen.openPage(ConnectedChatActivity.Page.PROMPTS) }; seen("Where to use one"); seen("As a scheduled task"); picture("own-prompt-library")
+        on { screen.openPage(ConnectedChatActivity.Page.PROMPTS) }; seen("Where to use one"); pageSeen("As a scheduled task"); picture("own-prompt-library")
         shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!
-        on { screen.openProject(lab) }; seen("Memory and cache"); picture("own-project-dark"); on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; seen("Cache"); picture("own-memory-dark")
+        on { screen.openProject(lab) }; pageSeen("Memory and cache"); picture("own-project-dark"); on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; pageSeen("Cache"); picture("own-memory-dark")
     }
 }
