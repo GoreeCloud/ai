@@ -34,35 +34,35 @@ public class RouterModeTest {
         String session = RouterMode.session("chat");
         assertTrue(session.matches("gcai-[0-9a-f]{32}"));
         assertNotEquals(session, RouterMode.session("other"));
-        String smart = body(plain().routedBy(RouterMode.SMART, "", false));
+        String smart = body(plain().routedBy(RouterMode.SMART, ""));
         assertEquals(body(plain()), smart);
-        String code = body(plain().routedBy(RouterMode.CODE, session, true));
+        String code = body(plain().routedBy(RouterMode.CODE, session));
         assertTrue(code, code.startsWith("{\"model\":\"openrouter/auto-code\","));
         assertTrue(code, code.contains(",\"session_id\":\"" + session + "\",\"plugins\":[{\"id\":\"auto-router\",\"cost_tier\":\"low\"}]"));
         for (String one : Arrays.asList(smart, code)) assertTrue(one, one.endsWith("\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":3,\"completion\":15}}}"));
-        String free = body(plain().routedBy(RouterMode.FREE, "", false));
+        String free = body(plain().routedBy(RouterMode.FREE, ""));
         assertTrue(free, free.startsWith("{\"model\":\"openrouter/free\","));
         assertTrue(free, free.endsWith("\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":0,\"completion\":0}}}"));
-        String open = body(plain().routedBy(RouterMode.FREE, "", true));
+        String open = body(plain().routedBy(RouterMode.FREE, "").letKeep(true));
         assertTrue(open, open.endsWith("\"provider\":{\"max_price\":{\"prompt\":0,\"completion\":0}}}"));
         for (String one : Arrays.asList(smart, code, free, open)) Json.object(one);
-        for (RouterMode none : new RouterMode[]{RouterMode.PICK, RouterMode.IMAGE}) assertThrows(IllegalArgumentException.class, () -> plain().routedBy(none, "", false));
-        assertThrows(IllegalArgumentException.class, () -> plain().routedBy(RouterMode.CODE, "my chat", false));
-        for (RouterMode mode : new RouterMode[]{RouterMode.SMART, RouterMode.CODE, RouterMode.FREE}) assertTrue(plain().routedBy(mode, "", false).isAutomatic());
+        for (RouterMode none : new RouterMode[]{RouterMode.PICK, RouterMode.IMAGE}) assertThrows(IllegalArgumentException.class, () -> plain().routedBy(none, ""));
+        assertThrows(IllegalArgumentException.class, () -> plain().routedBy(RouterMode.CODE, "my chat"));
+        for (RouterMode mode : new RouterMode[]{RouterMode.SMART, RouterMode.CODE, RouterMode.FREE}) assertTrue(plain().routedBy(mode, "").isAutomatic());
     }
 
     @Test public void aFreeMessageStaysFreeThroughEveryToolStep() {
         ToolOffer offer = new ToolOffer(Collections.singletonList(new ToolOffer.Item(1, 7, "Family calendar", McpToolTest.tool("add.event", "Adds"))));
         ToolCalls.Round round = new ToolCalls.Round("", "", Collections.singletonList(new ToolCalls.Call("c", "s1_add_event", "{}")), Collections.singletonList("ok"));
-        OpenRouterRequest free = plain().routedBy(RouterMode.FREE, "", false).offering(offer).after(round, "z-ai/glm-5.3");
+        OpenRouterRequest free = plain().routedBy(RouterMode.FREE, "").offering(offer).after(round, "z-ai/glm-5.3");
         assertTrue(body(free), body(free).startsWith("{\"model\":\"openrouter/free\","));
         assertTrue(body(free), body(free).contains("\"max_price\":{\"prompt\":0,\"completion\":0}"));
-        OpenRouterRequest code = plain().routedBy(RouterMode.CODE, "", false).offering(offer);
+        OpenRouterRequest code = plain().routedBy(RouterMode.CODE, "").offering(offer);
         assertTrue(body(code).startsWith("{\"model\":\"openrouter/auto-code\","));
         assertTrue(body(code.after(round, "a/b")).startsWith("{\"model\":\"a/b\","));
         assertTrue(body(code.after(round, null)).startsWith("{\"model\":\"openrouter/auto-code\","));
         assertTrue(code.after(round, "a/b").isAutomatic());
-        assertThrows(IllegalArgumentException.class, () -> code.routedBy(RouterMode.FREE, "", false));
+        assertThrows(IllegalArgumentException.class, () -> code.routedBy(RouterMode.FREE, ""));
     }
 
     @Test public void addedWordsCarryOnFromAWholeWord() {

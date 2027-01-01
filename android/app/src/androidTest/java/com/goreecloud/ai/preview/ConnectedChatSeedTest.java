@@ -184,9 +184,11 @@ public final class ConnectedChatSeedTest {
         new ChatFiles(context).put(gallery, picture, drawn);
         library.save(gallery, "Tile pattern", now - 55_000, OpenRouterHistory.empty().append(new LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "Draw a blue tile pattern", ImageCall.SAID, null),
                 new OpenRouterRun("synthetic/picture-model", -1, -1, 0.015, 8_200), java.util.Collections.<Attachment>emptyList(), java.util.Collections.<ToolUse>emptyList(), java.util.Collections.singletonList(picture)));
+        // Chats of a length that can be scrolled through in a test. The model reads only a little of a chat here.
+        context.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE).edit().putString("chat_reach", "SHORT").commit();
         OpenRouterHistory nearly = greenhouse(27_250, false), over = greenhouse(32_600, true);
-        assertEquals(84, ChatRoom.of(ChatRoom.sizes(nearly), "", OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES).percent);
-        assertEquals(3, ChatRoom.of(ChatRoom.sizes(over), "", OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES).left);
+        assertEquals(84, ChatRoom.of(ChatRoom.sizes(nearly), "", OpenRouterHistory.SHORT_CONTEXT_BYTES).percent);
+        assertEquals(3, ChatRoom.of(ChatRoom.sizes(over), "", OpenRouterHistory.SHORT_CONTEXT_BYTES).left);
         library.save(ChatLibrary.newId(), "Greenhouse plan", now - 260_000_000L, nearly);
         library.save(ChatLibrary.newId(), "Greenhouse from the start", now - 270_000_000L, over);
         // A made-up key where builds up to 22 kept it, so the app itself must move it to the shared AI settings.

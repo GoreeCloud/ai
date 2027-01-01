@@ -87,7 +87,8 @@ internal class Answer(private val reply: Reply) {
 internal fun AnswerBody(message: String, answers: Answers?, phase: AnswerPhase, raw: Boolean, modifier: Modifier = Modifier) {
     // While a reply is being written, its next line can still be the start of a tool.
     if (answers == null || raw || (phase == AnswerPhase.COMPLETE && !remember(message) { Answers.hasTool(message) })) {
-        ReplyBody(message, streaming = phase != AnswerPhase.COMPLETE, raw = raw, modifier = modifier)
+        if (raw) ReplyBody(message, streaming = phase != AnswerPhase.COMPLETE, raw = true, modifier = modifier)
+        else WordsAndFiles(message, streaming = phase != AnswerPhase.COMPLETE, writing = phase == AnswerPhase.WRITING, modifier = modifier)
         return
     }
     val answer = if (phase == AnswerPhase.COMPLETE) remember(answers, answers.round, message) { answers.complete(message) } else {
@@ -97,12 +98,29 @@ internal fun AnswerBody(message: String, answers: Answers?, phase: AnswerPhase, 
         answer.parts.forEachIndexed { index, part ->
             key(index) {
                 when (part) {
-                    is ReplyPart.Text -> if (part.text.isNotBlank()) ReplyBody(part.text.trim('\n'),
-                        streaming = phase != AnswerPhase.COMPLETE && index == answer.parts.lastIndex, raw = false)
+                    is ReplyPart.Text -> if (part.text.isNotBlank()) WordsAndFiles(part.text.trim('\n'),
+                        streaming = phase != AnswerPhase.COMPLETE && index == answer.parts.lastIndex, writing = phase == AnswerPhase.WRITING && index == answer.parts.lastIndex)
                     // A quiet band across the page shows where a tool begins and ends.
                     is ReplyPart.Interactive -> Box(Modifier.edgeToEdge(24.dp).background(palette.glass.band).padding(horizontal = 24.dp, vertical = 22.dp).testTag("connected-tool")) {
                         InterfaceView(part.ui, colors = InterfaceColors(success = palette.action, warning = palette.number, danger = palette.danger)) }
                 }
+            }
+        }
+    }
+}
+
+/** Words as words, and every finished file as a row of its own. */
+@Composable
+private fun WordsAndFiles(text: String, streaming: Boolean, writing: Boolean, modifier: Modifier = Modifier) {
+    val pieces = remember(text) { if (text.contains("```") || text.contains("~~~")) MadeFile.split(text) else emptyList() }
+    if (pieces.none { it.file != null }) { ReplyBody(text, streaming = streaming, raw = false, modifier = modifier); return }
+    val app = androidx.activity.compose.LocalActivity.current as? ConnectedChatActivity
+    Column(modifier.fillMaxWidth()) {
+        pieces.forEachIndexed { index, piece ->
+            key(index) {
+                val file = piece.file
+                if (file == null) ReplyBody(piece.words.trim('\n'), streaming = streaming && index == pieces.lastIndex, raw = false, modifier = Modifier.padding(top = if (index > 0) 12.dp else 0.dp, bottom = 4.dp))
+                else MadeFileRow(file, writing && index == pieces.lastIndex, last = pieces.getOrNull(index + 1)?.file == null, keep = app?.let { it::keepFile })
             }
         }
     }

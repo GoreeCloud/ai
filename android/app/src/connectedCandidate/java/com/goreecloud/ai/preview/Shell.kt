@@ -9,28 +9,39 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.res.painterResource
 import java.util.Locale
 import kotlinx.coroutines.flow.drop
 import com.goreecloud.ui.material3.GoreeAiProvider
+import com.goreecloud.ui.material3.GoreeFrostedGlass
+import com.goreecloud.ui.material3.GoreeSidebar
+import com.goreecloud.ui.material3.GoreeSidebarCloseButton
+import com.goreecloud.ui.material3.GoreeSidebarColors
+import com.goreecloud.ui.material3.GoreeSidebarColumns
+import com.goreecloud.ui.material3.GoreeSidebarKind
+import com.goreecloud.ui.material3.GoreeSidebarLayout
+import com.goreecloud.ui.material3.GoreeSidebarLook
+import com.goreecloud.ui.material3.rememberGoreeSidebarState
 
 /** One color in three strengths, the same everywhere the levels appear. The words beside it carry the meaning. */
 @Composable
@@ -40,31 +51,34 @@ internal fun levelColor(level: SmartRouter.Level) = palette.action.copy(alpha = 
     SmartRouter.Level.STRONG -> 1f
 })
 
-/** The sidebar: a dark rail of places and a panel that shows what is in the chosen one, over the live page. */
+/** The diamond behind the chosen place, in the shape of the app's own icon. */
+internal val Diamond = GenericShape { size, _ ->
+    val half = size.minDimension * 0.44f
+    val middle = Offset(size.width / 2, size.height / 2)
+    addRoundRect(RoundRect(Rect(middle, half), CornerRadius(half * 0.5f)))
+    transform(Matrix().apply { translate(middle.x, middle.y); rotateZ(45f); translate(-middle.x, -middle.y) })
+}
+
+/** The sidebar of GoreeCloud UI in this app's colors: a dark rail of places, a panel with what is in the chosen one, and the router below. */
 @Composable
 internal fun ConnectedChatActivity.WithMenu(enabled: Boolean, rest: () -> Unit, content: @Composable () -> Unit) {
-    val state = rememberDrawerState(DrawerValue.Closed)
+    val state = rememberGoreeSidebarState()
     val moves = remember { motionAllowed(applicationContext) }
-    val backdrop = rememberBackdrop()
     LaunchedEffect(menuOpen) {
-        if (menuOpen) { rest(); collect() }
-        val wanted = if (menuOpen) DrawerValue.Open else DrawerValue.Closed
-        if (state.targetValue != wanted || state.currentValue != wanted) when {
-            !moves -> state.snapTo(wanted)
-            menuOpen -> state.open()
-            else -> state.close()
+        if (menuOpen) { rest(); collect(); state.open() } else state.close()
+    }
+    LaunchedEffect(state) { snapshotFlow { state.isOpen }.drop(1).collect { menuOpen = it } }
+    val g = palette.glass
+    // Pages keep the app's calm movement. Only the sidebar slides.
+    val calm = MaterialTheme.motionScheme
+    GoreeFrostedGlass(LocalGlass.current) {
+        MaterialTheme(motionScheme = if (moves) MotionScheme.standard() else calm) {
+            GoreeSidebar(
+                state, "Menu", { MaterialTheme(motionScheme = calm) { Sidebar() } }, layout = GoreeSidebarLayout.Columns, look = GoreeSidebarLook.Pieces,
+                colors = GoreeSidebarColors(g.rail.copy(alpha = 1f), OnRail, Lime, Pine, surface = g.panel.copy(alpha = 1f)), closeLabel = "Close menu", openBySwipe = enabled
+            ) { MaterialTheme(motionScheme = calm, content = content) }
         }
     }
-    LaunchedEffect(state) { snapshotFlow { state.currentValue }.drop(1).collect { menuOpen = it == DrawerValue.Open } }
-    ModalNavigationDrawer(drawerState = state, gesturesEnabled = enabled || menuOpen, scrimColor = Color(0x59061510), drawerContent = {
-        BoxWithConstraints {
-            val wide = minOf(362.dp, maxWidth - 36.dp)
-            val away = with(LocalDensity.current) { -wide.toPx() + 1f }
-            // Nothing is drawn, blurred or read aloud while the sidebar is away.
-            val here by remember(away) { derivedStateOf { state.currentValue == DrawerValue.Open || state.targetValue == DrawerValue.Open || !state.currentOffset.isNaN() && state.currentOffset > away } }
-            if (here) Sidebar(backdrop, wide) else Spacer(Modifier.width(wide).fillMaxHeight())
-        }
-    }) { Box(Modifier.fillMaxSize().behindGlass(backdrop)) { content() } }
 }
 
 internal enum class Panel(val label: String, val icon: Int) {
@@ -73,25 +87,38 @@ internal enum class Panel(val label: String, val icon: Int) {
 }
 
 @Composable
-private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
+private fun ConnectedChatActivity.Sidebar() {
     val g = palette.glass
-    Row(Modifier.width(wide).fillMaxHeight().semantics { paneTitle = "Menu" }) {
-        Column(Modifier.width(84.dp).fillMaxHeight().frosted(backdrop, RectangleShape, g.rail, Pine).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
-            .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                RailItem("Home", R.drawable.gcai_glyph_house, "home") { menuOpen = false; go(ConnectedChatActivity.Page.HOME) }
-                Panel.entries.forEach { RailItem(it.label, it.icon, "panel-" + it.name.lowercase(), panel == it) { panel = it } }
-                RailItem("Scheduled", R.drawable.gcai_glyph_clock, "scheduled") { menuOpen = false; go(ConnectedChatActivity.Page.SCHEDULED) }
-                RailItem("Agents", R.drawable.gcai_glyph_agents, "agents") { menuOpen = false; go(ConnectedChatActivity.Page.AGENTS) }
-                RailItem("Plugins", R.drawable.gcai_glyph_plugins, "plugins") { menuOpen = false; go(ConnectedChatActivity.Page.PLUGINS) }
-                RailItem("Prompts", R.drawable.gcai_glyph_prompts, "prompts") { menuOpen = false; go(ConnectedChatActivity.Page.PROMPTS) }
-            }
-            RailItem("Settings", R.drawable.gcai_glyph_settings, "settings") { menuOpen = false; go(ConnectedChatActivity.Page.SETTINGS) }
+    fun place(label: String, icon: Int, tag: String) = GoreeSidebarKind(tag, label, true, Modifier.testTag("menu-$tag")) { Icon(painterResource(icon), null, Modifier.size(24.dp)) }
+    val rail = listOf(place("Home", R.drawable.gcai_glyph_house, "home")) +
+        Panel.entries.map { GoreeSidebarKind(it.name, it.label, false, Modifier.testTag("menu-panel-" + it.name.lowercase())) { Icon(painterResource(it.icon), null, Modifier.size(24.dp)) } } +
+        listOf(place("Scheduled", R.drawable.gcai_glyph_clock, "scheduled"), place("Agents", R.drawable.gcai_glyph_agents, "agents"),
+            place("Plugins", R.drawable.gcai_glyph_plugins, "plugins"), place("Prompts", R.drawable.gcai_glyph_prompts, "prompts"))
+    fun leave(page: ConnectedChatActivity.Page) { menuOpen = false; go(page) }
+    GoreeSidebarColumns(rail, panel.name, { id ->
+        when (id) {
+            "home" -> leave(ConnectedChatActivity.Page.HOME)
+            "scheduled" -> leave(ConnectedChatActivity.Page.SCHEDULED)
+            "agents" -> leave(ConnectedChatActivity.Page.AGENTS)
+            "plugins" -> leave(ConnectedChatActivity.Page.PLUGINS)
+            "prompts" -> leave(ConnectedChatActivity.Page.PROMPTS)
+            else -> panel = Panel.valueOf(id)
         }
-        val shape = RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp)
-        Column(Modifier.weight(1f).fillMaxHeight().frosted(backdrop, shape, g.panel, g.panel.copy(alpha = 1f))
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)).padding(top = 10.dp, bottom = 4.dp)) {
-            if (panel == Panel.CHATS) AccountHead()
+    }, end = place("Settings", R.drawable.gcai_glyph_settings, "settings"), onEnd = { leave(ConnectedChatActivity.Page.SETTINGS) }, mark = Diamond, foot = {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; if (own() || mixed()) choosingMode = true else openPage(if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty() && hasAi()) ConnectedChatActivity.Page.MODEL else ConnectedChatActivity.Page.AI) }.heightIn(min = 60.dp)
+            .padding(horizontal = 20.dp).testTag("menu-router"), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(if (own()) R.drawable.gcai_glyph_server else R.drawable.gcai_glyph_router, palette.quiet, size = 22)
+            Column(Modifier.padding(start = 14.dp)) {
+                Text(if (!hasAi()) "AI is off" else if (mixed()) "Picks who answers" else if (own()) "Your server is on" else if (!automatic) "Using one exact model" else (if (routerMode == RouterMode.PICK) "Smart Router" else routerMode.label) + " is on", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                if (automatic) Text(if (!hasAi()) "Connect your own" else if (own()) "Answers cost nothing" else spentLine(), fontSize = 14.sp, lineHeight = 19.sp, color = g.soft)
+            }
+        }
+    }) {
+        Column(Modifier.weight(1f).padding(top = 8.dp)) {
+            if (panel == Panel.CHATS) Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { AccountHead() }
+                GoreeSidebarCloseButton()
+            }
             Box(Modifier.weight(1f)) {
                 when (panel) {
                     Panel.CHATS -> ChatsPanel()
@@ -101,30 +128,12 @@ private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
                     Panel.IMAGES -> ImagesPanel()
                 }
             }
-            HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = g.soft.copy(alpha = 0.18f))
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { menuOpen = false; if (own() || mixed()) choosingMode = true else openPage(if (GoreeAiProvider.OpenRouter in ai?.state?.saved.orEmpty() && hasAi()) ConnectedChatActivity.Page.MODEL else ConnectedChatActivity.Page.AI) }.heightIn(min = 60.dp)
-                .padding(horizontal = 20.dp).testTag("menu-router"), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(if (own()) R.drawable.gcai_glyph_server else R.drawable.gcai_glyph_router, palette.quiet, size = 22)
-                Column(Modifier.padding(start = 14.dp)) {
-                    Text(if (!hasAi()) "AI is off" else if (mixed()) "Picks who answers" else if (own()) "Your server is on" else if (!automatic) "Using one exact model" else (if (routerMode == RouterMode.PICK) "Smart Router" else routerMode.label) + " is on", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
-                    if (automatic) Text(if (!hasAi()) "Connect your own" else if (own()) "Answers cost nothing" else spentLine(), fontSize = 14.sp, lineHeight = 19.sp, color = g.soft)
-                }
-            }
         }
     }
 }
 
 internal fun dollars(cost: Double): String = if (cost > 0 && cost < 0.005) "<$0.01" else String.format(Locale.US, "$%.2f", cost)
 internal fun ConnectedChatActivity.spentLine() = dollars(spentToday()) + if (dayLimit > 0) " of " + dollars(dayLimit / 100.0) + " used today" else " used today"
-
-@Composable
-private fun RailItem(label: String, icon: Int, tag: String, on: Boolean = false, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(role = if (tag.startsWith("panel")) Role.Tab else Role.Button, onClick = onClick).semantics { selected = on }.testTag("menu-$tag").padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(44.dp).then(if (on) Modifier.diamond(Lime, 0.1f) else Modifier), contentAlignment = Alignment.Center) { Glyph(icon, if (on) Pine else OnRail, size = 24) }
-        Text(label, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Color.White else OnRail, maxLines = 1)
-    }
-}
 
 /** A small heading that opens the full list. */
 @Composable
@@ -141,6 +150,7 @@ private fun PanelTitle(text: String, action: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = titleLine(25), color = palette.text, modifier = Modifier.weight(1f).semantics { heading() })
         action()
+        GoreeSidebarCloseButton()
     }
 }
 
@@ -192,7 +202,7 @@ private fun ConnectedChatActivity.ChatsPanel() = LazyColumn(Modifier.fillMaxSize
     item(key = "pinned") { PanelHead("Pinned", "menu-pinned") { menuOpen = false; go(ConnectedChatActivity.Page.PINNED) } }
     items(pinned.take(4), key = { "p" + it.id }) { PanelChat(it, pin = true) }
     item(key = "recent") { PanelHead("Recent Chats", "menu-recent") { menuOpen = false; go(ConnectedChatActivity.Page.RECENT) } }
-    val latest = chats.filter { !it.pinned }.take(20)
+    val latest = chats.filter { !it.pinned && !it.archived }.take(20)
     items(latest, key = { it.id }) { PanelChat(it, pin = false) }
     if (chats.isEmpty()) item(key = "none") { PanelSaid(if (saveChats) "Your chats will be listed here." else "Saving chats is off.") }
 }
@@ -206,13 +216,20 @@ private fun ConnectedChatActivity.ProjectsPanel() = Column {
         items(rooms, key = { it.id }) { project ->
             if (top.isNotEmpty() && project === top.first()) PanelLabel("Pinned")
             if (top.isNotEmpty() && others.isNotEmpty() && project === others.first()) PanelLabel("Recent", Modifier.padding(top = 12.dp))
-            val inside = chats.count { it.project == project.id }
+            val inside = chats.count { it.project == project.id && !it.archived }
             PanelRow(project.name, if (inside == 0) "No chats yet" else chatsLabel(inside), "menu-project", here = page == ConnectedChatActivity.Page.PROJECT && viewed == project.id,
                 end = if (project in top) R.drawable.gcai_glyph_pin else null, lead = { Emblem(project.glyph, project.color, 44.dp, Modifier.requiredSize(44.dp)) }) { menuOpen = false; leaving { afterInstructions { openProject(project.id) } } }
         }
         if (rooms.isEmpty()) item { PanelSaid("Give a topic its own chats, files and instructions.") }
         else item(key = "all") { PanelHead("All projects", "menu-projects") { menuOpen = false; go(ConnectedChatActivity.Page.PROJECTS) } }
     }
+}
+
+internal fun Made?.said() = when (this?.kind) { Made.Kind.PAGE -> "Web page"; Made.Kind.FILE -> type.label; else -> "Interactive" }
+internal fun Made?.icon() = when (this?.kind) {
+    Made.Kind.PAGE -> R.drawable.gcai_glyph_browser
+    Made.Kind.FILE -> when (type) { MadeFile.Type.EXCEL -> R.drawable.gcai_glyph_table; MadeFile.Type.PDF -> R.drawable.gcai_glyph_kind_pdf; MadeFile.Type.SLIDES -> R.drawable.gcai_glyph_pages; else -> R.drawable.gcai_glyph_kind_doc }
+    else -> R.drawable.gcai_glyph_interactive
 }
 
 /** Opens the chat something was made or given in, at that message. */
@@ -224,11 +241,10 @@ private fun ConnectedChatActivity.ArtifactsPanel() = Column {
     val made = collected?.made
     LazyColumn(Modifier.fillMaxSize().testTag("artifacts-panel")) {
         items(made.orEmpty()) { one ->
-            val page = one.made?.kind == Made.Kind.PAGE
-            PanelRow(one.made?.title.orEmpty(), (if (page) "Web page, " else "Interactive, ") + whenSaid(one.chat.updatedAt), "artifact-row",
-                lead = { Glyph(if (page) R.drawable.gcai_glyph_browser else R.drawable.gcai_glyph_interactive, palette.quiet, size = 24) }) { openKept(one) }
+            PanelRow(one.made?.title.orEmpty(), one.made.said() + ", " + whenSaid(one.chat.updatedAt), "artifact-row",
+                lead = { Glyph(one.made.icon(), palette.quiet, size = 24) }) { openKept(one) }
         }
-        if (made != null && made.isEmpty()) item { PanelSaid("Interactive answers and web pages from your saved chats are kept here. Try asking for a calculator or a quiz.") }
+        if (made != null && made.isEmpty()) item { PanelSaid("Files, interactive answers and web pages from your saved chats are kept here. Try asking for a budget in Excel, a calculator or a quiz.") }
     }
 }
 
@@ -333,14 +349,6 @@ internal fun ConnectedChatActivity.PinnedPage(rest: () -> Unit) = ListPage("Pinn
 }
 
 @Composable
-internal fun ConnectedChatActivity.RecentPage(rest: () -> Unit) = ListPage("Recent Chats", "recent-page",
-    { GlyphButton(R.drawable.gcai_glyph_search, "Search chats and projects", "connected-search", tint = palette.text, size = 24) { openPage(ConnectedChatActivity.Page.SEARCH) } }) {
-    if (chats.isEmpty()) item { Said(if (saveChats) "Your chats will be listed here, encrypted on this phone." else "Saving chats is off. You can turn it on in Settings.") }
-    unsavedChat()?.let { open -> item(key = "open") { OpenChatRow(open) } }
-    items(chats, key = { it.id }) { ChatRow(it, ConnectedChatActivity.Page.RECENT, showProject = true, rest) }
-}
-
-@Composable
 internal fun ConnectedChatActivity.ProjectsPage(rest: () -> Unit) {
     val (top, others) = remember(projects, pins, pinLimit) { sortedProjects() }
     val rooms = top + others
@@ -354,7 +362,7 @@ internal fun ConnectedChatActivity.ProjectsPage(rest: () -> Unit) {
                 Emblem(project.glyph, project.color, 60.dp)
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Text(project.name, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val inside = chats.count { it.project == project.id }
+                    val inside = chats.count { it.project == project.id && !it.archived }
                     Text(if (inside == 0) "No chats yet" else chatsLabel(inside), style = MaterialTheme.typography.bodyMedium, color = palette.soft)
                 }
                 if (project in top) Glyph(R.drawable.gcai_glyph_pin, palette.soft, Modifier.padding(start = 8.dp), size = 18)

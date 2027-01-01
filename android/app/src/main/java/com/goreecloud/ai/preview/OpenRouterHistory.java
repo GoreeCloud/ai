@@ -8,14 +8,18 @@ import java.util.List;
 /** Bounded, completed text exchanges only. Storage may hold more than any request may send. */
 final class OpenRouterHistory {
     static final int MAX_EXCHANGES = 512;
-    // Largest request, including the next prompt, and largest single reply.
-    static final int MAX_CONTEXT_BYTES = 65_536;
+    /** The most of a chat that goes along with one message, the message included: about 98,000 tokens. With project files, tools and a long answer it stays within the 128,000 that common models can read. */
+    static final int MAX_CONTEXT_BYTES = 393_216;
+    /** The largest single reply. */
+    static final int MAX_REPLY_BYTES = 65_536;
     // Largest saved chat. Older messages are kept on the device but not resent.
-    static final int MAX_STORED_BYTES = 524_288;
+    static final int MAX_STORED_BYTES = 2_097_152;
     /** Room for what tools were sent and gave back with one message. It is kept to look at and never resent. */
     static final int MAX_USED_BYTES = 65_536;
     // Automatic sends resend only recent exchanges, which bounds the cost of long chats.
-    static final int AUTOMATIC_CONTEXT_BYTES = 32_768;
+    static final int AUTOMATIC_CONTEXT_BYTES = 262_144;
+    /** Where little should go along, or nobody knows how much a model can read. */
+    static final int SHORT_CONTEXT_BYTES = 32_768;
 
     static final class Exchange {
         final long id;
@@ -73,7 +77,7 @@ final class OpenRouterHistory {
         if (exchanges.size() == MAX_EXCHANGES)
             throw new IllegalArgumentException("Conversation history limit reached");
         WorkspaceRules.text(turn.prompt, OpenRouterRequest.MAX_PROMPT_BYTES, true);
-        WorkspaceRules.text(turn.reply, MAX_CONTEXT_BYTES, true);
+        WorkspaceRules.text(turn.reply, MAX_REPLY_BYTES, true);
         int combined = bytes + size(turn.prompt) + size(turn.reply);
         Exchange added = new Exchange(turn.id, turn.prompt, turn.reply, run, Collections.unmodifiableList(new ArrayList<>(given)), used, Collections.unmodifiableList(new ArrayList<>(drawn)), false);
         if (combined + usedBytes + added.usedBytes() > MAX_STORED_BYTES)
@@ -141,7 +145,7 @@ final class OpenRouterHistory {
     /** True when another full-size exchange might not fit, so nothing paid for is ever dropped. */
     boolean full() {
         return exchanges.size() >= MAX_EXCHANGES
-                || bytes + usedBytes > MAX_STORED_BYTES - OpenRouterRequest.MAX_PROMPT_BYTES - MAX_CONTEXT_BYTES - MAX_USED_BYTES;
+                || bytes + usedBytes > MAX_STORED_BYTES - OpenRouterRequest.MAX_PROMPT_BYTES - MAX_REPLY_BYTES - MAX_USED_BYTES;
     }
 
     /** The newest complete exchanges that fit the automatic context limit with this prompt. */

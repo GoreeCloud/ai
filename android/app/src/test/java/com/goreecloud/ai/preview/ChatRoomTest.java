@@ -4,7 +4,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class ChatRoomTest {
-    private static final int LIMIT = OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES;
+    private static final int LIMIT = OpenRouterHistory.SHORT_CONTEXT_BYTES;
     private static OpenRouterHistory chat(int... replies) {
         OpenRouterHistory chat = OpenRouterHistory.empty();
         for (int i = 0; i < replies.length; i++) chat = chat.append(new LocalTurnController.Snapshot(i + 1,
@@ -45,7 +45,7 @@ public final class ChatRoomTest {
             for (int i = 0; i < replies.length; i++) replies[i] = 2 + random.nextInt(round % 3 == 0 ? 40_000 : 6_000);
             OpenRouterHistory chat = chat(replies);
             String prompt = "x".repeat(random.nextInt(8_000));
-            for (int limit : new int[]{LIMIT, OpenRouterHistory.MAX_CONTEXT_BYTES})
+            for (int limit : new int[]{LIMIT, OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES, OpenRouterHistory.MAX_CONTEXT_BYTES})
                 assertEquals(chat.recentFor(prompt, limit).exchanges().size(), replies.length - room(chat, prompt, limit).left);
         }
     }
@@ -57,10 +57,16 @@ public final class ChatRoomTest {
     }
     @Test public void pagesAndCodeKeepMoreInView() {
         for (SmartRouter.Kind kind : SmartRouter.Kind.values()) {
-            boolean more = kind == SmartRouter.Kind.BUILD || kind == SmartRouter.Kind.CODE;
-            assertEquals(more ? OpenRouterHistory.MAX_CONTEXT_BYTES : LIMIT, ChatRoom.limit(kind, false));
-            assertEquals(OpenRouterHistory.MAX_CONTEXT_BYTES, ChatRoom.limit(kind, true));
+            boolean more = kind == SmartRouter.Kind.BUILD || kind == SmartRouter.Kind.CODE || kind == SmartRouter.Kind.FILES;
+            assertEquals(more ? 393_216 : 262_144, ChatRoom.limit(ChatRoom.Reach.NORMAL, kind, false));
+            assertEquals(393_216, ChatRoom.limit(ChatRoom.Reach.NORMAL, kind, true));
+            assertEquals(more ? 65_536 : 32_768, ChatRoom.limit(ChatRoom.Reach.SHORT, kind, false));
         }
+    }
+    @Test public void aReachThatNobodyKnowsIsTheNormalOne() {
+        for (String name : new String[]{null, "", "short", "LONGER"}) assertEquals(ChatRoom.Reach.NORMAL, ChatRoom.Reach.named(name));
+        assertEquals(ChatRoom.Reach.SHORT, ChatRoom.Reach.named("SHORT"));
+        for (ChatRoom.Reach one : ChatRoom.Reach.values()) assertTrue(one.building <= OpenRouterHistory.MAX_CONTEXT_BYTES && one.usual <= one.building);
     }
     @Test public void tokensAreRoundedBecauseTheyAreEstimated() {
         assertEquals("0", ChatRoom.tokens(0));

@@ -156,6 +156,7 @@ internal fun ConnectedChatActivity.TalkScreen(talk: Talk) {
             Text(if (privateChat) "Private chat" else chatTitle.ifEmpty { "New chat" }, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
             GlyphButton(if (captions) R.drawable.gcai_glyph_captions_on else R.drawable.gcai_glyph_captions, if (captions) "Hide the words" else "Show the words", "talk-captions", tint = Color.White, size = 25) { turnCaptions() }
         }
+        if (mayBeKept()) Text("The provider may keep what you say", fontSize = 15.sp, lineHeight = 21.sp, color = Color(0xFFFFB4AB), modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("talk-data"))
         Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Rings(talk, if (talk.now == Talk.Now.LISTENING) ear.loudness else 0f, moves)
             Text(if (talk.muted && talk.now == Talk.Now.RESTING) "Muted" else talk.now.said, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = Bright,

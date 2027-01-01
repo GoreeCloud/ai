@@ -116,8 +116,8 @@ How it is kept apart: everything that stores something is given an `AccountSpace
 - Each send uses `openrouter/auto` with denied data collection, required zero data retention,
   and maximum prices of $3 input and $15 output per million tokens. OpenRouter refuses a request
   that cannot meet the limits. The Smart Router below sets the cost tier for each message.
-- The first page and the AI page state the destination and who pays. Send then needs no per-message approval. Up to 32 KiB of recent
-  complete exchanges are resent, or 64 KiB while code or a page is being worked on. Failed and stopped replies are never resent.
+- The first page and the AI page state the destination and who pays. Send then needs no per-message approval. Up to 256 KiB of recent
+  complete exchanges are resent, or 384 KiB while code or a page is being worked on. Failed and stopped replies are never resent.
 - The answering model reported by OpenRouter is shown under the reply.
 - Manual model, provider and token selection remains on the Smart Router page and keeps its review
   and charge acknowledgment for every message.
@@ -166,7 +166,7 @@ that keeps chats already saved. This replaces the single manual slot described b
 - Each save is atomic and read back. A damaged chat is reported, left unchanged, and does not
   hide the others. Limits: 200 chats, 512 exchanges and 512 KiB of text per chat. At a limit
   the app says so and never removes older chats or messages.
-- Only recent messages (32 KiB, or 64 KiB for code and pages) are resent, whatever the size of the saved chat.
+- Only recent messages (256 KiB, or 384 KiB for code and pages) are resent, whatever the size of the saved chat. A saved chat holds up to 2 MiB.
 - A chat saved by an earlier build is moved in once, and the original is removed only after a
   verified copy.
 - Uninstalling, clearing app data or losing the Keystore key loses the chats unless there is a
@@ -294,8 +294,11 @@ Founder direction, 2026-12-24: new information goes into the answer that is bein
 Founder direction, 2026-12-24: show when a conversation is almost full, at capacity or using too much memory. The
 drawing was approved the same day.
 
-The app sends only the newest part of a long chat: 32,768 bytes of messages and replies, or 65,536 for work on a page
-or on code. `ChatRoom` measures against that limit, not against a model's, because OpenRouter picks the model only
+The app sends only the newest part of a long chat: 262,144 bytes of messages and replies (about 65,000 tokens), or
+393,216 (about 98,000) for work on a page or on code. Until December 27, 2026 it was an eighth of that. With project
+files, tools and a long answer this stays within the 128,000 tokens that common models read. A longer chat costs more
+for each message; the price limits and the daily limit apply as before. A server that does not say how much its model
+reads gets 32,768 bytes. `ChatRoom` measures against that limit, not against a model's, because OpenRouter picks the model only
 after a message is sent. It leaves out the same messages as `OpenRouterHistory.recentFor`, which decides what is sent, and a test
 compares the two.
 
@@ -421,8 +424,8 @@ The library and the model are fetched by the build at fixed checksums (`android/
 
 ## Prompt library
 
-- Prompts have a name, words and one of five shelves. The library starts with eleven examples that can be changed
-  or deleted. Square brackets mark a blank to fill in; using a prompt opens a new chat with the first blank selected.
+- Prompts have a name, words and one of five shelves. The library starts with two examples that can be changed
+  or deleted (founder decision, 2026-12-27). Earlier versions brought eleven; those that nobody changed or pinned go away. Square brackets mark a blank to fill in; using a prompt opens a new chat with the first blank selected.
 - Using a prompt sends nothing. Prompts are stored in the app's private database, which is not separately
   encrypted, and travel in the encrypted backup. Limits: 200 prompts, 8 KiB each.
 
@@ -440,7 +443,9 @@ icons, and the app must not look like a prototype. The founder approved the desi
 - The page for choosing one has a row of categories, and a search that also knows what people mean: "car" finds fuel and tires.
   Icons that suit a project's name are offered first. Both use a fixed list of words in `assets/project_icon_words.tsv` on the phone.
 - A project page has Chats, Files and Instructions, and its message box starts a new chat there.
-- Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
+- Holding a chat, or its menu, can pin, rename, move to a project, archive, save as text or delete it.
+- In Chats, several can be chosen at once and moved, archived or deleted together. Moving and archiving can be undone for a moment. Deleting asks first and cannot be undone.
+- An archived chat keeps everything and stays out of the lists. Search finds it, and a new message brings it back. A backup made with this version does not say which chats were archived.
 - Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
 - Tool servers are listed in Plugins, with a page for each. Drafts and tool servers of one project keep their own page, opened from there.
 
@@ -474,8 +479,28 @@ each use, from what is stored on the phone.
 2025-11-25, 2025-06-18 or 2025-03-26. It accepts JSON and event-stream answers, does not follow redirects, uses no proxy,
 and bounds size and time. Only HTTPS on port 443 without credentials, query or fragment is accepted. An optional access
 key is sealed with an Android Keystore key bound to the server and its exact address, is never backed up, and is sent
-only there. Signing in through a web page (OAuth), pictures in results and tools that ask for more input are not
-supported yet; such answers are reported as what they are.
+only there. Pictures in results and tools that ask for more input are not supported yet; such answers are reported as
+what they are.
+
+**Services the app knows.** Plugins lists GoreeCloud's own tools first, then other services: Remote Desktop Commander, Gmail,
+GitHub and Cloudflare Pages, and servers added by their address. A service is recognized by its address, never by its
+name. GoreeCloud Mesh is connected through the server of the account, at `/mesh/mcp`
+beside the AI server, with a second sign-in at GoreeCloud Identity (`aimesh-android`). That entrance only reads. A server
+without it is recognized, and an account that lives only on the phone has none. Commander is reached through Mesh, and
+Work has no running server.
+
+- **Several accounts** of one service can be connected, each with a name, its own sign-in and its own choices.
+- **Where an account may be used:** in every chat, or only in projects the person picks. A project uses the same tools as
+  every chat, or only those that are on in it. This is checked when the message is prepared and again right before each
+  use. If it cannot be read, no tool is used. An account whose only project is deleted is used nowhere, not everywhere.
+- **Signing in** (`ToolSignIn`, `ToolSigning`) finds out whom a server believes, gives this app's name there and signs
+  the person in with the phone's browser and PKCE. A server can only speak for itself, so it cannot get a pass that opens
+  another one. What a sign-in leaves is sealed like an access key, for this server and address only. It is renewed when it
+  runs out or is refused once, and removing the account ends it at the service. Google wants to know an app first, so
+  Gmail needs a client ID from there. GitHub takes an access token.
+- **Only on this phone:** sign-ins, and for now also where an account may be used.
+- What Cloudflare, Remote Desktop Commander and Google say about their sign-in was read on December 27, 2026 and fits.
+  The tests use a stand-in. Nobody has signed in to a real service with it yet.
 
 What a server writes is untrusted: invisible and direction-changing characters are removed, sizes are bounded, tools
 with unusable descriptions are left out and counted, and the model is told that results are information, not
@@ -536,7 +561,13 @@ through what was saved while the document was open.
 *Ask for a change* sends the document and the request through the Smart Router. The answer is shown as a proposal with
 new and changed parts marked. Nothing is saved until *Keep*. About 30 KB is the most that can be changed in one go.
 A document can be used in a new chat, shared as text or saved as a copy; both of the last two are not encrypted.
-Pictures in documents, Word and PDF export are not there yet.
+Pictures in documents and PDF export are not there yet.
+
+**Files for other programs (built, not on a screen yet).** `OfficeFiles` writes Word, Excel and PowerPoint files on the
+phone, from Markdown that a model wrote. `Workbook` reads the tables and works out every formula first, so totals are
+there before a program opens the file. Only 22 plain functions exist. A formula with anything else in it, such as one
+that opens an address or asks another program, stays words. The files hold no macros, no links to other files and
+nothing about the person, the phone or the time. LibreOffice opens them and gets the same sums.
 
 ## What a project adds to a message
 
@@ -798,3 +829,74 @@ automatic link opening, tool execution, or clipboard action is introduced.
 This is a limited presentation subset, not full CommonMark/GFM conformance.
 Parser JVM fixtures cover source preservation, malformed fences, literal
 untrusted content and bounds; rendered-device acceptance remains required.
+
+## Finished files in replies
+
+A model writes a file as a fenced block whose first line is the type (`xlsx`, `docx`, `pptx`, `pdf`) and a short name.
+`MadeFile` finds the blocks and names them safely, `Workbook` and `OfficeFiles` make the Office files, and `PaperPages`
+draws a PDF on US Letter with Android's own text, so it can be searched. Nothing leaves the phone for this and no other
+program is asked. The reply stays the only thing that is stored, so a file can be made again at any time.
+
+- The model is told how only when a message names a kind of file or the last reply had one (`MadeFile.about`).
+- Formulas are limited to the functions `Workbook` knows. Anything else stays text, and the row says so.
+- Open and Share lend one copy to the app the person chooses, through the file provider of the app. Copies are deleted
+  after a day, and at once when an account is removed from the phone. If no app opens a kind of file, the row says so and
+  offers to keep a copy.
+- A block that was not finished is shown as such and is not offered.
+- Tests: `MadeFileTest` (Java) and `MadeFileRuntimeTest` (on a throwaway phone: pages counted line by line, rows in a
+  chat, what another app can read).
+
+## Bars and next questions
+
+When tools are on for a message, the model may end its words with a `levels` block (`name | short value | 0 to 100 | low`)
+and a `next` block with up to three questions. `Levels` reads both strictly. A line that does not fit is shown as it is.
+Copying, keeping as a document and reading aloud get plain words. A tap on a next question sends it at once.
+
+## Link previews
+
+`Links` finds up to six links of a message and `LinkPeek` asks the site for its title and picture. A model could write an
+address that carries words of the chat to a stranger. So an address is loaded only when exactly the same one stands in a
+message of the person or in what a tool brought back. Others show their name and site and open with a tap.
+
+- Only HTTPS on the usual port, at most three steps onward, and each step is checked again. Computers at home and other
+  private addresses are never asked. No cookies and no page before are sent. The site sees the address of the phone.
+- Private chats load nothing. Pictures and titles stay in memory and are gone when the app closes.
+- The switch is Settings, Link previews. It is on at first.
+
+## What a project remembers and keeps
+
+- **Memory.** When a project allows it, the model may end a reply with a `remember` block. `ProjectMemory` takes at most
+  three short facts from it, never from a reply that used a tool, because a page or a mail could have written them. The
+  chat says what was remembered, with Undo. Facts are encrypted on the phone (`MemoryStore`), can be changed and deleted,
+  and are told to the model as facts, not as instructions. They stay in the project unless the person shares them.
+  Private chats neither learn nor get them. Memory is not yet part of a backup or of the account on a server.
+- **How far back it reads.** Short, Normal or Long for each project (`ChatRoom.Reach`).
+- **Cache.** `ToolCache` keeps answers in memory for 10 minutes or an hour, by project, account, tool and input, and only
+  of tools that say they look something up. A permission is checked before it is used. Any other tool empties it.
+  "Reuse what was just read" sends OpenRouter the same session mark for one chat, so a provider can reuse its own cache.
+- **Prompts.** Chosen ones stand in every new chat of the project.
+- Tests: `ProjectMemoryTest` (Java) and `ProjectOwnRuntimeTest` (on a throwaway phone).
+
+## Providers that collect data
+
+Founder decision, December 27, 2026: a person may allow providers that collect data, turns it on alone, and is warned.
+`DataRule` holds the choice: `NEVER` (where everybody starts), `FREE` or `ALL`.
+
+- Every request is built with `data_collection: deny` and zero retention. Only `OpenRouterRequest.letKeep` takes both out,
+  for one message, and its tool steps follow it. Price limits and everything else stay. Pictures follow the same rule.
+- `DataRule.lets` answers for each message. A private chat is always refused, whatever the choice is.
+- Letting more providers in opens the warning. The large button keeps it off, and the other one needs the check mark.
+  Letting fewer in happens at once, also for a message that waits for its review.
+- The choice stays on this phone and in this account. It is not sent to a server or copied to a new account. Something
+  unreadable counts as never.
+- While it is on, a line stands above the message box, in Talk and in the answer to "Hey GoreeCloud". A reply that such a
+  provider could have written says "May keep data", also after it was saved (archive version 8).
+- Tests: `DataRuleTest` (Java) and `DataRuleRuntimeTest` (on a throwaway phone, with real taps).
+
+## Tasks that use tools
+
+Nobody can say yes while the person is away. So a task gets only the tool accounts chosen for it, and of those only tools
+that are always allowed and did not change since (`ToolShelf.offerAlone`). The permission is checked again right before
+each use, and anything that would have to ask is refused without sending. The choice belongs to this phone, like the
+accounts. When a tool was used and no complete answer came back, the task says so in its chat, and it is not tried again
+by itself. A person's own server answers without tools.

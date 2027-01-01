@@ -31,7 +31,11 @@ final class ImageRequest {
     final String words; final Quality quality; final Shape shape;
     private final List<byte[]> references;
 
-    ImageRequest(String words, Quality quality, Shape shape, List<byte[]> references) {
+    /** The provider that draws it may keep the words and pictures, or train on them. */
+    final boolean mayKeep;
+    ImageRequest(String words, Quality quality, Shape shape, List<byte[]> references) { this(words, quality, shape, references, false); }
+    ImageRequest(String words, Quality quality, Shape shape, List<byte[]> references, boolean mayKeep) {
+        this.mayKeep = mayKeep;
         this.words = WorkspaceRules.text(words, MAX_WORDS, true);
         if (references.size() > MAX_REFERENCES) throw new IllegalArgumentException("Too many pictures");
         this.quality = quality; this.shape = shape; this.references = new ArrayList<>(references);
@@ -52,8 +56,7 @@ final class ImageRequest {
             }
             out.put("input_references", all);
         }
-        provider.put("data_collection", "deny"); provider.put("zdr", true);
-        out.put("provider", provider);
+        if (!mayKeep) { provider.put("data_collection", "deny"); provider.put("zdr", true); out.put("provider", provider); }
         return Json.write(out).getBytes(StandardCharsets.UTF_8);
     }
 

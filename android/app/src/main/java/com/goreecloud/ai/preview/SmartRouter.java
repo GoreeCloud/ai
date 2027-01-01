@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
 final class SmartRouter {
     enum Kind {
         QUICK("Quick questions", Level.LOW), WRITING("Writing and email", Level.LOW), LONG("Long documents", Level.LOW),
-        THINKING("Harder problems", Level.MIDDLE), CODE("Code", Level.MIDDLE), BUILD("Websites and apps", Level.STRONG);
+        THINKING("Harder problems", Level.MIDDLE), CODE("Code", Level.MIDDLE), BUILD("Websites and apps", Level.STRONG),
+        FILES("Documents and files", Level.MIDDLE);
         final String label; final Level start;
         Kind(String label, Level start) { this.label = label; this.start = start; }
     }
@@ -93,6 +94,7 @@ final class SmartRouter {
     static Kind kind(String prompt, int fileBytes, Kind before) {
         String text = prompt.toLowerCase(Locale.ROOT);
         if (BUILDING.matcher(text).find()) return Kind.BUILD;
+        if (MadeFile.wanted(prompt)) return Kind.FILES;
         if (CODE.matcher(text).find()) return Kind.CODE;
         if (OpenRouterHistory.size(prompt) + fileBytes >= LONG_BYTES) return Kind.LONG;
         if (WRITING.matcher(text).find()) return Kind.WRITING;

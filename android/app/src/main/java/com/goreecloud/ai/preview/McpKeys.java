@@ -15,22 +15,32 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** Access keys for tool servers, sealed on this phone and never backed up. Each opens only with its own server and address. */
+/** Access keys for tool servers, and what a sign-in to one leaves, sealed on this phone and never backed up. Each opens only with its own server and address. */
 final class McpKeys {
-    static final String ALIAS = "gcai.mcp.keys.v1";
+    static final String ALIAS = "gcai.mcp.keys.v1", PASSES = "gcai.mcp.passes.v1";
+    /** Two tokens and where they are for. */
+    static final int MAX_PASS = 48 * 1024;
     private static final int IV = 12, TAG = 16;
     private static final Object LOCK = new Object();
     private final File directory;
     /** Each account has a key of its own. */
-    private final String alias;
+    private final String alias, name; private final int most;
 
-    McpKeys(Context context) { directory = new File(context.getNoBackupFilesDir(), ALIAS); alias = AccountSpace.alias(context, ALIAS); }
+    McpKeys(Context context) { this(context, ALIAS, McpInventoryAuthorization.MAX_TOKEN); }
+    static McpKeys passes(Context context) { return new McpKeys(context, PASSES, MAX_PASS); }
+    private McpKeys(Context context, String name, int most) { this.name = name; this.most = most; directory = new File(context.getNoBackupFilesDir(), name); alias = AccountSpace.alias(context, name); }
+
+    private void check(char[] owned) {
+        if (name.equals(ALIAS)) { McpInventoryAuthorization.validate(owned); return; }
+        if (owned.length < 1 || owned.length > most) throw new IllegalArgumentException("That sign-in cannot be kept");
+        for (char one : owned) if (one < ' ' || one > '~') throw new IllegalArgumentException("That sign-in cannot be kept");
+    }
 
     private AtomicFile file(long server) {
         if (server < 1) throw new IllegalArgumentException("Invalid server");
         return new AtomicFile(new File(directory, server + ".bin"));
     }
-    private static byte[] aad(long server, String endpoint) { return (ALIAS + "|" + server + "|" + endpoint).getBytes(StandardCharsets.UTF_8); }
+    private byte[] aad(long server, String endpoint) { return (name + "|" + server + "|" + endpoint).getBytes(StandardCharsets.UTF_8); }
     private SecretKey key(boolean create) throws Exception {
         KeyStore keys = KeyStore.getInstance("AndroidKeyStore"); keys.load(null);
         SecretKey key = (SecretKey) keys.getKey(alias, null);
@@ -51,7 +61,7 @@ final class McpKeys {
         AtomicFile file = file(server);
         synchronized (LOCK) {
             try {
-                McpInventoryAuthorization.validate(owned);
+                check(owned);
                 for (int i = 0; i < owned.length; i++) plain[i] = (byte) owned[i];
                 if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException();
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
@@ -78,7 +88,7 @@ final class McpKeys {
             byte[] plain = null;
             try {
                 byte[] all = file(server).readFully();
-                if (all.length <= IV + TAG || all.length > IV + TAG + McpInventoryAuthorization.MAX_TOKEN) throw new IOException();
+                if (all.length <= IV + TAG || all.length > IV + TAG + most) throw new IOException();
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(TAG * 8, all, 0, IV));
                 cipher.updateAAD(aad(server, endpoint));

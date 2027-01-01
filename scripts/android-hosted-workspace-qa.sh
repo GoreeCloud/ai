@@ -133,7 +133,7 @@ def scroll(down):
     else:
         left,top,right,bottom=0,0,width,height
     # Pages scroll beneath the message box, but a swipe that starts on the box moves nothing.
-    box = next((n for n in seen if tagged(n,"connected-prompt")), None)
+    box = next((n for n in seen if tagged(n,"connected-prompt") or tagged(n,"project-new-chat")), None)
     if box is not None and viewport is not None:
         edge = int(re.findall(r"\d+",box.get("bounds","")).pop(1)) - 24
         if edge > top + 100: bottom = min(bottom, edge)
@@ -153,10 +153,22 @@ def clear_of_box(predicate, label):
         call("shell","input","swipe",str(width//2),str(height//2),str(width//2),str(height//2 - height//8),"600"); time.sleep(1)
     failure("Control stays under the message box: " + label)
 def find_visible(predicate, label, down=True):
-    for _ in range(12):
-        match = next((n for n in nodes() if predicate(n)), None)
-        if match is not None:
+    seen_at = None
+    for _ in range(14):
+        seen = nodes()
+        match = next((n for n in seen if predicate(n)), None)
+        # The height that was asked for is not always the one that the emulator shows, so the page itself is measured.
+        floor = max((int(re.findall(r"\d+",n.get("bounds","0"))[-1]) for n in seen if n.get("bounds")), default=height)
+        # A page goes on under the buttons of Android. A tap on a row there would reach Home and leave the app, so it is
+        # brought up a little, without letting go fast: a whole swipe could carry a short list past it. If it does not
+        # move, that is where it belongs.
+        if match is not None and (match.get("bounds") == seen_at or int(re.findall(r"\d+",match.get("bounds","0"))[-1]) <= floor - 48*density//160):
             return match
+        if match is not None:
+            seen_at = match.get("bounds")
+            call("shell","input","swipe",str(width//2),str(floor//2),str(width//2),str(floor//2 - floor//8),"900"); time.sleep(1)
+            continue
+        seen_at = None
         scroll(down)
         time.sleep(0.5)
     failure("Missing visible connected control: " + label)
@@ -299,6 +311,14 @@ call("shell","wm","size","1080x2280"); call("shell","wm","density","420")
 width,height,density = 1080,2280,420
 project_row = lambda name: lambda n: tagged(n,"home-project") and any(c.get("text")==name for c in n.iter("node"))
 def projects(): open_menu("projects"); wait(lambda n: tagged(n,"projects-page"), "projects page")
+def above_dock(predicate, label, dock):
+    # The list of a page goes on under what stands at its lower edge. A tap there would reach that instead.
+    edges = lambda n: list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+    for _ in range(6):
+        n = find_visible(predicate, label); top = next((edges(d)[1] for d in nodes() if tagged(d,dock)), height)
+        if edges(n)[3] <= top: return n
+        scroll(True); time.sleep(0.8)
+    failure(label + " above the dock")
 def project(name): projects(); tap(find_visible(project_row(name), name)); wait(lambda n: tagged(n,"project-name"), name + " page")
 def tab(name): tap(wait(lambda n: tagged(n,"project-tab-"+name), name + " tab")); time.sleep(0.6)
 for theme in ("light","dark"):
@@ -316,9 +336,10 @@ for theme in ("light","dark"):
     for _ in range(5): scroll(False)
     shot(theme+"-reply")
     project("Kitchen remodel"); shot(theme+"-project")
-    tap(find_visible(row("Counter height"), "project chat")); wait(lambda n: n.get("text")=="Synthetic height answer", "project chat"); shot(theme+"-project-chat")
+    tap(above_dock(row("Counter height"), "project chat", "project-new-chat")); wait(lambda n: n.get("text")=="Synthetic height answer", "project chat"); shot(theme+"-project-chat")
     back(); wait(lambda n: tagged(n,"project-name"), "back to its project")
     tab("files"); wait(lambda n: tagged(n,"project-file"), "files listed"); shot(theme+"-project-files")
+    tap(wait(lambda n: tagged(n,"connected-back"), "back to the project")); time.sleep(0.6)
     tab("instructions"); wait(lambda n: tagged(n,"project-instructions"), "instructions"); shot(theme+"-project-instructions")
     projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project")); wait(lambda n: tagged(n,"project-editor"), "editor"); shot(theme+"-new-project")
     settings(); shot(theme+"-settings")
@@ -452,8 +473,9 @@ for value, result in (("not-the-passphrase","That passphrase did not open the ba
     phrase("connected-phrase",value)
     tap(wait(lambda n: tagged(n,"connected-restore-start") and n.get("enabled")=="true", "start restore"))
     find_visible(starts(result), result)
-shot("restored"); project("Kitchen remodel"); wait(row("Counter height"), "chat back in its project"); shot("restored-project")
+shot("restored"); project("Kitchen remodel"); find_visible(row("Counter height"), "chat back in its project"); shot("restored-project")
 tab("files"); wait(lambda n: n.get("text")=="Measurements.csv", "file back"); wait(starts("About 1 of 24 pages"), "file still switched on")
+tap(wait(lambda n: tagged(n,"connected-back"), "back from restored files")); wait(lambda n: tagged(n,"project-tab-instructions"), "restored project overview")
 tab("instructions"); wait(lambda n: n.get("text")=="Answer in short steps. Use metric units.", "instructions back")
 open_row("Tile for the backsplash"); wait(lambda n: tagged(n,"given-picture") and any(c.get("content-desc")=="Wall.jpg" for c in n.iter("node")), "restored picture"); wait(lambda n: tagged(n,"given-file"), "restored file")
 open_row("Beta notes two"); wait(lambda n: n.get("text")=="Beta synthetic answer", "restored text")
@@ -489,9 +511,9 @@ tab("instructions"); wait(lambda n: tagged(n,"project-save-instructions") and n.
 tap(wait(lambda n: tagged(n,"project-instructions"), "write instructions")); time.sleep(1)
 call("shell","input","text","Use%splain%swords."); time.sleep(1); hide_ime()
 back(); wait(lambda n: n.get("text")=="Save your changes?", "unsaved instructions are not lost"); tap(wait(button("Save"), "save on leaving"))
-wait(lambda n: tagged(n,"projects-page"), "projects after saving"); project("Book club"); tab("instructions")
+wait(lambda n: tagged(n,"project-tab-instructions"), "the project after saving"); tab("instructions")
 wait(lambda n: n.get("text")=="Use plain words.", "instructions kept")
-tab("files"); local = Path(os.environ["QA_OUT"],"Reading-list.txt"); local.write_text("Synthetic chapter one\nSynthetic chapter two\n")
+back(); time.sleep(1); tab("files"); local = Path(os.environ["QA_OUT"],"Reading-list.txt"); local.write_text("Synthetic chapter one\nSynthetic chapter two\n")
 subprocess.check_call(adb+["push",str(local),"/sdcard/Download/Reading-list.txt"])
 tap(find_visible(lambda n: tagged(n,"project-add-files"), "add files"))
 tap(anywhere(picker(lambda n: n.get("text")=="Reading-list.txt"), "file in system picker"))
@@ -501,7 +523,7 @@ wait(lambda n: n.get("text")=="Synthetic chapter one\nSynthetic chapter two\n", 
 tap(wait(button("Done"), "close file")); tap(wait(lambda n: tagged(n,"project-file-switch"), "switch"))
 wait(lambda n: tagged(n,"project-file-switch") and n.get("checked")=="false", "file switched off"); wait(starts("About 0 of 24 pages"), "nothing sent when off")
 chat_option("Beta notes two","Move to a project"); tap(wait(button("Book club"), "move to project")); time.sleep(1)
-project("Book club"); wait(row("Beta notes two"), "moved chat is in its project")
+project("Book club"); find_visible(row("Beta notes two"), "moved chat is in its project")
 tap(wait(lambda n: tagged(n,"project-options"), "project menu")); shot("light-project-menu"); tap(wait(button("Delete project"), "delete project"))
 wait(holds("Its 1 chat will be kept on Home."), "deletion explained"); shot("light-project-delete")
 tap(wait(button("Delete project"), "confirm project deletion")); wait(lambda n: tagged(n,"projects-page"), "projects after deletion")
@@ -568,8 +590,16 @@ def choose(name, before, after, tag):
     tap(wait(lambda n: tagged(n,"permission-"+tag), after));
     if tag=="always": shot("light-permission")
     tap(wait(lambda n: tagged(n,"permission-done"), "done")); find_visible(tool_row(name,after), name + " " + after)
-def server(): open_menu("plugins"); tap(wait(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server")); wait(lambda n: tagged(n,"server-page"), "server page")
-open_menu("plugins"); wait(lambda n: n.get("text")=="4 tools: 1 always, 2 ask, 1 never", "how the tools are set"); shot("light-plugins"); server(); shot("light-server")
+def on_page(predicate, label, page):
+    # A row that is half below the edge of its page has its middle outside of it, so a tap there reaches nothing. Bring all of it in first.
+    low = lambda n: int(re.findall(r"\d+",n.get("bounds",""))[3])
+    for _ in range(5):
+        n = find_visible(predicate, label); edge = next((low(p) for p in nodes() if tagged(p,page)), height)
+        if low(n) <= edge: return n
+        scroll(True); time.sleep(0.8)
+    failure(label + " as a whole")
+def server(): open_menu("plugins"); tap(on_page(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server", "plugins-page")); wait(lambda n: tagged(n,"server-page"), "server page")
+open_menu("plugins"); find_visible(lambda n: n.get("text")=="4 tools: 1 always, 2 ask, 1 never", "how the tools are set"); shot("light-plugins"); server(); shot("light-server")
 find_visible(tool_row("Look up events","Always allow"), "seeded choice"); find_visible(tool_row("Delete an event","Never allow"), "seeded refusal", down=False)
 choose("Add an event","Ask every time","Always allow","always"); choose("Change an event","Ask every time","Never allow","never")
 tap(find_visible(lambda n: tagged(n,"tool-start"), "new tools")); wait(lambda n: tagged(n,"permission-sheet"), "choices for new tools")
@@ -584,9 +614,10 @@ tap(find_visible(lambda n: tagged(n,"server-add") and n.get("enabled")=="true", 
 clear_field(find_visible(lambda n: tagged(n,"server-address") and n.get("class")=="android.widget.EditText", "address")); type_in("server-address","shed.example.invalid/mcp")
 tap(find_visible(lambda n: tagged(n,"server-add") and n.get("enabled")=="true", "add")); wait(lambda n: tagged(n,"server-page"), "its own page"); find_visible(lambda n: tagged(n,"server-problem"), "not answering"); shot("light-server-away")
 tap(find_visible(lambda n: tagged(n,"server-remove"), "remove")); tap(wait(button("Remove"), "confirm")); wait(lambda n: tagged(n,"plugins-page"), "back to all"); time.sleep(1)
-assert not any(n.get("text")=="Shed lights" for n in nodes()), "removed server still listed"
+# The end of the list, so that a server that is still there would be seen.
+find_visible(lambda n: tagged(n,"connected-open-workspace"), "end of the list"); assert not any(n.get("text")=="Shed lights" for n in nodes()), "removed server still listed"
 # What tools did stays with the reply, with what was sent and what came back.
-open_row("Tile delivery"); tap(find_visible(lambda n: tagged(n,"tool-used") and any(c.get("text")=="Add an event" for c in n.iter("node")), "tool that was used", down=False))
+open_row("Tile delivery"); tap(find_visible(lambda n: tagged(n,"tools-asked"), "what was asked", down=False)); tap(find_visible(lambda n: tagged(n,"tool-used") and any(c.get("text")=="Add an event" for c in n.iter("node")), "tool that was used", down=False))
 find_visible(lambda n: "2026-12-29T08:00" in n.get("text",""), "what was sent", down=False); find_visible(lambda n: n.get("text")=="Added.", "what came back", down=False); shot("light-tools-used")
 # Documents: written, saved by itself, found again, undone, made from a reply, deleted.
 line = lambda words: lambda n: tagged(n,"doc-line") and n.get("text","").replace("\u200b","")==words
@@ -746,8 +777,9 @@ wait(lambda n: tagged(n,"memory-notice"), "low memory is said in the message box
 find_visible(says("Memory on your server"), "the memory"); find_visible(says("7% free"), "how much is left"); shot("ai-server-low-memory-settings"); low.unlink(); back()
 # Setup again, from Help. What is saved stays, and choosing both here lets the app pick from now on. The pages for keys are blocked again afterwards.
 def keys(shown):
-    settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1)
-    if find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys").get("checked")!=("true" if shown else "false"): tap(wait(lambda n: tagged(n,"screens-keys"), "change it")); wait(lambda n: tagged(n,"screens-keys") and n.get("checked")==("true" if shown else "false"), "changed")
+    settings(); tap(raised(lambda n: tagged(n,"settings-screens"), "screenshots")); wait(lambda n: tagged(n,"screens-sheet"), "screenshot settings sheet")
+    if find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys").get("checked")!=("true" if shown else "false"):
+        tap(raised(lambda n: tagged(n,"screens-keys"), "change it")); wait(lambda n: tagged(n,"screens-keys") and n.get("checked")==("true" if shown else "false"), "changed")
     back(); time.sleep(1); go_home()
 def raised(predicate, label):
     # The last row on the screen may lie under the phone's own buttons, where a tap goes to them.
@@ -832,7 +864,7 @@ def write(tag, words):
 write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
 tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
 on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
-assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.27-dev, build 28" in seen, seen
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.30-dev, build 31" in seen, seen
 wait(lambda n: tagged(n,"report-covered"), "says that something was left out")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
@@ -942,9 +974,9 @@ print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
-  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest \
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest,com.goreecloud.ai.preview.ProjectOwnRuntimeTest,com.goreecloud.ai.preview.DataRuleRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (19 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (34 tests)' "$out/widget-taps.txt"
   # The app keeps an account on the real server program. Afterwards the server itself is asked what it holds.
   python3 -c 'import cryptography' || python3 -m pip install --user --break-system-packages --only-binary=:all: --require-hashes -r requirements-test.txt
   keep="$RUNNER_TEMP/gcai-account-server"
@@ -971,7 +1003,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='28' versionName='0.1.27-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='31' versionName='0.1.30-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"

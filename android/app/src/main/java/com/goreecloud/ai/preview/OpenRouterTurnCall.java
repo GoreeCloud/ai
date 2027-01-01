@@ -62,8 +62,8 @@ final class OpenRouterTurnCall implements LocalTurnSession.ProviderCall {
     OpenRouterRun run() {
         OpenRouterRun reported = usage;
         long millis = finishedAt == 0 ? OpenRouterRun.UNKNOWN : (finishedAt - startedAt) / 1_000_000;
-        return reported == null ? new OpenRouterRun(answeredModel, -1, -1, -1, millis)
-                : new OpenRouterRun(answeredModel, reported.inputTokens, reported.outputTokens, reported.cost, millis);
+        return reported == null ? new OpenRouterRun(answeredModel, -1, -1, -1, millis, request.mayKeep)
+                : new OpenRouterRun(answeredModel, reported.inputTokens, reported.outputTokens, reported.cost, millis, request.mayKeep);
     }
 
     OpenRouterTurnCall(OpenRouterRequest request, CredentialLease credential,

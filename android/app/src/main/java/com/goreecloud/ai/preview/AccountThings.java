@@ -23,7 +23,7 @@ final class AccountThings {
     static final String CHAT = "chat", MESSAGE = "message", PROJECT = "project", FILE = "file", PROMPT = "prompt", DOCUMENT = "document", TASK = "task", TOOL = "tool", SETTING = "setting";
     /** Settings that are the same on every device of a person. What a phone spent, and what it was asked, stays with that phone. */
     static final Set<String> TEXTS = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("router_mode", "router_level", "image_quality", "image_shape", "project_pins")));
-    static final Set<String> SWITCHES = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("free_keeps_data", "interactive_answers", "glass", "finish_away", "talk_captions", "save_chats")));
+    static final Set<String> SWITCHES = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("interactive_answers", "glass", "finish_away", "talk_captions", "save_chats")));
     static final Set<String> NUMBERS = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("router_day_limit", "project_pin_limit")));
     private AccountThings() {}
 
@@ -44,21 +44,23 @@ final class AccountThings {
     // ---------------------------------------------------------------- Chats
 
     static final class Talk {
-        final String title, project; final long updated; final boolean pinned;
-        Talk(String title, long updated, String project, boolean pinned) {
+        final String title, project; final long updated; final boolean pinned, archived;
+        Talk(String title, long updated, String project, boolean pinned) { this(title, updated, project, pinned, false); }
+        Talk(String title, long updated, String project, boolean pinned, boolean archived) {
             String name = WorkspaceRules.text(title, ChatLibrary.MAX_TITLE_BYTES, true).trim();
             if (name.indexOf('\n') >= 0 || name.indexOf('\t') >= 0 || updated < 0) throw new IllegalArgumentException("Invalid chat");
-            this.title = name; this.updated = updated; this.project = idOrNone(project); this.pinned = pinned;
+            this.title = name; this.updated = updated; this.project = idOrNone(project); this.pinned = pinned && !archived; this.archived = archived;
         }
         Map<String, Object> value() {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("title", title); out.put("updated", updated);
             if (!project.isEmpty()) out.put("project", project);
             if (pinned) out.put("pinned", true);
+            if (archived) out.put("archived", true);
             return out;
         }
     }
-    static Talk chat(String id, Map<String, Object> value) throws Odd { return checked(() -> { id(id); return new Talk(need(value, "title"), number(value, "updated"), words(value, "project"), yes(value, "pinned")); }); }
+    static Talk chat(String id, Map<String, Object> value) throws Odd { return checked(() -> { id(id); return new Talk(need(value, "title"), number(value, "updated"), words(value, "project"), yes(value, "pinned"), yes(value, "archived")); }); }
 
     /** One message and its answer. [n] says where it stands; two devices can use the same place, and then the ID decides. */
     static final class Message {
@@ -76,6 +78,7 @@ final class AccountThings {
                 run.put("model", exchange.run.model); run.put("in", exchange.run.inputTokens); run.put("out", exchange.run.outputTokens);
                 // As text, because programs write the same small number in different ways.
                 run.put("cost", Double.toString(exchange.run.cost)); run.put("ms", exchange.run.millis);
+                if (exchange.run.mayKeep) run.put("mayKeep", true);
                 out.put("run", run);
             }
             if (exchange.cut) out.put("cut", true);
@@ -138,7 +141,7 @@ final class AccountThings {
             OpenRouterRun run = null;
             if (value.get("run") != null) {
                 Map<String, Object> r = Json.object(value.get("run"));
-                run = new OpenRouterRun(words(r, "model"), number(r, "in"), number(r, "out"), Double.parseDouble(need(r, "cost")), number(r, "ms"));
+                run = new OpenRouterRun(words(r, "model"), number(r, "in"), number(r, "out"), Double.parseDouble(need(r, "cost")), number(r, "ms"), Boolean.TRUE.equals(r.get("mayKeep")));
             }
             Map<String, String> shas = new HashMap<>();
             List<Attachment> given = described(list(value, "given"), shas), drawn = described(list(value, "drawn"), shas);

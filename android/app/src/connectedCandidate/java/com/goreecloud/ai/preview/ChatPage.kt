@@ -61,7 +61,7 @@ internal fun ConnectedChatActivity.ChatPage(back: () -> Unit, rest: () -> Unit) 
                 ChatMenu(saved, menu) { menu = false }
             }
         }
-    }, dock = { Composer(if (canAdd()) "Add something while it writes" else if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else "Reply", null, it, rest) }) { room ->
+    }, dock = { Column { DataLine(); Composer(if (canAdd()) "Add something while it writes" else if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else if (remember(history) { MadeFile.`in`(history.exchanges().last().reply) }) "Say what to change" else "Reply", null, it, rest) } }) { room ->
         Box(Modifier.fillMaxSize().then(pageSides), contentAlignment = Alignment.TopCenter) {
             val wide = Modifier.fillMaxSize().widthIn(max = 720.dp)
             if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) Blank(wide, room, rest) else Transcript(wide, room)
@@ -89,7 +89,8 @@ private fun ConnectedChatActivity.Blank(modifier: Modifier, room: PaddingValues,
         } else {
             Text("What are you working on?", style = titleLine(28), color = p.text, modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() }.testTag("chat-blank"))
             Spacer(Modifier.height(10.dp))
-            prompts.take(6).forEach { PromptRow(it, edit = false) }
+            val here = if (chatProject == 0L) emptyList() else promptsOf(chatProject)
+            (here.ifEmpty { prompts.take(6) }).forEach { PromptRow(it, edit = false, here = true) }
             TextButton(onClick = { rest(); go(ConnectedChatActivity.Page.PROMPTS) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("All prompts") }
         }
     }
@@ -142,11 +143,13 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                 Column(Modifier.padding(bottom = 22.dp).alpha(if (index < unseen) 0.7f else 1f)) {
                     GivenWith(chatId, exchange.given)
                     UserMessage(exchange.prompt)
+                    LinkRows(exchange.prompt, { givenTexts() }, linkPreviews && !privateChat, mine = true) { openLink(it) }
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
                     filesSent[exchange.id]?.let { Given(it) }
                     UsedTools(exchange.used)
                     if (exchange.drawn.isEmpty()) AnswerBody(if (before == null) exchange.reply else remember(exchange.id) { AddedWords.fresh(before, exchange.reply) }, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
+                    if (original != exchange.id && exchange.drawn.isEmpty()) LinkRows(exchange.reply, { givenTexts() }, linkPreviews && !privateChat, mine = false) { openLink(it) }
                     if (!onward) Spacer(Modifier.height(4.dp))
                     val said = if (before == null) exchange.reply else history.whole(index)
                     if (player.on == exchange.id) PlayerBar()
@@ -155,6 +158,8 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                         canRetry = automatic && !diskBusy && !catalogLoading, raw = original == exchange.id,
                         onRaw = { original = if (original == exchange.id) 0L else exchange.id }, onRetry = { askAgain() }, onKeep = if (privateChat || exchange.drawn.isNotEmpty()) null else ({ keepAsDocument(history.whole(index)) }),
                         onRead = if (exchange.drawn.isNotEmpty()) null else ({ if (player.on == exchange.id) player.stop() else { failure = null; player.read(exchange.id, said) } }), reading = player.on == exchange.id)
+                    memory.fresh?.takeIf { it.first == exchange.id && !privateChat }?.let { (_, facts) -> Learned(facts) { memory.undo() } }
+                    if (!onward && index == exchanges.lastIndex && !live && automatic) NextQuestions(exchange.reply) { askNext(it) }
                 }
                 if (unseen > exchanges.lastIndex && index == exchanges.lastIndex) RoomLine(Modifier.padding(bottom = 22.dp))
             }
@@ -162,6 +167,7 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                 Column(Modifier.padding(bottom = 22.dp)) {
                     GivenWith(chatId, givenNow)
                     UserMessage(shown.prompt)
+                    LinkRows(shown.prompt.orEmpty(), { givenTexts() }, linkPreviews && !privateChat, mine = true) { openLink(it) }
                     val before = exchanges.lastOrNull()?.takeIf { it.cut }?.reply
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
@@ -207,6 +213,34 @@ private fun Given(count: Int) = Row(Modifier.padding(bottom = 12.dp), verticalAl
 }
 
 /** A pulse while the model has not written anything. Still when system animations are off. */
+/** What was just remembered, with the way back beside it. */
+@Composable
+private fun Learned(facts: List<ProjectMemory.Fact>, undo: () -> Unit) {
+    val p = palette
+    Row(Modifier.fillMaxWidth().testTag("learned"), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(R.drawable.gcai_glyph_brain, p.quiet, size = 20)
+        Text("Will remember: " + facts.joinToString(" ") { it.words }, style = rowDetail, color = p.soft, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+        TextButton(onClick = undo, modifier = Modifier.testTag("learned-undo")) { Text("Undo") }
+    }
+}
+
+/** Questions that may come next. A tap asks one at once, and what stands in the message box stays there. */
+@Composable
+private fun NextQuestions(reply: String, ask: (String) -> Unit) {
+    val all = remember(reply) { Levels.next(reply) }
+    if (all.isEmpty()) return
+    val p = palette
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).testTag("next-questions")) {
+        all.forEachIndexed { index, one ->
+            if (index > 0) HorizontalDivider(color = p.line)
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Ask this") { ask(one) }.testTag("next-question").heightIn(min = 54.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(R.drawable.gcai_glyph_undo, p.quiet, size = 22)
+                Text(one, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = p.text, modifier = Modifier.padding(start = 18.dp))
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConnectedChatActivity.Waiting() {
     val moving = remember { motionAllowed(applicationContext) }

@@ -1,11 +1,11 @@
 # Native Android development preview
 
-Internal document revision: rev.25. Last edited: 2026-12-26T08:35:35+00:00.
+Internal document revision: rev.26. Last edited: 2026-12-28T01:40:07+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.27-dev (code 28), min API 26, target API 36, compile SDK 37.1.
+production package. Version 0.1.30-dev (code 31), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 
@@ -23,7 +23,7 @@ legacy state or production installation.
 ## Build and validation
 
 Use JDK 21, Gradle 9.4.1, AGP 9.2.0, Kotlin Compose plugin 2.4.21, SDK 37.1, and the source-linked GC UI expressive adapter. Pin Compose 1.13.0, Material 3 1.5.0 and Activity Compose 1.13.0 following the existing GC UI interop fixture; JUnit 4.13.2 for host tests. AGP warns that SDK 37.1 is beyond its tested 37.0 range; do not suppress or treat that warning as release qualification. Dependency integrity, license notices and vulnerability review remain open.
-Before building, obtain a clean checkout of GoreeCloud/gc-ui at 917c489eea8ca055d995dbda74d9c69541929886 and set GC_UI_SOURCE to its absolute path. CI checks the revision and generated tokens. Do the same with GoreeCloud/interactive-ui at the revision in android/settings.gradle and INTERACTIVE_UI_SOURCE, and run node scripts/build-android.mjs arm64-v8a x86_64 there. From the Android directory:
+Before building, obtain a clean checkout of GoreeCloud/gc-ui at 7158bb3b3d00a16269106b081bbf2b4887bf2a84 and set GC_UI_SOURCE to its absolute path. CI checks the revision and generated tokens. Do the same with GoreeCloud/interactive-ui at the revision in android/settings.gradle and INTERACTIVE_UI_SOURCE, and run node scripts/build-android.mjs arm64-v8a x86_64 there. From the Android directory:
 
 ```sh
 gradle --offline --max-workers=2 --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug

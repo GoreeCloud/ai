@@ -38,6 +38,8 @@ internal class HeyTalk(private val app: Context, private val place: Context, pri
     var quiet by mutableStateOf(false); private set
     /** Something about saving that the person should know. */
     var note by mutableStateOf<String?>(null); private set
+    /** The person allowed providers that keep data. */
+    val mayKeep by lazy { DataRule.read(OwnAi.kept(place).getString(DataRule.KEPT, null)) != DataRule.NEVER }
     val ear = Ear(app)
     private val voice = Voice(app)
     private val main = Handler(Looper.getMainLooper())

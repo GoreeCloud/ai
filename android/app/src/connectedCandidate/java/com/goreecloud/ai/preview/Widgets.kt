@@ -103,7 +103,7 @@ internal object Widgets {
         if (since != null) return Said(since.by, "Writing an answer", "Started at " + clock(context, since.since) + ".", null, 5f, R.drawable.gcai_glyph_stop_on, "Stop writing", ReplyService.stopping(context), home)
         if (ai.state.chosen == null) return Said("AI is off", "Your chats are still here", "Turn AI on in the app’s settings.", null, 11f, R.drawable.gcai_glyph_forward, "Open the AI settings", start(context, 11, SETTINGS), home)
         val library = ChatLibrary(context)
-        val chat = try { library.list().chats.maxByOrNull { it.updatedAt } } catch (_: IOException) { null }
+        val chat = try { library.list().chats.filter { !it.archived }.maxByOrNull { it.updatedAt } } catch (_: IOException) { null }
             ?: return Said("No answers yet", if (context.resources.configuration.fontScale < 1.25f) "What would you like to know?" else "Ask your first question", "", null, 0f, R.drawable.gcai_glyph_forward, "Ask something", start(context, 12, TYPE))
         val tap = open(context, 13) { putExtra(ReplyService.CHAT, chat.id) }
         val time = clock(context, chat.updatedAt)

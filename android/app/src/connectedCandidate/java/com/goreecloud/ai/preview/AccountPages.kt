@@ -56,11 +56,12 @@ internal fun ConnectedChatActivity.AccountButton() {
 @Composable
 internal fun ConnectedChatActivity.AccountHead() {
     val now = Accounts.list(this).find(account)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Change the account") { menuOpen = false; openAccounts() }.testTag("menu-account")
-        .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Face(now.letter(), now.color, 40.dp)
-        Text(now.name, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
-        Glyph(R.drawable.gcai_glyph_switch, palette.glass.soft, size = 22)
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Change the account") { menuOpen = false; openAccounts() }.testTag("menu-account")
+        .heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Face(now.letter(), now.color, 36.dp)
+        // The close button stands beside it, so a long name takes a second line.
+        Text(now.name, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, color = palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 9.dp))
+        Glyph(R.drawable.gcai_glyph_switch, palette.glass.soft, size = 18)
     }
 }
 
@@ -156,7 +157,7 @@ internal fun ConnectedChatActivity.Arrived() {
 
 /** A page of its own with the app's green on top. Very large text scrolls as a whole. */
 @Composable
-private fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @Composable ColumnScope.() -> Unit = {}, foot: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
+internal fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @Composable ColumnScope.() -> Unit = {}, foot: (@Composable ColumnScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     val p = palette
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().background(p.canvas).imePadding().testTag(tag)) {
@@ -167,13 +168,14 @@ private fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @Co
                 top()
             }
             Column(Modifier.fillMaxWidth().then(pageSides), content = body)
+            if (foot == null) Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
-        Column(Modifier.fillMaxWidth().then(pageSides).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp), content = foot)
+        if (foot != null) Column(Modifier.fillMaxWidth().then(pageSides).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp), content = foot)
     }
 }
 
 @Composable
-private fun Quiet(text: String, tag: String, color: Color = palette.text, enabled: Boolean = true, onClick: () -> Unit) =
+internal fun Quiet(text: String, tag: String, color: Color = palette.text, enabled: Boolean = true, onClick: () -> Unit) =
     TextButton(onClick, Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp).testTag(tag), enabled) { Text(text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = if (enabled) color else palette.soft) }
 
 @Composable
@@ -230,10 +232,10 @@ private fun ConnectedChatActivity.Alone() {
 }
 
 @Composable
-private fun Fact(icon: Int, title: String, detail: String, end: @Composable () -> Unit = {}) = FactRow(Modifier, icon, title, detail, end = end)
+internal fun Fact(icon: Int, title: String, detail: String, end: @Composable () -> Unit = {}) = FactRow(Modifier, icon, title, detail, end = end)
 
 @Composable
-private fun FactRow(modifier: Modifier, icon: Int, title: String, detail: String, color: Color = palette.text, end: @Composable () -> Unit = {}) {
+internal fun FactRow(modifier: Modifier, icon: Int, title: String, detail: String, color: Color = palette.text, end: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().then(modifier).heightIn(min = 68.dp).padding(horizontal = 24.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(icon, if (color == palette.text) palette.action else color, size = 26)
         Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {

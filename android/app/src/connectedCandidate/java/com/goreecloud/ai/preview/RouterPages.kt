@@ -27,6 +27,7 @@ private fun kindIcon(kind: SmartRouter.Kind) = when (kind) {
     SmartRouter.Kind.THINKING -> R.drawable.gcai_glyph_brain
     SmartRouter.Kind.CODE -> R.drawable.gcai_glyph_code
     SmartRouter.Kind.BUILD -> R.drawable.gcai_glyph_browser
+    SmartRouter.Kind.FILES -> R.drawable.gcai_glyph_kind_doc
 }
 
 /** One short reason for each thing that decided the level, in the order that mattered. */
@@ -38,6 +39,7 @@ internal fun reasons(choice: SmartRouter.Choice): List<Pair<Int, String>> {
         SmartRouter.Kind.THINKING -> "This needs several steps of thinking."
         SmartRouter.Kind.CODE -> "This is about code."
         SmartRouter.Kind.BUILD -> "You asked for something to be built, which small models often get wrong."
+        SmartRouter.Kind.FILES -> "You asked for a finished file."
     }
     val out = mutableListOf(kindIcon(choice.kind) to if (SmartRouter.Why.FOLLOWS in choice.why) "It continues earlier work: " + choice.kind.label.lowercase() + "." else kind)
     choice.why.forEach {
@@ -92,7 +94,7 @@ internal fun ConnectedChatActivity.RouterPart(running: Boolean) {
         style = MaterialTheme.typography.bodyMedium, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
     if (routeLog.isNotEmpty()) TextButton(enabled = !running, onClick = { forgetLearned() }, modifier = Modifier.padding(horizontal = 12.dp).testTag("router-forget")) { Text("Forget everything it learned") }
     Head("Where it can send work")
-    Place(R.drawable.gcai_glyph_cloud, "OpenRouter", "Connected. Only providers listed as keeping no data, at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
+    Place(R.drawable.gcai_glyph_cloud, "OpenRouter", "Connected. " + (when (dataRule) { DataRule.NEVER -> "Only providers listed as keeping no data"; DataRule.FREE -> "Free models may keep data. Paid ones only from providers listed as keeping none"; else -> "Also providers that may keep data" }) + ", at no more than $" + OpenRouterRequest.MAX_INPUT_PRICE + " per million tokens read and $" +
         OpenRouterRequest.MAX_OUTPUT_PRICE + " written. At that limit, the longest reply with the most to read costs about 30 cents.")
     Place(R.drawable.gcai_glyph_server, "Your own GoreeCloud AI server", if (mixed()) "Asked first when it is good enough for the question." else "Choose it in Settings, under AI. Then every question goes there and none to OpenRouter.")
     Text("To use one exact model and review every message before it is sent, tap Change.", style = MaterialTheme.typography.bodyMedium, color = p.soft,

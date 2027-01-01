@@ -43,6 +43,7 @@ final class ChatLibrary {
     private static final int MAX_HEADER = 8 + 2 + MAX_TITLE_BYTES + 8 + 1 + TAG;
     private static final int MAX_FILE = 1 + 4 + IV + MAX_HEADER + IV + OpenRouterArchiveCodec.MAX_BYTES + TAG;
     private static final Object LOCK = new Object();
+    private static final int PINNED = 1, ARCHIVED = 2;
 
     static final class Summary {
         final String id, title;
@@ -51,9 +52,12 @@ final class ChatLibrary {
         final long project;
         Summary(String id, String title, long updatedAt) { this(id, title, updatedAt, 0); }
         final boolean pinned;
+        /** Out of the way, and still here. Search finds it, and a new message brings it back. */
+        final boolean archived;
         Summary(String id, String title, long updatedAt, long project) { this(id, title, updatedAt, project, false); }
-        Summary(String id, String title, long updatedAt, long project, boolean pinned) {
-            this.id = id; this.title = title; this.updatedAt = updatedAt; this.project = project; this.pinned = pinned;
+        Summary(String id, String title, long updatedAt, long project, boolean pinned) { this(id, title, updatedAt, project, pinned, false); }
+        Summary(String id, String title, long updatedAt, long project, boolean pinned, boolean archived) {
+            this.id = id; this.title = title; this.updatedAt = updatedAt; this.project = project; this.pinned = pinned && !archived; this.archived = archived;
         }
     }
     static final class Listing {
@@ -189,8 +193,8 @@ final class ChatLibrary {
             in.readFully(title);
             long project = in.available() == 0 ? 0 : in.readLong();
             int pin = in.available() == 0 ? 0 : in.readUnsignedByte();
-            if (project < 0 || pin > 1 || in.read() != -1) throw unavailable();
-            return new Summary(id, checkedTitle(new String(title, StandardCharsets.UTF_8)), updatedAt, project, pin == 1);
+            if (project < 0 || pin > 2 || in.read() != -1) throw unavailable();
+            return new Summary(id, checkedTitle(new String(title, StandardCharsets.UTF_8)), updatedAt, project, pin == PINNED, pin == ARCHIVED);
         } finally { Arrays.fill(plain, (byte) 0); }
     }
 
@@ -241,6 +245,10 @@ final class ChatLibrary {
     }
 
     Summary save(String id, String title, long updatedAt, long project, boolean pinned, OpenRouterHistory history) throws IOException {
+        return save(id, title, updatedAt, project, pinned, false, history);
+    }
+
+    private Summary save(String id, String title, long updatedAt, long project, boolean pinned, boolean archived, OpenRouterHistory history) throws IOException {
         if (project < 0) throw new IllegalArgumentException("Invalid project");
         String checked = checkedTitle(title);
         synchronized (LOCK) {
@@ -256,8 +264,8 @@ final class ChatLibrary {
                 byte[] name = checked.getBytes(StandardCharsets.UTF_8);
                 try (DataOutputStream data = new DataOutputStream(header)) {
                     data.writeLong(updatedAt); data.writeShort(name.length); data.write(name);
-                    if (project > 0 || pinned) data.writeLong(project);
-                    if (pinned) data.writeByte(1);
+                    if (project > 0 || pinned || archived) data.writeLong(project);
+                    if (pinned || archived) data.writeByte(archived ? ARCHIVED : PINNED);
                 }
                 out = file.startWrite();
                 DataOutputStream data = new DataOutputStream(out);
@@ -329,7 +337,7 @@ final class ChatLibrary {
             Kept now = ids().contains(id) ? open(id) : null, next = change.next(now);
             if (next == now) return now;
             if (next == null) { remove(id); return null; }
-            return new Kept(save(id, next.chat.title, next.chat.updatedAt, next.chat.project, next.chat.pinned, next.history), next.history);
+            return new Kept(save(id, next.chat.title, next.chat.updatedAt, next.chat.project, next.chat.pinned, next.chat.archived, next.history), next.history);
         }
     }
 
@@ -346,15 +354,18 @@ final class ChatLibrary {
 
     Summary rename(String id, String title) throws IOException {
         checkedTitle(title);
-        return change(id, title, null, null);
+        return change(id, title, null, null, null);
     }
 
     /** Moves a chat into a project, or out of every project with 0. Its messages and date stay the same. */
-    Summary move(String id, long project) throws IOException { return change(id, null, project, null); }
+    Summary move(String id, long project) throws IOException { return change(id, null, project, null, null); }
 
-    Summary pin(String id, boolean pinned) throws IOException { return change(id, null, null, pinned); }
+    Summary pin(String id, boolean pinned) throws IOException { return change(id, null, null, pinned, pinned ? Boolean.FALSE : null); }
 
-    private Summary change(String id, String title, Long project, Boolean pinned) throws IOException {
+    /** Takes a chat out of the lists, or brings it back. An archived chat is not pinned. */
+    Summary archive(String id, boolean archived) throws IOException { return change(id, null, null, archived ? Boolean.FALSE : null, archived); }
+
+    private Summary change(String id, String title, Long project, Boolean pinned, Boolean archived) throws IOException {
         file(id);
         synchronized (LOCK) {
             Summary current;
@@ -366,7 +377,7 @@ final class ChatLibrary {
                 history = history(key, id, sealed);
             } catch (Exception rejected) { throw unavailable(); }
             return save(id, title == null ? current.title : title, current.updatedAt,
-                    project == null ? current.project : project, pinned == null ? current.pinned : pinned, history);
+                    project == null ? current.project : project, pinned == null ? current.pinned : pinned, archived == null ? current.archived : archived, history);
         }
     }
 
@@ -410,7 +421,7 @@ final class ChatLibrary {
             long project = rejoin && current.project == 0 ? chat.project : current.project;
             if (shorter && project == current.project) return Restored.SAME;
             save(chat.id, current.title, shorter ? current.updatedAt : Math.max(chat.updatedAt, current.updatedAt),
-                    project, current.pinned, shorter ? present : history);
+                    project, current.pinned, current.archived, shorter ? present : history);
             return Restored.UPDATED;
         }
     }

@@ -66,18 +66,21 @@ public final class OpenRouterHistoryTest {
     @Test public void automaticContextKeepsOnlyRecentWholeExchanges() {
         OpenRouterHistory h = OpenRouterHistory.empty();
         for (int i=1;i<=5;i++) h = h.append(complete(i,"q"+i,"x".repeat(9_998)));
-        OpenRouterHistory recent = h.recentFor("Next");
+        assertEquals("the usual room holds all of it",5,h.recentFor("Next").exchanges().size());
+        OpenRouterHistory recent = h.recentFor("Next", OpenRouterHistory.SHORT_CONTEXT_BYTES);
         assertEquals(3,recent.exchanges().size());
         assertEquals("q3",recent.exchanges().get(0).prompt);
         assertEquals("q5",recent.exchanges().get(2).prompt);
         assertEquals(5,h.exchanges().size());
         assertEquals(0,OpenRouterHistory.empty().recentFor("Next").exchanges().size());
         OpenRouterHistory large = OpenRouterHistory.empty().append(complete(1,"q","x".repeat(60_000)));
-        assertEquals(0,large.recentFor("Next").exchanges().size());
+        assertEquals(0,large.recentFor("Next", OpenRouterHistory.SHORT_CONTEXT_BYTES).exchanges().size());
+        assertEquals(1,large.recentFor("Next").exchanges().size());
         // Storage holds far more than one request may resend.
         OpenRouterHistory stored = OpenRouterHistory.empty();
         while (!stored.full()) stored = stored.appendNext(complete(1,"q","x".repeat(60_000)));
-        assertTrue(stored.exchanges().size() >= 7);
+        assertTrue(stored.exchanges().size() >= 30);
+        assertEquals(4,stored.recentFor("Next").exchanges().size());
         final OpenRouterHistory many = stored;
         assertThrows(IllegalArgumentException.class, () -> many.checkNextPrompt("Next"));
         assertEquals("Next", new String(OpenRouterRequest.automatic("Next", many.recentFor("Next"), true).body(),
@@ -117,10 +120,13 @@ public final class OpenRouterHistoryTest {
         assertEquals(OpenRouterHistory.MAX_EXCHANGES,full.exchanges().size());
         assertTrue(full.full());
         assertFalse(OpenRouterHistory.empty().full());
-        OpenRouterHistory large = OpenRouterHistory.empty().append(complete(1,"q","x".repeat(65_534)));
+        OpenRouterHistory most = OpenRouterHistory.empty();
+        for (int i=1;i<=6;i++) most = most.append(complete(i,"q","x".repeat(i < 6 ? 65_535 : 65_533)));
+        final OpenRouterHistory large = most;
+        large.checkNextPrompt("no");
         assertThrows(IllegalArgumentException.class, () -> large.checkNextPrompt("😀"));
-        assertEquals(2,large.append(complete(2,"q","x")).exchanges().size());
-        assertEquals(1,large.exchanges().size());
+        assertEquals(7,large.append(complete(7,"q","x")).exchanges().size());
+        assertEquals(6,large.exchanges().size());
         assertThrows(IllegalArgumentException.class, () -> OpenRouterHistory.empty().append(complete(1,"q","x".repeat(65_537))));
     }
 

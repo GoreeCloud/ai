@@ -49,9 +49,13 @@ internal class TaskEdit(val old: TaskStore.Task?, title: String = old?.title ?: 
     var project by mutableLongStateOf(old?.project ?: 0L)
     var fresh by mutableStateOf(old?.fresh ?: false)
     var tell by mutableStateOf(old?.tell ?: true)
+    /** Tool accounts it may use, and which it could use when this was opened. */
+    var tools by mutableStateOf<Set<Long>>(emptySet())
+    private var before: Set<Long> = emptySet()
+    fun may(chosen: Set<Long>) { before = chosen; tools = chosen }
     /** Null when no day is chosen. */
     fun schedule(): Schedule? = try { Schedule(repeat, if (repeat == Schedule.Repeat.WEEKLY) days else 0, if (repeat == Schedule.Repeat.MONTHLY) day else 0, if (repeat == Schedule.Repeat.ONCE) date else null, time) } catch (_: IllegalArgumentException) { null }
-    fun changed() = old == null || title.trim() != old.title || words != old.words || schedule() != old.schedule || project != old.project || fresh != old.fresh || tell != old.tell
+    fun changed() = old == null || title.trim() != old.title || words != old.words || schedule() != old.schedule || project != old.project || fresh != old.fresh || tell != old.tell || tools != before
     /** What still has to be filled in, or null. */
     fun missing(): String? = when {
         words.isBlank() -> "Write what should be asked."
@@ -59,6 +63,22 @@ internal class TaskEdit(val old: TaskStore.Task?, title: String = old?.title ?: 
         schedule()?.after(Instant.now(), Tasks.zone()) == null -> "Choose a time that is still to come."
         else -> null
     }
+}
+
+/** The tool accounts that this task may use. Only what is always allowed, because nobody can say yes while the person is away. */
+@Composable
+private fun ConnectedChatActivity.MayUse(edit: TaskEdit) {
+    LaunchedEffect(Unit) { if (shelf.servers == null) shelf.load() }
+    val all = shelf.servers.orEmpty().filter { it.server.on && shelf.uses(it, edit.project) }
+    if (all.isEmpty()) return
+    PageTitle("May use", Modifier.padding(top = 18.dp, bottom = 2.dp), 22)
+    all.forEach { one ->
+        val always = one.server.tools.count { it.permission == McpTool.Permission.ALWAYS && !it.changed }
+        val name = one.service?.let { it.label + if (it.own || one.account == it.label) "" else ", " + one.account } ?: one.place.label
+        FactRow(Modifier.testTag("task-tool"), one.service?.icon ?: R.drawable.gcai_glyph_server, name, if (always == 0) "No tool is always allowed yet" else if (always == 1) "1 tool that you always allow" else "$always tools that you always allow") {
+            Switch(one.place.id in edit.tools, { on -> edit.tools = if (on) edit.tools + one.place.id else edit.tools - one.place.id }, enabled = always > 0 || one.place.id in edit.tools, modifier = Modifier.testTag("task-tool-on").semantics { contentDescription = "May use $name" }) }
+    }
+    Text("Nobody can say yes while you are away. So a task uses only tools that you always allow." + if (own()) " Your own server answers without tools." else "", style = rowDetail, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
 }
 
 private val EXAMPLES = listOf(
@@ -229,6 +249,7 @@ internal fun ConnectedChatActivity.TaskPage(edit: TaskEdit, back: () -> Unit, re
                 Switch(checked = edit.tell, onCheckedChange = { edit.tell = it }, modifier = Modifier.testTag("task-tell").semantics { contentDescription = "Tell me when it is ready" })
             }
             if (edit.tell && tasksAreSilent()) Text("Notifications are off for this app, so it cannot tell you.", style = rowDetail, color = p.soft, modifier = Modifier.padding(horizontal = 24.dp))
+            MayUse(edit)
             // The time being worked on is listed as stopped until it is through.
             val results = now?.results.orEmpty().let { if (working && it.firstOrNull()?.state == TaskStore.State.STOPPED) it.drop(1) else it }
             if (results.isNotEmpty()) {

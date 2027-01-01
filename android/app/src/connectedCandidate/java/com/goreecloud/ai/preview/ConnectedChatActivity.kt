@@ -130,7 +130,22 @@ class ConnectedChatActivity : ComponentActivity() {
     internal var beside by mutableStateOf<Beside?>(null)
     internal val counter = RoomCounter()
     /** Only for messages that cost nothing, and only once the person turned it on. */
-    private var freeKeepsData by mutableStateOf(false)
+    internal var dataRule by mutableStateOf(DataRule.NEVER)
+        private set
+    /** What the person tapped and has not confirmed yet, on the page about providers that collect data. */
+    internal var dataWanted by mutableStateOf<DataRule?>(null)
+    private var dataFrom = Page.SETTINGS
+    internal fun openData() { if (page != Page.DATA) dataFrom = page; dataWanted = null; openPage(Page.DATA) }
+    /** Less is taken at once. More opens the warning first, and only [confirmed] from there turns it on. */
+    internal fun chooseData(rule: DataRule, confirmed: Boolean = false) {
+        if (dataRule.warnsFor(rule) && !confirmed) { dataWanted = rule; return }
+        if (!preferences().edit().putString(DataRule.KEPT, rule.name).remove("free_keeps_data").commit()) { failure = "That could not be saved, so nothing changed."; return }
+        dataRule = rule; dataWanted = null
+        // A message that waits for its review was made under the old choice, and the list of models too.
+        clearReview(); catalog = emptyList(); catalogOpen = false
+    }
+    /** Whether the next message of this chat could reach a provider that keeps data. */
+    internal fun mayBeKept() = dataRule != DataRule.NEVER && !privateChat && !own() && hasAi()
     /** The message being typed asks for a picture, but the person wants words. */
     internal var wordsInstead by mutableStateOf(false)
     /** Words added while a tool was at work. They go in when it is done. */
@@ -195,7 +210,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** A tool someone asked for is always drawn. The switch only decides whether every message invites one. */
     internal fun tools(): Answers = answers
     /** Tool servers and what the person allows. [toolTurn] belongs to the message being answered. */
-    internal val shelf by lazy { ToolShelf(applicationContext) }
+    internal val shelf by lazy { ToolShelf(applicationContext).also { one -> one.minutesOf = { memory.minutes(it) } } }
     private var toolTurn: ToolShelf.Turn? = null
     /** Documents written here, and the change being asked for. That request is separate from any chat. */
     private val docStore by lazy { DocStore(applicationContext) }
@@ -240,7 +255,8 @@ class ConnectedChatActivity : ComponentActivity() {
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
     internal companion object { private const val FROM = "from"; private const val EMPTY = "empty"; const val NOTE = "note"; private const val REMOVE = "remove" }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, HELP, REPORT, REPORT_READ, HEY }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, ARCHIVE, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, SERVICE, CONNECT, PROJECT_TOOLS, PROJECT_MEMORY, PROJECT_FACTS, PROJECT_PROMPTS, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, DATA, HELP, REPORT, REPORT_READ, HEY }
+    private val OWN_PAGES = setOf(Page.PROJECT_TOOLS, Page.PROJECT_MEMORY, Page.PROJECT_FACTS, Page.PROJECT_PROMPTS)
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
     /** Pictures and files waiting to go with the next message. */
@@ -392,6 +408,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        settleStates()
         // Before anything is read: whose things this screen shows. It never changes for one screen.
         val wanted = savedInstanceState?.getString(Accounts.ACCOUNT) ?: intent.getStringExtra(Accounts.ACCOUNT)
         val list = Accounts.list(this)
@@ -399,10 +416,13 @@ class ConnectedChatActivity : ComponentActivity() {
         place = AccountSpace.of(this, account)
         super.onCreate(savedInstanceState)
         welcomed = preferences().getBoolean("welcomed", false)
+        // Made here and not by the first page that asks, because Compose cannot read what a page makes while it is drawn.
+        memory.load()
         serverModels = OwnAi.knownModels(applicationContext)
         serverModel = preferences().getString("server_model", null)
         picks = OwnAi.picksFor(applicationContext)
         tip = Tip.entries.getOrNull(preferences().getInt("tip", -1))
+        if (savedInstanceState == null) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { MadeFiles.forget(applicationContext) }
         lifecycleScope.launch {
             val opened = OwnAi.open(applicationContext)
             OwnAi.readPicks(applicationContext, opened)
@@ -429,10 +449,10 @@ class ConnectedChatActivity : ComponentActivity() {
             LaunchedEffect(locked) { if (locked) { stopTurn(); menuOpen = false; accountStep = null } }
             val room = room().takeIf { page != Page.ACCOUNT && accountStep == null && !locked }
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || accountStep != null || welcoming())
+            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || page == Page.PLUGINS || page == Page.RECENT || page == Page.ARCHIVE || page == Page.SERVICE || page == Page.CONNECT || page == Page.DATA || page in OWN_PAGES || accountStep != null || welcoming())
                 RoomColors(RoomColors.parse(room.takeIf { !welcoming() } ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             // The page for the AI key takes care of itself.
-            val typing = page == Page.SERVER || page == Page.ADD_SERVER || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
+            val typing = page == Page.SERVER && shelf.find(openedServer)?.signedIn != true || page == Page.ADD_SERVER || page == Page.CONNECT && openedService.way == ToolService.Way.KEY || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
             DisposableEffect(typing) { val secret = if (typing) Screens.shared.protectSecret() else null; onDispose { secret?.close() } }
             LaunchedEffect(ai?.state?.chosen, ai?.state?.serverAddress) { aiChanged() }
             LaunchedEffect(wantedDo, ai != null, guide, diskBusy) { doWanted() }
@@ -848,6 +868,29 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     internal fun chooseServerModel(id: String) { serverModel = id; preferences().edit().putString("server_model", id).apply() }
     private fun usedModel() = ServerModels.chosen(serverModels, serverModel)
+    /** How far back in a chat the model reads. */
+    internal fun reachOfApp() = ChatRoom.Reach.named(preferences().getString("chat_reach", null))
+    /** A project can read further back, or less far. */
+    internal fun reach() = memory.rules(chatProject).reach.let { if (it.isEmpty()) reachOfApp() else ChatRoom.Reach.named(it) }
+    internal val memory by lazy { MemoryDesk(applicationContext) { onDisk(it) } }
+
+    /** Which prompts a project has close by. Only their numbers are kept here. */
+    private var chosenPrompts by mutableStateOf<Map<Long, Set<String>>?>(null)
+    private fun chosen() = chosenPrompts ?: preferences().all.filterKeys { it.startsWith("prompts.") }.mapNotNull { (name, value) -> (name.substring(8).toLongOrNull() ?: return@mapNotNull null) to (value as? Set<*>).orEmpty().filterIsInstance<String>().toSet() }.toMap()
+    internal fun promptsOf(project: Long): List<PromptStore.Prompt> { val here = chosen()[project].orEmpty(); return prompts.filter { it.uid in here } }
+    internal fun choosePrompt(project: Long, prompt: PromptStore.Prompt, on: Boolean) {
+        val now = promptsOf(project).map { it.uid }.toSet().let { if (on) it + prompt.uid else it - prompt.uid }
+        preferences().edit().putStringSet("prompts.$project", now).apply(); chosenPrompts = chosen() + (project to now)
+    }
+    /** Puts a prompt into the message box of the chat that is open. Nothing is sent. */
+    internal fun fillPrompt(prompt: PromptStore.Prompt) {
+        val blank = PromptStore.blank(prompt.words)
+        draft = TextFieldValue(prompt.words, if (blank == null) TextRange(prompt.words.length) else TextRange(blank[0], blank[1])); focusComposer = true
+    }
+    /** An empty chat that already belongs to the project. */
+    internal fun newChatIn(project: Long) = leaving { afterInstructions {
+        if (!idle()) sayBusy() else fresh(sends = false) { resetConversation(); chatProject = project; chatFrom = Page.PROJECT; openPage(Page.CHAT); focusComposer = true }
+    } }
     /** How much of a chat goes along to the person's own server, or null for OpenRouter. */
     internal fun serverRoom(asked: Boolean = false) = if (own() || asked) ServerModels.room(usedModel()?.view ?: 0) else null
 
@@ -862,7 +905,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (!foreground || diskBusy || catalogLoading || shown.phase == LocalTurnController.Phase.RUNNING) return
         catalogReview = false
         try {
-            val call = OpenRouterCatalogCall(OwnAi.Line(line(), GoreeAiProvider.OpenRouter))
+            val call = OpenRouterCatalogCall(OwnAi.Line(line(), GoreeAiProvider.OpenRouter), dataRule.lets(privateChat, false))
             catalogCall = call
             catalogLoading = true
             catalog = emptyList()
@@ -890,12 +933,13 @@ class ConnectedChatActivity : ComponentActivity() {
     /** At the start, and again when they were changed on another device. */
     private fun readSettings() {
         routerMode = RouterMode.named(preferences().getString("router_mode", null))
-        freeKeepsData = preferences().getBoolean("free_keeps_data", false)
+        dataRule = DataRule.read(preferences().getString(DataRule.KEPT, null))
         pins = PinnedProjects.read(preferences().getString("project_pins", null))
         pinLimit = PinnedProjects.limit(preferences().getInt("project_pin_limit", PinnedProjects.USUAL))
         saveChats = preferences().getBoolean("save_chats", true)
         finishAway = preferences().getBoolean("finish_away", true)
         interactive = preferences().getBoolean("interactive_answers", false)
+        linkPreviews = preferences().getBoolean("link_previews", true)
         strongest = SmartRouter.Level.entries.firstOrNull { it.name == preferences().getString("router_level", null) } ?: SmartRouter.Level.STRONG
         dayLimit = preferences().getInt("router_day_limit", 50)
         glass = preferences().getBoolean("glass", true)
@@ -924,7 +968,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val known = try { WorkspaceStore(applicationContext).use { it.projects() } } catch (_: RuntimeException) { null }
         runOnUiThread {
             projects = known ?: emptyList()
-            if (page == Page.PROJECT && viewedProject() == null) page = Page.PROJECTS
+            if ((page == Page.PROJECT || page in OWN_PAGES) && viewedProject() == null) page = Page.PROJECTS
             if (listing == null) libraryStatus = "Saved chats are unavailable right now."
             else {
                 chats = listing.chats
@@ -1066,6 +1110,65 @@ class ConnectedChatActivity : ComponentActivity() {
                     if (chatId == changed.id) { chatTitle = changed.title; chatProject = changed.project; failure = null }
                     libraryStatus = null
                 }
+            }
+        }
+    }
+
+    /** Chats chosen in a list, or null while nobody chooses. */
+    internal var picking by mutableStateOf<Set<String>?>(null)
+    internal var movingPicked by mutableStateOf(false)
+    internal var deletingPicked by mutableStateOf(false)
+    /** What just happened to chats, and how to take it back. */
+    internal class Undo(val said: String, val icon: Int, val back: (() -> Unit)?)
+    internal var undo by mutableStateOf<Undo?>(null)
+
+    internal fun archiveChats(all: List<ChatLibrary.Summary>, archived: Boolean) = changeChats(all, { library.archive(it.id, archived) }) { done ->
+        val before = all.filter { one -> done.any { it.id == one.id } }
+        undo = Undo(howMany(done.size) + if (archived) (if (done.size == 1) " is" else " are") + " in the archive" else (if (done.size == 1) " is" else " are") + " back in the list", R.drawable.gcai_glyph_archive) {
+            changeChats(before, { library.archive(it.id, it.archived).let { now -> if (it.pinned) library.pin(it.id, true) else now } }) { undo = null }
+        }
+    }
+    internal fun movePicked(project: Long) {
+        val all = picked()
+        movingPicked = false
+        changeChats(all, { library.move(it.id, project) }) { done ->
+            val before = all.filter { one -> done.any { it.id == one.id } }
+            val name = projects?.firstOrNull { it.id == project }?.name
+            undo = Undo(howMany(done.size) + (if (done.size == 1) " is" else " are") + if (name == null) " in no project now" else " in " + name + " now", R.drawable.gcai_glyph_move) { changeChats(before, { library.move(it.id, it.project) }) { undo = null } }
+        }
+    }
+    internal fun deletePicked() {
+        val all = picked()
+        deletingPicked = false
+        if (!idle()) { sayBusy(); return }
+        diskBusy = true
+        onDisk {
+            val gone = all.filter { chat -> try { chatFiles.removeAll(chat.id); library.remove(chat.id); true } catch (_: Exception) { false } }
+            runOnUiThread {
+                diskBusy = false; picking = null
+                val ids = gone.mapTo(HashSet()) { it.id }
+                chats = chats.filter { it.id !in ids }
+                Keeping.soon(applicationContext)
+                if (chatId in ids) resetConversation()
+                libraryStatus = if (gone.size < all.size) howMany(all.size - gone.size) + " could not be deleted." else null
+                if (gone.isNotEmpty()) undo = Undo(howMany(gone.size) + (if (gone.size == 1) " is" else " are") + " deleted", R.drawable.gcai_glyph_trash, null)
+            }
+        }
+    }
+    internal fun picked() = picking.orEmpty().let { ids -> chats.filter { it.id in ids } }
+    private fun howMany(count: Int) = if (count == 1) "1 chat" else "$count chats"
+
+    /** Several chats, one after the other. What worked stays, and the rest is named. */
+    private fun changeChats(all: List<ChatLibrary.Summary>, change: (ChatLibrary.Summary) -> ChatLibrary.Summary, done: (List<ChatLibrary.Summary>) -> Unit) {
+        if (!idle()) { sayBusy(); return }
+        diskBusy = true
+        onDisk {
+            val changed = all.mapNotNull { try { change(it) } catch (_: Exception) { null } }
+            runOnUiThread {
+                diskBusy = false; picking = null
+                changed.forEach { showSummary(it); if (chatId == it.id) chatProject = it.project }
+                if (changed.isNotEmpty()) { Keeping.soon(applicationContext); done(changed) }
+                libraryStatus = if (changed.size < all.size) howMany(all.size - changed.size) + " could not be changed." else null
             }
         }
     }
@@ -1215,9 +1318,10 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    internal fun editTask(edit: TaskEdit) = leaving { afterInstructions { taskEdit = edit; openPage(Page.TASK) } }
+    internal fun editTask(edit: TaskEdit) = leaving { afterInstructions { taskEdit = ready(edit); openPage(Page.TASK) } }
+    private fun ready(edit: TaskEdit) = edit.also { one -> one.old?.let { one.may(Tasks.accounts(applicationContext, it.uid)) } }
     internal fun turnTask(task: TaskStore.Task, on: Boolean) = taskWork("This task could not be changed.", { it.turn(task.uid, on, System.currentTimeMillis()) })
-    internal fun deleteTask(task: TaskStore.Task) { if (Tasks.running.value == task.uid) Tasks.stop(); taskWork("This task could not be deleted.", { it.remove(task.uid) }) { taskEdit = null; openPage(Page.SCHEDULED) } }
+    internal fun deleteTask(task: TaskStore.Task) { if (Tasks.running.value == task.uid) Tasks.stop(); taskWork("This task could not be deleted.", { it.remove(task.uid); Tasks.accounts(applicationContext, task.uid, emptySet()) }) { taskEdit = null; openPage(Page.SCHEDULED) } }
     internal fun runTask(task: TaskStore.Task) { failure = null; taskWork("This task could not be started.", { it.ask(task.uid, true) }) }
     internal fun stopTask(task: TaskStore.Task) { if (Tasks.running.value == task.uid) Tasks.stop() else taskWork("This task could not be stopped.", { it.ask(task.uid, false) }) }
 
@@ -1226,10 +1330,11 @@ class ConnectedChatActivity : ComponentActivity() {
         val uid = edit.old?.uid ?: ChatLibrary.newId()
         val title = edit.title.trim().ifEmpty { ChatLibrary.title(edit.words) }
         failure = null
-        taskWork("This task could not be saved. Check its name and words.", { it.save(uid, title, edit.words.trim(), schedule, edit.project, edit.fresh, edit.tell, edit.old == null || edit.old.on || edit.old.schedule != schedule, System.currentTimeMillis()) }) { all ->
+        val tools = edit.tools
+        taskWork("This task could not be saved. Check its name and words.", { it.save(uid, title, edit.words.trim(), schedule, edit.project, edit.fresh, edit.tell, edit.old == null || edit.old.on || edit.old.schedule != schedule, System.currentTimeMillis()); Tasks.accounts(applicationContext, uid, tools) }) { all ->
             if (edit.tell) askForTasks()
             // A new one is shown in the list, where its next time is. A changed one stays open.
-            if (edit.old == null || page != Page.TASK) { taskEdit = null; if (page == Page.TASK) openPage(Page.SCHEDULED) } else taskEdit = all.firstOrNull { it.uid == uid }?.let { TaskEdit(it) }
+            if (edit.old == null || page != Page.TASK) { taskEdit = null; if (page == Page.TASK) openPage(Page.SCHEDULED) } else taskEdit = all.firstOrNull { it.uid == uid }?.let { ready(TaskEdit(it)) }
         }
     }
 
@@ -1304,10 +1409,10 @@ class ConnectedChatActivity : ComponentActivity() {
         val on = one.base.carriesOn()
         if (one.own) return OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), one.text, one.base.recentFor(one.text, maxOf(serverRoom(true) ?: 0, OpenRouterHistory.size(one.text))), one.added.instructions, one.added.sources,
             one.extras, if (on) AddedWords.guide(one.guide) else one.guide)
-        val limit = ChatRoom.limit(one.choice.kind, on)
+        val limit = ChatRoom.limit(reach(), one.choice.kind, on)
         return OpenRouterRequest.automatic(one.text, one.base.recentFor(one.text, limit), one.added.instructions, one.added.sources, one.extras,
             one.choice.level, one.choice.avoid, SmartRouter.replyLimit(one.choice.kind, one.guide.isNotEmpty()), if (on) AddedWords.guide(one.guide) else one.guide, true)
-            .routedBy(one.mode, RouterMode.session(talk), freeKeepsData).offering(one.tools)
+            .routedBy(one.mode, if (memory.rules(chatProject).reuse) RouterMode.session(talk) else "").letKeep(dataRule.lets(privateChat, one.mode == RouterMode.FREE)).offering(one.tools)
     }
 
     /** What the server is like right now, as far as this phone knows. */
@@ -1318,10 +1423,19 @@ class ConnectedChatActivity : ComponentActivity() {
         away1 = false
         if (!mixed()) return null
         if (away) return HomeOrAway.away(HomeOrAway.Reason.STRONGER)
-        val along = base.recentFor(text, ChatRoom.limit(kind, base.carriesOn()))
+        val along = base.recentFor(text, ChatRoom.limit(reach(), kind, base.carriesOn()))
         return HomeOrAway.decide(server(), HomeOrAway.Message(kind, OpenRouterHistory.size(text) + along.exchanges().sumOf { OpenRouterHistory.size(it.prompt) + OpenRouterHistory.size(it.reply) }, files,
             given.any { !it.isWords } || along.exchanges().takeLast(3).any { one -> one.given.any { !it.isWords } || one.drawn.isNotEmpty() },
             HomeOrAway.mayNeed(text, tools.items.map { it.serverLabel + ": " + it.tool.title + " " + it.tool.name }), privateChat, stronger), routeLog, overDayLimit())
+    }
+
+    /** One of the questions that a reply suggests. */
+    internal fun askNext(words: String) {
+        if (!idle() || diskBusy || catalogLoading) return
+        refreshTurn()
+        failure = null
+        history = history.settled()
+        sendRouted(words, history, clear = false, emptyList(), problem = "That question could not be sent.")
     }
 
     /** OpenRouter for the newest question, because the person says so. */
@@ -1349,7 +1463,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 // Free models cannot take the sounds and videos of earlier messages either. The request then says they were left out.
                 val lasting = if (mode == RouterMode.FREE) base.exchanges().flatMap { it.given }.filter { it.isMedia }.map { it.id }.toSet() else emptySet()
                 val extras = OpenRouterRequest.Extras(given, added.contents.filterKeys { it !in lasting })
-                val one = Attempt(text, base, added, extras, guide(want, base), choice, clear, tools, mode, own || place?.home == true, place)
+                val one = Attempt(text, base, added, extras, guide(want, base, text, tools), choice, clear, tools, mode, own || place?.home == true, place)
                 val request = routedRequest(one)
                 attempt = one
                 switches = 0
@@ -1555,7 +1669,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private fun makeImage(text: String, given: List<Attachment>, clear: Boolean, begin: () -> Unit = {}) {
         try {
             val quality = if (overDayLimit()) ImageRequest.Quality.LOW else imageQuality
-            val request = ImageRequest(text, quality, imageShape, given.map { carried.getValue(it.id) })
+            val request = ImageRequest(text, quality, imageShape, given.map { carried.getValue(it.id) }, dataRule.lets(privateChat, false))
             val call = ImageCall(request, ::nextLease, worker, stopper) { bytes ->
                 try { imageMade = Pictures.made(bytes, "Picture.jpg"); true } catch (_: Exception) { false } }
             begin()
@@ -1609,7 +1723,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** The color the whole app wears right now, or null for its own. */
     private fun room(): String? = when (page) {
         Page.EDIT -> editor?.color
-        Page.PROJECT -> viewedProject()?.color
+        Page.PROJECT, in OWN_PAGES -> viewedProject()?.color
         Page.CHAT -> project()?.color
         else -> null
     }
@@ -1699,8 +1813,9 @@ class ConnectedChatActivity : ComponentActivity() {
             inside.forEach { library.move(it.id, 0) }
             projectFiles.removeAll(project.id)
             TaskStore(applicationContext).use { it.leave(project.id) }
+            MemoryStore(applicationContext).use { it.leave(project.id) }
             store.remove(project.id)
-        }) { preferences().edit().remove("opened.${project.id}").apply(); keepPins(PinnedProjects.without(pins, project.uid)); if (chatProject == project.id) chatProject = 0L; page = Page.PROJECTS; refreshChats() }
+        }) { preferences().edit().remove("opened.${project.id}").remove("prompts.${project.id}").apply(); chosenPrompts = null; shelf.cache.clear(project.id); memory.load(); keepPins(PinnedProjects.without(pins, project.uid)); if (chatProject == project.id) chatProject = 0L; page = Page.PROJECTS; refreshChats() }
     }
 
     private fun loadFiles() {
@@ -1817,6 +1932,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 if (imageCall != null) addSpent(turnRun()?.cost ?: 0.0)
                 imageMade = null
                 remember(history.exchanges().last().id, SmartRouter.Outcome.KEPT)
+                if (!privateChat) memory.learn(history.exchanges().last().id, chatProject, shown.reply, toolTurn?.uses?.any { it.reached() } == true)
                 if (sending > 0) history.exchanges().lastOrNull()?.let { filesSent[it.id] = sending }
                 replaced = null
                 replyKept = true
@@ -1913,7 +2029,7 @@ class ConnectedChatActivity : ComponentActivity() {
     /** The model of that server, before it said itself who answers. */
     internal var askedModel: String? = null
 
-    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = explained(problem, mode, own, freeKeepsData)
+    internal fun explain(problem: LocalTurnController.Failure?, mode: RouterMode? = null, own: Boolean = ownNow) = explained(problem, mode, own, dataRule != DataRule.NEVER && !privateChat)
 
     private fun resetConversation() {
         if (session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
@@ -1992,7 +2108,7 @@ class ConnectedChatActivity : ComponentActivity() {
             ownNow = review.own
             askedModel = if (review.own) usedModel()?.id else null
             shelf.forgetUses()
-            toolTurn = if (review.tools.isEmpty()) null else shelf.Turn(review.tools).also { turn.withTools(it, ::nextLease) }
+            toolTurn = if (review.tools.isEmpty()) null else shelf.Turn(review.tools, chatProject).also { turn.withTools(it, ::nextLease) }
             turnCall = turn
             imageCall = null
             sending = review.sources.size
@@ -2018,6 +2134,19 @@ class ConnectedChatActivity : ComponentActivity() {
         OwnAi.Line(line(), GoreeAiProvider.OpenRouter)
 
     internal fun openServer(id: Long) { openedServer = id; openPage(Page.SERVER) }
+    internal var openedService by mutableStateOf(ToolService.DESKTOP)
+    internal fun openService(one: ToolService) { openedService = one; openPage(Page.SERVICE) }
+    internal fun keepTool(got: ToolSigning.Got) {
+        if (!ToolSigning.claim(got)) return
+        val failed = { ToolSigning.taken(got, false) }
+        val service = got.wish.service
+        if (got.wish.again != 0L) shelf.again(got.wish.again, got, { ToolSigning.taken(got, true) }, failed)
+        else if (service == null) failed()
+        else shelf.connect(service, got.wish.account, got.wish.projects, null, got, { ToolSigning.taken(got, true); if (page == Page.CONNECT) openConnected(service, it) }, failed)
+    }
+    /** The page of what was just connected. Mesh has one account, so it opens that. */
+    internal fun openConnected(service: ToolService, id: Long) = if (service == ToolService.MESH) openServer(id) else openService(service)
+    internal fun startConnect(one: ToolService) { openedService = one; shelf.problem = null; ToolSigning.cancel(); openPage(Page.CONNECT) }
 
     /** One tap. The key setup screen already stated where messages go, who pays and the price limit. */
     private fun sendAutomatic() {
@@ -2137,12 +2266,22 @@ class ConnectedChatActivity : ComponentActivity() {
     // ---------------------------------------------------------------- Pictures and files in messages
 
     internal fun canInteract() = automatic
+    internal var linkPreviews by mutableStateOf(true)
+    /** What the person wrote and what tools brought back in this chat. Only links from here are loaded. */
+    internal fun givenTexts(): List<String> = history.exchanges().flatMap { one -> listOf(one.prompt) + one.used.map { it.got } } + shown.prompt.orEmpty()
+    internal fun openLink(address: String) { if (Links.safe(address) == null || !browse(address)) notice = "This phone has no browser for that link." to true }
     /** Pictures come from OpenRouter only. */
     internal fun canDraw() = automatic && !own()
 
     /** What the model must know to write a tool: when asked for one, when changing one, or always if the person chose that. */
-    private fun guide(want: Boolean, base: OpenRouterHistory): String {
-        if (talking != null) return Spoken.GUIDE
+    private fun guide(want: Boolean, base: OpenRouterHistory, text: String, tools: ToolOffer = ToolOffer.NONE): String {
+        // What is known goes along in every kind of chat but a private one. New facts come only from a project that allows it.
+        val known = if (privateChat) "" else memory.told(chatProject)
+        if (talking != null) return Spoken.GUIDE + known
+        val last = base.exchanges().lastOrNull()?.reply.orEmpty()
+        return toolGuide(want, base) + (if (tools.isEmpty) "" else "\n" + Levels.GUIDE) + (if (MadeFile.about(text) || MadeFile.`in`(last)) "\n" + MadeFile.GUIDE else "") + (if (!privateChat && memory.learns(chatProject)) "\n" + ProjectMemory.GUIDE else "") + (if (known.isEmpty()) "" else "\n" + known)
+    }
+    private fun toolGuide(want: Boolean, base: OpenRouterHistory): String {
         if (!interactive && !want && base.exchanges().lastOrNull()?.let { Answers.hasTool(it.reply) } != true) return ""
         return answers.guide().trimEnd() + if (want) "\n\nThe user asked for an interactive answer to this message. Include an interface if the request allows one.\n" else "\n"
     }
@@ -2637,6 +2776,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     internal fun openPage(next: Page) {
+        picking = null; undo = null
         notice = null
         failure = null
         libraryStatus = null
@@ -2652,16 +2792,23 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.HOME -> if (shown.phase == LocalTurnController.Phase.RUNNING && finishAway || Accounts.screens.any { it.key != account && !it.value.isFinishing }) moveTaskToBack(true)
                 else { clearReview(); stopTurn(); finish() }
             Page.CHAT -> if (privateChat) leaving { openPage(Page.HOME) } else leaveChat()
-            Page.PROJECT -> afterInstructions { openPage(Page.PROJECTS) }
+            Page.PROJECT -> afterInstructions { if (tab == Tab.CHATS) openPage(Page.PROJECTS) else tab = Tab.CHATS }
             Page.EDIT -> leaveEditor()
             Page.MODEL -> { val from = modelFrom; openPage(from) }
             Page.AI -> { val from = aiFrom; openPage(from) }
             Page.HELP, Page.HEY -> openPage(Page.SETTINGS)
+            Page.DATA -> if (dataWanted != null) dataWanted = null else { val from = dataFrom; openPage(from) }
+            Page.RECENT -> if (picking != null) picking = null else openPage(Page.HOME)
+            Page.ARCHIVE -> if (picking != null) picking = null else openPage(Page.RECENT)
             Page.REPORT -> { reportProblem = null; openPage(Page.HELP) }
             Page.REPORT_READ -> { reportProblem = null; openPage(Page.REPORT) }
             Page.PROMPT -> { promptEdit = null; openPage(promptFrom) }
             Page.TASK -> if (taskEdit?.let { it.changed() && (it.old != null || it.words.isNotBlank() || it.title.isNotBlank()) } == true) leaveTask = true else { taskEdit = null; openPage(Page.SCHEDULED) }
-            Page.SERVER, Page.ADD_SERVER -> openPage(Page.PLUGINS)
+            Page.SERVER -> { val service = shelf.find(openedServer)?.service; if (service == null || service == ToolService.MESH) openPage(Page.PLUGINS) else openService(service) }
+            Page.CONNECT -> { ToolSigning.cancel(); if (openedService != ToolService.MESH && shelf.servers.orEmpty().any { it.service == openedService }) openPage(Page.SERVICE) else openPage(Page.PLUGINS) }
+            Page.ADD_SERVER, Page.SERVICE -> openPage(Page.PLUGINS)
+            Page.PROJECT_FACTS -> openPage(Page.PROJECT_MEMORY)
+            Page.PROJECT_TOOLS, Page.PROJECT_MEMORY, Page.PROJECT_PROMPTS -> openProject(viewed)
             Page.DOCUMENT -> { stopDocument(); docs.finish(); val from = docFrom; openPage(from) }
             else -> openPage(Page.HOME)
         }
@@ -2695,7 +2842,7 @@ class ConnectedChatActivity : ComponentActivity() {
             val mode = inWords(routerMode.forMessage(choice.kind, false, overDayLimit()))
             val home = own() || mixed() && HomeOrAway.decide(server(), HomeOrAway.Message(choice.kind, OpenRouterHistory.size(ask), OpenRouterHistory.size(body), false, false, false, false), routeLog, overDayLimit()).home
             val request = if (home) OpenRouterRequest.forServer(usedModel()?.id.orEmpty(), ask, OpenRouterHistory.empty(), "", sources, OpenRouterRequest.Extras.NONE, Doc.GUIDE)
-                else OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true).routedBy(mode, "", freeKeepsData)
+                else OpenRouterRequest.automatic(ask, OpenRouterHistory.empty(), "", sources, choice.level, choice.avoid, OpenRouterRequest.MAX_BUILD_TOKENS, Doc.GUIDE, true).routedBy(mode, "").letKeep(dataRule.lets(false, mode == RouterMode.FREE))
             val turn = OwnAi.call(line(), request, worker, stopper)
             val own = LocalTurnSession()
             val document = docs.id
@@ -2749,6 +2896,19 @@ class ConnectedChatActivity : ComponentActivity() {
         picker { try { startActivity(android.content.Intent.createChooser(send, "Share document")) } catch (_: RuntimeException) { docProblem = "This document is too long to share as text. Save a copy instead." } }
     }
 
+    private var fileCopy: ByteArray? = null
+    private val saveFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { finishFile(it) }
+    internal fun keepFile(file: MadeFile, bytes: ByteArray) { fileCopy = bytes; picker { saveFile.launch(file.name()) } }
+    private fun finishFile(uri: android.net.Uri?) {
+        val bytes = fileCopy
+        fileCopy = null
+        if (uri == null) return
+        onDisk {
+            val failed = try { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes!!) }; false } catch (_: Exception) { discard(uri); true }
+            runOnUiThread { notice = if (failed) "The copy could not be saved. Try again." to true else "The copy is saved." to false }
+        }
+    }
+
     private var documentCopy: String? = null
     internal fun exportDocument() { docs.keep(); documentCopy = documentText(); picker { saveDocument.launch(ChatBackup.fileName(Doc.title(docs.title.text), ".md")) } }
     private fun finishDocument(uri: android.net.Uri?) {
@@ -2780,7 +2940,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 refreshTurn()
                 check(!historyFull)
                 val request = OpenRouterRequest.approvedWithHistory(model, provider, tokens.toIntOrNull() ?: 0, text,
-                    base, added.instructions, added.sources, OpenRouterRequest.Extras(given, added.contents), guide(want, base), true)
+                    base, added.instructions, added.sources, OpenRouterRequest.Extras(given, added.contents), guide(want, base, text), true).letKeep(dataRule.lets(privateChat, false))
                 reviewedPrompt = text
                 pending = request
             } catch (_: RuntimeException) {
@@ -2804,13 +2964,15 @@ class ConnectedChatActivity : ComponentActivity() {
         // Whoever goes to another page has finished speaking and listening on this one.
         LaunchedEffect(page) { if (talking == null) ear.close(); if (page != Page.CHAT) player.stop() }
         LaunchedEffect(menuOpen) { if (menuOpen && talking == null) ear.rest() }
+        // A service signed the person in while the browser was in front. It is kept by the account that asked for it.
+        ToolSigning.got?.let { got -> if (got.wish.space == account) LaunchedEffect(got) { keepTool(got) } }
         // Signed out: nothing of this account is shown until the same person signs in again.
         if (locked) { SignInPage(true); return }
         if (guide != null) { GuidePage(); return }
         if (accountStep != null) { AccountFlow(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
         if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
-        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page !in OWN_PAGES && page != Page.DATA && page != Page.SERVICE && page != Page.CONNECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
@@ -2828,10 +2990,18 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.PROJECTS -> ProjectsPage(::rest)
                 Page.AGENTS -> AgentsPage()
                 Page.ACCOUNT -> AccountPage { rest(); goBack() }
-                Page.RECENT -> RecentPage(::rest)
+                Page.RECENT -> ChatsPage(false, ::rest)
+                Page.ARCHIVE -> ChatsPage(true, ::rest)
                 Page.PLUGINS -> PluginsPage()
                 Page.DOCUMENT -> DocumentPage({ goBack() }, ::rest)
-                Page.SERVER -> shelf.find(openedServer)?.let { PlainPage(it.place.label, { rest(); goBack() }) { room -> ServerPage(it, room) } } ?: Spacer(Modifier.fillMaxSize())
+                Page.SERVER -> shelf.find(openedServer)?.let { PlainPage(it.account, { rest(); goBack() }) { room -> ServerPage(it, room) } } ?: Spacer(Modifier.fillMaxSize())
+                Page.SERVICE -> ServicePage(openedService) { rest(); goBack() }
+                Page.CONNECT -> ConnectPage(openedService) { rest(); goBack() }
+                Page.DATA -> dataWanted?.let { DataWarning(it) { rest(); goBack() } } ?: DataPage { rest(); goBack() }
+                Page.PROJECT_TOOLS -> viewedProject()?.let { ProjectToolsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
+                Page.PROJECT_MEMORY -> viewedProject()?.let { ProjectMemoryPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
+                Page.PROJECT_FACTS -> viewedProject()?.let { ProjectFactsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
+                Page.PROJECT_PROMPTS -> viewedProject()?.let { ProjectPromptsPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
                 Page.ADD_SERVER -> PlainPage("Add a tool server", { rest(); goBack() }) { AddServerPage(it) }
                 Page.PROMPTS -> PromptsPage(::rest)
                 Page.SCHEDULED -> ScheduledPage(::rest)
@@ -2970,10 +3140,8 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             Setting("Daily limit", (if (dayLimit > 0) dollars(dayLimit / 100.0) else "None") + ", with " + dollars(spentToday()) + " used today", R.drawable.gcai_glyph_cost,
                 Modifier.clickable(enabled = !running, role = Role.Button) { openPage(Page.MODEL) }.testTag("settings-day-limit")) { Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18) }
-            Setting("Free models that keep data", if (freeKeepsData) "On. The provider of a free model may keep what you send, or train on it. Paid models are not affected."
-                else "Off. Turn on to give Free Router more models. Their providers may keep what you send, or train on it.", R.drawable.gcai_glyph_shield) {
-                Switch(checked = freeKeepsData, enabled = !running, onCheckedChange = { freeKeepsData = it; preferences().edit().putBoolean("free_keeps_data", it).apply() },
-                    modifier = Modifier.testTag("settings-free-data").semantics { contentDescription = "Free models that keep data" })
+            Setting("Providers that collect data", dataRule.label, R.drawable.gcai_glyph_shield, Modifier.clickable(enabled = !running, role = Role.Button) { openData() }.testTag("settings-data")) {
+                Glyph(R.drawable.gcai_glyph_chevron, palette.soft, size = 18)
             }
             }
             Group("Replies")
@@ -2986,6 +3154,10 @@ class ConnectedChatActivity : ComponentActivity() {
                 Switch(checked = interactive, enabled = !running, onCheckedChange = {
                     interactive = it; preferences().edit().putBoolean("interactive_answers", it).apply() },
                     modifier = Modifier.testTag("connected-interactive").semantics { contentDescription = "Interactive answers" })
+            }
+            Setting("Link previews", if (linkPreviews) "Loads the title and picture of links that you wrote or a tool gave. The site then sees this phone's address. Never in private chats." else "Off. Links show their name and site only.", R.drawable.gcai_glyph_globe) {
+                Switch(checked = linkPreviews, onCheckedChange = { linkPreviews = it; preferences().edit().putBoolean("link_previews", it).apply(); if (!it) LinkPeek.forget() },
+                    modifier = Modifier.testTag("settings-links").semantics { contentDescription = "Link previews" })
             }
             Group("Voice")
             Setting("Hey GoreeCloud", if (Hey.on(this@ConnectedChatActivity)) Hey.state.said else "Off. Call it without touching the phone", R.drawable.gcai_glyph_mic, Modifier.clickable(role = Role.Button) { failure = null; openPage(Page.HEY) }.testTag("settings-hey")) {
@@ -3111,6 +3283,17 @@ class ConnectedChatActivity : ComponentActivity() {
                 } },
                 confirmButton = { TextButton(onClick = { moving = null }) { Text("Cancel") } })
         }
+        if (movingPicked) AlertDialog(onDismissRequest = { movingPicked = false }, title = { Text("Move to a project") },
+            text = { LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                if (picked().any { it.project != 0L }) item { MoveRow("No project", null, false) { movePicked(0) } }
+                items(projects.orEmpty(), key = { it.id }) { MoveRow(it.name, it, false) { movePicked(it.id) } }
+            } },
+            confirmButton = { TextButton(onClick = { movingPicked = false }) { Text("Cancel") } })
+        if (deletingPicked) picked().let { all -> AlertDialog(onDismissRequest = { deletingPicked = false },
+            title = { Text(if (all.size == 1) "Delete this chat?" else "Delete ${all.size} chats?") },
+            text = { Text((if (all.size == 1) "\u201c" + all[0].title + "\u201d is" else "They are") + " deleted for good" + (if (Accounts.list(this@ConnectedChatActivity).all.any { it.id == account && it.home == AccountList.Home.SERVER }) ", here and on your server" else "") + ". Only a backup you made can bring back what is gone. To keep them out of the way, archive them instead.") },
+            confirmButton = { TextButton(enabled = foreground, onClick = { deletePicked() }, modifier = Modifier.testTag("picked-delete-yes")) { Text("Delete", color = palette.danger) } },
+            dismissButton = { TextButton(onClick = { deletingPicked = false }) { Text("Keep") } }) }
         deletingProject?.let { project ->
             val inside = chats.count { it.project == project.id }
             AlertDialog(onDismissRequest = { deletingProject = null }, title = { Text("Delete this project?") },
@@ -3200,7 +3383,7 @@ class ConnectedChatActivity : ComponentActivity() {
                         Text("Model: " + review.model)
                         Text("Provider: " + review.provider)
                         Text("Output limit: " + review.maxTokens)
-                        Text("Zero-retention routing requested; upstream policy is not independently verified. No fallback.")
+                        Text(if (review.mayKeep) "This provider may keep what you send, or train on it. You allowed that in Settings. No fallback." else "Zero-retention routing requested; upstream policy is not independently verified. No fallback.")
                         if (review.guide.isNotEmpty()) {
                             Text("How to write interactive answers, sent first", style = MaterialTheme.typography.titleSmall)
                             Text(review.guide)

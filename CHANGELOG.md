@@ -1,8 +1,22 @@
 # Changelog
 
-Internal document revision: rev.68. Last edited: 2027-01-01T20:10:57+00:00
+Internal document revision: rev.70. Last edited: 2027-01-01T20:47:17+00:00
 
 ## Unreleased
+- A scheduled task can use tools: the accounts that are chosen for it, and of those only tools that are always allowed.
+- A person can allow providers that collect data: never, only with free models, or with every model. It starts at never and needs a full-page warning and a check mark. Private chats never use such providers. A line above the message box and the foot of each reply say so while it is on. It replaces the switch "Free models that keep data", which does not carry over.
+- Fixed: with that switch on, a private chat in the Free Router could reach a provider that keeps data. It cannot any more.
+- Fixed: the app could close at its first page when a scheduled task was being looked at in the same moment.
+- The page of a project is a list of what belongs to it: instructions, files, tools, prompts, memory and cache. Each project remembers for itself, decides how far back the model reads, and keeps answers of tools that only look things up for a short time. A reply that used a tool teaches nothing.
+- Links in replies and in own messages of the connected Android app are rows with a picture, a title and the site, and open in the browser. Only links that the person wrote or a tool gave are loaded beforehand. This can be turned off in Settings.
+- Answers that used a tool can show how full something is as bars, and offer one or two next questions that a tap asks. What tools did is one quiet line that opens; anything that went wrong stays in view.
+- Real Excel, Word, PowerPoint and PDF files in replies of the connected Android app, made on the phone, with Open and Share. Totals in Excel files are formulas. A new kind of message, "Documents and files", lets the router pick a fitting model, and artifacts list the files.
+- Let the connected Android app look things up through GoreeCloud Mesh, for an account that lives on a GoreeCloud AI server. The entrance is on that server, takes a sign-in of its own, and cannot change anything.
+- Connect services in Plugins of the connected Android app: Remote Desktop Commander, Gmail, GitHub and Cloudflare Pages, with several accounts of each. The person signs in in the browser, chooses where an account may be used, and every project can choose its own tools. Not tried with the real services yet.
+- Choose several chats at once to move, archive or delete them. The archive keeps chats out of the way, and search still finds them.
+- Let the model see eight times as much of a long chat in the connected Android app: about 65,000 tokens, or 98,000 for code and pages. Saved chats can be four times as long. Start the prompt library with two examples instead of eleven; examples of earlier versions that nobody changed go away.
+- Add the part that writes Word, Excel and PowerPoint files on the phone, with every sum worked out. It is not on a screen yet.
+- Give the connected Android app the sidebar of GoreeCloud UI, as separate pieces of frosted glass that float over a blurred page: the places, what is in the chosen one, and the router below. Every place, list and button stays where it was. New are a close button and a little more of the page in view. Back, a tap beside it, a swipe and the menu button work as before.
 - Let the person choose how much GoreeCloud Context may send for one question: 4, 8, 16 or 24 KB. Rules that always go along and are longer than 4 KB made every question fail before. The policy and the model can allow less, and GoreeCloud AI says so.
 - Work with long documents of rules that GoreeCloud Context sends in sections; before, such an answer was thrown away as unexpected. When rules that match are left out, GoreeCloud AI says so before the person decides and again beside the answer. Two reasons why Context gives nothing, about files from GoreeCloud Drive, have plain words.
 - Let the server say how much a single local model can keep in view, whatever name it was given. Found with the first real model: llama.cpp calls it by its file name.

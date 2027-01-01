@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -264,9 +265,29 @@ private fun ReplyBlock(block: ResponseBlocks.Block, body: TextStyle) {
             Text(inline(block.text), style = body, color = p.soft, modifier = Modifier.padding(start = 14.dp))
         }
         ResponseBlocks.Kind.RULE -> HorizontalDivider(color = p.line)
-        ResponseBlocks.Kind.CODE -> CodeBlock(block)
+        // Bars where a reply says how full things are. The next questions stand below the reply, not in it.
+        ResponseBlocks.Kind.CODE -> if (block.language == "levels") { val levels = remember(block.text) { Levels.read(block.text) }; if (levels == null) CodeBlock(block) else LevelBars(levels) }
+            else if (block.language != "next" && block.language != "remember") CodeBlock(block)
         ResponseBlocks.Kind.TABLE -> TableBlock(block)
         else -> Text(inline(remember(block.text) { block.text.trim('\n').lines().joinToString("\n") { it.trimStart() } }), style = body)
+    }
+}
+
+@Composable
+private fun LevelBars(levels: List<Levels.Level>) {
+    val p = palette
+    Column(Modifier.fillMaxWidth().testTag("levels")) {
+        levels.forEach { one ->
+            Column(Modifier.fillMaxWidth().padding(top = 13.dp).semantics(mergeDescendants = true) { stateDescription = Levels.percent(one) + " full" + if (one.low) ", needs attention" else "" }) {
+                Row {
+                    Text(one.name, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = p.text, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                    Text(one.said, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = if (one.low) p.danger else p.text)
+                }
+                Box(Modifier.padding(top = 9.dp, bottom = 13.dp).fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(p.glass.track)) {
+                    if (one.full > 0) Box(Modifier.fillMaxHeight().fillMaxWidth((one.full / 100).coerceIn(.02f, 1f)).background(if (one.low) p.danger else p.action, RoundedCornerShape(4.dp))) }
+                HorizontalDivider(color = p.line)
+            }
+        }
     }
 }
 
@@ -370,14 +391,14 @@ internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, 
     LaunchedEffect(open) { if (open) { withFrameNanos {}; details.bringIntoView() } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.offset(x = (-14).dp)) {
-            CopyButton("Copy reply", whole, "connected-copy-reply")
+            CopyButton("Copy reply", if (raw) whole else remember(whole) { Levels.words(whole) }, "connected-copy-reply")
             if (onRead != null) GlyphButton(if (reading) R.drawable.gcai_glyph_stop else R.drawable.gcai_glyph_speaker, if (reading) "Stop reading" else "Read aloud", "connected-read", onClick = onRead)
             if (latest) GlyphButton(R.drawable.gcai_glyph_retry, "Ask again", "connected-retry", enabled = canRetry, onClick = onRetry)
             if (onKeep != null) GlyphButton(R.drawable.gcai_glyph_save, "Save as document", "connected-keep-document", onClick = onKeep)
             GlyphButton(if (open) R.drawable.gcai_glyph_close else R.drawable.gcai_glyph_details,
                 if (open) "Hide reply details" else "Show reply details", "connected-run") { open = !open }
         }
-        val facts = listOfNotNull(run?.shortModel(), run?.time()).filter { it.isNotEmpty() }.joinToString(", ")
+        val facts = listOfNotNull(if (run?.mayKeep == true) "May keep data" else run?.shortModel(), run?.time()).filter { it.isNotEmpty() }.joinToString(", ")
         Text(facts, style = MaterialTheme.typography.bodyMedium, color = p.soft, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).then(if (onWhy == null) Modifier else Modifier
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Why this model", onClick = onWhy).padding(vertical = 14.dp)).testTag("connected-answered-by"))
@@ -388,6 +409,7 @@ internal fun ReplyFooter(exchange: OpenRouterHistory.Exchange, latest: Boolean, 
             style = MaterialTheme.typography.bodySmall, color = p.soft)
         else {
             Fact("Model", run.model.ifEmpty { "Not reported" })
+            if (run.mayKeep) Fact("Data", "The provider may keep what you sent, or train on it")
             if (run.time().isNotEmpty()) Fact("Time", run.time())
             if (run.inputTokens >= 0) Fact("Tokens read", "%,d".format(run.inputTokens))
             if (run.outputTokens >= 0) Fact("Tokens written", "%,d".format(run.outputTokens))

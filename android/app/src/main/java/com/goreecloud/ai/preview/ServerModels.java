@@ -99,7 +99,7 @@ final class ServerModels {
      * token, leaves room for project files, the answer and a model's thinking.
      */
     static int room(int view) {
-        if (view <= 0) return OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES;
+        if (view <= 0) return OpenRouterHistory.SHORT_CONTEXT_BYTES;
         return (int) Math.max(1_024, Math.min(OpenRouterHistory.MAX_CONTEXT_BYTES, view * 3L / 2));
     }
 }

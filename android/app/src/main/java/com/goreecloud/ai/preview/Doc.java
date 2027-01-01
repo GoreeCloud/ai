@@ -179,8 +179,14 @@ final class Doc {
 
     /** A reply from a chat as a document. Small tools cannot run in one, so only their place is kept. */
     static Draft kept(String reply, String chatTitle) {
-        String text = reply.replaceAll("(?ms)^ {0,3}(`{3,}|~{3,})[ \\t]*iui\\b.*?^ {0,3}\\1[ \\t]*$", "*(An interactive tool is in the chat.)*");
-        Draft draft = answer(text, chatTitle);
+        // A finished file in the reply gives its words and tables, so they can be changed here.
+        StringBuilder words = new StringBuilder(); String name = chatTitle; int files = 0;
+        for (MadeFile.Piece piece : MadeFile.split(Levels.words(reply))) {
+            words.append(piece.file == null ? piece.words : "\n" + piece.file.text + "\n");
+            if (piece.file != null && files++ == 0) name = piece.file.title;
+        }
+        String text = words.toString().replaceAll("(?ms)^ {0,3}(`{3,}|~{3,})[ \\t]*iui\\b.*?^ {0,3}\\1[ \\t]*$", "*(An interactive tool is in the chat.)*");
+        Draft draft = answer(text, files == 1 ? name : chatTitle);
         return new Draft(title(draft.title), draft.body);
     }
 }

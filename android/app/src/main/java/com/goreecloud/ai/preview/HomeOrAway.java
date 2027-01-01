@@ -107,7 +107,7 @@ final class HomeOrAway {
         switch (kind) {
             case QUICK: case WRITING: return 3;
             case LONG: return 4;
-            case THINKING: return 12;
+            case THINKING: case FILES: return 12;
             case CODE: return 14;
             default: return 27;
         }

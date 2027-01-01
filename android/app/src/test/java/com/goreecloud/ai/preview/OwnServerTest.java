@@ -31,7 +31,7 @@ public class OwnServerTest {
         String text = new String(request.body(), StandardCharsets.UTF_8);
         for (String never : new String[]{"openrouter", "max_price", "provider", "plugins", "session_id", "tools"}) assertFalse(never, text.contains(never));
         assertTrue(request.own); assertFalse(request.isAutomatic());
-        assertThrows(IllegalArgumentException.class, () -> request.routedBy(RouterMode.SMART, "", false));
+        assertThrows(IllegalArgumentException.class, () -> request.routedBy(RouterMode.SMART, ""));
         assertFalse(body(OpenRouterRequest.forServer("", "Hi", OpenRouterHistory.empty(), "", Collections.<OpenRouterRequest.Source>emptyList(), OpenRouterRequest.Extras.NONE, "")).containsKey("model"));
         byte[] jpeg = new byte[900]; jpeg[0] = (byte) 0xFF; jpeg[1] = (byte) 0xD8; jpeg[2] = (byte) 0xFF; contents.put(picture.id, jpeg);
         assertThrows(IllegalArgumentException.class, () -> ask("Look", OpenRouterHistory.empty(), new OpenRouterRequest.Extras(Collections.singletonList(picture), contents)));
@@ -68,7 +68,7 @@ public class OwnServerTest {
         assertEquals("Qwen3-4B.gguf", ServerModels.chosen(again, "Qwen3-4B.gguf").id); assertEquals("small", ServerModels.chosen(again, "gone").id); assertNull(ServerModels.chosen(ServerModels.kept(null), "x"));
         for (String bad : new String[]{"", "[]", "{\"data\": {}}", "nothing"}) assertTrue(bad, ServerModels.read(bad).isEmpty());
         assertTrue(ServerModels.kept("x\n12\n9999999999 a\n5 b\u0007").isEmpty());
-        assertEquals(6_144, ServerModels.room(4_096)); assertEquals(OpenRouterHistory.MAX_CONTEXT_BYTES, ServerModels.room(262_144)); assertEquals(OpenRouterHistory.AUTOMATIC_CONTEXT_BYTES, ServerModels.room(0));
+        assertEquals(6_144, ServerModels.room(4_096)); assertEquals(OpenRouterHistory.MAX_CONTEXT_BYTES, ServerModels.room(262_144)); assertEquals(OpenRouterHistory.SHORT_CONTEXT_BYTES, ServerModels.room(0));
     }
 
     @Test public void namesAndMemoryAreSaidPlainly() {

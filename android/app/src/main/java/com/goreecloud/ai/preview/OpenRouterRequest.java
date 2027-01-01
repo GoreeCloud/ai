@@ -23,12 +23,16 @@ final class OpenRouterRequest {
     static final String AUTOMATIC_MODEL = "openrouter/auto";
     // Hard ceilings in US dollars per million tokens. OpenRouter refuses rather than exceed them.
     static final int MAX_INPUT_PRICE = 3, MAX_OUTPUT_PRICE = 15;
+    /** Every request begins with this. Only {@link #letKeep} takes it out, for one message, when the person decided so. */
+    private static final String STRICT = "\"data_collection\":\"deny\",\"zdr\":true,";
     /** The price and privacy limits of every automatic request, tool steps included. */
-    private static final String LIMITS = ",\"provider\":{\"data_collection\":\"deny\",\"zdr\":true,\"max_price\":{\"prompt\":" + MAX_INPUT_PRICE
+    private static final String LIMITS = ",\"provider\":{" + STRICT + "\"max_price\":{\"prompt\":" + MAX_INPUT_PRICE
             + ",\"completion\":" + MAX_OUTPUT_PRICE + "}}";
     final String model;
     final String provider;
     final int maxTokens;
+    /** The provider that answers may keep what is sent, or train on it. */
+    final boolean mayKeep;
     final OpenRouterHistory history;
     // Exactly what the person wrote in the project, or empty. Shown to them before use.
     final String instructions;
@@ -69,8 +73,8 @@ final class OpenRouterRequest {
     final ToolOffer tools;
     final java.util.List<ToolCalls.Round> rounds;
 
-    private OpenRouterRequest(OpenRouterRequest from, String model, String answering, String routing, ToolOffer tools, java.util.List<ToolCalls.Round> rounds) {
-        own = from.own; given = from.given; guide = from.guide; sources = from.sources; instructions = from.instructions; this.model = model; provider = from.provider;
+    private OpenRouterRequest(OpenRouterRequest from, String model, String answering, String routing, ToolOffer tools, java.util.List<ToolCalls.Round> rounds, boolean mayKeep) {
+        this.mayKeep = mayKeep; own = from.own; given = from.given; guide = from.guide; sources = from.sources; instructions = from.instructions; this.model = model; provider = from.provider;
         maxTokens = from.maxTokens; prompt = from.prompt; history = from.history; said = from.said; limits = from.limits;
         this.routing = routing; this.tools = tools; this.rounds = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(rounds));
         body = assemble(answering).getBytes(StandardCharsets.UTF_8);
@@ -84,6 +88,7 @@ final class OpenRouterRequest {
     private OpenRouterRequest(boolean own, String model, String provider, int maxTokens, String prompt, String said, String routing,
             OpenRouterHistory history, String instructions, java.util.List<Source> sources, String guide, java.util.List<Attachment> given) {
         this.own = own;
+        this.mayKeep = false;
         this.given = given;
         this.guide = guide;
         this.sources = sources;
@@ -133,22 +138,32 @@ final class OpenRouterRequest {
 
     /**
      * The same message in another Router Mode. Everyday, code and free messages differ only in who picks the model.
-     * Free ones may cost nothing at all. Only they can be let through to providers that keep data, and only when the person said so.
+     * Free ones may cost nothing at all.
      */
-    OpenRouterRequest routedBy(RouterMode mode, String session, boolean freeMayKeepData) {
+    OpenRouterRequest routedBy(RouterMode mode, String session) {
         if (!isAutomatic() || !rounds.isEmpty() || !tools.isEmpty()) throw new IllegalArgumentException("Choose the mode before anything else");
         if (mode.slug == null) throw new IllegalArgumentException("This mode does not answer in words");
         if (!session.isEmpty() && !session.matches("gcai-[0-9a-f]{32}")) throw new IllegalArgumentException("Invalid session");
         String same = session.isEmpty() ? "" : ",\"session_id\":" + quote(session);
-        if (mode != RouterMode.FREE) return new OpenRouterRequest(this, mode.slug, mode.slug, same + routing, tools, rounds);
+        if (mayKeep) throw new IllegalArgumentException("Choose the mode before anything else");
+        if (mode != RouterMode.FREE) return new OpenRouterRequest(this, mode.slug, mode.slug, same + routing, tools, rounds, false);
         String nothing = "\"max_price\":{\"prompt\":0,\"completion\":0}}}";
-        return new OpenRouterRequest(this, mode.slug, mode.slug, same + ",\"provider\":{" + (freeMayKeepData ? "" : "\"data_collection\":\"deny\",\"zdr\":true,") + nothing, tools, rounds);
+        return new OpenRouterRequest(this, mode.slug, mode.slug, same + ",\"provider\":{" + STRICT + nothing, tools, rounds, false);
+    }
+
+    /** The same message for every provider, also those that keep data. [lets] is what the person decided, for exactly this message. */
+    OpenRouterRequest letKeep(boolean lets) {
+        if (!lets) return this;
+        if (own || mayKeep || !tools.isEmpty() || !rounds.isEmpty()) throw new IllegalArgumentException("Decide this before tools are added");
+        int at = routing.indexOf(STRICT);
+        if (at < 0 || routing.indexOf(STRICT, at + 1) >= 0) throw new IllegalStateException("Unknown limits");
+        return new OpenRouterRequest(this, model, model, routing.substring(0, at) + routing.substring(at + STRICT.length()), tools, rounds, true);
     }
 
     /** The same message with tools the model may ask for. Only for automatic routing, which finds a model that can use them. */
     OpenRouterRequest offering(ToolOffer offer) {
         if (!isAutomatic() || !rounds.isEmpty()) throw new IllegalArgumentException("Tools go with a new automatic message only");
-        return offer.isEmpty() ? this : new OpenRouterRequest(this, model, model, routing, offer, rounds);
+        return offer.isEmpty() ? this : new OpenRouterRequest(this, model, model, routing, offer, rounds, mayKeep);
     }
 
     /** The next step: the same message with what the tools gave back, to the model that asked. The limits stay the same. */
@@ -158,8 +173,8 @@ final class OpenRouterRequest {
         next.add(round);
         boolean known = answered != null && OpenRouterReply.validModel(answered);
         // A free message stays with the free router. Naming the model that answered could reach its paid twin.
-        if (RouterMode.FREE.slug.equals(model) || !known) return new OpenRouterRequest(this, model, model, routing, tools, next);
-        return new OpenRouterRequest(this, model, answered, LIMITS + "}", tools, next);
+        if (RouterMode.FREE.slug.equals(model) || !known) return new OpenRouterRequest(this, model, model, routing, tools, next, mayKeep);
+        return new OpenRouterRequest(this, model, answered, (mayKeep ? LIMITS.replace(STRICT, "") : LIMITS) + "}", tools, next, mayKeep);
     }
 
     static OpenRouterRequest approved(String model, String provider, int maxTokens,
@@ -206,7 +221,7 @@ final class OpenRouterRequest {
         java.util.List<Source> files = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(sources));
         String said = messages(context(guide, system, files), prompt, history, extras, bytes(files));
         String routing = ",\"provider\":{\"only\":[" + quote(provider)
-                + "],\"allow_fallbacks\":false,\"data_collection\":\"deny\",\"zdr\":true,\"require_parameters\":true}}";
+                + "],\"allow_fallbacks\":false," + STRICT + "\"require_parameters\":true}}";
         return new OpenRouterRequest(model, provider, maxTokens, prompt, said, routing, history, system, files, guide, extras.given);
     }
 

@@ -39,7 +39,7 @@ import androidx.compose.ui.window.DialogProperties
 internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     val p = palette
     val open = unsavedChat()
-    val latest = if (open == null) chats.maxByOrNull { it.updatedAt } else null
+    val latest = if (open == null) chats.filter { !it.archived }.maxByOrNull { it.updatedAt } else null
     val project = projects?.firstOrNull { it.id == (latest?.project ?: chatProject) && (latest != null || open != null) }
     val list = rememberLazyListState()
     val first = open == null && latest == null
@@ -49,7 +49,7 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     LaunchedEffect(chats, projects) { collect() }
     // A task that was answered meanwhile brings its chat along.
     LaunchedEffect(Tasks.changes.intValue) { refreshTasks(); refreshChats() }
-    Docked(dock = { Column { Arrived(); Composer("Ask anything", 0L, it, rest) } }) { room ->
+    Docked(dock = { Column { Arrived(); DataLine(); Composer("Ask anything", 0L, it, rest) } }) { room ->
         Column(Modifier.fillMaxSize()) {
             FieldBar(Modifier.behindName(mark, 200.dp, 40.dp, 10.dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
                 MenuButton(p.onField)
@@ -88,7 +88,7 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
                         }
                     }
                 }
-                val again = chats.filter { it.id != latest?.id && (open == null || it.id != chatId) }.sortedByDescending { it.updatedAt }.take(4)
+                val again = chats.filter { !it.archived && it.id != latest?.id && (open == null || it.id != chatId) }.sortedByDescending { it.updatedAt }.take(4)
                 if (again.isNotEmpty()) item(key = "again") { Section("Recent") }
                 items(again, key = { it.id }) { Box(pageSides) { ChatRow(it, ConnectedChatActivity.Page.HOME, showProject = true, rest, words = collected?.words?.get(it.id).orEmpty(), icon = chatIcon(it)) } }
                 val made = collected?.made.orEmpty().take(10)
@@ -236,8 +236,7 @@ private fun soon(at: Long): String {
 private fun ConnectedChatActivity.chatIcon(chat: ChatLibrary.Summary): Int {
     val made = collected?.made?.firstOrNull { it.chat.id == chat.id }?.made
     return when {
-        made?.kind == Made.Kind.PAGE -> R.drawable.gcai_glyph_browser
-        made != null -> R.drawable.gcai_glyph_interactive
+        made != null -> made.icon()
         collected?.words?.get(chat.id) == ImageCall.SAID -> R.drawable.gcai_glyph_paint
         else -> R.drawable.gcai_glyph_chat
     }
@@ -258,10 +257,9 @@ private fun ConnectedChatActivity.FirstDay(rest: () -> Unit) {
 @Composable
 private fun MadeThing(one: Kept, onClick: () -> Unit) {
     val p = palette
-    val page = one.made?.kind == Made.Kind.PAGE
     Column(Modifier.width(128.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).testTag("home-made")) {
         Box(Modifier.fillMaxWidth().height(88.dp).background(p.raised, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-            Glyph(if (page) R.drawable.gcai_glyph_browser else R.drawable.gcai_glyph_interactive, p.quiet, size = 36) }
+            Glyph(one.made.icon(), p.quiet, size = 36) }
         Text(one.made?.title.orEmpty(), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 7.dp, bottom = 4.dp, start = 2.dp, end = 2.dp))
     }
