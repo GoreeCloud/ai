@@ -10,6 +10,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "accounts":
         from .account_cli import main as accounts_main
         return accounts_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "server":
+        from .server import main as server_main
+        return server_main(sys.argv[2:])
     p = argparse.ArgumentParser(description="GoreeCloud AI local-only development client")
     p.add_argument("--endpoint", required=True)
     p.add_argument("--model", required=True)

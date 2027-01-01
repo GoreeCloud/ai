@@ -7,3 +7,56 @@ dependencyResolutionManagement {
 }
 rootProject.name = "GoreeCloudAIAndroid"
 include ':app'
+
+// Source composite, not a published Maven dependency. The caller must check
+// out the exact reviewed GC UI revision before invoking Gradle.
+def uiSource = providers.environmentVariable('GC_UI_SOURCE').orNull
+if (uiSource == null) throw new GradleException('Set GC_UI_SOURCE to the verified GC UI checkout')
+def uiRoot = new File(uiSource)
+def expectedUi = '917c489eea8ca055d995dbda74d9c69541929886'
+def uiRevision = providers.exec {
+    workingDir uiRoot
+    commandLine 'git', 'rev-parse', 'HEAD'
+}.standardOutput.asText.get().trim()
+def uiChanges = providers.exec {
+    workingDir uiRoot
+    commandLine 'git', 'status', '--porcelain', '--untracked-files=no'
+}.standardOutput.asText.get().trim()
+def extraUiSources = providers.exec {
+    workingDir uiRoot
+    commandLine 'git', 'ls-files', '--others', '--exclude-standard', '--', 'android/material3-expressive/gc-ui-compose/src'
+}.standardOutput.asText.get().trim()
+if (uiRevision != expectedUi || uiChanges || extraUiSources) {
+    throw new GradleException('GC UI source does not match the clean reviewed revision')
+}
+includeBuild(new File(uiRoot, 'android/material3-expressive')) {
+    dependencySubstitution {
+        substitute(module('com.goreecloud.ui:android-expressive')).using(project(':gc-ui-compose'))
+    }
+}
+
+// InteractiveUI draws the small tools a reply can contain. It is shared as source too, and its
+// native part has to be built first: node scripts/build-android.mjs arm64-v8a x86_64
+def toolsSource = providers.environmentVariable('INTERACTIVE_UI_SOURCE').orNull
+if (toolsSource == null) throw new GradleException('Set INTERACTIVE_UI_SOURCE to the verified InteractiveUI checkout')
+def toolsRoot = new File(toolsSource)
+def expectedTools = '1d197f5f9eeaef4e2d50e5939f27629eb669f009'
+def toolsGit = { String... arguments ->
+    providers.exec {
+        workingDir toolsRoot
+        commandLine(['git'] + arguments.toList())
+    }.standardOutput.asText.get().trim()
+}
+if (toolsGit('rev-parse', 'HEAD') != expectedTools || toolsGit('status', '--porcelain', '--untracked-files=no')
+        || toolsGit('ls-files', '--others', '--exclude-standard', '--', 'native/android/interactive-ui/src', 'native/android/interactive-ui-compose/src')) {
+    throw new GradleException('InteractiveUI source does not match the clean reviewed revision')
+}
+for (abi in ['arm64-v8a', 'x86_64']) {
+    if (!new File(toolsRoot, "native/android/interactive-ui/src/main/jniLibs/$abi/libinteractiveui.so").file)
+        throw new GradleException("Build InteractiveUI's native part for $abi first")
+}
+includeBuild(new File(toolsRoot, 'native/android')) {
+    dependencySubstitution {
+        substitute(module('com.goreecloud.interactiveui:compose')).using(project(':interactive-ui-compose'))
+    }
+}

@@ -69,13 +69,23 @@ class RequestControl:
     def __init__(self):
         self._lock = Lock()
         self._state = "active"
+        self._gateway = None
+
+    def watch(self, gateway):
+        """Let Stop also end a request that is still waiting for the model."""
+        with self._lock:
+            self._gateway = gateway
+        self.check()
 
     def stop(self):
         with self._lock:
             if self._state != "active":
                 return False
             self._state = "stopped"
-            return True
+            gateway = self._gateway
+        if gateway is not None:
+            gateway.stop()
+        return True
 
     def check(self):
         with self._lock:
@@ -263,6 +273,7 @@ class ConversationComposer:
             raise HistoryError("Reviewed request changed; review again")
         control.check()
         gateway = plan.profile.gateway(os.environ)
+        control.watch(gateway)
         # Only exact reviewed messages are sent, including opt-in instructions.
         # No implicit source bodies, tools or fallback.
         try:
@@ -617,7 +628,7 @@ class ComposerDialog:
             return
         self.stop_button.configure(state="disabled")
         if self.control.stop():
-            self.status.set("Stopping locally; waiting for transport to return. No turn will be saved. Provider cancellation unconfirmed.")
+            self.status.set("Stopping locally. No turn will be saved. Provider cancellation unconfirmed.")
         else:
             self.status.set("Request has entered save or finished; awaiting result.")
 

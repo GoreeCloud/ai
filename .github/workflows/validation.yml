@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
 
+# A new push to a pull request stops the checks of the commit it replaces. Checks of main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

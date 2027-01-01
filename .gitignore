@@ -22,3 +22,7 @@ android/.idea/
 *.aab
 *.jks
 *.keystore
+
+# Source-linked UI checkout and Kotlin generated state.
+.gc-ui/
+android/.kotlin/

@@ -18,3 +18,7 @@ No live predecessor cutover. Model access and weights licensed separately. Impor
 ## Client delivery order
 
 Founder-directed: Android test APK first, then web app, then Linux build. Preserve existing desktop functionality and shared prerequisites; qualify actual native Android installation and backend connectivity separately from offline development builds.
+
+## Unified intelligence replacement plan
+
+The [unified intelligence platform and replacement plan](UNIFIED-INTELLIGENCE-PLATFORM.md) establishes the dependency-driven milestones for chat, reasoning, coding, deep research, agents, computer use, InteractiveUI, artifacts, voice, integration and Candidate replacement. Preserve Android -> web -> Linux client order and existing source history. No date, release, migration or equivalent model performance is implied.

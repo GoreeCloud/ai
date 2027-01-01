@@ -3,3 +3,5 @@ Copyright 2026 GoreeCloud
 
 Original GoreeCloud code is licensed Apache-2.0.
 Selected pgvector-python files are licensed MIT by Andrew Kane; see engines/pgvector_python/LICENSE.txt and IMPORTS.md.
+Two files in desktop/context/gc-ui come from GoreeCloud UI and are licensed MIT; see desktop/context/gc-ui/LICENSE.
+The Context window uses Qt 6 as a shared library, licensed LGPL-3.0; Qt is not part of this repository.

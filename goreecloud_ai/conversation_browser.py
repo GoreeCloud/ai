@@ -1,4 +1,5 @@
 """Owner-local project conversation browser and explicit model composition."""
+from . import icons
 from .accounts import AccountError
 from .gateway import MAX_PROMPT_BYTES, MAX_RESPONSE_BYTES
 from .history import HistoryError
@@ -834,6 +835,7 @@ def launch_browser(accounts,account,project):
     except tk.TclError:
         raise HistoryError("Desktop display unavailable") from None
     try:
+        icons.show(root)
         ConversationBrowser(root,session)
         root.mainloop()
     except tk.TclError:

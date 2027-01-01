@@ -5,4 +5,5 @@
         </shape>
     </background>
     <foreground android:drawable="@drawable/ic_ai_mark"/>
+    <monochrome android:drawable="@drawable/ic_ai_mark"/>
 </adaptive-icon>

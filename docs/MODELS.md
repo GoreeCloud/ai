@@ -12,3 +12,17 @@ Run from the development source checkout with the existing qualified Python envi
 - `python3 -m goreecloud_ai accounts --state-dir <absolute-private-state-dir> model-remove --id personal --alias small`
 
 Examples use placeholders; tests use disposable synthetic profiles. Actual provider verification remains outstanding. Saved turns record the requested model ID and alias, not proof of the actual provider or weights. Historical turns without metadata remain unknown. Alias changes or removal do not rewrite historical provenance.
+
+## Paid models have limits, local models do not
+
+Founder direction, 2026-12-24: limits on the length, time and cost of an answer are for paid models only.
+
+| | Paid models, through OpenRouter | Local models |
+| --- | --- | --- |
+| Length of one answer | A token limit, because every token costs money | None. Only 1 MiB of text for memory, about 250,000 tokens |
+| Time for one answer | A limit | None, unless the person sets one. Stop works at once |
+| Price limits and the daily limit | Apply | Do not apply. A local answer costs nothing and does not count as spending |
+
+This holds for every client. When an app with a daily limit can use local models, reaching that limit must not
+stop them. Limits that protect privacy, memory or the computer still apply to both. The connected Android app
+cannot use local models yet, so today its limits only ever meet paid ones.

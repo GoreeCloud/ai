@@ -1,0 +1,17 @@
+# GoreeCloud AI server that keeps accounts. See deploy/README.md.
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS parts
+COPY requirements-accounts.txt /
+RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes --target /parts -r /requirements-accounts.txt
+
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+ARG REVISION
+LABEL org.opencontainers.image.source="https://github.com/GoreeCloud/ai" org.opencontainers.image.revision="${REVISION}" org.opencontainers.image.licenses="Apache-2.0"
+# Security updates that the base image does not have yet. Nothing installs programs in here later.
+RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/* && python -m pip uninstall -y pip
+COPY --from=parts /parts /app
+COPY goreecloud_ai /app/goreecloud_ai
+RUN chmod -R a=rX /app
+WORKDIR /app
+ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 65532:65532
+ENTRYPOINT ["python", "-P", "-m", "goreecloud_ai", "server", "--state-dir", "/data"]

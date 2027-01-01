@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:theme="@android:style/Theme.DeviceDefault" android:background="@drawable/gcai_widget_surface">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="20dp" android:paddingEnd="10dp">
+        <LinearLayout android:id="@+id/widget_type" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:minHeight="48dp" android:gravity="center_vertical" android:orientation="horizontal" android:contentDescription="Ask anything" android:background="?android:attr/selectableItemBackground">
+            <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/gcai_widget_mark" android:tint="@color/widget_action" android:importantForAccessibility="no"/>
+            <TextView style="@style/WidgetText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="13dp" android:text="Ask anything" android:textColor="@color/widget_soft" android:textSize="19sp"/>
+        </LinearLayout>
+        <FrameLayout android:id="@+id/widget_talk" android:layout_width="58dp" android:layout_height="58dp" android:contentDescription="Talk" android:background="?android:attr/selectableItemBackgroundBorderless">
+            <ImageView android:layout_width="58dp" android:layout_height="58dp" android:src="@drawable/gcai_widget_diamond" android:tint="@color/widget_action" android:importantForAccessibility="no"/>
+            <ImageView android:layout_width="25dp" android:layout_height="25dp" android:layout_gravity="center" android:src="@drawable/gcai_glyph_wave" android:tint="@color/widget_on_action" android:importantForAccessibility="no"/>
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

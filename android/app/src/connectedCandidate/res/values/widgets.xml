@@ -1,0 +1,19 @@
+<resources>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_text">#0F241B</color>
+    <color name="widget_soft">#50655B</color>
+    <color name="widget_action">#0E5C40</color>
+    <color name="widget_on_action">#FFFFFF</color>
+    <color name="widget_track">#CBDDD2</color>
+    <color name="widget_field">#0E5C40</color>
+    <color name="widget_field_soft">#E1F5EA</color>
+    <color name="widget_bright">#CDF56A</color>
+    <color name="widget_pine">#09281C</color>
+    <string name="widget_ask">Ask</string>
+    <string name="widget_ask_about">Type, talk, or ask about a photo or file</string>
+    <string name="widget_answer">Latest answer</string>
+    <string name="widget_answer_about">Stays private until you allow more</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_today_about">What was spent and what comes next</string>
+    <style name="WidgetText"><item name="android:fontFamily">sans-serif</item><item name="android:textColor">@color/widget_text</item><item name="android:ellipsize">end</item><item name="android:maxLines">1</item></style>
+</resources>

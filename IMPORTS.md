@@ -11,6 +11,31 @@ Dependency closure: standard library for list path; optional NumPy for ndarray p
 Review: inspected vector and helper implementation and license; upstream tests exercised locally. The GoreeCloud wrapper validates bounded nonempty finite vectors and exposes only controlled encoding. Do not accept arbitrary untrusted binary vectors without validation. Full dependency/vulnerability and database integration qualification remains open.
 Maintenance: re-review exact pin and license before update, rerun unchanged upstream tests and wrapper tests, compare bytes, record change and rollback commit.
 
+## Icons in the Android app
+
+Path data only, in `android/app/src/main/assets/project_icons.tsv`. All solid shapes, converted to one drawing area of 256 units. No program code.
+
+| Source | Revision | License | Names in the list |
+| --- | --- | --- | --- |
+| [Phosphor Icons](https://github.com/phosphor-icons/core), filled | not recorded | MIT, Copyright (c) 2023 Phosphor Icons | the original name without hyphens |
+| [Tabler Icons](https://github.com/tabler/tabler-icons), filled | `169bd1f5f60ebfd2db9c9f74b8eb0f10fd860621` | MIT, Copyright (c) 2020-2026 Paweł Kuna | `t` and the original name |
+| [Material Symbols](https://github.com/google/material-design-icons), rounded and filled | `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7` | Apache-2.0, Google | `m` and the original name |
+
+The licenses travel in the app beside the list. A unit test checks that every name has one picture.
+
+## Recognizer for "Hey GoreeCloud" in the Android app
+
+Fetched by the build, not stored here. The build stops if a file differs. Only the connected package contains it, for 64-bit phones.
+
+| Source | Version | License | What is used |
+| --- | --- | --- | --- |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | 2.0.4, Android archive with ONNX Runtime inside, SHA-256 `0a8a733a…a3975087` | Apache-2.0; ONNX Runtime: MIT, Microsoft | the Java classes and one native library |
+| sherpa-onnx-kws-zipformer-zh-en-3M | 2025-12-20, SHA-256 `68447f4f…cd3616a6` | Apache-2.0 | encoder and joiner with 8-bit numbers, decoder, list of sounds |
+
+- **Its limits:** it gets sound from memory and gives back speech sounds. It opens no connection and no file outside the app.
+- **Test voices:** the ten short files in `android/app/src/androidTestConnectedCandidate/assets/hey` were made with the Piper voice `en_US-libritts_r-medium`, trained on [LibriTTS-R](https://www.openslr.org/141/) (CC BY 4.0). Nobody real says these words. They are not in the app.
+- **Before an update:** read the release notes and licenses again, change both checksums, and repeat the measurement.
+
 ## Candidate engines (not imported)
 LiteLLM: provider adapters/routing, inspect OSS versus enterprise license boundaries. llama.cpp: local inference, audit build, licenses and model-weight obligations. Pydantic AI: typed agent contracts. Docling: document parsing, isolate parser workers. pgvector: PostgreSQL extension separately qualified. MCP Python SDK: scoped connectors. LibreChat: only justified backend components, no upstream UI. whisper.cpp: speech; vLLM: optional GPU serving; ComfyUI: optional image engine, licensing/isolation review first. All exact source pins, dependency closures, security reviews and release tests pending except the selected codec. Open WebUI branding/license constraints, and AnythingLLM, Jan and LobeHub alternatives require separate reviews.
 

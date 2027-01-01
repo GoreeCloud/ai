@@ -35,7 +35,7 @@ final class WorkspaceRules {
         return normalized;
     }
     static String glyph(String value) {
-        if (!Arrays.asList(GLYPHS).contains(value)) throw new IllegalArgumentException("Invalid glyph");
+        if (value == null || !ProjectIconNames.ALL.contains(value)) throw new IllegalArgumentException("Invalid glyph");
         return value;
     }
     static String theme(String value) {
