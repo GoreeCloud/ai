@@ -155,15 +155,18 @@ def clear_of_box(predicate, label):
 def find_visible(predicate, label, down=True):
     seen_at = None
     for _ in range(14):
-        match = next((n for n in nodes() if predicate(n)), None)
+        seen = nodes()
+        match = next((n for n in seen if predicate(n)), None)
+        # The height that was asked for is not always the one that the emulator shows, so the page itself is measured.
+        floor = max((int(re.findall(r"\d+",n.get("bounds","0"))[-1]) for n in seen if n.get("bounds")), default=height)
         # A page goes on under the buttons of Android. A tap on a row there would reach Home and leave the app, so it is
         # brought up a little, without letting go fast: a whole swipe could carry a short list past it. If it does not
         # move, that is where it belongs.
-        if match is not None and (match.get("bounds") == seen_at or int(re.findall(r"\d+",match.get("bounds","0"))[-1]) <= height - 48*density//160):
+        if match is not None and (match.get("bounds") == seen_at or int(re.findall(r"\d+",match.get("bounds","0"))[-1]) <= floor - 48*density//160):
             return match
         if match is not None:
             seen_at = match.get("bounds")
-            call("shell","input","swipe",str(width//2),str(height//2),str(width//2),str(height//2 - height//8),"900"); time.sleep(1)
+            call("shell","input","swipe",str(width//2),str(floor//2),str(width//2),str(floor//2 - floor//8),"900"); time.sleep(1)
             continue
         seen_at = None
         scroll(down)

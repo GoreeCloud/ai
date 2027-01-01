@@ -50,6 +50,9 @@ class ToolServiceRuntimeTest {
     /** What a person or a screen reader finds on the page. */
     private fun seen(words: String) { repeat(300) { if (holds(tools.uiAutomation.rootInActiveWindow, words)) return; Thread.sleep(100) }; fail("Not on the page: $words") }
     private fun on(task: () -> Unit) = tools.runOnMainSync(task)
+    private fun further(node: android.view.accessibility.AccessibilityNodeInfo?): Boolean = node != null && (node.isScrollable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) || (0 until node.childCount).any { further(node.getChild(it)) })
+    /** On a page that is longer than a small screen. */
+    private fun below(words: String) { repeat(6) { repeat(15) { if (holds(tools.uiAutomation.rootInActiveWindow, words)) return; Thread.sleep(100) }; further(tools.uiAutomation.rootInActiveWindow); Thread.sleep(600) }; seen(words) }
     private fun mine(one: ToolService) = screen.accountsOf(one)
 
     /** Rooms of this test, so that it needs nothing from the ones before. */
@@ -132,7 +135,7 @@ class ToolServiceRuntimeTest {
         for (title in listOf("Publish a website", "Delete a website")) assertTrue(title, turn.run(listOf(ToolCalls.Call("c$title".take(9), everything.items.single { it.tool.title == title }.alias, "{}")))[0].contains("Nothing was sent"))
         assertTrue("nothing reached the service", turn.uses.size == 2 && turn.uses.none { it.reached() }); alone.close()
         val edit = TaskEdit(null, "Morning overview", "Which of my websites changed since yesterday?").apply { tell = false }
-        on { screen.editTask(edit) }; seen("May use"); seen("1 tool that you always allow"); picture("task-tools")
+        on { screen.editTask(edit) }; below("May use"); below("1 tool that you always allow"); picture("task-tools")
         on { edit.tools = setOf(family.place.id); screen.saveTask(edit) }
         until("the task is kept") { screen.tasks.orEmpty().any { it.title == "Morning overview" } }
         val task = screen.tasks!!.single { it.title == "Morning overview" }; assertEquals(setOf(family.place.id), Tasks.accounts(app, task.uid))
