@@ -110,7 +110,7 @@ class Model(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         """What the model program says about its model, if it says anything."""
-        data = json.dumps({"data": [{"id": name, "meta": {"n_ctx": self.server.room}} for name in self.server.models]}).encode()
+        data = json.dumps({"data": [{"id": name, "meta": {"n_ctx": self.server.room}} for name in getattr(self.server, "models", ("local-model", "qwen3-4b"))]}).encode()
         self.send_response(200 if self.server.room else 404)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -125,7 +125,6 @@ class Setup:
         self.dir, self.capsys = tmp_path, capsys
         self.server = http.server.HTTPServer(("127.0.0.1", 0), Model)
         self.server.seen, self.server.status, self.server.delay, self.server.room = [], 200, 0, None
-        self.server.models = ("local-model", "qwen3-4b")
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.state = tmp_path / "state"
         self.store = AccountStore(self.state)
