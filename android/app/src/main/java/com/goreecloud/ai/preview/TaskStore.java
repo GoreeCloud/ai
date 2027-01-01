@@ -96,6 +96,19 @@ final class TaskStore extends SQLiteOpenHelper {
         db.insertOrThrow("tasks", null, v);
     }
 
+    /** What the server has for this task. A new one is off here until the person turns it on, so that two phones never ask the same. */
+    void keep(String uid, AccountThings.Job job, long project, long now) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            Task here = find(uid);
+            boolean moved = here == null || !AccountThings.job(here, "").value().equals(new AccountThings.Job(here.title, here.words, job.schedule, "", here.fresh, here.tell, here.chat).value());
+            save(uid, job.title, job.words, job.schedule, project, job.fresh, job.tell, here != null && here.on, moved ? now : here.looked);
+            ContentValues v = new ContentValues(); v.put("chat", job.chat); db.update("tasks", v, "uid=?", new String[]{uid});
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
     void turn(String uid, boolean on, long now) {
         ContentValues v = new ContentValues();
         v.put("running", on ? 1 : 0); v.put("looked", now);

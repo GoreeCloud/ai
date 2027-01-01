@@ -49,12 +49,13 @@ internal fun ConnectedChatActivity.HomePage(rest: () -> Unit) {
     LaunchedEffect(chats, projects) { collect() }
     // A task that was answered meanwhile brings its chat along.
     LaunchedEffect(Tasks.changes.intValue) { refreshTasks(); refreshChats() }
-    Docked(dock = { Composer("Ask anything", 0L, it, rest) }) { room ->
+    Docked(dock = { Column { Arrived(); Composer("Ask anything", 0L, it, rest) } }) { room ->
         Column(Modifier.fillMaxSize()) {
             FieldBar(Modifier.behindName(mark, 200.dp, 40.dp, 10.dp, { list.firstVisibleItemIndex > 0 }) { list.firstVisibleItemScrollOffset.toFloat() }) {
                 MenuButton(p.onField)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Mark(30, onField = true) }
                 GlyphButton(R.drawable.gcai_glyph_search, "Search chats and projects", "connected-search", tint = p.onField, size = 24) { openPage(ConnectedChatActivity.Page.SEARCH) }
+                AccountButton()
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("connected-home"), state = list, contentPadding = PaddingValues(bottom = room.calculateBottomPadding() + 14.dp)) {
                 item(key = "hero") {
@@ -179,11 +180,19 @@ private fun RowScope.MakeItem(icon: Int, label: String, tag: String, onClick: ()
 private fun ConnectedChatActivity.Next(rest: () -> Unit) {
     val plan = remember(tasks, chats, openedChats) { HomePlan.next(tasks.orEmpty(), readTimes(), chats.mapTo(HashSet()) { it.id }, System.currentTimeMillis(), Tasks.zone()) }
     val days = daysSinceBackup()
-    val back = chats.isNotEmpty() && (days == null || days >= 30)
+    val server = Accounts.list(this).find(account).home == AccountList.Home.SERVER
+    // The server has everything, so a copy of one's own is a choice and no longer a duty.
+    val back = !server && chats.isNotEmpty() && (days == null || days >= 30)
+    val told = if (server) Keeping.of(applicationContext) else null
+    // A short break is nothing to talk about.
+    val stuck = told?.trouble?.takeIf { it != AccountSync.Result.LATER && it != AccountSync.Result.SIGN_IN || told.waits > 0 || System.currentTimeMillis() - told.savedAt > 600_000 }
     val limit = overDayLimit() && !own()
-    if (plan.isEmpty() && !back && !limit) return
+    if (plan.isEmpty() && !back && !limit && stuck == null) return
     Section("Next")
     Column(pageSides.testTag("home-next")) {
+        if (stuck != null) NextLine(R.drawable.gcai_glyph_server, if (stuck == AccountSync.Result.LATER) "No connection to your server" else keptLine(told!!).first,
+            if (stuck == AccountSync.Result.ASK_FIRST) "Say whether that was meant" else if (told!!.waits == 0) "Everything here is saved there" else (if (told.waits == 1) "1 change waits" else "${told.waits} changes wait") + " on this phone and ${if (told.waits == 1) "is" else "are"} saved as soon as it is possible",
+            "home-server", problem = stuck != AccountSync.Result.LATER) { rest(); if (stuck == AccountSync.Result.ASK_FIRST) askingGone = true else openPage(ConnectedChatActivity.Page.ACCOUNT) }
         if (limit) NextLine(R.drawable.gcai_glyph_cost, "Daily limit reached", "The router now uses low-cost models only", "home-limit", action = "Change") { rest(); openPage(ConnectedChatActivity.Page.MODEL) }
         plan.forEach { one ->
             when (one.kind) {

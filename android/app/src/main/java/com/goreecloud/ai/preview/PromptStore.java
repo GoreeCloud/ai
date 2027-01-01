@@ -41,6 +41,13 @@ final class PromptStore extends SQLiteOpenHelper {
         }
     }
 
+    /** One of the examples, exactly as the app made it. */
+    static boolean original(Prompt one) {
+        for (int i = 0; i < FIRST.length; i++) if (one.uid.equals(String.format(java.util.Locale.ROOT, "%032x", i + 1)))
+            return one.title.equals(FIRST[i][0]) && one.words.equals(FIRST[i][1]) && one.shelf.equals(FIRST[i][2]) && one.pinned == FIRST[i][3].equals("1");
+        return false;
+    }
+
     PromptStore(Context context) { super(context, DATABASE, null, 1); }
 
     @Override public void onCreate(SQLiteDatabase db) {

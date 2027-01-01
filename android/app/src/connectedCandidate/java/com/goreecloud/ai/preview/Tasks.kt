@@ -15,7 +15,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import com.goreecloud.ui.material3.GoreeAiProvider
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.time.Duration
@@ -25,9 +24,6 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /** Android woke the app: a task's time came, the phone started again, or its clock changed. */
 class TaskAlarm : BroadcastReceiver() {
@@ -61,8 +57,7 @@ class TaskJob : JobService() {
 }
 
 /**
- * Scheduled questions. They go the same way as a message in a chat: through the Smart Router, with the same privacy and
- * price limits and the same daily limit. No tools, no pictures and no private chats.
+ * Scheduled questions. Each goes out as an [Asking], with the same limits as a message in a chat.
  */
 internal object Tasks {
     private const val ALARM = "com.goreecloud.ai.preview.TASK_TIME"
@@ -70,15 +65,13 @@ internal object Tasks {
     /** After this long a missed time is left out instead of made up for. */
     private val LATE: Duration = Duration.ofHours(6)
     private const val WINDOW = 10 * 60 * 1000L
-    /** Earlier answers of the same task that go along, so it can avoid repeating itself. */
-    private const val CONTEXT = 12_288
     private val main = Handler(Looper.getMainLooper())
     @Volatile var stopped = false
     @Volatile var busy = false
-    @Volatile private var turn: Pair<LocalTurnSession, Long>? = null
+    @Volatile private var now: Asking? = null
 
-    /** The open app, and what it shows. Only touched on the main thread. */
-    var open: ConnectedChatActivity? = null
+    /** The open screen of the same account, and what it shows. Only touched on the main thread. */
+    private fun open(context: Context) = Accounts.screens[AccountSpace.id(context)]
     val running = mutableStateOf<String?>(null)
     val changes = mutableIntStateOf(0)
 
@@ -86,7 +79,9 @@ internal object Tasks {
 
     /** Sets the next alarm and starts the work when something is already due. Safe to call at any moment, not on the main thread. */
     fun look(context: Context) {
-        val tasks = try { TaskStore(context).use { it.list() } } catch (_: RuntimeException) { return }
+        // One alarm for all accounts. A list that cannot be read now does not hold up the others.
+        val tasks = try { Accounts.open(context) } catch (_: RuntimeException) { return }
+            .flatMap { place -> try { TaskStore(place).use { it.list() } } catch (_: RuntimeException) { emptyList() } }
         val now = Instant.now()
         val next = TaskStore.next(tasks, now, zone())
         val alarms = context.getSystemService(AlarmManager::class.java)
@@ -111,11 +106,19 @@ internal object Tasks {
 
     fun stop() {
         stopped = true
-        turn?.let { (session, id) -> session.cancel(id) }
+        now?.stop()
     }
 
     /** Runs on the job's own thread. */
-    fun work(context: Context) {
+    fun work(context: Context) = try { Accounts.open(context) } catch (_: RuntimeException) { emptyList() }.forEach { workFor(it) }
+
+    /** The account whose task is being answered. */
+    @Volatile var account: String? = null
+        private set
+
+    private fun workFor(context: Context) = try { account = AccountSpace.id(context); workIn(context) } finally { account = null }
+
+    private fun workIn(context: Context) {
         val tried = HashSet<String>()
         while (!stopped) {
             val now = Instant.now()
@@ -132,7 +135,7 @@ internal object Tasks {
             Widgets.refresh(context)
             if (task.tell && result.state != TaskStore.State.STOPPED) main.post {
                 // Nothing to say when the person is looking at the answer.
-                if (result.chat.isEmpty() || open?.showing(result.chat) != true) ReplyService.told(context, task.uid, result.state == TaskStore.State.ANSWERED, result.chat.ifEmpty { null })
+                if (result.chat.isEmpty() || open(context)?.showing(result.chat) != true) ReplyService.told(context, task.uid, result.state == TaskStore.State.ANSWERED, result.chat.ifEmpty { null })
             }
         }
     }
@@ -140,14 +143,8 @@ internal object Tasks {
     private fun ask(context: Context, task: TaskStore.Task): TaskStore.Result {
         fun not(state: TaskStore.State) = TaskStore.Result(System.currentTimeMillis(), state, "", 0.0, null)
         val kept = context.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE)
-        val day = RouterDay(kept)
         if (!kept.getBoolean("save_chats", true)) return not(TaskStore.State.NOT_SAVING)
-        val ai = runBlocking { OwnAi.open(context) }
-        OwnAi.readPicks(context)
-        val mixed = OwnAi.picking(ai)
-        if (ai.state.chosen == null) return not(TaskStore.State.NO_KEY)
-        // Nobody is there to decide, so nothing is spent past the limit. Free models may still answer when the choice is left to the app. Asked by hand it works like a message: low-cost models only.
-        val chosen = RouterMode.named(kept.getString("router_mode", null))
+        if (runBlocking { OwnAi.open(context) }.state.chosen == null) return not(TaskStore.State.NO_KEY)
 
         val library = ChatLibrary(context)
         val before = if (task.fresh || task.chat.isEmpty()) null else try { library.list().chats.firstOrNull { it.id == task.chat } } catch (_: IOException) { null }
@@ -164,73 +161,14 @@ internal object Tasks {
             sources = listing.items.filter { it.on }.map { OpenRouterRequest.Source(it.name, files.text(it)) }
         } catch (_: Exception) { return not(TaskStore.State.PROJECT) }
 
-        val log = RouterLog(context)
-        var choice = SmartRouter.choose(task.words, sources.sumOf { it.text.toByteArray().size }, workBefore(base), log.read(), day.ceiling(), day.over(), false, null)
-        val known = OwnAi.model(context)
-        var own = if (!mixed) ai.state.chosen == GoreeAiProvider.GoreeCloudAi else base.recentFor(task.words, maxOf(CONTEXT, task.words.toByteArray().size)).let { along -> HomeOrAway.decide(
-            HomeOrAway.Server(known?.id, known?.view ?: 0, true, false, kept.getFloat("server_pace", 0f).toDouble()), HomeOrAway.Message(choice.kind, OpenRouterHistory.size(task.words) + along.exchanges().sumOf { OpenRouterHistory.size(it.prompt) + OpenRouterHistory.size(it.reply) },
-                sources.sumOf { it.text.toByteArray().size }, false, false, false, false), log.read(), day.over()).home }
-        var passed = false
-        if (!own && day.over() && !task.asked && chosen != RouterMode.FREE && chosen != RouterMode.PICK) return not(TaskStore.State.LIMIT)
-        var mode = chosen.forMessage(choice.kind, false, day.over()).let { if (it.slug == null) RouterMode.SMART else it }
-        val worker = Executors.newSingleThreadExecutor()
-        val stopper = Executors.newSingleThreadScheduledExecutor()
-        val session = LocalTurnSession()
-        var cost = 0.0
-        try {
-            var go = 0
-            while (go <= 2) {
-                val request = if (own) OwnAi.model(context).let { model -> OpenRouterRequest.forServer(model?.id.orEmpty(), task.words, base.recentFor(task.words, maxOf(minOf(CONTEXT, ServerModels.room(model?.view ?: 0)), task.words.toByteArray().size)), instructions, sources, OpenRouterRequest.Extras.NONE, guide()) }
-                    else OpenRouterRequest.automatic(task.words, base.recentFor(task.words, maxOf(CONTEXT, task.words.toByteArray().size)), instructions, sources, OpenRouterRequest.Extras.NONE,
-                    choice.level, choice.avoid, SmartRouter.replyLimit(choice.kind), guide(), true)
-                    .routedBy(mode, "", kept.getBoolean("free_keeps_data", false))
-                val call = OwnAi.call(ai, request, worker, stopper)
-                val id = session.start(task.words, call)
-                turn = session to id
-                if (stopped) session.cancel(id)
-                while (session.snapshot().phase == LocalTurnController.Phase.RUNNING) Thread.sleep(150)
-                turn = null
-                val said = session.snapshot()
-                val run = call.run()
-                if (run.cost > 0) { cost += run.cost; day.add(run.cost) }
-                if (said.phase == LocalTurnController.Phase.COMPLETE) {
-                    val made = base.appendNext(said, run)
-                    day.answered()
-                    if (own) learn(context, SmartRouter.Entry(System.currentTimeMillis(), choice.kind, choice.level, ServerModels.answered(run.model.ifEmpty { known?.id ?: "model" }), 0.0, SmartRouter.Outcome.KEPT))
-                    if (!own && mode != RouterMode.FREE) learn(context, SmartRouter.Entry(System.currentTimeMillis(), choice.kind, choice.level, run.model.orEmpty(), run.cost, SmartRouter.Outcome.KEPT))
-                    val where = try { keep(library, task, chat, base, made, said, run) } catch (_: ChatLibrary.FullException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FULL, "", cost, null) }
-                        catch (_: IOException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, null) }
-                    return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.ANSWERED, where, cost, null)
-                }
-                if (said.phase == LocalTurnController.Phase.CANCELLED) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.STOPPED, "", cost, null)
-                // Left to the app, the other AI is asked once when there was no answer at all. Otherwise nobody else is.
-                fun over(): Boolean {
-                    if (!mixed || passed || said.reply.isNotEmpty() || !own && !HomeOrAway.fits(known?.view ?: 0, OpenRouterHistory.size(task.words), sources.sumOf { it.text.toByteArray().size })) return false
-                    passed = true; own = !own; go = 0; session.clear()
-                    return true
-                }
-                if (own && over()) continue
-                if (own) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", 0.0, said.failure)
-                if (mode == RouterMode.FREE) {
-                    // Past the limit only free models were allowed. A person who asked by hand gets a low-cost one instead.
-                    if (over()) continue
-                    if (chosen != RouterMode.PICK) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
-                    if (!task.asked) return not(TaskStore.State.LIMIT)
-                    if (go == 2 || said.reply.isNotEmpty()) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
-                    mode = RouterMode.SMART
-                    go++
-                    session.clear()
-                    continue
-                }
-                val next = if (go < 2 && said.reply.isEmpty()) nextTry(choice, said.failure, day) else null
-                if (next == null && over()) continue
-                if (next == null) return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", cost, said.failure)
-                choice = next
-                go++
-                session.clear()
-            }
-        } finally { turn = null; worker.shutdownNow(); stopper.shutdown() }
-        return not(TaskStore.State.FAILED)
+        val asking = Asking(context)
+        now = asking
+        val result = try { if (stopped) asking.stop(); asking.ask(Asking.Question(task.words, base, guide(), instructions, sources, task.asked)) } finally { now = null }
+        val said = result.said; val run = result.run; val made = result.made
+        if (said == null || run == null || made == null) return TaskStore.Result(System.currentTimeMillis(), result.state, "", result.cost, result.failure)
+        val where = try { keep(context, library, task, chat, base, made, said, run) } catch (_: ChatLibrary.FullException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FULL, "", result.cost, null) }
+            catch (_: IOException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", result.cost, null) }
+        return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.ANSWERED, where, result.cost, null)
     }
 
     /** The model is told the time and that nobody can answer it back. */
@@ -238,34 +176,13 @@ internal object Tasks {
         ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy, h:mm a", Locale.US)) + " where they are. They read the answer later, so do not ask them anything first. Earlier messages, if there are any, are earlier answers to it.\n"
 
     /** Puts the answer in its chat and says which one that is. The open app is asked first, so neither writes over the other. */
-    private fun keep(library: ChatLibrary, task: TaskStore.Task, chat: ChatLibrary.Summary?, base: OpenRouterHistory, made: OpenRouterHistory, said: LocalTurnController.Snapshot, run: OpenRouterRun): String {
-        var place = 0
-        if (chat != null) {
-            val asked = CountDownLatch(1)
-            main.post { place = open?.takesAnswer(chat.id, base.exchanges().size, made) ?: 0; asked.countDown() }
-            asked.await(10, TimeUnit.SECONDS)
-        }
-        if (place == 1 && chat != null) return chat.id
+    private fun keep(context: Context, library: ChatLibrary, task: TaskStore.Task, chat: ChatLibrary.Summary?, base: OpenRouterHistory, made: OpenRouterHistory, said: LocalTurnController.Snapshot, run: OpenRouterRun): String {
+        if (chat != null && Asking.follow(context, library, chat.id, base.exchanges().size, made)) return chat.id
         val now = System.currentTimeMillis()
-        if (chat != null && place == 0) {
-            // Read again: it may have been renamed, moved or continued since the question went out.
-            val latest = library.list().chats.firstOrNull { it.id == chat.id }
-            if (latest != null && library.load(latest.id).exchanges().size == base.exchanges().size) {
-                library.save(latest.id, latest.title, now, latest.project, latest.pinned, made)
-                main.post { open?.landed() }
-                return latest.id
-            }
-        }
         val title = if (task.fresh) task.title.take(60) + ", " + LocalDate.now().format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) else task.title
         val id = ChatLibrary.newId()
         library.save(id, title, now, task.project, false, OpenRouterHistory.empty().appendNext(said, run))
-        main.post { open?.landed() }
+        Asking.landed(context)
         return id
-    }
-
-    private fun learn(context: Context, entry: SmartRouter.Entry) = main.post {
-        val here = open
-        if (here != null) here.learned(entry)
-        else Thread { val log = RouterLog(context); try { log.write(log.read() + entry) } catch (_: IOException) { } }.start()
     }
 }

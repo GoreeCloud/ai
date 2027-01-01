@@ -40,15 +40,16 @@ internal class AnswerWidgetActivity : ComponentActivity() {
         val answer = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
         setResult(Activity.RESULT_CANCELED, answer)
         val all = AppWidgetManager.getInstance(this)
+        val place = Accounts.now(this)
         // Only for a widget of this app. Anything else has nothing to choose here.
         if (all.getAppWidgetInfo(id)?.provider != ComponentName(this, AnswerWidget::class.java)) { finish(); return }
         setContent {
             ChatTheme(isSystemInDarkTheme()) {
                 Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = palette.canvas) {
-                    WidgetChoice(Widgets.shows(this, id), { finish() }) { shows ->
-                        Widgets.show(this, id, shows)
+                    WidgetChoice(Widgets.shows(place, id), { finish() }) { shows ->
+                        Widgets.show(place, id, shows)
                         setResult(Activity.RESULT_OK, answer)
-                        Widgets.refresh(applicationContext)
+                        Widgets.refresh(place)
                         finish()
                     }
                 }
@@ -62,7 +63,7 @@ internal fun WidgetChoice(before: Boolean, cancel: () -> Unit, use: (Boolean) ->
     val p = palette
     val context = LocalContext.current
     var shows by remember { mutableStateOf(before) }
-    val said by produceState<Widgets.Said?>(null, shows) { value = withContext(Dispatchers.IO) { Widgets.said(context.applicationContext, shows) } }
+    val said by produceState<Widgets.Said?>(null, shows) { value = withContext(Dispatchers.IO) { Widgets.said(Accounts.now(context), shows) } }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             GlyphButton(R.drawable.gcai_glyph_close, "Cancel", "widget-cancel", Modifier.padding(start = 12.dp), tint = p.text, size = 24, onClick = cancel)

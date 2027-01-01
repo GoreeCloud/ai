@@ -91,6 +91,7 @@ private fun ConnectedChatActivity.Sidebar(backdrop: Backdrop, wide: Dp) {
         val shape = RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp)
         Column(Modifier.weight(1f).fillMaxHeight().frosted(backdrop, shape, g.panel, g.panel.copy(alpha = 1f))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)).padding(top = 10.dp, bottom = 4.dp)) {
+            if (panel == Panel.CHATS) AccountHead()
             Box(Modifier.weight(1f)) {
                 when (panel) {
                     Panel.CHATS -> ChatsPanel()
@@ -176,7 +177,7 @@ private fun ConnectedChatActivity.PanelChat(chat: ChatLibrary.Summary, pin: Bool
 @Composable
 private fun ConnectedChatActivity.ChatsPanel() = LazyColumn(Modifier.fillMaxSize().testTag("chats-panel")) {
     item(key = "new") {
-        Column(Modifier.padding(horizontal = 16.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
             Button(onClick = { menuOpen = false; newChat() }, colors = quietButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("menu-new-chat")) {
                 Glyph(R.drawable.gcai_glyph_compose, palette.onAction, size = 20)
                 Text("New Chat", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))

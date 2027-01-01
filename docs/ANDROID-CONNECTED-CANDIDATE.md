@@ -87,6 +87,20 @@ computers. They need correction once a real server is in daily use.
 - **Security problems** go to GitHub's private report form, which only the owner of the repository can read. It needs a
   GitHub account.
 
+## Accounts
+
+An account lives on the person's server or only on this phone. The next two sections are about accounts of a server.
+
+- The round letter on Home and the name in the sidebar open the list. A tap changes the account; everything is where it was left.
+- **Each account has its own** chats, projects, files, documents, prompts, tasks, tools and their permissions, settings, spending and AI connections. Screenshots and widgets on the home screen belong to the phone.
+- **Work goes on after changing.** A screen that is still writing an answer, or holds a message that was not sent, waits behind the other one. Notifications open the account they are about. Scheduled tasks of every account run.
+- **Widgets show the account in use.** Whether one shows words from a chat is asked again in each account.
+- **The first account is the app as it was.** Its data keeps its place and names, so an earlier version still finds it. It can be renamed but not removed.
+- **Adding one** can take over the settings and, when asked, the AI connections. Chats and projects are never copied.
+- **Removing one** deletes its keys first, then its databases, files and settings, once nothing of it is open any more.
+
+How it is kept apart: everything that stores something is given an `AccountSpace` in place of the app's own context. It leads every database, settings file, folder and Android key name to that account, so a part of the app cannot reach another account by mistake. A file moved from one account to another does not open there. The list of accounts holds only names, colors and which one is open. If it cannot be read, it is never replaced: the first account opens and nothing is deleted.
+
 ## Home screen widgets
 
 - **Ask** starts a message, a spoken conversation, a photo, a file or a prompt. **Latest answer** leads back to the last
@@ -325,6 +339,69 @@ including the microphone permission.
 
 Limits on size are set by this app. OpenRouter documents none. On 2026-12-24, 21 models for sound and 47 for video met the retention and price limits.
 
+## Signing in to a server
+
+An account of a server belongs to one person at one GoreeCloud Identity. The page has the app's own drawing, and the password is typed only in the phone's browser.
+
+- **Where:** the person names their AI server. The app asks it which Identity it believes (`SignIn.findFor`), so nobody types a second address. Only encrypted addresses are taken, and the app follows no redirect.
+- **The way back** is `com.goreecloud.ai.preview.connected:/signed-in`, which `SignInBack` takes. Any app can call that, so an answer counts only with the secret mark of the sign-in that is on its way. Everything else is passed over and does not end the real one. Another app could also claim that address for itself. It would get a code that is worth nothing without the proof, which never leaves this app before the code is used (PKCE).
+- **What is kept:** the server, Identity, person and name in the settings of the account. What keeps the person signed in is sealed with a key of that account in the Android Keystore, only for this server, Identity and person (`SignInStore`). It is never backed up. An access token lives for a few minutes and is only in memory (`Sessions`).
+- **Renewing** happens for one request at a time, and the new one is saved before it is used. Without a connection nothing changes. When Identity says that the sign-in ended, the account is locked.
+- **A locked account** shows the page "You are signed out" and nothing else. Its scheduled tasks rest, the widgets say only that it is signed out, and "Hey GoreeCloud" opens the app. Only the same person can open it again. Its things stay encrypted on the phone as before; signing out does not add a second lock to them.
+- **Signing out** works at once on the phone. Identity is told as soon as it answers.
+- **If Android closes the app** while the browser is open, the answer fits nothing any more. The app says so, and the person starts again.
+- **Movement:** the line draws itself once. While somebody waits, a light runs along it. Without an answer the line is cut and the spark goes out. With Android's animations turned off, nothing moves.
+
+**Tested** on Android 16 with a stand-in for the server and Identity (`SignInRuntimeTest`). Not tested yet: a real browser with the real Identity in one go, and a screen reader.
+
+## An account kept on a server
+
+The phone holds a complete copy to work with, also without a connection. The server holds the same, so a lost phone does not mean lost chats.
+
+- **When:** soon after a change, every 45 seconds while the app is open, and once more after it was left (`KeepJob`, only with a connection). The account's page and the list of accounts say when everything was last saved, and how much still waits.
+- **What is kept:** chats with their pictures and files, projects, project files, documents, prompts, scheduled tasks, tool servers and settings.
+- **What stays on this phone:** keys and access tokens, the permissions given to tools, what was spent, whether the app may pick between server and OpenRouter, and private chats, which are never saved anywhere.
+- **Tasks arrive turned off** on another phone. Otherwise two phones would ask the same question and pay twice.
+- **Two phones in one chat:** each message with its answer is kept on its own (`AccountThings`). Messages written on both phones are all kept, in the same order on both. An open chat is joined with what came from elsewhere before it is saved.
+- **The same document, prompt or task changed on both:** both stay. The one of this phone gets "(this phone)" behind its name.
+- **Deleting** goes everywhere. Something deleted on one phone and changed on the other stays. When most of an account is suddenly missing on this phone, nothing is deleted on the server until the person says so; they can also get it back.
+- **What this version cannot read** on the server, for example something of a newer version, is left alone there.
+- **Moving a phone account to a server** sends everything and then compares each thing with what arrived. Only after that the page says that it is done.
+- **Removing the account from this phone** deletes the copy here. The page says first when something is not on the server yet.
+- **Each request** goes to the person's own server over an encrypted line, with a pass that lives for minutes. No other place is asked, and no redirect is followed.
+
+`SyncStore` remembers in the account's own place what the server had last, as checksums, revisions and IDs, so nothing is sent twice. A thing whose content has to wait there is sealed with a key of the account. Its memory can be lost without harm: everything is then compared again.
+
+**Tested** on Android 16 with two accounts of one person in place of two phones and a stand-in for the server (`KeepingTest`), and then with the real server program on the same computer (`scripts/qa_account_server.py`, with a stand-in for Identity). Not tested yet: the app with the real server over an encrypted line and a real network, two real phones, very large accounts and a phone that runs full.
+
+## Hey GoreeCloud (off by default)
+
+The person calls "Hey GoreeCloud" and asks. The answer is shown and read aloud. It belongs to the phone, not to an account: the account in use answers.
+
+- **Off until turned on** in Settings, Hey GoreeCloud. Then it listens while the phone charges, always, or only while the app is open. The first two need this app to be the phone's assistant, because Android lets only the assistant wait for a call behind other apps. The page says what is missing instead of listening less than chosen. While it listens, a notification with Turn off stays, and Android shows its green dot.
+- **Before a call nothing leaves the phone and nothing is kept.** `HeyGate` lets the recognizer rest in a quiet room, holds the last 0.7 seconds in memory and makes quiet voices louder. `WakeWord` runs a small recognizer that writes down speech sounds. It listens with three ears that start a third of a step apart: the recognizer works in steps of a third of a second, and a call that falls badly for one ear falls well for another. `HeySound` looks for the call among them.
+- **The call is a comparison of sounds, not of words.** Sounds that are often mixed up count as nearly right. A "hey" has to come first, after a moment of quiet or clearly heard, so "say GoreeCloud", "the GoreeCloud" and "a GoreeCloud app" are no calls.
+- **The question** goes to the phone's own recognizer, starting with what was said right after the call. Then `Asking` sends it the same way as a scheduled question: Smart Router, privacy and price limits, daily limit. No tools and no files. The answer is saved as a chat when chats are saved. For seven seconds after the answer the next question needs no call.
+- **On the locked screen** anybody could be asking. The model is told nothing about the owner, earlier chats never go along, and nothing is spent past the daily limit. The other choice is to ignore calls until the phone is unlocked.
+- **Holding the power button** opens the same screen once this app is the assistant. The app never asks Android for what is on the screen, and refuses it twice (`setDisabledShowContext` in the service and in the session).
+- **`HeyRecognition`** is there because Android expects every assistant to bring a recognizer and then gives it to other apps. It only passes on to the recognizer that is already on the phone.
+- **Movement:** drawn once for each frame in one canvas (`HeyScreen`). With Android's animations turned off, nothing moves.
+
+**Measured** on December 26, 2026. 80 made voices said the call in three ways. 120 other made voices said sentences that sound alike. The false alarms come from real people reading aloud ([LibriSpeech](https://www.openslr.org/12/), test-clean).
+
+| What was heard | Taken for a call |
+| --- | --- |
+| The call, in a quiet room | 232 of 240 (97%) |
+| The call, very quiet, as from across the room | 222 of 240 (93%) |
+| The call, with loud noise (10 dB below the voice) | 127 of 240 (53%) |
+| The call, with noise almost as loud as the voice (3 dB) | 19 of 240 (8%) |
+| 480 sentences that sound alike, such as "Hey, the glory cloud is here" | 12 (3%) |
+| 5.8 hours of real people reading aloud, with half a second between the sentences | none |
+
+Each call began at a random moment, and the sound went the same way as in the app: resting ear, louder quiet voices, three ears. With loud music or a television close by, the call is often missed. Then the microphone button in the app is the better way. **Not measured yet:** real voices in a real room, music, and battery use.
+
+The library and the model are fetched by the build at fixed checksums (`android/app/recognizer.gradle`) and listed in [IMPORTS.md](../IMPORTS.md).
+
 ## Pictures and files in a message
 
 - The message box can add photos, a new photo from the camera app, files and prompts. Android's own pickers and camera app
@@ -354,11 +431,14 @@ Limits on size are set by this app. OpenRouter documents none. On 2026-12-24, 21
 Founder direction, 2026-12-23: projects must work more like ChatGPT and Claude projects, with many more
 icons, and the app must not look like a prototype. The founder approved the design before it was built.
 
-- A project has a name, a purpose line, one color and one of 475 icons in 14 groups, among them AI and agents, Homelab and Money. Its badge uses the rounded diamond
+- A project has a name, a purpose line, one color and one of 1,494 icons in 32 categories, among them AI and agents, Homelab and Money. Its badge uses the rounded diamond
   of the GoreeCloud AI icon. Inside a project the app takes on that color.
 - `RoomColors` works out every shade from the one color and keeps text and controls at 4.5:1 or better in
   light and dark. A unit test checks the offered colors and 40,000 random ones.
-- Icons are Phosphor Icons (MIT), stored as path data in `assets/project_icons.tsv`. No network or font.
+- Icons are stored as path data in `assets/project_icons.tsv`. No network or font. They come from Phosphor Icons, Tabler Icons
+  and Material Symbols, all solid; see `IMPORTS.md`. The 475 icons of earlier builds keep their names and shapes.
+- The page for choosing one has a row of categories, and a search that also knows what people mean: "car" finds fuel and tires.
+  Icons that suit a project's name are offered first. Both use a fixed list of words in `assets/project_icon_words.tsv` on the phone.
 - A project page has Chats, Files and Instructions, and its message box starts a new chat there.
 - Holding a chat, or its menu, can pin, rename, move to a project, save as text or delete it.
 - Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.

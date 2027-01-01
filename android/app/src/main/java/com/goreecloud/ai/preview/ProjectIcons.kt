@@ -37,6 +37,10 @@ internal object ProjectIcons {
         }.also { loaded = it }
     }
 
+    @Volatile private var search: IconFinder? = null
+    fun finder(context: Context): IconFinder = search ?: context.applicationContext.assets.open("project_icon_words.tsv").bufferedReader().use { it.readLines() }.let { words ->
+        IconFinder(map(context).values.map { IconFinder.Entry(it.name, it.label, it.category) }, words) }.also { search = it }
+
     fun all(context: Context): Collection<ProjectIcon> = map(context).values
     fun find(context: Context, name: String): ProjectIcon = map(context).let { it[name] ?: it.getValue("folder") }
 }

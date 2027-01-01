@@ -472,10 +472,17 @@ call("shell","input","text","Book%sclub"); time.sleep(1); hide_ime()
 tap(find_visible(lambda n: tagged(n,"project-own-color"), "own color")); wait(lambda n: tagged(n,"own-color-use"), "any color"); strip = wait(lambda n: tagged(n,"own-color-hue"), "color slider"); left, up, right, low = map(int, re.findall(r"\d+", strip.get("bounds")))
 call("shell","input","tap",str(left+(right-left)*3//4),str((up+low)//2)); time.sleep(1); shot("light-own-color"); tap(wait(lambda n: tagged(n,"own-color-use"), "use it")); time.sleep(1); shot("light-own-color-used")
 tap(find_visible(lambda n: tagged(n,"project-color-rose"), "rose"))
-tap(find_visible(lambda n: n.get("text")=="AI and agents", "icons for AI")); find_visible(lambda n: tagged(n,"project-icon-robot"), "agent icon"); shot("light-icons-ai"); tap(find_visible(lambda n: n.get("text")=="Homelab", "icons for a homelab")); find_visible(lambda n: tagged(n,"project-icon-harddrives"), "server icon"); shot("light-icons-homelab")
-tap(find_visible(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1)
-call("shell","input","text","coffee"); time.sleep(1); hide_ime()
-tap(find_visible(lambda n: tagged(n,"project-icon-coffee"), "coffee icon")); shot("light-project-edit")
+find_visible(lambda n: n.get("text")=="Fits “Book club”", "icons that suit the name"); shot("light-icon-fits")
+tap(find_visible(lambda n: tagged(n,"project-icon"), "all icons")); wait(lambda n: tagged(n,"icon-page"), "icon page"); wait(lambda n: n.get("text")=="AI and agents", "first category"); shot("light-icons")
+def category(name, icon):
+    tap(wait(lambda n: n.get("text")==name and int(re.findall(r"\d+", n.get("bounds"))[1]) < 620, name)); wait(lambda n: tagged(n,icon), "icons for "+name)
+category("Homelab","project-icon-harddrives"); category("Tech","project-icon-laptop"); shot("light-icons-tech")
+tap(wait(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1); call("shell","input","text","car"); time.sleep(1); hide_ime()
+wait(lambda n: n.get("text")=="Vehicles", "car leads to vehicles"); wait(lambda n: tagged(n,"project-icon-gaspump"), "fuel fits car"); shot("light-icons-car")
+tap(wait(lambda n: tagged(n,"line-clear"), "clear the search")); wait(lambda n: n.get("text")=="AI and agents", "all icons again")
+tap(wait(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1); call("shell","input","text","zzzz"); time.sleep(1); hide_ime(); wait(lambda n: tagged(n,"icon-none"), "nothing fits"); tap(wait(lambda n: tagged(n,"line-clear"), "clear again"))
+tap(wait(lambda n: tagged(n,"project-icon-search"), "icon search")); time.sleep(1); call("shell","input","text","coffee"); time.sleep(1); hide_ime()
+tap(wait(lambda n: tagged(n,"project-icon-coffee"), "coffee icon")); find_visible(lambda n: n.get("text")=="Coffee", "coffee is chosen"); shot("light-project-edit")
 tap(wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="true", "create project"))
 wait(lambda n: tagged(n,"project-name") and n.get("text")=="Book club", "project created"); shot("light-project-empty")
 tab("instructions"); wait(lambda n: tagged(n,"project-save-instructions") and n.get("enabled")=="false", "nothing to save yet")
@@ -758,6 +765,46 @@ def screen(real):
     call("shell","wm","size","1080x2280" if real else "reset"); call("shell","wm","density","420" if real else "reset"); time.sleep(3)
     density = int(re.findall(r"\d+",call("shell","wm","density").decode())[-1])
     width,height = map(int,re.search(r"(\d+)x(\d+)",call("shell","wm","size").decode().strip().splitlines()[-1]).groups())
+# Two accounts on one phone. Nothing of one shows in the other, both are as they were after changing, and removing one leaves the other alone.
+def text_of(tag): return wait(lambda n: tagged(n,tag), tag).get("text")
+def account_row(name): return lambda n: tagged(n,"account-row") and any(c.get("text")==name for c in n.iter("node"))
+def change_to(name): go_home(); on("account-button", "accounts"); wait(lambda n: tagged(n,"accounts-sheet"), "list of accounts"); tap(wait(account_row(name), "the account " + name)); wait(starts("You are in " + name), "now in " + name); time.sleep(1)
+def typed(): return wait(lambda n: tagged(n,"connected-prompt") and n.get("class")=="android.widget.EditText", "message box").get("text") or ""
+def first_as_it_was(): go_home(); assert text_of("home-hero")==first_chat, "the first account has changed"
+def disabled(tag): return wait(lambda n: tagged(n,tag), tag).get("enabled")=="false"
+empty = "What would you like to do?"
+screen(True); go_home(); first_chat = text_of("home-hero"); assert first_chat!=empty
+shot("light-account-home"); on("account-button", "accounts"); wait(account_row("GoreeCloud"), "the first account"); wait(starts("Only on this phone"), "says where it lives"); shot("light-accounts-one")
+on("account-add", "add an account"); wait(lambda n: tagged(n,"account-where"), "where it lives"); shot("light-account-where"); on("account-phone", "only here"); on("account-where-next", "continue")
+assert disabled("account-alone-next"), "nobody is made to understand"; on("account-sure", "understood"); shot("light-account-alone"); on("account-alone-next", "keep it here"); assert disabled("account-save"), "an account without a name"
+type_in("account-name","goreecloud"); on("account-save", "a name that is taken"); wait(lambda n: tagged(n,"account-problem"), "refused"); clear_field(find_visible(lambda n: tagged(n,"account-name"), "name")); hide_ime(); type_in("account-name","Personal")
+on("account-color-Purple", "color"); on("account-connections", "take the connections along"); shot("light-account-new"); on("account-save", "add it"); wait(starts("You are in Personal"), "in the new account"); shot("light-account-arrived")
+assert text_of("home-hero")==empty, "a new account starts empty"; assert not any(tagged(n,"connect-ai") for n in nodes()), "the connections did not come along"
+time.sleep(9); assert not any(tagged(n,"account-arrived") for n in nodes()), "the message goes away"
+type_in("connected-prompt","only%sfor%smyself"); change_to("GoreeCloud"); shot("light-account-back"); assert "only for myself" not in typed(), "words went to the other account"; first_as_it_was()
+change_to("Personal"); assert typed()=="only for myself", "what was typed is gone"; assert text_of("home-hero")==empty
+clear_field(wait(lambda n: tagged(n,"connected-prompt") and n.get("class")=="android.widget.EditText", "message box")); hide_ime()
+show_panel("chats"); wait(lambda n: tagged(n,"menu-account"), "account in the sidebar"); assert not any(tagged(n,"menu-chat") for n in nodes()), "a chat of the other account"; shot("light-account-sidebar"); back(); time.sleep(1)
+call("shell","am","force-stop",package); launch(); wait(home, "home"); go_home(); on("account-button", "accounts"); wait(lambda n: account_row("Personal")(n) and n.get("checked")=="true", "still in the same account after a restart")
+call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-accounts-two"); call("shell","cmd","uimode","night","no"); time.sleep(2)
+on("account-manage", "manage"); wait(lambda n: tagged(n,"account-page"), "one account"); shot("light-account-page"); on("account-change", "change"); clear_field(find_visible(lambda n: tagged(n,"account-name"), "name")); hide_ime(); type_in("account-name","Private"); on("account-save", "save"); wait(says("Private"), "the new name")
+on("account-remove", "remove"); wait(starts("Remove Private?"), "asked first"); shot("light-account-remove"); on("account-keep", "keep"); on("account-remove", "remove again"); on("account-remove-now", "really")
+wait(holds("Private was removed from this phone"), "removed"); first_as_it_was(); on("account-button", "accounts"); wait(account_row("GoreeCloud"), "the first account"); assert not any(account_row("Private")(n) for n in nodes()), "removed account still listed"; back(); time.sleep(1); screen(False)
+print("PASS: two accounts")
+# "Hey GoreeCloud": off until turned on, and then only as far as Android lets it. This test phone has no recognizer for words, so it says so instead of guessing.
+def hey_page(): settings(); tap(raised(lambda n: tagged(n,"settings-hey"), "Hey GoreeCloud in settings")); wait(lambda n: tagged(n,"hey-on"), "its page"); time.sleep(1)
+listens = lambda: "HeyListening" in call("shell","dumpsys","activity","services",package).decode(); soon = lambda test: any(test() or time.sleep(1) for _ in range(10))  # Android can tell an app late that it was left.
+screen(True); assert not listens(), "it listens before anybody asked for it"; hey_page(); shot("light-hey-off")
+call("shell","pm","grant",package,"android.permission.RECORD_AUDIO"); on("hey-on", "turn it on"); wait(lambda n: tagged(n,"hey-assistant"), "what is left to do"); shot("light-hey-assistant"); assert not listens(), "it listens without being the assistant"
+tap(find_visible(lambda n: tagged(n,"hey-when-open"), "only while the app is open")); assert soon(lambda: listens()), "it does not listen while the app is open"; shot("light-hey-on")
+call("shell","input","keyevent","KEYCODE_HOME"); assert soon(lambda: not listens()), "it goes on after the app was left"
+call("shell","cmd","role","add-role-holder","android.app.role.ASSISTANT",package); launch(); wait(lambda n: True, "the app is open again"); time.sleep(2); hey_page(); tap(find_visible(lambda n: tagged(n,"hey-when-always"), "always")); time.sleep(3); wait(lambda n: tagged(n,"hey-on") and n.get("checked")=="true", "on"); assert not any(tagged(n,"hey-needs") for n in nodes()), "something is missing"; assert listens(), "the assistant does not listen"
+call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-hey-on"); call("shell","cmd","uimode","night","no"); time.sleep(2)
+tap(raised(lambda n: tagged(n,"hey-locked"), "on the locked screen")); wait(lambda n: tagged(n,"hey-locked-sheet"), "the two choices"); time.sleep(1); shot("light-hey-locked"); tap(wait(lambda n: tagged(n,"hey-locked-general"), "general questions")); time.sleep(1)
+call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(8); assert listens(), "it stops when the app is left"
+call("shell","input","keyevent","KEYCODE_ASSIST"); time.sleep(1); size=call("shell","wm","size").decode().split()[-1].split("x"); seen=next((k for k in (nodes() for _ in range(5)) if any(tagged(n,"hey-state") for n in k)), None); assert seen, "the assistant does not open over other apps"; assert any(tagged(n,"hey") and n.get("bounds")=="[0,0][%s,%s]"%tuple(size) for n in seen), "it does not fill the screen"; call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(2); call("shell","input","keyevent","KEYCODE_ASSIST"); time.sleep(3); (Path(os.environ["QA_OUT"])/"hey-listening.png").write_bytes(call("exec-out","screencap","-p")); time.sleep(12); assert not any(tagged(n,"hey") for n in nodes()), "it stays although nobody speaks"
+call("shell","cmd","role","remove-role-holder","android.app.role.ASSISTANT",package); launch(); wait(lambda n: True, "the app is open again"); time.sleep(2); hey_page(); on("hey-on", "turn it off"); assert soon(lambda: not listens()), "it listens after it was turned off"; wait(lambda n: tagged(n,"hey-on") and n.get("checked")=="false", "off"); back(); time.sleep(1); go_home(); screen(False)
+print("PASS: Hey GoreeCloud")
 keys(True); screen(True); help_page(); shot("help"); on("help-setup", "setup again"); wait(lambda n: tagged(n,"guide-welcome"), "the guide begins"); time.sleep(1.5); shot("guide-welcome")
 on("guide-start", "begin"); step("Step 1 of 3"); wait(lambda n: tagged(n,"guide-server") and n.get("checked")=="true", "it knows what is used now"); on("guide-both", "both"); step("Step 1 of 4"); time.sleep(1); shot("guide-who")
 on("guide-next", "continue"); step("Step 2 of 4"); wait(lambda n: tagged(n,"guide-connected"), "the saved server is there"); time.sleep(1); shot("guide-server"); assert not any(token in n.get("text","") for n in nodes()), "a saved token is shown"
@@ -785,7 +832,7 @@ def write(tag, words):
 write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
 tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
 on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
-assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.25-dev, build 26" in seen, seen
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.27-dev, build 28" in seen, seen
 wait(lambda n: tagged(n,"report-covered"), "says that something was left out")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
@@ -890,14 +937,30 @@ find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="t
              "anonymous review restored")
 call("shell","input","keyevent","KEYCODE_BACK")
 wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
-Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode; no network request attempted.\n")
+Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode, two accounts that never mix, change without loss, survive a restart and are removed alone; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
-  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest \
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (1 test)' "$out/widget-taps.txt"
+  grep -F 'OK (19 tests)' "$out/widget-taps.txt"
+  # The app keeps an account on the real server program. Afterwards the server itself is asked what it holds.
+  python3 -c 'import cryptography' || python3 -m pip install --user --break-system-packages --only-binary=:all: --require-hashes -r requirements-test.txt
+  keep="$RUNNER_TEMP/gcai-account-server"
+  python3 scripts/qa_account_server.py "$keep" > "$keep.ready" & helper=$!
+  for _ in $(seq 40); do [[ -s "$keep.ready" ]] && break; sleep 0.5; done
+  read -r port pass < "$keep.ready"
+  "$adb" -s "$serial" reverse tcp:8481 "tcp:$port"
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.KeepingTest#theRealServerKeepsTheSame -e gcAccountServer http://127.0.0.1:8481 -e gcAccountPass "$pass" \
+    -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/account-server.txt"
+  grep -F 'OK (1 test)' "$out/account-server.txt"
+  curl -fsS -H "Authorization: Bearer $pass" "http://127.0.0.1:$port/v1/account" | tee "$out/account-server-holds.json" | python3 -c '
+import json, sys
+counts = json.load(sys.stdin)["data"]["counts"]
+assert counts["chat"] == 1 and counts["message"] == 4 and all(counts[kind] for kind in ("project", "file", "document", "prompt", "task", "tool", "setting")) and "secret" not in counts, counts
+print("PASS: the real server holds the account")'
+  kill "$helper"; wait "$helper" || true
   exit 0
 fi
 if [[ "$mode" == upgrade ]]; then
@@ -908,7 +971,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='26' versionName='0.1.25-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='28' versionName='0.1.27-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -938,7 +1001,7 @@ if [[ "$mode" == upgrade ]]; then
   "$adb" -s "$serial" install -r "$apk" | tee "$out/upgrade-install.txt"
   grep -Fx Success "$out/upgrade-install.txt"
   [[ "$(installed_hash)" == "$(sha256sum "$apk" | cut -d' ' -f1)" ]]
-  verify_upgrade_test verifyBuild26
+  verify_upgrade_test verifyCurrentBuild
   "$adb" -s "$serial" shell am force-stop "$pkg"
   "$adb" -s "$serial" shell am start -W -n "$pkg/.MainActivity" | tee "$out/upgrade-launch.txt"
   grep -F 'Status: ok' "$out/upgrade-launch.txt"
@@ -1023,9 +1086,9 @@ grep -F 'OK (1 test)' "$out/instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/instrumentation.txt"; then
   echo 'Instrumentation reported a failure'; exit 1
 fi
-# Permissions, access keys, documents and scheduled tasks on real Android storage, and one message that takes several tool steps. No network.
-"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ToolStorageRuntimeTest,$pkg.ToolTurnRuntimeTest,$pkg.TaskStoreRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/tools-instrumentation.txt"
-grep -F 'OK (11 tests)' "$out/tools-instrumentation.txt"
+# Permissions, access keys, documents, scheduled tasks and the separation of accounts on real Android storage, and one message that takes several tool steps. No network.
+"$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ToolStorageRuntimeTest,$pkg.ToolTurnRuntimeTest,$pkg.TaskStoreRuntimeTest,$pkg.AccountSpaceRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/tools-instrumentation.txt"
+grep -F 'OK (13 tests)' "$out/tools-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/tools-instrumentation.txt"; then exit 1; fi
 # OpenRouter wire-format fixture only; no Internet permission, real key or provider request.
 # Read-only catalog fixtures; no credentials, HTTP requests or actual catalog data.

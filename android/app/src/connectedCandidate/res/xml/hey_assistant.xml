@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets the person choose this app as the phone's assistant. It never gets what is on the screen. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.goreecloud.ai.preview.HeySessions"
+    android:recognitionService="com.goreecloud.ai.preview.HeyRecognition"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true"/>

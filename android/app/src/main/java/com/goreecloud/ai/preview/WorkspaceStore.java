@@ -94,6 +94,27 @@ final class WorkspaceStore extends SQLiteOpenHelper {
             db.setTransactionSuccessful(); return id;
         } finally { db.endTransaction(); }
     }
+    /** What the server has for this project. One already here is changed as a whole, and an open form of it then says so. */
+    long keep(ChatBackup.Room room) {
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            long id=find(room.uid);
+            if(id==0) id=restore(room);
+            else {
+                ContentValues v=new ContentValues();
+                v.put("name",room.name); v.put("description",room.description); v.put("instructions",room.instructions); v.put("model",room.model);
+                v.put("glyph",room.glyph); v.put("color",room.color); v.put("theme",room.theme); v.put("revision",read(id).revision+1);
+                db.update("projects",v,"id=?",new String[]{Long.toString(id)});
+                List<String> here=archive(read(id)).drafts;
+                if(!here.equals(room.drafts)) {
+                    db.delete("drafts","project=?",new String[]{Long.toString(id)});
+                    for(String text : room.drafts) { ContentValues draft=new ContentValues(); draft.put("project",id); draft.put("text",text); db.insertOrThrow("drafts",null,draft); }
+                }
+            }
+            db.setTransactionSuccessful(); return id;
+        } finally { db.endTransaction(); }
+    }
     /** Its drafts go with it. Saved chats and files are kept elsewhere and are handled by the caller. */
     void remove(long id) {
         if(getWritableDatabase().delete("projects","id=?",new String[]{Long.toString(id)})!=1)

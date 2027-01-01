@@ -53,9 +53,11 @@ class McpInventoryActivity : ComponentActivity() {
     private val revision get() = intent.getLongExtra("revision", -1)
     private val definitionId get() = intent.getLongExtra("definition", -1)
 
+    private val place by lazy { AccountSpace.of(this, intent.getStringExtra(Accounts.ACCOUNT).orEmpty()) }
+
     private fun readDefinition(): McpDefinitionStore.Definition {
-        WorkspaceStore(this).use { projects ->
-            McpDefinitionStore(this, projects).use { store ->
+        WorkspaceStore(place).use { projects ->
+            McpDefinitionStore(place, projects).use { store ->
                 val snapshot = store.list(scope)
                 require(snapshot.revision == revision)
                 val entry = snapshot.definitions.single { it.id == definitionId }
@@ -73,7 +75,7 @@ class McpInventoryActivity : ComponentActivity() {
         try {
             definition = readDefinition()
             scopeName = if (scope == McpDefinitionStore.PERSONAL) "Personal workspace"
-                else WorkspaceStore(this).use { it.read(scope).name }
+                else WorkspaceStore(place).use { it.read(scope).name }
         } catch (_: Exception) { status = "Definition changed or unavailable. Return and reload." }
         setContent {
             val dark = isSystemInDarkTheme()

@@ -1,7 +1,8 @@
 """The GoreeCloud AI server that a person hosts for their own apps. See docs/SERVER.md.
 
 It sits between the apps and a model program on the same computer. It never logs or keeps
-questions, answers or tokens, and it never sends a question anywhere else.
+questions, answers or tokens, and it never sends a question anywhere else. What a signed-in
+person saves is kept separately, see server_accounts.py.
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -19,8 +20,11 @@ import threading
 import time
 from datetime import datetime, timezone
 
+from .account_data import AccountData, DataError, make_data_key, read_data_key
 from .gateway import ContextFull, GatewayError, LocalEndpoint, ModelGateway, ModelLoading
 from .server_access import AccessError, AppAccess
+from .identity import Identity, ServiceKey
+from .server_accounts import SIGN_IN, SLOWEST, AccountPlaces, Accounts, is_account
 
 MAX_BODY = 512 * 1024
 MAX_MESSAGES = 256
@@ -144,7 +148,7 @@ class Answer:
         self._thread.join()
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(AccountPlaces, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def version_string(self):
@@ -155,9 +159,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # A request must arrive completely within REQUEST_SECONDS, however slowly its pieces trickle in.
     def handle(self):
-        timer = self._timer = threading.Timer(REQUEST_SECONDS, self._too_slow)
-        timer.daemon = True
-        timer.start()
+        self._wait_for_request(REQUEST_SECONDS)
         try:
             if isinstance(self.connection, ssl.SSLSocket):
                 self.connection.do_handshake()
@@ -165,7 +167,17 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError):
             pass  # The app has gone, or it did not speak the same language.
         finally:
-            timer.cancel()
+            self._timer.cancel()
+
+    def _wait_for_request(self, seconds):
+        self._timer = threading.Timer(seconds, self._too_slow)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _more_time(self, length):
+        """Only for a person who is signed in: something large may take longer to arrive."""
+        self._timer.cancel()
+        self._wait_for_request(REQUEST_SECONDS + length / SLOWEST)
 
     def _too_slow(self):
         try:
@@ -207,23 +219,36 @@ class Handler(BaseHTTPRequestHandler):
     def _refuse(self, refused):
         self._json(refused.code, {"error": refused.error()})
 
-    def _app(self):
+    def _bearer(self):
         sent = self.headers.get_all("Authorization", [])
         scheme, _, token = (sent[0] if len(sent) == 1 else "").partition(" ")
-        app = self.server.access.find(token) if scheme.lower() == "bearer" else None
+        return token if scheme.lower() == "bearer" else ""
+
+    def _app(self):
+        token = self._bearer()
+        app = self.server.access.find(token)
         if app is None:
             raise Refused(401, "This access token is wrong, expired or removed")
         self._token = token
         return app
 
     def do_GET(self):
+        if self.path == SIGN_IN and self.server.accounts is not None and self.server.accounts.issuer is not None:
+            return self._where_to_sign_in()
         self._answer({"/v1/key": self._key, "/v1/models": self._models, "/v1/status": self._status})
 
     def do_POST(self):
         self._answer({"/v1/chat/completions": self._chat})
 
+    def do_PUT(self):
+        if self.server.accounts is None or not is_account(self.path):
+            return self.send_error(501)
+        self._answer({})
+
     def _answer(self, places):
         try:
+            if self.server.accounts is not None and is_account(self.path):
+                return self._account(Refused)
             # Strangers learn nothing, not even which addresses exist.
             app = self._app()
             action = places.get(self.path)
@@ -244,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
     def _models(self, app):
         self._arrived()
         try:
-            sizes = self.server.gateway().context_sizes(self.server.models)
+            sizes = self.server.gateway().context_sizes(self.server.models) if self.server.models else {}
         except GatewayError as problem:  # The list itself does not depend on the model program.
             print(f"GoreeCloud AI server: {problem}", file=sys.stderr, flush=True)
             sizes = {}
@@ -255,23 +280,29 @@ class Handler(BaseHTTPRequestHandler):
         self._arrived()
         self._json(200, {"data": {"memory": memory_state()}})
 
-    def _body(self):
+    def _length(self, limit):
         lengths = self.headers.get_all("Content-Length", [])
         if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1:
             raise Refused(411, "Send the length of the request")
         if not (lengths[0].isascii() and lengths[0].isdigit()) or len(lengths[0]) > 12:
             raise Refused(400, "The length of the request is not a number")
-        if int(lengths[0]) > MAX_BODY:
-            raise Refused(413, f"A request may be {MAX_BODY // 1024} KB")
+        if int(lengths[0]) > limit:
+            raise Refused(413, f"A request may be {limit // 1024} KB")
+        return int(lengths[0])
+
+    def _body(self, limit=MAX_BODY):
+        length = self._length(limit)
         if (self.headers.get_content_type() != "application/json"
                 or (self.headers.get_content_charset() or "utf-8") != "utf-8"):
             raise Refused(415, "Send JSON")
-        body = self.rfile.read(int(lengths[0]))
-        if len(body) != int(lengths[0]):
+        body = self.rfile.read(length)
+        if len(body) != length:
             raise Refused(400, "The request is incomplete")
         return body
 
     def _chat(self, app):
+        if not self.server.models:
+            raise Refused(503, "This server has no AI model", type="no_model")
         model, messages, stream, limit = read_question(self._body(), self.server.models)
         self._arrived()
         if not self.server.answers.acquire(blocking=False):
@@ -360,19 +391,24 @@ class Handler(BaseHTTPRequestHandler):
 class Server(HTTPServer):
     request_queue_size = 64
 
-    def __init__(self, address, *, access, engine, engine_token, models, tls=None, answers=2):
+    def __init__(self, address, *, access, engine=None, engine_token="", models=(), tls=None, answers=2, accounts=None,
+                 encrypted_in_front=False):
         ip = ipaddress.ip_address(address[0])
-        if tls is None and not ip.is_loopback:
+        if tls is None and not ip.is_loopback and not encrypted_in_front:
             raise AccessError("Other devices can connect only with encryption. Add a certificate and its private key")
-        if (not models or len(set(models)) != len(models)
+        if engine is None and (models or accounts is None):
+            raise AccessError("Name a model program and its models, or set up accounts")
+        if engine is not None and (not models or len(set(models)) != len(models)
                 or not all(isinstance(m, str) and 1 <= len(m) <= 256 and m == m.strip() and m.isprintable() for m in models)):
             raise AccessError("Name at least one model, each only once")
         if type(answers) is not int or not 1 <= answers <= 32:
             raise AccessError("Choose 1 to 32 answers at the same time")
-        LocalEndpoint.parse(engine)
-        self.gateway = lambda: ModelGateway(engine, engine_token)
-        self.gateway()  # Refuses a missing or invalid token now, not at the first question.
-        self.access, self.models, self.tls = access, tuple(models), tls
+        if engine is not None:
+            LocalEndpoint.parse(engine)
+            self.gateway = lambda: ModelGateway(engine, engine_token)
+            self.gateway()  # Refuses a missing or invalid token now, not at the first question.
+        self.access, self.models, self.tls, self.accounts = access, tuple(models), tls, accounts
+        self.encrypted = tls is not None or encrypted_in_front
         self.answers = threading.BoundedSemaphore(answers)
         self._connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.address_family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
@@ -449,6 +485,30 @@ def _day(value):
     return "never" if value is None else datetime.fromtimestamp(value, timezone.utc).date().isoformat()
 
 
+def _accounts(a):
+    """The accounts, when the person who runs the server asked for them completely. Half a setting stops the start."""
+    given = [a.data_key, a.identity, a.identity_key]
+    if all(one is None for one in given + [a.identity_authority, a.identity_connect]):
+        return None
+    if any(one is None for one in given):
+        raise DataError("Accounts need --data-key, --identity and --identity-key together")
+    if not 0.001 <= a.room <= 100_000:
+        raise DataError("Give each account room for 0.001 to 100000 GB")
+    data = AccountData(a.state_dir, read_data_key(a.data_key), room=int(a.room * 1_000_000_000))
+    who = Identity(a.identity, ServiceKey.read(a.identity_key), authority=a.identity_authority, connect=a.identity_connect)
+
+    def tidy():
+        while True:
+            try:
+                data.tidy()
+            except DataError as problem:
+                print(f"GoreeCloud AI server: {problem}", file=sys.stderr, flush=True)
+            time.sleep(6 * 3600)
+
+    threading.Thread(target=tidy, daemon=True).start()
+    return Accounts(data, who, who.issuer)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="goreecloud_ai server", description="Host GoreeCloud AI for your own apps")
     parser.add_argument("--state-dir", type=Path, required=True, help="private folder for the list of apps")
@@ -458,15 +518,59 @@ def main(argv=None):
     add.add_argument("--days", type=int, help="end the access after this many days")
     commands.add_parser("remove-app", help="end an app's access at once").add_argument("name")
     commands.add_parser("apps", help="list the apps that have access")
+    commands.add_parser("make-data-key", help="write the key that locks the accounts. Keep a copy somewhere else").add_argument("file", type=Path)
+    commands.add_parser("make-identity-key", help="write the key with which this server signs in to Identity, and show its public half").add_argument("file", type=Path)
+    for name, about in (("accounts", "list the accounts and how much they use. Never their contents"),
+                        ("check-accounts", "open everything once and find damage"),
+                        ("copy-accounts", "make a complete copy for a backup, also while the server runs"),
+                        ("remove-account", "delete one account with everything in it")):
+        one = commands.add_parser(name, help=about)
+        one.add_argument("--data-key", type=Path, required=True, help="the file from make-data-key")
+        if name == "copy-accounts":
+            one.add_argument("target", type=Path, help="a new folder")
+        if name == "remove-account":
+            one.add_argument("account", help="its id from the list")
+            one.add_argument("--yes", action="store_true", required=True, help="there is no way back")
     run = commands.add_parser("run", help="start the server")
     run.add_argument("--listen", type=_address, default=("127.0.0.1", 8480), help="address and port (default 127.0.0.1:8480)")
     run.add_argument("--certificate", help="needed when other devices connect directly")
     run.add_argument("--private-key")
-    run.add_argument("--engine", required=True, help="model program on this computer, such as http://127.0.0.1:8080")
-    run.add_argument("--model", action="append", required=True, help="model to offer. Repeat for more; the first is the default")
+    run.add_argument("--encrypted-in-front", action="store_true",
+                     help="a web server in front takes care of encryption, and nobody else can reach this address")
+    run.add_argument("--engine", help="model program on this computer, such as http://127.0.0.1:8080. Leave it out for a server that only keeps accounts")
+    run.add_argument("--model", action="append", default=[], help="model to offer. Repeat for more; the first is the default")
     run.add_argument("--answers", type=int, default=2, help="answers at the same time (default 2)")
+    people = run.add_argument_group("accounts", "keep what signed-in people have. Give the first three together, or none")
+    people.add_argument("--data-key", type=Path, help="the file from make-data-key")
+    people.add_argument("--identity", metavar="ADDRESS", help="exact address of GoreeCloud Identity, such as https://identity.example/realms/family")
+    people.add_argument("--identity-key", type=Path, help="the file from make-identity-key")
+    people.add_argument("--identity-authority", type=Path, help="certificate of the authority of a private Identity")
+    people.add_argument("--identity-connect", metavar="IP:PORT", help="reach Identity here, inside a private network")
+    people.add_argument("--room", type=float, default=20, metavar="GB", help="room for each account (default 20)")
     a = parser.parse_args(argv)
     try:
+        if a.command == "make-data-key":
+            make_data_key(a.file)
+            print("Written. Without this file nobody can open the accounts, so keep a copy somewhere else.")
+            return 0
+        if a.command == "make-identity-key":
+            print(json.dumps({"keys": [ServiceKey.make(a.file).public]}, indent=2))
+            return 0
+        if a.command.endswith(("accounts", "remove-account")):
+            data = AccountData(a.state_dir, read_data_key(a.data_key))
+            if a.command == "accounts":
+                for name, issuer, subject, created, used in data.people():
+                    print(f"{name}\t{issuer}\t{subject}\tsince {_day(created)}\t{used / 1_000_000:.1f} MB")
+            elif a.command == "check-accounts":
+                records, files = data.check()
+                print(f"All good: {records} things and {files} files.")
+            elif a.command == "copy-accounts":
+                data.copy_to(a.target)
+                print("Copied. It opens only with the same data key.")
+            else:
+                data.remove(a.account)
+                print("Removed.")
+            return 0
         access = AppAccess(a.state_dir)
         if a.command == "add-app":
             token = access.add(a.name, days=a.days)
@@ -481,10 +585,14 @@ def main(argv=None):
         else:
             if (a.certificate is None) != (a.private_key is None):
                 raise AccessError("Give both the certificate and its private key")
+            if (a.engine is None) != (not a.model):
+                raise AccessError("Give both the model program and at least one model")
             access.list()  # A folder that is not private stops the start, not the first request.
             tls = tls_context(a.certificate, a.private_key) if a.certificate else None
+            accounts = _accounts(a)
             with Server(a.listen, access=access, engine=a.engine, engine_token=os.environ.pop(ENGINE_TOKEN, ""),
-                        models=a.model, tls=tls, answers=a.answers) as server:
+                        models=a.model, tls=tls, answers=a.answers, accounts=accounts,
+                        encrypted_in_front=a.encrypted_in_front) as server:
                 signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
                 host = f"[{server.server_name}]" if ":" in server.server_name else server.server_name
                 print(f"GoreeCloud AI server is ready at {'https' if tls else 'http'}://{host}:{server.server_port}",
@@ -494,7 +602,7 @@ def main(argv=None):
                 except KeyboardInterrupt:
                     pass
         return 0
-    except (AccessError, GatewayError) as problem:
+    except (AccessError, DataError, GatewayError) as problem:
         print(f"GoreeCloud AI server: {problem}", file=sys.stderr)
         return 1
     except OSError as problem:

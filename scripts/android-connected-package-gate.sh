@@ -13,6 +13,8 @@ tmp=$(mktemp -d)
 trap 'rm -f "$tmp/ordinary.xml" "$tmp/candidate.xml" "$tmp/network.txt"; rmdir "$tmp"' EXIT
 # Only the connected package contains InteractiveUI, for 64-bit phones and aligned for 16 KiB pages.
 if unzip -Z1 "$ordinary" | grep -F interactiveui; then echo 'InteractiveUI in the ordinary package'; exit 1; fi
+if unzip -Z1 "$ordinary" | grep -E 'sherpa|assets/hey/'; then echo 'The recognizer in the ordinary package'; exit 1; fi
+test "$(unzip -Z1 "$candidate" | grep -E 'sherpa|onnxruntime|assets/hey/' | sort | tr '\n' ' ')" = 'assets/hey/decoder.onnx assets/hey/encoder.onnx assets/hey/joiner.onnx assets/hey/tokens.txt lib/arm64-v8a/libsherpa-onnx-jni.so lib/x86_64/libsherpa-onnx-jni.so '
 test "$(unzip -Z1 "$candidate" 'lib/*' | grep -F interactiveui | sort | tr '\n' ' ')" = 'lib/arm64-v8a/libinteractiveui.so lib/x86_64/libinteractiveui.so '
 if unzip -Z1 "$candidate" 'lib/*' | grep -vE '^lib/(arm64-v8a|x86_64)/'; then echo 'Unexpected processor type'; exit 1; fi
 "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$candidate"
@@ -42,7 +44,7 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     assert manifest.get("package") == package
     requested = [n.get(a+"name") for n in manifest if n.tag.startswith("uses-permission")]
     assert sorted(requested) == sorted([guard]+(["android.permission." + n for n in
-        ("INTERNET","FOREGROUND_SERVICE","POST_NOTIFICATIONS","RECEIVE_BOOT_COMPLETED","ACCESS_NETWORK_STATE","RECORD_AUDIO")] if connected else [])), requested
+        ("INTERNET","FOREGROUND_SERVICE","POST_NOTIFICATIONS","RECEIVE_BOOT_COMPLETED","ACCESS_NETWORK_STATE","RECORD_AUDIO","FOREGROUND_SERVICE_MICROPHONE")] if connected else [])), requested
     # The app also works on a device without a microphone.
     assert all(n.get(a+"required")=="false" for n in manifest.findall("uses-feature")), [n.attrib for n in manifest.findall("uses-feature")]
     declared = manifest.findall("permission")
@@ -54,12 +56,17 @@ for path, connected in zip(sys.argv[1:], (False, True)):
     assert (app.get(a+"networkSecurityConfig") is not None)==connected
     services = app.findall("service")
     if connected:
-        # One private service limited by Android to short work, and one only Android itself may start for scheduled tasks.
+        # One private service limited by Android to short work, two only Android itself may start for scheduled tasks and for keeping accounts on a server, and the four
+        # of "Hey GoreeCloud": a private one that listens, two only Android's assistant part may reach, and one for speech that asks for the microphone right.
         named = {n.get(a+"name").rsplit(".",1)[1]:n for n in services}
-        assert sorted(named)==["ReplyService","TaskJob"] and len(services)==2, list(named)
-        assert all(n.get(a+"exported")=="false" and not n.findall("intent-filter") for n in services)
+        assert sorted(named)==["HeyAssistant","HeyListening","HeyRecognition","HeySessions","KeepJob","ReplyService","TaskJob"] and len(services)==7, list(named)
+        assert all(named[n].get(a+"exported")=="false" and not named[n].findall("intent-filter") for n in ("ReplyService","TaskJob","KeepJob","HeyListening"))
+        assert named["HeyListening"].get(a+"foregroundServiceType") in ("microphone","0x80","128"), named["HeyListening"].attrib
+        for name, right, actions in (("HeyAssistant","android.permission.BIND_VOICE_INTERACTION",["android.service.voice.VoiceInteractionService"]),
+                ("HeySessions","android.permission.BIND_VOICE_INTERACTION",[]),("HeyRecognition","android.permission.RECORD_AUDIO",["android.speech.RecognitionService"])):
+            assert named[name].get(a+"permission")==right and [x.get(a+"name") for x in named[name].iter("action")]==actions, name
         assert named["ReplyService"].get(a+"foregroundServiceType") in ("shortService","0x800","2048"), named["ReplyService"].attrib
-        assert named["TaskJob"].get(a+"permission")=="android.permission.BIND_JOB_SERVICE" and named["TaskJob"].get(a+"foregroundServiceType") is None
+        assert all(named[n].get(a+"permission")=="android.permission.BIND_JOB_SERVICE" and named[n].get(a+"foregroundServiceType") is None for n in ("TaskJob","KeepJob"))
         # Hears only from Android: a restart, an update of this app, and changes to the clock.
         alarm = [n for n in app.findall("receiver") if n.get(a+"name")=="com.goreecloud.ai.preview.TaskAlarm"]
         assert len(alarm)==1 and alarm[0].get(a+"exported")=="false"
@@ -87,7 +94,13 @@ for path, connected in zip(sys.argv[1:], (False, True)):
         assert app.get(a+"debuggable", "false") == "false"
         assert chat is not None and chat.get(a+"exported")=="false" and not chat.findall("intent-filter")
         assert mcp is not None and mcp.get(a+"exported")=="false" and not mcp.findall("intent-filter")
+        hey = activities.get("com.goreecloud.ai.preview.HeyActivity")
+        assert hey is not None and hey.get(a+"exported")=="false" and not hey.findall("intent-filter")
+        # Other apps can open the app itself and hand over the answer of a sign-in, under the name of this package only. Nothing else.
+        assert sorted(n.rsplit(".",1)[-1] for n,x in activities.items() if x.get(a+"exported")=="true")==["MainActivity","SignInBack"], sorted(activities)
+        way = activities["com.goreecloud.ai.preview.SignInBack"].findall("intent-filter")
+        assert len(way)==1 and [x.get(a+"name") for x in way[0].iter("action")]==["android.intent.action.VIEW"] and [dict(x.attrib) for x in way[0].iter("data")]==[{a+"scheme":package}]
     else:
-        assert chat is None and mcp is None
+        assert chat is None and mcp is None and "com.goreecloud.ai.preview.SignInBack" not in activities
     print("PASS:", package, "exact permission and internal activity boundary")
 PY_MANIFEST

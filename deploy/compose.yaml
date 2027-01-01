@@ -1,0 +1,58 @@
+# A GoreeCloud AI server that keeps accounts, behind a web server on the same computer. See README.md here.
+name: goreecloud-ai
+services:
+  server:
+    image: goreecloud-ai:${AI_REVISION:?name the revision}
+    pull_policy: never
+    build:
+      context: ${AI_SOURCE:?folder with exactly that revision}
+      dockerfile: deploy/Containerfile
+      args:
+        REVISION: ${AI_REVISION}
+    command:
+      - run
+      - --listen=0.0.0.0:8480
+      - --encrypted-in-front
+      - --data-key=/keys/data
+      - --identity=${AI_IDENTITY:?exact address of GoreeCloud Identity}
+      - --identity-key=/keys/identity
+    user: ${AI_USER:?user and group as numbers, such as 1000:1000}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    volumes:
+      - {type: bind, source: "${AI_DATA:?}", target: /data, bind: {create_host_path: false}}
+      - {type: bind, source: "${AI_KEYS:?}", target: /keys, read_only: true, bind: {create_host_path: false}}
+    networks: [ingress, identity]
+    healthcheck:
+      # Where people sign in is all that a stranger can ask.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import urllib.request
+          assert urllib.request.urlopen("http://127.0.0.1:8480/.well-known/oauth-protected-resource", timeout=5).status == 200
+      interval: 60s
+      timeout: 8s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: {max-size: 1m, max-file: "2"}
+networks:
+  # Only the web server joins. It opens no port on the computer and has no way out to the internet.
+  ingress:
+    name: goreecloud-ai-ingress
+    internal: true
+    labels: {owner: goreecloud-ai}
+  # Here Identity is found under its own name.
+  identity:
+    external: true
+    name: ${AI_IDENTITY_NETWORK:?network on which Identity can be reached}

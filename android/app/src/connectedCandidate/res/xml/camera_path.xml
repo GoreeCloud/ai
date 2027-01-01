@@ -2,4 +2,6 @@
     <cache-path name="camera" path="camera/"/>
     <!-- The one picture of a problem report, for the app that the person sends it with. -->
     <files-path name="report" path="report/"/>
+    <!-- The same picture in another account. Only the one file that is sent is ever handed out. -->
+    <files-path name="accounts" path="accounts/"/>
 </paths>
