@@ -110,7 +110,7 @@ class Model(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         """What the model program says about its model, if it says anything."""
-        data = json.dumps({"data": [{"id": name, "meta": {"n_ctx": self.server.room}} for name in ("local-model", "qwen3-4b")]}).encode()
+        data = json.dumps({"data": [{"id": name, "meta": {"n_ctx": self.server.room}} for name in self.server.models]}).encode()
         self.send_response(200 if self.server.room else 404)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -125,6 +125,7 @@ class Setup:
         self.dir, self.capsys = tmp_path, capsys
         self.server = http.server.HTTPServer(("127.0.0.1", 0), Model)
         self.server.seen, self.server.status, self.server.delay, self.server.room = [], 200, 0, None
+        self.server.models = ("local-model", "qwen3-4b")
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.state = tmp_path / "state"
         self.store = AccountStore(self.state)
@@ -593,4 +594,15 @@ def test_no_more_than_the_model_can_keep_in_view(ctx, room, chosen, asked):
     assert sum(i["bytes"] for i in q.items) == asked and q.lowered == (asked if asked < chosen else 0)
     assert (ROOM in q.describe().splitlines()) == (asked == 8192)
     assert ("room for less" in q.describe()) == (asked < chosen)
+    q.decline()
+
+
+def test_a_single_model_under_its_file_name_counts_too(ctx):
+    # llama.cpp calls its one model by the name of the file, not by the name that the profile uses.
+    ctx.connect("fill")
+    ctx.server.room, ctx.server.models = 4780, ("Qwen3-4B-Q4_K_M.gguf",)
+    ctx.link.allow("home", 16384)
+    q = context_link.Question(ctx.store, "home", os.environ)
+    q.prepare("Where are the tents?")
+    assert q.lowered == 8192 and ROOM in q.describe().splitlines()
     q.decline()
