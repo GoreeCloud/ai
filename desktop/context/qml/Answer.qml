@@ -55,7 +55,7 @@ FocusScope {
                 Pill { objectName: "again"; focus: true; strong: true; text: qsTr("Ask something else"); onClicked: answer.shell.link.send({ "do": "go", "to": "ask" }) }
                 Pill { objectName: "copy"; text: answer.copied ? qsTr("Copied") : qsTr("Copy answer"); onClicked: { answer.shell.link.copy(answer.s.answer); answer.copied = true } }
             }
-            Face { text: answer.s.message || qsTr("Closing the window discards this answer."); color: Theme.soft }
+            Face { objectName: "answer-note"; text: answer.s.message || qsTr("Closing the window discards this answer."); color: answer.s.message ? Theme.text : Theme.soft; font.weight: answer.s.message ? Font.Medium : Font.Normal }
         }
     }
 }

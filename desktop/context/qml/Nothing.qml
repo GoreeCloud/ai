@@ -28,6 +28,6 @@ FocusScope {
                 Pill { id: send; objectName: "yes"; visible: none.r.can_send ?? false; enabled: false; text: qsTr("Send without files"); onClicked: none.shell.link.send({ "do": "send", "number": none.r.number }) }
             }
         }
-        Face { visible: none.r.can_send ?? false; anchors { left: parent.left; leftMargin: none.shell.edge; bottom: parent.bottom; bottomMargin: 34 } width: 460; color: Theme.soft; text: (none.r.rules === 1 ? qsTr("Without files, the model gets your question and 1 rule.") : qsTr("Without files, the model gets your question and %1 rules.").arg(none.r.rules ?? 0)) + " " + qsTr("It may answer from what it learned before, or guess.") }
+        Face { visible: none.r.can_send ?? false; anchors { left: parent.left; leftMargin: none.shell.edge; bottom: parent.bottom; bottomMargin: 34 } width: 460; color: Theme.soft; text: (none.r.rules === 1 ? qsTr("Without files, the model gets your question and 1 rule.") : qsTr("Without files, the model gets your question and %1 rules.").arg(none.r.rules ?? 0)) + " " + qsTr("It may answer from what it learned before, or guess.") + (none.s.message ? " " + none.s.message : "") }
     }
 }

@@ -21,10 +21,10 @@ robot, pictures = os.path.abspath(sys.argv[1]), pathlib.Path(sys.argv[2]).absolu
 done = []
 
 
-def play(name, steps, mode="search", on=True, connect=True, theme=None, delay=0, states=None, sent=None):
+def play(name, steps, mode="search", on=True, connect=True, theme=None, delay=0, states=None, sent=None, room=None):
     folder = pathlib.Path(tempfile.mkdtemp(prefix="gcai-window-"))
     server = http.server.HTTPServer(("127.0.0.1", 0), t.Model)
-    server.seen, server.status, server.delay = [], 200, delay
+    server.seen, server.status, server.delay, server.room = [], 200, delay, room
     threading.Thread(target=server.serve_forever, daemon=True).start()
     store = AccountStore(folder / "state")
     store.add(Account("home", "Home", f"http://127.0.0.1:{server.server_port}", "qwen3-4b"))
@@ -164,6 +164,7 @@ play("changed-on-the-way", """
     size 960 680
     pause 200
     whole result
+    room question-room 40
     shot small
     click nav-record
     screen record
@@ -178,6 +179,79 @@ play("busy", """
     enabled find yes
     shot note
 """, mode="busy", states=["refused"], sent=0)
+play("drive-away", """
+    screen ask
+    type question Where are the tents?
+    click find
+    text ask-note Context cannot check your files in GoreeCloud Drive right now, and its copies could be out of date. Nothing was sent to the AI. Try again in a few minutes.
+    enabled find yes
+    shot note
+""", mode="away", states=["refused"], sent=0)
+play("drive-shut", """
+    screen ask
+    type question Where are the tents?
+    click find
+    text ask-note Context cannot read one of your approved files in GoreeCloud Drive any more. Nothing was sent to the AI. To see which file and why, an administrator can run: sudo gc-context status
+    shot note
+    size 960 680
+    pause 200
+    whole result
+    room question-room 40
+    shot small
+""", mode="shut", states=["refused"], sent=0)
+play("rules-left-out", """
+    screen ask
+    type question Where are the tents?
+    click find
+    screen review
+    text review-note 3 more parts of your rules match too. The model will not see them.
+    pause 900
+    shot review
+    size 960 680
+    pause 200
+    shot small
+    size 1180 760
+    click yes
+    screen answer
+    text answer-note The model did not see 3 parts of your rules that match this question.
+    pause 200
+    shot answer
+""", mode="search-parts", states=["answered"], sent=1)
+play("how-much", """
+    screen ask
+    click nav-connection
+    screen connection
+    shot normal
+    click choice-16384
+    pause 200
+    shot more
+    size 960 680
+    pause 200
+    shot small
+    click nav-ask
+    screen ask
+    type question Where are the tents?
+    click find
+    screen review
+    text review-note This model has room for less, so Context was asked for 8 KB. 3 more parts of your rules match too. The model will not see them.
+    pause 200
+    shot notes
+    size 1180 760
+    pause 200
+    shot notes-wide
+""", mode="search-parts", states=["declined"], sent=0, room=4780)
+play("refused-in-words", """
+    screen ask
+    type question Where are the tents?
+    click find
+    text ask-note Context refused this question. Nothing was sent to the AI. Check that your files are approved. The 4 KB chosen under Connection may also be more than your policy allows, or too little for your rules.
+    shot note
+    size 960 680
+    pause 200
+    whole result
+    room question-room 40
+    shot small
+""", mode="refused", states=["refused"], sent=0)
 play("close-while-waiting", """
     screen ask
     type question Where are the tents?

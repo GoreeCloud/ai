@@ -1,6 +1,6 @@
 # Changelog
 
-Internal document revision: rev.69. Last edited: 2027-01-01T20:30:53+00:00
+Internal document revision: rev.70. Last edited: 2027-01-01T20:47:17+00:00
 
 ## Unreleased
 - A scheduled task can use tools: the accounts that are chosen for it, and of those only tools that are always allowed.
@@ -17,6 +17,9 @@ Internal document revision: rev.69. Last edited: 2027-01-01T20:30:53+00:00
 - Let the model see eight times as much of a long chat in the connected Android app: about 65,000 tokens, or 98,000 for code and pages. Saved chats can be four times as long. Start the prompt library with two examples instead of eleven; examples of earlier versions that nobody changed go away.
 - Add the part that writes Word, Excel and PowerPoint files on the phone, with every sum worked out. It is not on a screen yet.
 - Give the connected Android app the sidebar of GoreeCloud UI, as separate pieces of frosted glass that float over a blurred page: the places, what is in the chosen one, and the router below. Every place, list and button stays where it was. New are a close button and a little more of the page in view. Back, a tap beside it, a swipe and the menu button work as before.
+- Let the person choose how much GoreeCloud Context may send for one question: 4, 8, 16 or 24 KB. Rules that always go along and are longer than 4 KB made every question fail before. The policy and the model can allow less, and GoreeCloud AI says so.
+- Work with long documents of rules that GoreeCloud Context sends in sections; before, such an answer was thrown away as unexpected. When rules that match are left out, GoreeCloud AI says so before the person decides and again beside the answer. Two reasons why Context gives nothing, about files from GoreeCloud Drive, have plain words.
+- Let the server say how much a single local model can keep in view, whatever name it was given. Found with the first real model: llama.cpp calls it by its file name.
 - Keep an account on the person's own GoreeCloud AI server from the connected Android app: chats, projects, files, documents, prompts, tasks, tool servers and settings. The app works on without a connection and sends the rest later. Two phones can write in the same chat without losing a message. Keys, permissions of tools and private chats never leave the phone, and tasks arrive turned off so that nobody pays twice. An account that was only on the phone can move to the server and is compared there afterwards.
 - Let the GoreeCloud AI server keep accounts without an AI model, and run it in a locked-down container behind a web server. See `deploy/README.md`.
 - Take an empty test screen out of the connected Android app. A library had brought it along, and any other app could open it. It showed nothing and held nothing. The package check now refuses every open door that is not on its list.

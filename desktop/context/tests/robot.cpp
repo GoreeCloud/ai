@@ -81,6 +81,10 @@ int main(int argc, char **argv) {
             QQuickItem *item = nullptr;
             if (!QTest::qWaitFor([&] { item = find(name); return item && !item->property("truncated").toBool(); }, 1000))
                 fail(line + (item ? QStringLiteral(", but it is cut off") : QStringLiteral(", but it is absent")));
+        } else if (verb == u"room") {
+            QQuickItem *item = nullptr;
+            if (!QTest::qWaitFor([&] { item = find(name); return item && item->height() >= more.toInt(); }, 1000))
+                fail(line + (item ? QStringLiteral(", but it has %1").arg(item->height()) : QStringLiteral(", but it is absent")));
         } else if (verb == u"absent") {
             if (!QTest::qWaitFor([&] { return !find(name); }, 5000))
                 fail(line);
