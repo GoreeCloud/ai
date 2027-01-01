@@ -11,12 +11,14 @@ FocusScope {
     Rectangle {
         id: field
         width: parent.width
-        height: Math.min(450, parent.height * 0.6)
+        readonly property real normal: Math.min(450, parent.height * 0.6)
+        // A long message makes it taller, so that the question stays in sight.
+        height: Math.max(normal, note.y + note.height + scroll.anchors.topMargin + 44 + scroll.anchors.bottomMargin + line.height + line.anchors.bottomMargin + buttons.height + buttons.anchors.bottomMargin)
         color: Theme.field
         topRightRadius: ask.shell.corner
         clip: true
         Art { x: parent.width - 440; y: -30; width: 560 }
-        Face { id: title; x: ask.shell.edge; y: Math.min(78, parent.height * 0.17); text: qsTr("What do you want to know?"); color: Theme.fieldText; font.pixelSize: 44; font.weight: Font.Bold; font.letterSpacing: -1; lineHeight: 1 }
+        Face { id: title; x: ask.shell.edge; y: Math.min(78, field.normal * 0.17); text: qsTr("What do you want to know?"); color: Theme.fieldText; font.pixelSize: 44; font.weight: Font.Bold; font.letterSpacing: -1; lineHeight: 1 }
         Face {
             id: note
             objectName: "ask-note"
@@ -30,6 +32,7 @@ FocusScope {
         }
         ScrollView {
             id: scroll
+            objectName: "question-room"
             focus: true
             anchors { left: title.left; right: note.right; top: note.bottom; topMargin: 22; bottom: line.top; bottomMargin: 10 }
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff

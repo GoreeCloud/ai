@@ -1,6 +1,6 @@
 # Using GoreeCloud Context
 
-Internal document revision: rev.4. Last edited: 2026-12-24T14:15:22+00:00.
+Internal document revision: rev.6. Last edited: 2026-12-27T07:24:15+00:00.
 
 A profile can ask [GoreeCloud Context](https://github.com/GoreeCloud/context) for
 files you approved, and give them to the local model with your question. This is
@@ -52,6 +52,7 @@ them. Type `yes` to allow it for that one question.
 | `context-connect` | Saves which Context to use. It stays off |
 | `context-on`, `context-off` | The switch for this profile |
 | `context-status` | Shows the connection |
+| `context-amount --kb 16` | How much Context may send for one question: 4, 8, 16 or 24 KB |
 | `context-window` | Opens the window |
 | `context-log` | Shows each use, newest first |
 | `context-log-clear --confirm-clear` | Deletes that record |
@@ -64,7 +65,9 @@ them. Type `yes` to allow it for that one question.
    decides what this profile may have, and returns the parts of those files that
    match, with your rules.
 3. You see the name, lines, kind and size of each part, and where the model runs.
-   If no file matches, you are told, so you can try other words.
+   If no file matches, you are told, so you can try other words. A long document of
+   rules comes in sections. If some of them match but are left out, GoreeCloud AI says
+   so before you decide and again beside the answer. It does not leave that to the model.
 4. After your `yes`, the switch is checked once more. If it was turned off or the
    connection changed, nothing is sent.
 5. The model gets your question and the text. It has no tools, so an order hidden
@@ -75,8 +78,17 @@ Context can also answer with nothing, and then nothing is sent:
 - **"This answer was changed on the way"** means that Context did not sign what
   came back for your question. Try once more. If it happens again, turn Context
   off and find out what sits between this app and Context.
+- **"Context refused this question"** can mean that the approval has run out, that the
+  policy allows less than you chose under Connection, or that the rules that must always
+  go along need more. Context does not say which.
 - **"Context is busy"** means that too many questions came at once from your
   system account. Try again in a few seconds.
+- **"Context cannot check your files in GoreeCloud Drive right now"** means that Drive
+  or its sign-in does not answer. Context gives no copies that could be out of date.
+  Try again in a few minutes.
+- **"Context cannot read one of your approved files in GoreeCloud Drive any more"**
+  means that a file was moved, is no longer shared, cannot be used, or that the sign-in
+  is refused. `sudo gc-context status` on the computer with Context says which.
 
 A script can use `--allow-context` in place of the question. It permits one
 request, so add it only where a person has decided that.
@@ -84,7 +96,8 @@ request, so add it only where a person has decided that.
 ## The record
 
 Each entry has a number, time, model, state, and the name, kind, revision, size
-and lines of each file. It never has your question, the answer or the text of a file. The
+and lines of each file. It never has your question, the answer or the text of a file,
+and no headings of rules. The
 newest 500 are kept for each profile.
 
 | State | Did the model get the files? |
@@ -103,6 +116,12 @@ newest 500 are kept for each profile.
   only says "spaniel". It searches the first 2,048 bytes of a long question.
 - A Context from before 2026-12-23 cannot search. It sends whole files, in the order
   of their names, until its size limit is reached.
+- Context gives at most 4 KB for one question unless you choose more under Connection.
+  The policy's `max_budget` can allow less. If the sections of your rules that must
+  always go along do not fit, Context refuses every question.
+- More text takes a model longer. If the model program says how much its model can keep
+  in view, GoreeCloud AI asks for no more than fits and tells you. This is an estimate
+  with some reserve. A model program that says nothing can still refuse a long question.
 - `context-off` stops everything that has not been sent. It cannot take back what
   the model already has.
 - These chats are not saved, and cannot be combined with web search, memory,

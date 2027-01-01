@@ -6,6 +6,7 @@ Every decision stays here, and that program gets no token, key or file path that
 it does not have to show.
 """
 import calendar
+import contextlib
 import html
 import json
 import os
@@ -16,7 +17,7 @@ import time
 from pathlib import Path
 
 from .accounts import AccountError
-from .context_link import (WAS_SENT, ContextLink, NothingFound, Question, fingerprint, names, place, readable, visible)
+from .context_link import (AMOUNTS, WAS_SENT, ContextLink, NothingFound, Question, fingerprint, left_out, names, place, readable, visible)
 from .gateway import GatewayError
 from .history import HistoryError
 
@@ -92,7 +93,10 @@ def pages(items, text, question):
         lines = item.get("lines")
         part = {"name": visible(item["id"]), "rule": item["kind"] == "instruction", "size": size(item["bytes"]),
                 "place": "A rule to follow" if item["kind"] == "instruction" else "Lines {} to {} of {}".format(*lines) if lines else "The whole file"}
-        if lines and lines[0] == lines[1]:
+        if "section" in item:
+            # The last heading says most, and there is little room.
+            part["place"] = "Rule: " + (visible(item["section"].split(" > ")[-1]) or "the beginning")
+        elif lines and lines[0] == lines[1]:
             part["place"] = f"Line {lines[0]} of {lines[2]}"
         if not part["rule"]:
             rows = found[item["id"], tuple(lines or ())].pop(0)
@@ -149,8 +153,8 @@ class Desk:
             files = [place(p[0]) if len(p) == 1 else f"{visible(n)}, {len(p)} parts" for n, p in parts.items()]
             # A rule says little beside a file.
             if len(files) > 1:
-                rules = {visible(i["id"]) for i in r["items"] if i["kind"] == "instruction"}
-                files = [f for f in files if f not in rules] or files
+                rules = {i["id"] for i in r["items"] if i["kind"] == "instruction"}
+                files = [f for n, f in zip(different, files) if n not in rules] or files
             out.append({"done": r["state"] == "answered", "sent": r["state"] in WAS_SENT, "files": ", ".join(files), "result": RESULTS.get(r["state"], visible(r["state"])),
                         "when": when(r["at"]), "size": size(r["bytes"]) if r["bytes"] else ""})
         return out
@@ -163,7 +167,8 @@ class Desk:
             s["rows"] = self._rows(500 if self.screen == "record" else 3) if self.screen in ("ask", "record") else []
         except PROBLEMS as problem:
             link, s["rows"], s["message"] = {"connected": False, "on": False}, [], self.message or str(problem)
-        s["context"] = {"connected": link["connected"], "on": link["on"], "program": visible(link.get("program", "")), "folder": visible(link.get("agent_folder", ""))}
+        s["context"] = {"connected": link["connected"], "on": link["on"], "program": visible(link.get("program", "")), "folder": visible(link.get("agent_folder", "")),
+                        "amount": str(link.get("bytes_per_question", AMOUNTS[0])), "amounts": [{"value": str(a), "text": f"{a >> 10} KB"} for a in AMOUNTS]}
         if self.screen == "ask" and not link["connected"]:
             s["screen"] = "connect"
         q = self.question
@@ -171,6 +176,8 @@ class Desk:
             files = len(names([i for i in q.items if i["kind"] != "instruction"]))
             s["review"] = {"number": q.number, "question": readable(self.asked), "exact": readable(q.prompt), "can_send": bool(q.items), "files": files,
                            "rules": len(q.items) - sum(i["kind"] != "instruction" for i in q.items), "parts": pages(q.items, q.text, self.asked)}
+            # Not left to the model: a small one may forget to say it.
+            s["message"] = s["message"] or ("" if self.screen == "answering" else left_out(q.rules_left_out, True) if self.screen == "answer" else " ".join(q.notes))
         elif self.screen == "nothing":
             s["review"] = {"number": 0, "question": readable(self.asked), "exact": "", "can_send": False, "files": 0, "rules": 0, "parts": []}
         if self.screen == "answer":
@@ -301,6 +308,15 @@ class Desk:
             return self.show("connection", str(problem))
         self.show("ask", "Disconnected. The record stays.")
 
+    def _allow(self, amount):
+        if self.screen != "connection" or amount not in map(str, AMOUNTS):
+            return
+        try:
+            self.link.allow(self.account, int(amount))
+        except PROBLEMS as problem:
+            return self.show("connection", str(problem))
+        self.show("connection")
+
     def _clear(self):
         if self.screen != "record":
             return
@@ -327,6 +343,7 @@ class Desk:
             self.closed = True
 
     ACTIONS = {
+        "allow": ({"to": str}, _allow),
         "ready": ({}, _ready), "go": ({"to": str}, _go), "find": ({"question": str}, _find), "send": ({"number": int}, _send),
         "switch": ({"on": bool}, _switch), "connect": ({"program": str, "home": str, "key_file": str}, _connect),
         "disconnect": ({}, _disconnect), "clear": ({}, _clear), "look": ({"to": str}, _set_look),
@@ -365,7 +382,8 @@ def launch(accounts, account, env, theme=None):
             desk.handle(message)
     finally:
         desk.close()
-        window.stdin.close()
+        with contextlib.suppress(OSError):
+            window.stdin.close()  # Something may still wait to be written to a window that is gone.
         window.stdout.close()
         try:
             code = window.wait(5)

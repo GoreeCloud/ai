@@ -297,6 +297,19 @@ def test_the_list_of_models_says_how_much_each_can_keep_in_view(make, access, en
     for broken in ([], {"data": 1}, {"data": [1]}, {"data": [{"meta": {"n_ctx": 5}}]}):
         engine.about = broken
         assert listed() == {"small": None, "large": None}
+    engine.about = {"data": [{"id": "a.gguf", "aliases": ["large", 7], "meta": {"n_ctx": 512}}, {"id": "small", "aliases": None, "meta": {"n_ctx": 1024}}]}
+    assert listed() == {"small": 1024, "large": 512}
+    # One unknown model is not enough to say which of two names it is.
+    engine.about = {"data": [{"id": "a.gguf", "meta": {"n_ctx": 512}}]}
+    assert listed() == {"small": None, "large": None}
+
+
+def test_a_single_model_is_known_under_any_name(make, access, engine):
+    # llama.cpp calls it by its file name and answers whatever name is asked for.
+    engine.about = {"data": [{"id": "Qwen3-4B-Q4_K_M.gguf", "object": "model", "meta": {"n_ctx": 16384}}]}
+    server = make(models=["local-model"])
+    listed = json.loads(ask(server, path="/v1/models", token=access.add("Phone"))[1])["data"]
+    assert listed == [{"id": "local-model", "object": "model", "context_length": 16384}]
 
 
 @pytest.mark.parametrize("stream", [False, True])

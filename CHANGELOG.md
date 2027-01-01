@@ -1,8 +1,11 @@
 # Changelog
 
-Internal document revision: rev.66. Last edited: 2026-12-27T21:14:25+00:00
+Internal document revision: rev.68. Last edited: 2027-01-01T20:10:57+00:00
 
 ## Unreleased
+- Let the person choose how much GoreeCloud Context may send for one question: 4, 8, 16 or 24 KB. Rules that always go along and are longer than 4 KB made every question fail before. The policy and the model can allow less, and GoreeCloud AI says so.
+- Work with long documents of rules that GoreeCloud Context sends in sections; before, such an answer was thrown away as unexpected. When rules that match are left out, GoreeCloud AI says so before the person decides and again beside the answer. Two reasons why Context gives nothing, about files from GoreeCloud Drive, have plain words.
+- Let the server say how much a single local model can keep in view, whatever name it was given. Found with the first real model: llama.cpp calls it by its file name.
 - Keep an account on the person's own GoreeCloud AI server from the connected Android app: chats, projects, files, documents, prompts, tasks, tool servers and settings. The app works on without a connection and sends the rest later. Two phones can write in the same chat without losing a message. Keys, permissions of tools and private chats never leave the phone, and tasks arrive turned off so that nobody pays twice. An account that was only on the phone can move to the server and is compared there afterwards.
 - Let the GoreeCloud AI server keep accounts without an AI model, and run it in a locked-down container behind a web server. See `deploy/README.md`.
 - Take an empty test screen out of the connected Android app. A library had brought it along, and any other app could open it. It showed nothing and held nothing. The package check now refuses every open door that is not on its list.

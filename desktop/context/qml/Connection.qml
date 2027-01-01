@@ -32,7 +32,23 @@ FocusScope {
                 }
             }
         }
-        Item { width: 1; height: 16 }
+        Item {
+            visible: page.s.context?.connected ?? false
+            width: parent.width
+            height: most.height + 30
+            Rectangle { width: parent.width; height: 1; color: Theme.line }
+            Column {
+                id: most
+                y: 15
+                width: parent.width
+                spacing: 3
+                Face { text: qsTr("Most for one question"); font.weight: Font.DemiBold }
+                Face { width: parent.width; text: qsTr("More lets longer rules go along and finds more in your files. Answers take longer. Your policy can allow less."); color: Theme.soft }
+                Item { width: 1; height: 8 }
+                Choice { objectName: "amount"; value: page.s.context?.amount ?? ""; options: page.s.context?.amounts ?? []; onChosen: v => page.shell.link.send({ "do": "allow", "to": v }) }
+            }
+        }
+        Item { width: 1; height: 8 }
         Pill { objectName: "disconnect"; focus: true; visible: page.s.context?.connected ?? false; text: qsTr("Disconnect"); onClicked: page.shell.link.send({ "do": "disconnect" }) }
         Pill { visible: !(page.s.context?.connected ?? false); strong: true; text: qsTr("Connect to Context"); onClicked: page.shell.link.send({ "do": "go", "to": "ask" }) }
     }

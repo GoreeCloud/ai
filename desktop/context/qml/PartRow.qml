@@ -16,8 +16,8 @@ Item {
         anchors { left: picture.right; leftMargin: 13; verticalCenter: parent.verticalCenter }
         columns: row.wide ? 2 : 1
         columnSpacing: 12
-        Face { width: Math.min(implicitWidth, row.width - 47 - side.width); text: row.title; font.weight: Font.DemiBold; wrapMode: Text.NoWrap; elide: Text.ElideRight }
-        Face { text: row.note; font.pixelSize: row.wide ? 15 : 14; color: Theme.soft; wrapMode: Text.NoWrap }
+        Face { id: head; width: Math.min(implicitWidth, row.width - 47 - side.width); text: row.title; font.weight: Font.DemiBold; wrapMode: Text.NoWrap; elide: Text.ElideRight }
+        Face { width: Math.min(implicitWidth, row.width - 47 - (row.wide ? head.width + 12 : side.width)); text: row.note; font.pixelSize: row.wide ? 15 : 14; color: Theme.soft; wrapMode: Text.NoWrap; elide: Text.ElideRight }
     }
     Accessible.role: Accessible.StaticText
     Accessible.name: [title, note, side].filter(x => x).join(", ")
