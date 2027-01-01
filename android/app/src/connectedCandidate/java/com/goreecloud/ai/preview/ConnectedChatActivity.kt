@@ -1318,9 +1318,10 @@ class ConnectedChatActivity : ComponentActivity() {
         }
     }
 
-    internal fun editTask(edit: TaskEdit) = leaving { afterInstructions { taskEdit = edit; openPage(Page.TASK) } }
+    internal fun editTask(edit: TaskEdit) = leaving { afterInstructions { taskEdit = ready(edit); openPage(Page.TASK) } }
+    private fun ready(edit: TaskEdit) = edit.also { one -> one.old?.let { one.may(Tasks.accounts(applicationContext, it.uid)) } }
     internal fun turnTask(task: TaskStore.Task, on: Boolean) = taskWork("This task could not be changed.", { it.turn(task.uid, on, System.currentTimeMillis()) })
-    internal fun deleteTask(task: TaskStore.Task) { if (Tasks.running.value == task.uid) Tasks.stop(); taskWork("This task could not be deleted.", { it.remove(task.uid) }) { taskEdit = null; openPage(Page.SCHEDULED) } }
+    internal fun deleteTask(task: TaskStore.Task) { if (Tasks.running.value == task.uid) Tasks.stop(); taskWork("This task could not be deleted.", { it.remove(task.uid); Tasks.accounts(applicationContext, task.uid, emptySet()) }) { taskEdit = null; openPage(Page.SCHEDULED) } }
     internal fun runTask(task: TaskStore.Task) { failure = null; taskWork("This task could not be started.", { it.ask(task.uid, true) }) }
     internal fun stopTask(task: TaskStore.Task) { if (Tasks.running.value == task.uid) Tasks.stop() else taskWork("This task could not be stopped.", { it.ask(task.uid, false) }) }
 
@@ -1329,10 +1330,11 @@ class ConnectedChatActivity : ComponentActivity() {
         val uid = edit.old?.uid ?: ChatLibrary.newId()
         val title = edit.title.trim().ifEmpty { ChatLibrary.title(edit.words) }
         failure = null
-        taskWork("This task could not be saved. Check its name and words.", { it.save(uid, title, edit.words.trim(), schedule, edit.project, edit.fresh, edit.tell, edit.old == null || edit.old.on || edit.old.schedule != schedule, System.currentTimeMillis()) }) { all ->
+        val tools = edit.tools
+        taskWork("This task could not be saved. Check its name and words.", { it.save(uid, title, edit.words.trim(), schedule, edit.project, edit.fresh, edit.tell, edit.old == null || edit.old.on || edit.old.schedule != schedule, System.currentTimeMillis()); Tasks.accounts(applicationContext, uid, tools) }) { all ->
             if (edit.tell) askForTasks()
             // A new one is shown in the list, where its next time is. A changed one stays open.
-            if (edit.old == null || page != Page.TASK) { taskEdit = null; if (page == Page.TASK) openPage(Page.SCHEDULED) } else taskEdit = all.firstOrNull { it.uid == uid }?.let { TaskEdit(it) }
+            if (edit.old == null || page != Page.TASK) { taskEdit = null; if (page == Page.TASK) openPage(Page.SCHEDULED) } else taskEdit = all.firstOrNull { it.uid == uid }?.let { ready(TaskEdit(it)) }
         }
     }
 

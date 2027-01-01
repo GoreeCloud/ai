@@ -161,27 +161,38 @@ internal object Tasks {
             sources = listing.items.filter { it.on }.map { OpenRouterRequest.Source(it.name, files.text(it)) }
         } catch (_: Exception) { return not(TaskStore.State.PROJECT) }
 
+        // Accounts that the person chose for this task, and of those only tools that are always allowed.
+        val chosen = accounts(context, task.uid)
+        val shelf = if (chosen.isEmpty()) null else ToolShelf(context).also { one -> one.minutesOf = { 0 } }
+        val tools = try { shelf?.offerAlone(task.project, chosen) ?: ToolOffer.NONE } catch (_: Exception) { ToolOffer.NONE }
         val asking = Asking(context)
         now = asking
-        val result = try { if (stopped) asking.stop(); asking.ask(Asking.Question(task.words, base, guide(), instructions, sources, task.asked)) } finally { now = null }
+        val result = try { if (stopped) asking.stop(); asking.ask(Asking.Question(task.words, base, guide(chosen.isNotEmpty(), !tools.isEmpty), instructions, sources, task.asked, tools = tools, shelf = shelf, project = task.project)) } finally { now = null; shelf?.close() }
         val said = result.said; val run = result.run; val made = result.made
         if (said == null || run == null || made == null) return TaskStore.Result(System.currentTimeMillis(), result.state, "", result.cost, result.failure)
         val where = try { keep(context, library, task, chat, base, made, said, run) } catch (_: ChatLibrary.FullException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FULL, "", result.cost, null) }
             catch (_: IOException) { return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.FAILED, "", result.cost, null) }
-        return TaskStore.Result(System.currentTimeMillis(), TaskStore.State.ANSWERED, where, result.cost, null)
+        return TaskStore.Result(System.currentTimeMillis(), result.state, where, result.cost, result.failure)
     }
 
     /** The model is told the time and that nobody can answer it back. */
-    private fun guide() = "This question is asked automatically at a time the user chose. It is now " +
+    private const val TOOLS = "task.tools."
+    /** Which tool accounts a task may use. They belong to this phone, like the accounts themselves. */
+    fun accounts(context: Context, task: String): Set<Long> = OwnAi.kept(context).getStringSet(TOOLS + task, null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+    fun accounts(context: Context, task: String, chosen: Set<Long>) = OwnAi.kept(context).edit().let { if (chosen.isEmpty()) it.remove(TOOLS + task) else it.putStringSet(TOOLS + task, chosen.map { one -> one.toString() }.toSet()) }.apply()
+
+    private fun guide(wanted: Boolean = false, tools: Boolean = false) = base() + (if (tools) "\n" + Levels.GUIDE else if (wanted) "\nThe user chose tools for this question, but none of them may be used without asking now. If the answer needs them, say that they can set a tool to Always allow in Plugins.\n" else "")
+    private fun base() = "This question is asked automatically at a time the user chose. It is now " +
         ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy, h:mm a", Locale.US)) + " where they are. They read the answer later, so do not ask them anything first. Earlier messages, if there are any, are earlier answers to it.\n"
 
     /** Puts the answer in its chat and says which one that is. The open app is asked first, so neither writes over the other. */
     private fun keep(context: Context, library: ChatLibrary, task: TaskStore.Task, chat: ChatLibrary.Summary?, base: OpenRouterHistory, made: OpenRouterHistory, said: LocalTurnController.Snapshot, run: OpenRouterRun): String {
+        val used = made.exchanges().last().used
         if (chat != null && Asking.follow(context, library, chat.id, base.exchanges().size, made)) return chat.id
         val now = System.currentTimeMillis()
         val title = if (task.fresh) task.title.take(60) + ", " + LocalDate.now().format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) else task.title
         val id = ChatLibrary.newId()
-        library.save(id, title, now, task.project, false, OpenRouterHistory.empty().appendNext(said, run))
+        library.save(id, title, now, task.project, false, OpenRouterHistory.empty().appendNext(said, run, emptyList(), used))
         Asking.landed(context)
         return id
     }

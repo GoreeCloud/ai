@@ -206,6 +206,17 @@ internal class ToolShelf(context: Context) {
         })
     }
 
+    /** What a task may use while nobody is there: tools that are always allowed, of the accounts [chosen] for it. Read from what is stored, off the main thread. */
+    fun offerAlone(project: Long, chosen: Set<Long>): ToolOffer {
+        if (chosen.isEmpty()) return ToolOffer.NONE
+        val all = read(); val places = ToolPlaces.read(placesFile.getString(PLACES, null))
+        var number = 0
+        return ToolOffer(all.filter { it.place.id in chosen && it.server.on && (it.project == McpDefinitionStore.PERSONAL || it.project == project) && places.uses(it.place.id, project) }.flatMap { one ->
+            number++
+            one.server.tools.filter { it.permission == McpTool.Permission.ALWAYS && !it.changed }.map { ToolOffer.Item(number, one.place.id, one.place.label, it.tool) }
+        })
+    }
+
     /** The person's answer, only to the question they are looking at. */
     fun reply(to: Question, answer: Answer) { if (question === to) { question = null; to.answer.complete(answer) } }
 
@@ -218,7 +229,7 @@ internal class ToolShelf(context: Context) {
     fun close() { io.shutdown() }
 
     /** One message. Everything here runs on the network thread and stops with the message. */
-    inner class Turn(private val offer: ToolOffer, private val project: Long) : OpenRouterTurnCall.ToolRunner {
+    inner class Turn(private val offer: ToolOffer, private val project: Long, /** Nobody is there to answer. */ private val alone: Boolean = false) : OpenRouterTurnCall.ToolRunner {
         val uses = CopyOnWriteArrayList<ToolUse>()
         @Volatile private var stopped = false
         @Volatile private var asking: Question? = null
@@ -257,6 +268,10 @@ internal class ToolShelf(context: Context) {
             if (!here || !server.on || saved == null || saved.tool.print != item.tool.print || saved.permission == McpTool.Permission.NEVER) {
                 note(item, ToolUse.Outcome.NEVER, sent, "")
                 return "The user does not allow this tool. Nothing was sent."
+            }
+            if (alone && (saved.permission != McpTool.Permission.ALWAYS || saved.changed)) {
+                declined.add(call.name); note(item, ToolUse.Outcome.NOT_NOW, sent, "Nobody was there to allow it.", problem = true)
+                return "Nobody is there to allow this tool now. Nothing was sent. Say so in your answer."
             }
             var outcome = ToolUse.Outcome.ALWAYS
             if (saved.permission == McpTool.Permission.ASK) when (ask(item, arguments, saved.changed)) {

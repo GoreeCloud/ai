@@ -123,6 +123,21 @@ class ToolServiceRuntimeTest {
 
         on { screen.shelf.allow(family.place.id, family0().server.find("sites").tool, McpTool.Permission.ALWAYS); screen.shelf.allow(family.place.id, family0().server.find("remove").tool, McpTool.Permission.NEVER) }
         until("the choices") { family0().server.find("remove").permission == McpTool.Permission.NEVER }
+        // A task runs while nobody is there: only accounts chosen for it, and of those only what is always allowed.
+        val alone = ToolShelf(app)
+        assertTrue(alone.offerAlone(0, emptySet()).isEmpty); assertTrue(alone.offerAlone(0, setOf(work.place.id)).isEmpty)
+        assertEquals(listOf("List websites"), alone.offerAlone(0, setOf(family.place.id, work.place.id)).items.map { it.tool.title })
+        val everything = ToolOffer(family0().server.tools.map { ToolOffer.Item(1, family.place.id, family.place.label, it.tool) })
+        val turn = alone.Turn(everything, 0, alone = true)
+        for (title in listOf("Publish a website", "Delete a website")) assertTrue(title, turn.run(listOf(ToolCalls.Call("c$title".take(9), everything.items.single { it.tool.title == title }.alias, "{}")))[0].contains("Nothing was sent"))
+        assertTrue("nothing reached the service", turn.uses.size == 2 && turn.uses.none { it.reached() }); alone.close()
+        val edit = TaskEdit(null, "Morning overview", "Which of my websites changed since yesterday?").apply { tell = false }
+        on { screen.editTask(edit) }; seen("May use"); seen("1 tool that you always allow"); picture("task-tools")
+        on { edit.tools = setOf(family.place.id); screen.saveTask(edit) }
+        until("the task is kept") { screen.tasks.orEmpty().any { it.title == "Morning overview" } }
+        val task = screen.tasks!!.single { it.title == "Morning overview" }; assertEquals(setOf(family.place.id), Tasks.accounts(app, task.uid))
+        on { val again = TaskEdit(task); screen.editTask(again); assertEquals(setOf(family.place.id), again.tools); assertFalse(again.changed()); screen.deleteTask(task) }
+        until("it is gone") { screen.tasks.orEmpty().none { it.uid == task.uid } }; assertTrue(Tasks.accounts(app, task.uid).isEmpty())
         on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; seen("Other services"); picture("plugins")
         on { screen.openService(ToolService.CLOUDFLARE) }; seen("Family may"); picture("service")
         on { screen.openServer(work.place.id) }; seen("Where may it be used?"); seen("Only in the project"); picture("account")

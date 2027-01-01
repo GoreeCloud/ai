@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.68. Last edited: 2027-01-01T20:08:49+00:00
+Internal document revision: rev.69. Last edited: 2027-01-01T20:30:53+00:00
 
 ## Unreleased
+- A scheduled task can use tools: the accounts that are chosen for it, and of those only tools that are always allowed.
 - A person can allow providers that collect data: never, only with free models, or with every model. It starts at never and needs a full-page warning and a check mark. Private chats never use such providers. A line above the message box and the foot of each reply say so while it is on. It replaces the switch "Free models that keep data", which does not carry over.
 - Fixed: with that switch on, a private chat in the Free Router could reach a provider that keeps data. It cannot any more.
 - Fixed: the app could close at its first page when a scheduled task was being looked at in the same moment.

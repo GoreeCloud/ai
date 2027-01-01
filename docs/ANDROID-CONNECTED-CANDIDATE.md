@@ -892,3 +892,11 @@ Founder decision, December 27, 2026: a person may allow providers that collect d
 - While it is on, a line stands above the message box, in Talk and in the answer to "Hey GoreeCloud". A reply that such a
   provider could have written says "May keep data", also after it was saved (archive version 8).
 - Tests: `DataRuleTest` (Java) and `DataRuleRuntimeTest` (on a throwaway phone, with real taps).
+
+## Tasks that use tools
+
+Nobody can say yes while the person is away. So a task gets only the tool accounts chosen for it, and of those only tools
+that are always allowed and did not change since (`ToolShelf.offerAlone`). The permission is checked again right before
+each use, and anything that would have to ask is refused without sending. The choice belongs to this phone, like the
+accounts. When a tool was used and no complete answer came back, the task says so in its chat, and it is not tried again
+by itself. A person's own server answers without tools.
