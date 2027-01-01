@@ -408,6 +408,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        settleStates()
         // Before anything is read: whose things this screen shows. It never changes for one screen.
         val wanted = savedInstanceState?.getString(Accounts.ACCOUNT) ?: intent.getStringExtra(Accounts.ACCOUNT)
         val list = Accounts.list(this)

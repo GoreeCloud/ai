@@ -463,6 +463,7 @@ for value, result in (("not-the-passphrase","That passphrase did not open the ba
     find_visible(starts(result), result)
 shot("restored"); project("Kitchen remodel"); find_visible(row("Counter height"), "chat back in its project"); shot("restored-project")
 tab("files"); wait(lambda n: n.get("text")=="Measurements.csv", "file back"); wait(starts("About 1 of 24 pages"), "file still switched on")
+tap(wait(lambda n: tagged(n,"connected-back"), "back from restored files")); wait(lambda n: tagged(n,"project-tab-instructions"), "restored project overview")
 tab("instructions"); wait(lambda n: n.get("text")=="Answer in short steps. Use metric units.", "instructions back")
 open_row("Tile for the backsplash"); wait(lambda n: tagged(n,"given-picture") and any(c.get("content-desc")=="Wall.jpg" for c in n.iter("node")), "restored picture"); wait(lambda n: tagged(n,"given-file"), "restored file")
 open_row("Beta notes two"); wait(lambda n: n.get("text")=="Beta synthetic answer", "restored text")
@@ -764,8 +765,9 @@ wait(lambda n: tagged(n,"memory-notice"), "low memory is said in the message box
 find_visible(says("Memory on your server"), "the memory"); find_visible(says("7% free"), "how much is left"); shot("ai-server-low-memory-settings"); low.unlink(); back()
 # Setup again, from Help. What is saved stays, and choosing both here lets the app pick from now on. The pages for keys are blocked again afterwards.
 def keys(shown):
-    settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1)
-    if find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys").get("checked")!=("true" if shown else "false"): tap(wait(lambda n: tagged(n,"screens-keys"), "change it")); wait(lambda n: tagged(n,"screens-keys") and n.get("checked")==("true" if shown else "false"), "changed")
+    settings(); tap(raised(lambda n: tagged(n,"settings-screens"), "screenshots")); wait(lambda n: tagged(n,"screens-sheet"), "screenshot settings sheet")
+    if find_visible(lambda n: tagged(n,"screens-keys"), "pages with keys").get("checked")!=("true" if shown else "false"):
+        tap(raised(lambda n: tagged(n,"screens-keys"), "change it")); wait(lambda n: tagged(n,"screens-keys") and n.get("checked")==("true" if shown else "false"), "changed")
     back(); time.sleep(1); go_home()
 def raised(predicate, label):
     # The last row on the screen may lie under the phone's own buttons, where a tap goes to them.
