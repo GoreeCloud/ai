@@ -56,11 +56,12 @@ internal fun ConnectedChatActivity.AccountButton() {
 @Composable
 internal fun ConnectedChatActivity.AccountHead() {
     val now = Accounts.list(this).find(account)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Change the account") { menuOpen = false; openAccounts() }.testTag("menu-account")
-        .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Face(now.letter(), now.color, 40.dp)
-        Text(now.name, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
-        Glyph(R.drawable.gcai_glyph_switch, palette.glass.soft, size = 22)
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Change the account") { menuOpen = false; openAccounts() }.testTag("menu-account")
+        .heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Face(now.letter(), now.color, 36.dp)
+        // The close button stands beside it, so a long name takes a second line.
+        Text(now.name, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, color = palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 9.dp))
+        Glyph(R.drawable.gcai_glyph_switch, palette.glass.soft, size = 18)
     }
 }
 

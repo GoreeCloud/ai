@@ -13,7 +13,7 @@ include ':app'
 def uiSource = providers.environmentVariable('GC_UI_SOURCE').orNull
 if (uiSource == null) throw new GradleException('Set GC_UI_SOURCE to the verified GC UI checkout')
 def uiRoot = new File(uiSource)
-def expectedUi = '917c489eea8ca055d995dbda74d9c69541929886'
+def expectedUi = '7158bb3b3d00a16269106b081bbf2b4887bf2a84'
 def uiRevision = providers.exec {
     workingDir uiRoot
     commandLine 'git', 'rev-parse', 'HEAD'
@@ -40,7 +40,7 @@ includeBuild(new File(uiRoot, 'android/material3-expressive')) {
 def toolsSource = providers.environmentVariable('INTERACTIVE_UI_SOURCE').orNull
 if (toolsSource == null) throw new GradleException('Set INTERACTIVE_UI_SOURCE to the verified InteractiveUI checkout')
 def toolsRoot = new File(toolsSource)
-def expectedTools = '1d197f5f9eeaef4e2d50e5939f27629eb669f009'
+def expectedTools = '6635181fb32bd353d0a54779a5a15e1202837318'
 def toolsGit = { String... arguments ->
     providers.exec {
         workingDir toolsRoot
