@@ -408,7 +408,7 @@ class Question:
         if amount == AMOUNTS[0]:
             return amount
         try:
-            size = self._gateway.context_sizes().get(self.model)
+            size = self._gateway.context_sizes([self.model]).get(self.model)
         except GatewayError:
             size = None  # Not every model program says it. A question that is too long is refused by it.
         if not size:

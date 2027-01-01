@@ -89,7 +89,7 @@ computers. They need correction once a real server is in daily use.
 
 ## Accounts
 
-**In development. No version with it is given out until the sign-in to a server works,** because an account is meant to live on the person's server unless they choose the phone.
+An account lives on the person's server or only on this phone. The next two sections are about accounts of a server.
 
 - The round letter on Home and the name in the sidebar open the list. A tap changes the account; everything is where it was left.
 - **Each account has its own** chats, projects, files, documents, prompts, tasks, tools and their permissions, settings, spending and AI connections. Screenshots and widgets on the home screen belong to the phone.
@@ -338,6 +338,41 @@ including the microphone permission.
 - Android permission: `RECORD_AUDIO`, asked for the first time the person taps the microphone or Talk. The app works without it.
 
 Limits on size are set by this app. OpenRouter documents none. On 2026-12-24, 21 models for sound and 47 for video met the retention and price limits.
+
+## Signing in to a server
+
+An account of a server belongs to one person at one GoreeCloud Identity. The page has the app's own drawing, and the password is typed only in the phone's browser.
+
+- **Where:** the person names their AI server. The app asks it which Identity it believes (`SignIn.findFor`), so nobody types a second address. Only encrypted addresses are taken, and the app follows no redirect.
+- **The way back** is `com.goreecloud.ai.preview.connected:/signed-in`, which `SignInBack` takes. Any app can call that, so an answer counts only with the secret mark of the sign-in that is on its way. Everything else is passed over and does not end the real one. Another app could also claim that address for itself. It would get a code that is worth nothing without the proof, which never leaves this app before the code is used (PKCE).
+- **What is kept:** the server, Identity, person and name in the settings of the account. What keeps the person signed in is sealed with a key of that account in the Android Keystore, only for this server, Identity and person (`SignInStore`). It is never backed up. An access token lives for a few minutes and is only in memory (`Sessions`).
+- **Renewing** happens for one request at a time, and the new one is saved before it is used. Without a connection nothing changes. When Identity says that the sign-in ended, the account is locked.
+- **A locked account** shows the page "You are signed out" and nothing else. Its scheduled tasks rest, the widgets say only that it is signed out, and "Hey GoreeCloud" opens the app. Only the same person can open it again. Its things stay encrypted on the phone as before; signing out does not add a second lock to them.
+- **Signing out** works at once on the phone. Identity is told as soon as it answers.
+- **If Android closes the app** while the browser is open, the answer fits nothing any more. The app says so, and the person starts again.
+- **Movement:** the line draws itself once. While somebody waits, a light runs along it. Without an answer the line is cut and the spark goes out. With Android's animations turned off, nothing moves.
+
+**Tested** on Android 16 with a stand-in for the server and Identity (`SignInRuntimeTest`). Not tested yet: a real browser with the real Identity in one go, and a screen reader.
+
+## An account kept on a server
+
+The phone holds a complete copy to work with, also without a connection. The server holds the same, so a lost phone does not mean lost chats.
+
+- **When:** soon after a change, every 45 seconds while the app is open, and once more after it was left (`KeepJob`, only with a connection). The account's page and the list of accounts say when everything was last saved, and how much still waits.
+- **What is kept:** chats with their pictures and files, projects, project files, documents, prompts, scheduled tasks, tool servers and settings.
+- **What stays on this phone:** keys and access tokens, the permissions given to tools, what was spent, whether the app may pick between server and OpenRouter, and private chats, which are never saved anywhere.
+- **Tasks arrive turned off** on another phone. Otherwise two phones would ask the same question and pay twice.
+- **Two phones in one chat:** each message with its answer is kept on its own (`AccountThings`). Messages written on both phones are all kept, in the same order on both. An open chat is joined with what came from elsewhere before it is saved.
+- **The same document, prompt or task changed on both:** both stay. The one of this phone gets "(this phone)" behind its name.
+- **Deleting** goes everywhere. Something deleted on one phone and changed on the other stays. When most of an account is suddenly missing on this phone, nothing is deleted on the server until the person says so; they can also get it back.
+- **What this version cannot read** on the server, for example something of a newer version, is left alone there.
+- **Moving a phone account to a server** sends everything and then compares each thing with what arrived. Only after that the page says that it is done.
+- **Removing the account from this phone** deletes the copy here. The page says first when something is not on the server yet.
+- **Each request** goes to the person's own server over an encrypted line, with a pass that lives for minutes. No other place is asked, and no redirect is followed.
+
+`SyncStore` remembers in the account's own place what the server had last, as checksums, revisions and IDs, so nothing is sent twice. A thing whose content has to wait there is sealed with a key of the account. Its memory can be lost without harm: everything is then compared again.
+
+**Tested** on Android 16 with two accounts of one person in place of two phones and a stand-in for the server (`KeepingTest`), and then with the real server program on the same computer (`scripts/qa_account_server.py`, with a stand-in for Identity). Not tested yet: the app with the real server over an encrypted line and a real network, two real phones, very large accounts and a phone that runs full.
 
 ## Hey GoreeCloud (off by default)
 
