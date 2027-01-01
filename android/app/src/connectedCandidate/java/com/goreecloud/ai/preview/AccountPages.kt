@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -56,12 +57,12 @@ internal fun ConnectedChatActivity.AccountButton() {
 @Composable
 internal fun ConnectedChatActivity.AccountHead() {
     val now = Accounts.list(this).find(account)
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Change the account") { menuOpen = false; openAccounts() }.testTag("menu-account")
-        .heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Change the account") { menuOpen = false; openAccounts() }.testTag("menu-account")
+        .heightIn(min = 56.dp).padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(now.letter(), now.color, 36.dp)
-        // The close button stands beside it, so a long name takes a second line.
-        Text(now.name, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, color = palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 9.dp))
-        Glyph(R.drawable.gcai_glyph_switch, palette.glass.soft, size = 18)
+        // The close button stands beside it. A name of several words takes a second line. One long word gets smaller and is never cut in two.
+        Text(now.name, autoSize = TextAutoSize.StepBased(12.sp, 17.sp, 0.5.sp), lineHeight = 21.sp, fontWeight = FontWeight.Bold, color = palette.text, maxLines = if (now.name.trim().any { it.isWhitespace() }) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 9.dp, end = 5.dp).testTag("menu-account-name"))
+        Glyph(R.drawable.gcai_glyph_switch, palette.glass.soft, size = 16)
     }
 }
 
