@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.security.MessageDigest
 
-private val ToolService.icon get() = when (this) {
+internal val ToolService.icon get() = when (this) {
     ToolService.MESH -> R.drawable.gcai_glyph_mesh
     ToolService.COMMANDER -> R.drawable.gcai_glyph_monitor
     ToolService.WORK -> R.drawable.gcai_glyph_checks

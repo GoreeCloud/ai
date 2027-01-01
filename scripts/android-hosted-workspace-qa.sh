@@ -153,10 +153,14 @@ def clear_of_box(predicate, label):
         call("shell","input","swipe",str(width//2),str(height//2),str(width//2),str(height//2 - height//8),"600"); time.sleep(1)
     failure("Control stays under the message box: " + label)
 def find_visible(predicate, label, down=True):
+    seen_at = None
     for _ in range(12):
         match = next((n for n in nodes() if predicate(n)), None)
-        if match is not None:
+        # A page goes on under the buttons of Android. A tap on a row there would reach Home and leave the app, so it is
+        # brought up once. If it does not move, that is where it belongs.
+        if match is not None and (match.get("bounds") == seen_at or int(re.findall(r"\d+",match.get("bounds","0"))[-1]) <= height - 48*density//160):
             return match
+        seen_at = match.get("bounds") if match is not None else None
         scroll(down)
         time.sleep(0.5)
     failure("Missing visible connected control: " + label)
