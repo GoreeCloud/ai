@@ -186,3 +186,9 @@ internal object Tasks {
         return id
     }
 }
+
+/**
+ * States that all screens share are made here, before the first page is drawn. If the background made one of them in the same
+ * moment as a page was being drawn, Compose could not read it and the app would close.
+ */
+internal fun settleStates() { listOf(Tasks, Accounts, Hey, Keeping, SigningIn, ToolSigning).forEach { it.hashCode() } }

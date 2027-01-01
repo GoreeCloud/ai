@@ -3,6 +3,7 @@
 Internal document revision: rev.67. Last edited: 2026-12-27T21:46:20+00:00
 
 ## Unreleased
+- Fixed: the app could close at its first page when a scheduled task was being looked at in the same moment.
 - The page of a project is a list of what belongs to it: instructions, files, tools, prompts, memory and cache. Each project remembers for itself, decides how far back the model reads, and keeps answers of tools that only look things up for a short time. A reply that used a tool teaches nothing.
 - Links in replies and in own messages of the connected Android app are rows with a picture, a title and the site, and open in the browser. Only links that the person wrote or a tool gave are loaded beforehand. This can be turned off in Settings.
 - Answers that used a tool can show how full something is as bars, and offer one or two next questions that a tap asks. What tools did is one quiet line that opens; anything that went wrong stays in view.
