@@ -39,7 +39,7 @@ class KeepingTest {
         private val door = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
         val at = "http://127.0.0.1:${door.localPort}"
         val rows = LinkedHashMap<String, Row>(); val files = HashMap<String, ByteArray>(); var newest = 0L
-        @Volatile var says = 0; @Volatile var pages = 500; @Volatile var pass = ""; @Volatile var posts = 0
+        @Volatile var says = 0; @Volatile var pages = 500; @Volatile var pass = ""; @Volatile var posts = 0; @Volatile var memory = true
         init { isDaemon = true; start() }
         override fun run() { while (true) { val one = try { door.accept() } catch (_: SocketException) { return }
             try { one.use { socket ->
@@ -58,6 +58,7 @@ class KeepingTest {
             if (method == "PUT") { val sha = path.removePrefix("/files/"); if (AccountSync.hex(body) != sha) return no(400, ""); files[sha] = body; return data(mapOf("saved" to true)) }
             if (path.startsWith("/files/") && method == "GET") return files[path.removePrefix("/files/")]?.let { 200 to it } ?: no(404, "missing")
             if (path == "/files/missing") return data(mapOf("missing" to Json.list(Json.`object`(String(body))["files"]).filter { it !in files }))
+            if (method == "GET" && path.isEmpty()) return data(mapOf("epoch" to "one") + if (memory) mapOf("kinds" to listOf("chat", "memory")) else emptyMap())
             if (method == "GET") {
                 var after = Regex("after=(\\d+)").find(path)!!.groupValues[1].toLong(); val out = ArrayList<Any?>(); var more = false
                 for ((key, row) in rows.entries.sortedBy { it.value.seq }) if (row.seq > after) {
@@ -70,6 +71,7 @@ class KeepingTest {
             posts++
             val changes = Json.list(Json.`object`(String(body))["changes"]).map { Json.`object`(it) }
             for (one in changes) {
+                if (one["kind"] == "memory" && !memory) return no(400, "")
                 if (Json.write(one["base"]).toLong() != (rows["${one["kind"]}/${one["id"]}"]?.revision ?: 0L)) return no(409, "conflict")
                 if (one["files"]?.let { Json.list(it) }.orEmpty().any { it !in files }) return no(404, "missing")
                 if (!(one["id"] as String).matches(Regex("[A-Za-z0-9_-]{1,64}"))) return no(400, "")
@@ -84,7 +86,7 @@ class KeepingTest {
     private fun pass() = SignIn.Pass(identity, "person-1", "Alex", server.pass, "made-up-stay", System.currentTimeMillis() + 600_000)
     @Before fun begin() {
         server = Server().also { it.pass = InstrumentationRegistry.getArguments().getString("gcAccountPass") ?: "made-up-access" }
-        AccountLine.opens = { place -> if (!place.toString().startsWith("$address/v1/account/")) throw IOException("Not its own server: $place"); URL((real ?: server.at) + place.path + (place.query?.let { "?$it" } ?: "")).openConnection() as HttpURLConnection }
+        AccountLine.opens = { place -> if (!place.toString().startsWith("$address/v1/account/") && place.toString() != "$address/v1/account") throw IOException("Not its own server: $place"); URL((real ?: server.at) + place.path + (place.query?.let { "?$it" } ?: "")).openConnection() as HttpURLConnection }
         for ((id, name) in listOf(here to "First phone", there to "Second phone")) {
             Accounts.change(app) { it.add(AccountList.Account(id, name, 0x3F4FA8, AccountList.Home.SERVER)) }
             assertTrue(runBlocking { Sessions.open(place(id), address, pass()) })
@@ -123,6 +125,7 @@ class KeepingTest {
         DocStore(at).put(DocStore.Saved(DocStore.newId(), "Packing", "# Warm things\n- socks\n", 1_800_000_000_500))
         TaskStore(at).use { it.save(ChatLibrary.newId(), "Morning", "What is new", Schedule(Schedule.Repeat.DAILY, 0, 0, null, LocalTime.of(7, 30)), room, false, true, true, System.currentTimeMillis()) }
         WorkspaceStore(at).use { rooms -> McpDefinitionStore(at, rooms).use { it.add(McpDefinitionStore.PERSONAL, 0, "Home", "https://tools.example/mcp", "general") } }
+        MemoryStore(at).use { it.add(listOf(ProjectMemory.Fact(ChatLibrary.newId(), room, "The bed is 2 m long", 5), ProjectMemory.Fact(ChatLibrary.newId(), ProjectMemory.SHARED, "Uses metric", 6))); it.rules(room, ProjectMemory.Rules(true, true, "LONG", 60, true)) }
         OwnAi.kept(at).edit().putInt("router_day_limit", 75).putBoolean("glass", false).putString("project_pins", "").putLong("router_spent", 5).commit()
         return chat to room
     }
@@ -147,6 +150,27 @@ class KeepingTest {
         assertTrue(server.rows.keys.none { it.startsWith("secret/") }); assertTrue(server.rows.values.none { "made-up" in it.value.orEmpty() })
         both(); same(); assertEquals(sent, server.posts)
         SyncStore(place(here)).use { assertTrue(AccountSync(AccountPhone(place(here), it), AccountLine(place(here), address), it).differs().isEmpty()) }
+    }
+
+    @Test fun whatProjectsRememberIsTheSameEverywhereAndGoesWithThem() {
+        val (_, room) = fill(here)
+        fun facts(id: String) = MemoryStore(place(id)).use { it.facts() }
+        // A server from before keeps everything else, and memory stays here.
+        server.memory = false; both(); assertTrue(facts(there).isEmpty()); assertEquals(2, facts(here).size); assertTrue(server.rows.keys.any { it.startsWith("task/") })
+        server.memory = true; both(); same()
+        val far = WorkspaceStore(place(there)).use { it.projects().single().id }
+        assertEquals(setOf("The bed is 2 m long" to far, "Uses metric" to ProjectMemory.SHARED), facts(there).map { it.words to it.project }.toSet()); assertEquals("LONG", MemoryStore(place(there)).use { it.rules()[far]!!.reach })
+        // Both decided something else: it remembers only when both want it.
+        MemoryStore(place(here)).use { it.rules(room, ProjectMemory.Rules(false, true, "SHORT", 0, false)) }; MemoryStore(place(there)).use { it.rules(far, ProjectMemory.Rules(true, false, "", 10, true)) }
+        both(); keep(there); same(); assertFalse(MemoryStore(place(there)).use { it.rules()[far]!!.remember }); assertTrue(MemoryStore(place(here)).use { it.rules()[room]!!.here })
+        // Both changed the same fact: no words are lost.
+        val one = facts(here).single { it.project == ProjectMemory.SHARED }
+        MemoryStore(place(here)).use { it.add(listOf(ProjectMemory.Fact(one.id, 0, "Uses meters", 7))) }; MemoryStore(place(there)).use { it.add(listOf(ProjectMemory.Fact(one.id, 0, "Uses feet", 8))) }
+        both(); keep(there); same(); assertEquals(setOf("Uses meters", "Uses feet"), facts(here).filter { it.project == 0L }.map { it.words }.toSet())
+        // The project goes on one phone, and what it remembered goes on both.
+        ChatLibrary(place(there)).list().chats.filter { it.project == far }.forEach { ChatLibrary(place(there)).move(it.id, 0) }
+        ProjectFiles(place(there)).removeAll(far); TaskStore(place(there)).use { it.leave(far) }; MemoryStore(place(there)).use { it.leave(far) }; WorkspaceStore(place(there)).use { it.remove(far) }
+        both(); same(); assertTrue(facts(here).all { it.project == ProjectMemory.SHARED }); assertTrue(MemoryStore(place(here)).use { it.rules() }.isEmpty())
     }
 
     @Test fun twoPhonesWriteInOneChatWithoutAConnection() {
@@ -230,6 +254,7 @@ class KeepingTest {
         two.list().chats.first { it.id != chat }.let { two.remove(it.id) }
         both(); keep(there); same()
         assertEquals(4, asked(here, chat).size); assertEquals(1, one.list().chats.size)
+        assertEquals("the real server keeps memory", setOf("The bed is 2 m long", "Uses metric"), MemoryStore(place(there)).use { it.facts() }.map { it.words }.toSet())
         assertTrue("nothing went to the stand-in", server.rows.isEmpty())
     }
 

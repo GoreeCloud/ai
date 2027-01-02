@@ -182,7 +182,9 @@ internal object Keeping {
         val open = here.things.keys.filterTo(HashSet()) { it.startsWith("message/") && it !in done }.mapTo(HashSet()) { it.substringAfter('/').substringBefore('-') }
         fun of(vararg kinds: String) = here.things.values.filter { it.kind in kinds }
         val chats = of(AccountThings.CHAT); val rooms = of(AccountThings.PROJECT); val files = of(AccountThings.FILE)
-        val rest = of(AccountThings.DOCUMENT, AccountThings.PROMPT, AccountThings.TASK, AccountThings.TOOL, AccountThings.SETTING)
+        val others = of(AccountThings.DOCUMENT, AccountThings.PROMPT, AccountThings.TASK, AccountThings.TOOL, AccountThings.SETTING)
+        // An older server does not keep memory. Then it is not counted as something that is still on its way.
+        val rest = others + of(AccountThings.MEMORY).filter { it.key() in known }
         val all = listOf(Part(What.CHATS, chats.count { it.key() in done && it.id !in open }, chats.size), Part(What.PROJECTS, rooms.count { it.key() in done }, rooms.size),
             Part(What.FILES, files.count { it.key() in done } + phone.given.filterKeys { "message/$it" in done }.values.sum(), files.size + phone.given.values.sum()), Part(What.REST, rest.count { it.key() in done }, rest.size))
         main.post { say.parts = all }

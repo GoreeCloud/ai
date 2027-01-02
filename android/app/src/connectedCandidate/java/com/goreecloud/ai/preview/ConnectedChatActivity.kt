@@ -1041,7 +1041,7 @@ class ConnectedChatActivity : ComponentActivity() {
             val now = try { library.open(id) } catch (_: Exception) { null } ?: return@onDisk
             runOnUiThread { showNow(id, now.chat, now.history) }
         } }
-        if (other) { readSettings(); refreshPrompts(); refreshTasks(); docs.load(); shelf.load(); if (viewed != 0L) loadFiles() }
+        if (other) { readSettings(); refreshPrompts(); refreshTasks(); memory.load(); docs.load(); shelf.load(); if (viewed != 0L) loadFiles() }
     }
 
     /** Now and then while the app is open, for what other devices did and for what is easy to miss here. */

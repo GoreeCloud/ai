@@ -104,6 +104,20 @@ final class AccountSync {
         Known(long revision, String mark) { this.revision = revision; this.mark = mark; }
     }
 
+    /** Kinds that older servers refuse, together with everything else in the same request. They are only sent to a server that names them. */
+    private static final Set<String> NEWER = java.util.Collections.singleton("memory");
+    private Set<String> kinds;
+    /** Whether the server keeps things of this kind. What it does not keep stays on the phone and is sent once the server can. */
+    private boolean keeps(String kind) throws IOException {
+        if (!NEWER.contains(kind)) return true;
+        if (kinds == null) {
+            Object named = json("GET", "", null).get("kinds");
+            kinds = new HashSet<>();
+            if (named instanceof List) for (Object one : (List<?>) named) if (one instanceof String) kinds.add((String) one);
+        }
+        return kinds.contains(kind);
+    }
+
     enum Result { DONE, SIGN_IN, NOT_ALLOWED, LATER, FULL, ASK_FIRST }
 
     private final Phone phone;
@@ -181,7 +195,7 @@ final class AccountSync {
             if (next <= after) throw new IOException("The server does not move on");
             after = next;
         }
-        wrong.addAll(here.keySet());
+        for (Map.Entry<String, Thing> one : here.entrySet()) if (keeps(one.getValue().kind)) wrong.add(one.getKey());
         return wrong;
     }
 
@@ -282,10 +296,11 @@ final class AccountSync {
             Known old = known.get(one.key());
             // What this app cannot use on the server is not replaced by what is here.
             if (old != null && (mark(one).equals(old.mark) || old.mark.equals(Known.ODD))) continue;
+            if (!keeps(one.kind)) continue;
             if (one.value().getBytes(StandardCharsets.UTF_8).length > MAX_VALUE) tooLarge.add(one.key()); else keys.add(one.key());
         }
         for (Map.Entry<String, Known> one : known.entrySet())
-            if (one.getValue().here() && !here.things.containsKey(one.getKey()) && !here.unreadable.contains(one.getKey())) keys.add(one.getKey());
+            if (one.getValue().here() && !here.things.containsKey(one.getKey()) && !here.unreadable.contains(one.getKey()) && keeps(one.getKey().substring(0, one.getKey().indexOf('/')))) keys.add(one.getKey());
         for (int at = 0; at < keys.size(); ) {
             StringBuilder body = new StringBuilder("{\"changes\":[");
             Set<String> files = new LinkedHashSet<>();

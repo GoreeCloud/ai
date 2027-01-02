@@ -1,9 +1,9 @@
 # Accounts on the GoreeCloud AI server
 
-Internal document revision: rev.4. Last edited: 2026-12-27T04:21:12+00:00
+Internal document revision: rev.5. Last edited: 2027-01-02T00:36:41+00:00
 
 
-The server can keep what a person has in GoreeCloud AI: chats, projects, prompts, files, documents, agents, tasks, tools and settings. A phone then holds a copy to work with, and a lost phone does not mean lost data. A person can also choose to keep everything on one device only; then this part is not used.
+The server can keep what a person has in GoreeCloud AI: chats, projects, prompts, files, documents, agents, tasks, tools, settings and what projects remember. A phone then holds a copy to work with, and a lost phone does not mean lost data. A person can also choose to keep everything on one device only; then this part is not used.
 
 **State:** the storage, its interface, the sign-in through GoreeCloud Identity and the Android app's side are built and tested with made-up people. The real Identity does not know this server yet. Nothing is deployed.
 
@@ -68,7 +68,7 @@ Every other request needs `Authorization: Bearer` with the person's access token
 
 | Request | Answer |
 | --- | --- |
-| `GET /v1/account` | `epoch`, `newest`, `used` and `room` in bytes, and `counts` of each kind |
+| `GET /v1/account` | `epoch`, `newest`, `used` and `room` in bytes, `counts` of each kind, and `kinds`, the kinds that this server keeps |
 | `GET /v1/account/changes?after=0` | What is new, oldest first: `records`, `next`, `more`, `epoch` |
 | `POST /v1/account/changes` | Saves up to 200 changes together, or none of them |
 | `POST /v1/account/files/missing` | Of up to 1,000 SHA-256 values in `files`, those that the server does not have |
@@ -81,7 +81,7 @@ A change looks like this:
 {"kind": "chat", "id": "c8Yk2", "base": 3, "change": "p1-000042", "value": {"title": "Boat trip"}, "files": []}
 ```
 
-- **`kind`** is `chat`, `message`, `project`, `prompt`, `document`, `agent`, `task`, `tool`, `setting`, `file` or `secret`. Save each message on its own, so that two devices can add to the same chat.
+- **`kind`** is `chat`, `message`, `project`, `prompt`, `document`, `agent`, `task`, `tool`, `setting`, `file`, `secret` or `memory`. A server that does not name `kinds` is older and refuses `memory`, and with it everything sent in the same request. So ask first. Save each message on its own, so that two devices can add to the same chat.
 - **`base`** is the revision that the app knew, or 0 for something new. If the server has a newer one, nothing is saved.
 - **`change`** is a new random mark for each change. Sending the same request again after a lost answer is then harmless.
 - **`value`** is any JSON of up to 1 MB. To delete, send `"deleted": true` instead.

@@ -20,7 +20,7 @@ import java.util.Set;
  * stays on the server, and nothing about it is changed.
  */
 final class AccountThings {
-    static final String CHAT = "chat", MESSAGE = "message", PROJECT = "project", FILE = "file", PROMPT = "prompt", DOCUMENT = "document", TASK = "task", TOOL = "tool", SETTING = "setting";
+    static final String CHAT = "chat", MESSAGE = "message", PROJECT = "project", FILE = "file", PROMPT = "prompt", DOCUMENT = "document", TASK = "task", TOOL = "tool", SETTING = "setting", MEMORY = "memory";
     /** Settings that are the same on every device of a person. What a phone spent, and what it was asked, stays with that phone. */
     static final Set<String> TEXTS = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("router_mode", "router_level", "image_quality", "image_shape", "project_pins")));
     static final Set<String> SWITCHES = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList("interactive_answers", "glass", "finish_away", "talk_captions", "save_chats")));
@@ -280,6 +280,31 @@ final class AccountThings {
         return checked(() -> { Tool one = new Tool(need(value, "label"), need(value, "endpoint"), need(value, "purpose")); if (!one.id().equals(id)) throw new IllegalArgumentException("The name does not fit"); return one; });
     }
 
+    /** Something a project remembers, or what was decided about its memory. One of both. [project] is empty for a fact that every chat may know. */
+    static final class Note {
+        private static final String RULES = "rules-";
+        final String id, project; final ProjectMemory.Fact fact; final ProjectMemory.Rules rules;
+        /** The number that this phone has for the project means nothing anywhere else. */
+        Note(ProjectMemory.Fact fact, String project) { this.id = id(fact.id); this.project = idOrNone(project); this.fact = fact; this.rules = null; }
+        Note(String project, ProjectMemory.Rules rules) { this.id = RULES + id(project); this.project = project; this.fact = null; this.rules = rules; }
+        Map<String, Object> value() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            if (!project.isEmpty()) out.put("project", project);
+            if (fact != null) { out.put("words", fact.words); out.put("at", fact.at); }
+            else { out.put("remember", rules.remember); out.put("here", rules.here); out.put("reach", rules.reach); out.put("minutes", rules.minutes); out.put("reuse", rules.reuse); }
+            return out;
+        }
+    }
+    static Note memory(String id, Map<String, Object> value) throws Odd {
+        return checked(() -> {
+            String project = words(value, "project");
+            if (!id.startsWith(Note.RULES)) return new Note(new ProjectMemory.Fact(id, ProjectMemory.SHARED, need(value, "words"), number(value, "at")), project);
+            if (!id.equals(Note.RULES + project)) throw new IllegalArgumentException("The name does not fit");
+            for (String part : new String[]{"remember", "here", "reuse"}) if (!(value.get(part) instanceof Boolean)) throw new IllegalArgumentException(part);
+            return new Note(project, new ProjectMemory.Rules(yes(value, "remember"), yes(value, "here"), need(value, "reach"), small(value, "minutes"), yes(value, "reuse")));
+        });
+    }
+
     static boolean isSetting(String name) { return TEXTS.contains(name) || SWITCHES.contains(name) || NUMBERS.contains(name); }
     static Map<String, Object> setting(Object value) { Map<String, Object> out = new LinkedHashMap<>(); out.put("is", value); return out; }
     /** A text, a Boolean or an Integer, whichever this setting is. */
@@ -319,9 +344,15 @@ final class AccountThings {
         if (!drafts.isEmpty()) both.put("drafts", drafts);
         return both;
     }
+    /** Two phones decided differently about the memory of a project: it remembers only when both want it, and keeps to itself when one of them wants that. */
+    static Map<String, Object> joinMemory(Map<String, Object> here, Map<String, Object> there) {
+        Map<String, Object> both = new LinkedHashMap<>(there);
+        if (there.containsKey("remember") && here.containsKey("remember")) { both.put("remember", yes(here, "remember") && yes(there, "remember")); both.put("here", yes(here, "here") || yes(there, "here")); }
+        return both;
+    }
     /** True when the words themselves differ, so that a copy of what is here is worth keeping beside the server's. */
     static boolean worthACopy(String kind, Map<String, Object> here, Map<String, Object> there) {
-        String words = kind.equals(DOCUMENT) ? "body" : kind.equals(PROMPT) || kind.equals(TASK) ? "words" : null;
+        String words = kind.equals(DOCUMENT) ? "body" : kind.equals(PROMPT) || kind.equals(TASK) || kind.equals(MEMORY) ? "words" : null;
         return words != null && !words(here, words).trim().isEmpty() && !words(here, words).equals(words(there, words));
     }
 }

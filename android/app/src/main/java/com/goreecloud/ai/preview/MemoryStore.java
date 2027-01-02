@@ -68,6 +68,15 @@ final class MemoryStore extends SQLiteOpenHelper {
         if (back == ProjectMemory.Back.ADD) { add(java.util.Collections.singletonList(one)); here.add(one); }
         return back;
     }
+    /** False when its project is full and this one is new. Nothing is pushed out for it. */
+    boolean keep(ProjectMemory.Fact one) throws IOException {
+        SQLiteDatabase db = getWritableDatabase();
+        if (android.database.DatabaseUtils.longForQuery(db, "SELECT count(*) FROM facts WHERE project=? AND id<>?", new String[]{Long.toString(one.project), one.id}) >= ProjectMemory.MOST) return false;
+        add(java.util.Collections.singletonList(one));
+        return true;
+    }
+    /** The project is again as one for which nothing was decided. */
+    void undecided(long project) { getWritableDatabase().delete("rules", "project=?", new String[]{Long.toString(project)}); }
     void remove(String id) { getWritableDatabase().delete("facts", "id=?", new String[]{id}); }
     void clear(long project) { getWritableDatabase().delete("facts", "project=?", new String[]{Long.toString(project)}); }
 

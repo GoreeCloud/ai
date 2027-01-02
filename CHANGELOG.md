@@ -1,8 +1,10 @@
 # Changelog
 
-Internal document revision: rev.72. Last edited: 2027-01-02T00:04:56+00:00
+Internal document revision: rev.73. Last edited: 2027-01-02T00:36:20+00:00
 
 ## Unreleased
+- What projects remember, and their memory rules, are kept on the person's GoreeCloud AI server too. The server names the kinds it keeps, and the app sends memory only to one that keeps it.
+- Fixed: when a project was deleted on another device, this phone kept what the project had remembered. It goes too now.
 - The encrypted backup of the connected Android app also holds what projects remember, their memory rules and scheduled tasks. Restored tasks are off until the person turns them on. Older backups still open.
 - Fixed: the name of an account is no longer cut in the middle of a word in the sidebar of the connected Android app.
 - A scheduled task can use tools: the accounts that are chosen for it, and of those only tools that are always allowed.

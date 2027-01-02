@@ -362,7 +362,8 @@ An account of a server belongs to one person at one GoreeCloud Identity. The pag
 The phone holds a complete copy to work with, also without a connection. The server holds the same, so a lost phone does not mean lost chats.
 
 - **When:** soon after a change, every 45 seconds while the app is open, and once more after it was left (`KeepJob`, only with a connection). The account's page and the list of accounts say when everything was last saved, and how much still waits.
-- **What is kept:** chats with their pictures and files, projects, project files, documents, prompts, scheduled tasks, tool servers and settings.
+- **What is kept:** chats with their pictures and files, projects, project files, documents, prompts, scheduled tasks, tool servers, settings, and what projects remember with their memory rules.
+- **Memory needs a server that keeps it.** The app asks first. With an older server memory stays on the phone, and everything else is saved as before. When two phones decided differently, a project remembers only if both want it.
 - **What stays on this phone:** keys and access tokens, the permissions given to tools, what was spent, whether the app may pick between server and OpenRouter, and private chats, which are never saved anywhere.
 - **Tasks arrive turned off** on another phone. Otherwise two phones would ask the same question and pay twice.
 - **Two phones in one chat:** each message with its answer is kept on its own (`AccountThings`). Messages written on both phones are all kept, in the same order on both. An open chat is joined with what came from elsewhere before it is saved.
@@ -873,7 +874,7 @@ message of the person or in what a tool brought back. Others show their name and
   three short facts from it, never from a reply that used a tool, because a page or a mail could have written them. The
   chat says what was remembered, with Undo. Facts are encrypted on the phone (`MemoryStore`), can be changed and deleted,
   and are told to the model as facts, not as instructions. They stay in the project unless the person shares them.
-  Private chats neither learn nor get them. Memory is part of a backup, and not yet of the account on a server.
+  Private chats neither learn nor get them. Memory is part of a backup and of the account on a server.
 - **How far back it reads.** Short, Normal or Long for each project (`ChatRoom.Reach`).
 - **Cache.** `ToolCache` keeps answers in memory for 10 minutes or an hour, by project, account, tool and input, and only
   of tools that say they look something up. A permission is checked before it is used. Any other tool empties it.
