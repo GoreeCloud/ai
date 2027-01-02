@@ -121,6 +121,43 @@ public final class ProjectFilesRuntimeTest {
         }
     }
 
+    @Test public void memoryAndTasksComeBackOffAndOnlyOnce() throws Exception {
+        char[] pass = "synthetic passphrase".toCharArray();
+        String fact = ChatLibrary.newId(), task = ChatLibrary.newId();
+        long project = 4_242;
+        Schedule daily = new Schedule(Schedule.Repeat.DAILY, 0, 0, null, java.time.LocalTime.of(7, 30));
+        try (MemoryStore memory = new MemoryStore(context); TaskStore tasks = new TaskStore(context)) {
+            java.util.List<ProjectMemory.Fact> before = memory.facts();
+            memory.add(java.util.Collections.singletonList(new ProjectMemory.Fact(fact, ProjectMemory.SHARED, "Synthetic lasting fact", 9)));
+            tasks.save(task, "Synthetic task", "What is new?", daily, 0, true, false, true, 1_000);
+            tasks.record(task, 2_000, new TaskStore.Result(2_000, TaskStore.State.ANSWERED, "", 0.1, null));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ChatBackup.write(out, pass, java.util.Arrays.asList(ChatBackup.fact(memory.facts().stream().filter(one -> one.id.equals(fact)).findFirst().get(), ""), ChatBackup.task(task, AccountThings.job(tasks.find(task), ""))));
+            memory.remove(fact); tasks.remove(task);
+            java.util.List<Object> said = new java.util.ArrayList<>();
+            java.util.List<ProjectMemory.Fact> here = memory.facts();
+            assertEquals(before.size(), here.size());
+            ChatBackup.Sink sink = new ChatBackup.Sink() {
+                @Override public void chat(ChatLibrary.Summary chat, String room, OpenRouterHistory history) { fail(); }
+                @Override public void fact(ProjectMemory.Fact one, String room) throws IOException { said.add(memory.restore(here, new ProjectMemory.Fact(one.id, project, one.words, one.at))); }
+                @Override public void task(String id, AccountThings.Job job) { said.add(tasks.restore(id, job, 0, 5_000)); }
+            };
+            ChatBackup.read(new ByteArrayInputStream(out.toByteArray()), pass, sink);
+            ProjectMemory.Fact again = memory.facts().stream().filter(one -> one.id.equals(fact)).findFirst().get();
+            assertEquals("Synthetic lasting fact", again.words); assertEquals(project, again.project); assertEquals(9, again.at);
+            TaskStore.Task back = tasks.find(task);
+            assertFalse("a restored task asks nothing by itself", back.on); assertFalse(back.asked); assertTrue(back.results.isEmpty());
+            assertEquals("Synthetic task", back.title); assertEquals(daily, back.schedule); assertTrue(back.fresh); assertFalse(back.tell);
+            // A second time changes nothing, not even one that was turned on meanwhile.
+            tasks.turn(task, true, 6_000);
+            ChatBackup.read(new ByteArrayInputStream(out.toByteArray()), pass, sink);
+            assertEquals(java.util.Arrays.asList(ProjectMemory.Back.ADD, true, ProjectMemory.Back.HERE, false), said);
+            assertTrue(tasks.find(task).on);
+            memory.leave(project); tasks.remove(task);
+            assertEquals(before.size(), memory.facts().size());
+        }
+    }
+
     @Test public void promptsStartWithExamplesAndRestoreWithoutDoubling() throws Exception {
         try (PromptStore store = new PromptStore(context)) {
             java.util.List<PromptStore.Prompt> first = store.list();

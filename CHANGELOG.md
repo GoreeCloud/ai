@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.71. Last edited: 2027-01-01T23:20:12+00:00
+Internal document revision: rev.72. Last edited: 2027-01-02T00:04:56+00:00
 
 ## Unreleased
+- The encrypted backup of the connected Android app also holds what projects remember, their memory rules and scheduled tasks. Restored tasks are off until the person turns them on. Older backups still open.
 - Fixed: the name of an account is no longer cut in the middle of a word in the sidebar of the connected Android app.
 - A scheduled task can use tools: the accounts that are chosen for it, and of those only tools that are always allowed.
 - A person can allow providers that collect data: never, only with free models, or with every model. It starts at never and needs a full-page warning and a check mark. Private chats never use such providers. A line above the message box and the foot of each reply say so while it is on. It replaces the switch "Free models that keep data", which does not carry over.

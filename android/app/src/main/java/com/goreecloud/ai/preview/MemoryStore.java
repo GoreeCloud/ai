@@ -62,6 +62,12 @@ final class MemoryStore extends SQLiteOpenHelper {
         } catch (Exception failed) { throw new IOException("Memory cannot be written", failed); }
         finally { db.endTransaction(); }
     }
+    /** Puts a fact of a backup back. [here] is everything that is known so far, and learns it too. */
+    ProjectMemory.Back restore(List<ProjectMemory.Fact> here, ProjectMemory.Fact one) throws IOException {
+        ProjectMemory.Back back = ProjectMemory.back(here, one);
+        if (back == ProjectMemory.Back.ADD) { add(java.util.Collections.singletonList(one)); here.add(one); }
+        return back;
+    }
     void remove(String id) { getWritableDatabase().delete("facts", "id=?", new String[]{id}); }
     void clear(long project) { getWritableDatabase().delete("facts", "project=?", new String[]{Long.toString(project)}); }
 

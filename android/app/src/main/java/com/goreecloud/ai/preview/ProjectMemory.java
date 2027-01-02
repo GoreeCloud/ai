@@ -72,6 +72,18 @@ final class ProjectMemory {
     private static boolean same(String a, String b) { return plain(a).equals(plain(b)); }
     private static String plain(String words) { return words.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim(); }
 
+    /** What a fact from a backup meets on this phone. */
+    enum Back { ADD, HERE, FULL }
+    /** A fact comes back only where it adds something. It never pushes out what this phone remembers by itself. */
+    static Back back(List<Fact> here, Fact one) {
+        int mine = 0;
+        for (Fact there : here) {
+            if (there.id.equals(one.id) || there.project == one.project && same(there.words, one.words)) return Back.HERE;
+            if (there.project == one.project) mine++;
+        }
+        return mine >= MOST ? Back.FULL : Back.ADD;
+    }
+
     /** The reply without the block, for everything that is not the exact original. */
     static String without(String reply) { return reply.contains("remember") ? BLOCK.matcher(reply).replaceAll("").replaceAll("\\s+$", "") : reply; }
 

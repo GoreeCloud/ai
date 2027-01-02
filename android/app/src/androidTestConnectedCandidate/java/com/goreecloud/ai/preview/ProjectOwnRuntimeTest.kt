@@ -61,6 +61,30 @@ class ProjectOwnRuntimeTest {
         shell("cmd uimode night no")
     }
 
+    @Test fun aLostProjectComesBackWithWhatItRemembersAndItsTasks() {
+        val uid = ChatLibrary.newId(); val task = ChatLibrary.newId(); val pass = "synthetic passphrase".toCharArray()
+        val rules = ProjectMemory.Rules(false, true, "LONG", 60, false)
+        val file = java.io.ByteArrayOutputStream().also { out -> ChatBackup.write(out, pass, listOf(
+            ChatBackup.room(ChatBackup.Room(uid, "Synthetic loft", "", "", "", "folder", "#0B5C7A", "system", emptyList())), ChatBackup.rules(uid, rules),
+            ChatBackup.fact(ProjectMemory.Fact(ChatLibrary.newId(), 77, "The loft is 3 m high", 5), uid), ChatBackup.fact(ProjectMemory.Fact(ChatLibrary.newId(), ProjectMemory.SHARED, "Uses metric", 6), ""),
+            ChatBackup.task(task, AccountThings.Job("Loft ideas", "One idea", Schedule(Schedule.Repeat.DAILY, 0, 0, null, java.time.LocalTime.of(8, 0)), uid, true, false, "")))) }.toByteArray()
+        fun restore(): String { val back = screen.Restoring(null); WorkspaceStore(app).use { back.store = it; ChatBackup.read(java.io.ByteArrayInputStream(file), pass, back) }; assertFalse(back.needsLook()); return back.said(null) }
+        var loft = 0L
+        try {
+            assertEquals("1 project, 1 scheduled task and 2 remembered things restored. Scheduled tasks are off until you turn them on.", restore())
+            loft = WorkspaceStore(app).use { it.find(uid) }; assertTrue(loft != 0L && loft != 77L)
+            val now = stored(); assertEquals(setOf("The loft is 3 m high" to loft, "Uses metric" to ProjectMemory.SHARED), now.first.map { it.words to it.project }.toSet()); assertEquals(rules, now.second[loft])
+            val back = TaskStore(app).use { it.find(task) }!!; assertFalse(back.on); assertEquals(loft, back.project)
+            // What was decided here since then stays, and nothing comes twice.
+            MemoryStore(app).use { it.rules(loft, ProjectMemory.Rules.FIRST) }
+            assertEquals("Nothing new to restore. 1 project, 1 scheduled task and 2 remembered things already here.", restore())
+            assertEquals(ProjectMemory.Rules.FIRST, stored().second[loft]); assertEquals(2, stored().first.size)
+        } finally {
+            TaskStore(app).use { it.remove(task) }
+            if (loft != 0L) { MemoryStore(app).use { it.leave(loft) }; WorkspaceStore(app).use { it.remove(loft) } }
+        }
+    }
+
     @Test fun aProjectRemembersForItselfAndForgetsWhenAsked() {
         val (lab, garden) = rooms
         on { screen.memory.learn(1, lab, "Fine.\n\n```remember\nBackups run at 3 AM\nThe Home Server is a laptop\n```", false) }

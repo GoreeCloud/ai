@@ -2544,11 +2544,18 @@ class ConnectedChatActivity : ComponentActivity() {
                 }
                 val papersHere = docStore.list()
                 missed += papersHere.unreadable
-                val entries = words.map { ChatBackup.prompt(it) } + papersHere.documents.map { ChatBackup.document(it) } + rooms.map { ChatBackup.room(it.second) } + papers + talks
+                // What projects remember, without what belonged to one that is gone.
+                val memories = try { MemoryStore(applicationContext).use { it.facts() to it.rules() } } catch (_: Exception) { missed++; emptyList<ProjectMemory.Fact>() to emptyMap<Long, ProjectMemory.Rules>() }
+                val facts = memories.first.filter { it.project == ProjectMemory.SHARED || it.project in uids }
+                val rules = memories.second.filterKeys { it in uids }
+                val tasksHere = try { TaskStore(applicationContext).use { it.list() } } catch (_: RuntimeException) { missed++; emptyList() }
+                val entries = words.map { ChatBackup.prompt(it) } + papersHere.documents.map { ChatBackup.document(it) } + rooms.map { ChatBackup.room(it.second) } + papers +
+                    rules.map { ChatBackup.rules(uids.getValue(it.key), it.value) } + facts.map { ChatBackup.fact(it, uids[it.project].orEmpty()) } +
+                    tasksHere.map { ChatBackup.task(it.uid, AccountThings.job(it, uids[it.project].orEmpty())) } + talks
                 if (entries.isEmpty()) return@fileTask "There is nothing to back up yet." to true
                 workFile.outputStream().buffered().use { ChatBackup.write(it, pass, entries) }
                 runOnUiThread {
-                    backupAmounts = amounts(readable.size, rooms.size, papers.size, words.size, papersHere.documents.size)
+                    backupAmounts = amounts(readable.size, rooms.size, papers.size, words.size, papersHere.documents.size, tasksHere.size, facts.size)
                     backupMissed = missed
                     if (foreground) picker { saveBackup.launch("GoreeCloud-AI-backup-" + java.time.LocalDate.now() + ".gcai") }
                     else onDisk { workFile.delete() }
@@ -2565,8 +2572,8 @@ class ConnectedChatActivity : ComponentActivity() {
     private var backupMissed = 0
 
     /** For example "3 chats, 1 project and 2 files". Kinds with nothing in them are left out. */
-    private fun amounts(chats: Int, projects: Int, files: Int, prompts: Int = 0, documents: Int = 0): String {
-        val parts = listOf(chats to "chat", projects to "project", files to "file", documents to "document", prompts to "prompt").filter { it.first > 0 }
+    private fun amounts(chats: Int, projects: Int, files: Int, prompts: Int = 0, documents: Int = 0, tasks: Int = 0, facts: Int = 0): String {
+        val parts = listOf(chats to "chat", projects to "project", files to "file", documents to "document", prompts to "prompt", tasks to "scheduled task", facts to "remembered thing").filter { it.first > 0 }
             .map { (count, name) -> "$count $name" + if (count == 1) "" else "s" }
         return if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString() + " and " + parts.last()
     }
@@ -2665,6 +2672,8 @@ class ConnectedChatActivity : ComponentActivity() {
                     }
                     refreshChats()
                     refreshPrompts()
+                    refreshTasks()
+                    memory.load()
                     docs.load()
                 }
                 result.said(problem) to (problem != null || result.needsLook())
@@ -2675,7 +2684,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     /** Puts a checked backup back piece by piece and counts what happened. */
-    private inner class Restoring(private val open: String?) : ChatBackup.Sink {
+    internal inner class Restoring(private val open: String?) : ChatBackup.Sink {
         lateinit var store: WorkspaceStore
         private val local = HashMap<String, Long>()
         private val back = HashSet<String>()
@@ -2701,6 +2710,28 @@ class ConnectedChatActivity : ComponentActivity() {
         private var docsBack = 0; private var docsHere = 0; private var docsOut = 0
         override fun document(document: DocStore.Saved) {
             try { if (docStore.restore(document)) docsBack++ else docsHere++ } catch (_: IOException) { docsOut++ }
+        }
+
+        private var factsBack = 0; private var factsHere = 0; private var factsOut = 0
+        // Read once, because every fact is opened with the phone's own key.
+        private val remembered by lazy { MemoryStore(applicationContext).use { it.facts() }.toMutableList() }
+        override fun fact(fact: ProjectMemory.Fact, room: String) {
+            val project = if (room.isEmpty()) ProjectMemory.SHARED else local[room] ?: run { factsOut++; return }
+            try {
+                when (MemoryStore(applicationContext).use { it.restore(remembered, ProjectMemory.Fact(fact.id, project, fact.words, fact.at)) }) {
+                    ProjectMemory.Back.ADD -> factsBack++
+                    ProjectMemory.Back.HERE -> factsHere++
+                    else -> factsOut++
+                }
+            } catch (_: IOException) { factsOut++ }
+        }
+        /** Only for a project that came back. What was decided on this phone stays. */
+        override fun rules(room: String, rules: ProjectMemory.Rules) { if (room in back) MemoryStore(applicationContext).use { it.rules(local.getValue(room), rules) } }
+
+        private var tasksBack = 0; private var tasksHere = 0; private var tasksOut = 0
+        override fun task(id: String, job: AccountThings.Job) {
+            val project = if (job.project.isEmpty()) 0L else local[job.project] ?: 0L
+            try { if (TaskStore(applicationContext).use { it.restore(id, job, project, System.currentTimeMillis()) }) tasksBack++ else tasksHere++ } catch (_: IllegalArgumentException) { tasksOut++ }
         }
 
         override fun paper(paper: ChatBackup.Paper) {
@@ -2733,11 +2764,11 @@ class ConnectedChatActivity : ComponentActivity() {
         }
 
         private var wordsOut = 0
-        fun needsLook() = docsOut + wordsOut + chatsKept + roomsOut + filesOut + filesOff > 0
+        fun needsLook() = docsOut + wordsOut + factsOut + tasksOut + chatsKept + roomsOut + filesOut + filesOff > 0
 
         fun said(problem: String?): String {
-            val restored = amounts(chatsBack, newRooms.size, filesBack, wordsBack, docsBack)
-            val here = amounts(chatsHere, roomsHere, filesHere, wordsHere, docsHere)
+            val restored = amounts(chatsBack, newRooms.size, filesBack, wordsBack, docsBack, tasksBack, factsBack)
+            val here = amounts(chatsHere, roomsHere, filesHere, wordsHere, docsHere, tasksHere, factsHere)
             return listOfNotNull(
                 if (restored.isNotEmpty()) "$restored restored." else if (problem == null) "Nothing new to restore." else null,
                 if (here.isNotEmpty()) "$here already here." else null,
@@ -2745,6 +2776,9 @@ class ConnectedChatActivity : ComponentActivity() {
                 if (roomsOut > 0) "You already have 64 projects, so " + amounts(0, roomsOut, 0) + " could not be added." else null,
                 if (wordsOut > 0) amounts(0, 0, 0, wordsOut) + " could not be added." else null,
                 if (docsOut > 0) amounts(0, 0, 0, 0, docsOut) + " could not be added." else null,
+                if (tasksBack > 0) "Scheduled tasks are off until you turn them on." else null,
+                if (tasksOut > 0) amounts(0, 0, 0, tasks = tasksOut) + " could not be added." else null,
+                if (factsOut > 0) amounts(0, 0, 0, facts = factsOut) + " could not be added." else null,
                 if (filesOut > 0) amounts(0, 0, filesOut) + " could not be added." else null,
                 if (filesOff > 0) amounts(0, 0, filesOff) + " switched off, because the project would send too much." else null,
                 problem
@@ -3194,9 +3228,9 @@ class ConnectedChatActivity : ComponentActivity() {
             }
             if (finishAway && !canNotify) TextButton(onClick = { allowNotify() },
                 modifier = Modifier.padding(start = 46.dp).testTag("connected-allow-notify")) { Text("Turn on notifications") }
-            val nothing = chats.isEmpty() && projects.isNullOrEmpty()
-            Setting("Back up chats and projects", if (nothing) "Nothing saved yet" else "Save one encrypted file with your " + amounts(chats.size, projects.orEmpty().size, 0, prompts.size) +
-                ". Project files, and the pictures, sounds and videos in chats, are included. Your AI key or access token, tool servers, scheduled tasks, drafts outside a project and what the Smart Router learned are not.",
+            val nothing = chats.isEmpty() && projects.isNullOrEmpty() && tasks.isNullOrEmpty()
+            Setting("Back up chats and projects", if (nothing) "Nothing saved yet" else "Save one encrypted file with your " + amounts(chats.size, projects.orEmpty().size, 0, prompts.size, tasks = tasks.orEmpty().size) +
+                ". Project files, what projects remember, and the pictures, sounds and videos in chats are included. Your AI key or access token, tool servers, drafts outside a project and what the Smart Router learned are not.",
                 R.drawable.gcai_glyph_download, Modifier.clickable(enabled = !running && !diskBusy && !nothing, role = Role.Button) {
                     clearPhrase(); notice = null; backupOpen = true }.testTag("connected-backup"))
             Setting("Restore from a backup", "Add chats and projects from a backup file. Nothing on this phone is overwritten.", R.drawable.gcai_glyph_upload,

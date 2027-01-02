@@ -109,6 +109,13 @@ final class TaskStore extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
     }
 
+    /** Puts a task of a backup back, turned off: this phone asks and pays only for what its person turns on. False when it is here already. */
+    boolean restore(String uid, AccountThings.Job job, long project, long now) {
+        if (find(uid) != null) return false;
+        keep(uid, job, project, now);
+        return true;
+    }
+
     void turn(String uid, boolean on, long now) {
         ContentValues v = new ContentValues();
         v.put("running", on ? 1 : 0); v.put("looked", now);
