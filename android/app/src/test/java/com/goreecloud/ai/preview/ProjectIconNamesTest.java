@@ -21,7 +21,7 @@ public class ProjectIconNamesTest {
             assertFalse(part[0], part[1].trim().isEmpty() || part[2].trim().isEmpty());
             assertTrue(part[0], part[3].matches("[MLHVCSQTAZmlhvcsqtaz0-9 ,.\\-]+"));
         }
-        assertTrue(names.size() > 1400);
+        assertEquals(1654, names.size());
         assertEquals(ProjectIconNames.ALL, names);
         for (String old : WorkspaceRules.GLYPHS) assertTrue(old, names.contains(old));
     }

@@ -111,8 +111,8 @@ final class OpenRouterRequest {
         StringBuilder out = new StringBuilder("{").append(answering.isEmpty() ? "" : "\"model\":" + quote(answering) + ",").append("\"messages\":[");
         String system = "{\"role\":\"system\",\"content\":\"";
         if (tools.isEmpty()) out.append(said);
-        else if (said.startsWith(system)) out.append(system).append(inner(ToolOffer.RULES)).append("\\n\\n").append(said, system.length(), said.length());
-        else out.append(system).append(inner(ToolOffer.RULES)).append("\"},").append(said);
+        else if (said.startsWith(system)) out.append(system).append(inner(tools.rules())).append("\\n\\n").append(said, system.length(), said.length());
+        else out.append(system).append(inner(tools.rules())).append("\"},").append(said);
         for (ToolCalls.Round round : rounds) {
             out.append(",{\"role\":\"assistant\",\"content\":").append(round.text.isEmpty() ? "null" : Json.quote(round.text)).append(",\"tool_calls\":[");
             for (int i = 0; i < round.calls.size(); i++) {

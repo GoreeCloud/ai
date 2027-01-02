@@ -436,9 +436,6 @@ class MainActivity : ComponentActivity() {
             item {
                 HubRow("book", "Drafts", when (draftCount) { 0 -> "Write something now and use it in a chat later."
                     1 -> "1 draft"; else -> "$draftCount drafts" }, "open-personal-drafts") { safely { openPersonal() } }
-                HubRow("globe", "Tool servers", if (serverCount == 0) "Add an MCP server and see which tools it offers. Chat cannot use them yet."
-                    else (if (serverCount == 1) "1 server saved." else "$serverCount servers saved.") + " Chat cannot use them yet.",
-                    "open-connections") { showConnections = true }
                 // Only for people who already have them. New chats are saved in the chat list.
                 if (olderCount > 0) HubRow("save", "Older local conversations", "Saved before chat was connected. Read only.",
                     "open-personal-conversations") { safely { openConversations() } }
@@ -1070,9 +1067,8 @@ class MainActivity : ComponentActivity() {
                         Glyph("settings"); Text("Project settings")
                     }
                 }
-                if (connected) HubRow("globe", "Tool servers for this project", "Chat cannot use them yet.", "open-project-connections") {
-                    leave(draftDirty) { showConnections = true } }
-                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Tools are in Plugins and in the project's own page, where a chat can use them.
+                if (!connected) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphTile(p.glyph, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, 52)
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.titleLarge)

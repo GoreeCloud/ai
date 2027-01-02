@@ -1,8 +1,19 @@
 # Changelog
 
-Internal document revision: rev.74. Last edited: 2027-01-02T01:12:53+00:00
+Internal document revision: rev.79. Last edited: 2027-01-02T13:16:52+00:00
 
 ## Unreleased
+- The app has its own pages for waiting and for no connection. A light runs down the line of the app while something loads. Without a connection a new chat says what is wrong and what still works, written words wait in their box, and a lost answer shows what was done before it. A server that does not answer is told apart from a missing connection.
+- One choice covers all tools of a plugin: ask every time, or allow up to low, medium, high or critical risk. Critical needs a second yes. Single tools can still be set, and Never always stays.
+- Every plugin account shows up in every project and is off there until it is turned on. Projects keep what was turned on for them by hand. What was on only because it was on everywhere is off in projects now; chats without a project stay as they were.
+- 160 more project icons, 1,654 in all, with new groups for computers, phones, notes, git and code, biology and anatomy.
+- Chat and activity are one view. Under the name GoreeCloud AI every real step stands on a slim line while it happens: project files that were read, tools, a picture, a question to the person. Afterwards the steps fold into one line with their number and the time. What went wrong stays in view. A simple answer has no empty line.
+- Any number of tools can be on. With more than fit into a message, the model looks for the ones it needs, so "Too many tools are on" is gone. It is also told by name which services are connected.
+- Fixed: an account that was given to a project was ignored there when the project had chosen its tools before. Servers that were saved inside a project could not be used by any chat; they are in Plugins now, and on in that project.
+- Fixed: switches and permissions in Plugins waited for servers that did not answer, sometimes for minutes, and seemed frozen.
+- Fixed: Remote Desktop Commander was asked at an address that does not exist. An account connected before has to sign in once more.
+- Fixed: Cloudflare Pages asked only for the right to see who somebody is. It asks for websites and their addresses now.
+- A chat says when a service that is on cannot be used, and why. Something that has to wait says so instead of doing nothing.
 - Fixed: on pages about an account, a project's memory, prompts, tools and services, the clock became unreadable and Back was gone once the page was scrolled. The strip that holds them stays now.
 - What projects remember, and their memory rules, are kept on the person's GoreeCloud AI server too. The server names the kinds it keeps, and the app sends memory only to one that keeps it.
 - Fixed: when a project was deleted on another device, this phone kept what the project had remembered. It goes too now.

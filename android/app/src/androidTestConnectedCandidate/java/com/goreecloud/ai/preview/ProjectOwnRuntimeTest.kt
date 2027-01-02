@@ -126,7 +126,8 @@ class ProjectOwnRuntimeTest {
         on { screen.openPage(ConnectedChatActivity.Page.PROJECT_PROMPTS) }; seen(screen.prompts.first().title); picture("own-prompts")
         on { screen.openProject(lab, ConnectedChatActivity.Tab.INSTRUCTIONS) }; pageSeen("Every chat in this project follows these."); picture("own-instructions")
         on { screen.openProject(lab, ConnectedChatActivity.Tab.FILES) }; pageSeen("Add files"); picture("own-files")
-        on { screen.newChatIn(lab) }; seen("What are you working on?"); seen(screen.prompts.first().title); assertEquals(lab, screen.chatProject); Thread.sleep(2_500); picture("own-new-chat")
+        // As with a connection: without one a new chat says that instead, see StillRuntimeTest.
+        on { Signal.pretend = true; screen.newChatIn(lab) }; seen("What are you working on?"); on { Signal.pretend = null }; seen(screen.prompts.first().title); assertEquals(lab, screen.chatProject); Thread.sleep(2_500); picture("own-new-chat")
         on { screen.openPage(ConnectedChatActivity.Page.PROMPTS) }; seen("Where to use one"); pageSeen("As a scheduled task"); picture("own-prompt-library")
         shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!
         on { screen.openProject(lab) }; pageSeen("Memory and cache"); picture("own-project-dark"); on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; pageSeen("Cache"); picture("own-memory-dark")

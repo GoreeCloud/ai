@@ -47,7 +47,7 @@ public class IconFinderTest {
         Map<String, Set<String>> found = new java.util.LinkedHashMap<>();
         for (IconFinder.Entry icon : icons)
             assertTrue(icon.category + ": " + icon.label, found.computeIfAbsent(icon.category, c -> new HashSet<>()).add(icon.label.toLowerCase()));
-        assertEquals(32, found.size());
+        assertEquals(38, found.size());
         for (Map.Entry<String, Set<String>> category : found.entrySet()) assertTrue(category.getKey(), category.getValue().size() >= 15);
         for (String category : new String[] {"Money", "Tech", "Work", "Home"}) assertTrue(category, found.get(category).size() >= 50);
     }

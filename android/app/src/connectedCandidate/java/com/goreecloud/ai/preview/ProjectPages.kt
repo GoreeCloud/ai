@@ -79,7 +79,8 @@ internal fun ConnectedChatActivity.ProjectPage(project: WorkspaceStore.Project, 
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = p.raised, shape = RoundedCornerShape(20.dp)) {
                     MenuLine(if (isPinned(project)) "Unpin project" else "Pin project", if (isPinned(project)) R.drawable.gcai_glyph_unpin else R.drawable.gcai_glyph_pinned) { menu = false; turnPin(project) }
                     MenuLine("Edit project", R.drawable.gcai_glyph_edit) { menu = false; afterInstructions { startEditor(project) } }
-                    MenuLine("Drafts and tool servers", R.drawable.gcai_glyph_tools) { menu = false; afterInstructions { openWorkspace(project.id) } }
+                    MenuLine("Tools", R.drawable.gcai_glyph_tools) { menu = false; afterInstructions { openPage(ConnectedChatActivity.Page.PROJECT_TOOLS) } }
+                    MenuLine("Drafts", R.drawable.gcai_glyph_edit) { menu = false; afterInstructions { openWorkspace(project.id) } }
                     MenuLine("Delete project", R.drawable.gcai_glyph_trash, p.danger) { menu = false; deletingProject = project }
                 }
             }

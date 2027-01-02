@@ -50,6 +50,20 @@ public final class ToolStorageRuntimeTest {
         }
     }
 
+    @Test public void oneChoiceForManyToolsLeavesNeverAndWhatChangedAlone() {
+        try (McpToolStore store = new McpToolStore(context)) {
+            store.offered(8, offers(tool("add", "Adds"), tool("wipe", "Deletes"), tool("send", "Sends")), 1_000);
+            store.allow(8, tool("wipe", "Deletes"), McpTool.Permission.NEVER);
+            java.util.Map<McpTool, McpTool.Permission> all = new java.util.HashMap<>();
+            all.put(tool("add", "Adds"), McpTool.Permission.ALWAYS); all.put(tool("wipe", "Deletes"), McpTool.Permission.ALWAYS); all.put(tool("send", "Sends something else"), McpTool.Permission.ALWAYS);
+            store.allow(8, all);
+            assertEquals(McpTool.Permission.ALWAYS, store.read(8).find("add").permission); assertEquals(McpTool.Permission.NEVER, store.read(8).find("wipe").permission);
+            assertEquals("not as the person saw it", McpTool.Permission.ASK, store.read(8).find("send").permission);
+            all.put(tool("add", "Adds"), McpTool.Permission.NEVER); try { store.allow(8, all); fail(); } catch (IllegalArgumentException expected) { }
+            assertEquals("all or none", McpTool.Permission.ALWAYS, store.read(8).find("add").permission);
+        }
+    }
+
     @Test public void accessKeysStayWithTheirServerAndAddress() throws Exception {
         McpKeys keys = new McpKeys(context);
         char[] mine = "synthetic-access-value".toCharArray();

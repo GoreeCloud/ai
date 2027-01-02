@@ -13,13 +13,16 @@ Maintenance: re-review exact pin and license before update, rerun unchanged upst
 
 ## Icons in the Android app
 
-Path data only, in `android/app/src/main/assets/project_icons.tsv`. All solid shapes, converted to one drawing area of 256 units. No program code.
+Path data only, in `android/app/src/main/assets/project_icons.tsv`. All filled shapes, outlines included, converted to one drawing area of 256 units. No program code.
 
 | Source | Revision | License | Names in the list |
 | --- | --- | --- | --- |
 | [Phosphor Icons](https://github.com/phosphor-icons/core), filled | not recorded | MIT, Copyright (c) 2023 Phosphor Icons | the original name without hyphens |
 | [Tabler Icons](https://github.com/tabler/tabler-icons), filled | `169bd1f5f60ebfd2db9c9f74b8eb0f10fd860621` | MIT, Copyright (c) 2020-2026 Paweł Kuna | `t` and the original name |
 | [Material Symbols](https://github.com/google/material-design-icons), rounded and filled | `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7` | Apache-2.0, Google | `m` and the original name |
+| [Phosphor Icons](https://github.com/phosphor-icons/core), regular, turned into filled shapes | 2.1.1, npm package | MIT, Copyright (c) 2023 Phosphor Icons | the original name without hyphens |
+| [Tabler Icons](https://github.com/tabler/tabler-icons), outline, turned into filled shapes | 3.65.0, npm package | MIT, Copyright (c) 2020-2026 Paweł Kuna | `t` and the original name |
+| [Health Icons](https://github.com/resolvetosavelives/healthicons) | 3.1.0, npm package | CC0-1.0 for the icons | `h` and the original name |
 
 The licenses travel in the app beside the list. A unit test checks that every name has one picture.
 

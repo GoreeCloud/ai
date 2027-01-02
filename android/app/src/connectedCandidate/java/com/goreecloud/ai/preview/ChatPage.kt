@@ -64,7 +64,9 @@ internal fun ConnectedChatActivity.ChatPage(back: () -> Unit, rest: () -> Unit) 
     }, dock = { Column { DataLine(); Composer(if (canAdd()) "Add something while it writes" else if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else if (remember(history) { MadeFile.`in`(history.exchanges().last().reply) }) "Say what to change" else "Reply", null, it, rest) } }) { room ->
         Box(Modifier.fillMaxSize().then(pageSides), contentAlignment = Alignment.TopCenter) {
             val wide = Modifier.fillMaxSize().widthIn(max = 720.dp)
-            if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) Blank(wide, room, rest) else Transcript(wide, room)
+            WatchServer()
+            val still = gone()
+            if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) { if (still != null && !privateChat) StillPage(still, wide, room, rest) else Blank(wide, room, rest) } else Transcript(wide, room)
         }
     }
 }
@@ -146,9 +148,9 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     LinkRows(exchange.prompt, { givenTexts() }, linkPreviews && !privateChat, mine = true) { openLink(it) }
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
-                    filesSent[exchange.id]?.let { Given(it) }
-                    UsedTools(exchange.used)
-                    if (exchange.drawn.isEmpty()) AnswerBody(if (before == null) exchange.reply else remember(exchange.id) { AddedWords.fresh(before, exchange.reply) }, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
+                    if (before == null) AnswerHead("GoreeCloud AI")
+                    Activity(exchange, remember(exchange, filesSent[exchange.id]) { Step.of(filesSent[exchange.id] ?: 0, exchange.used) }, runs = false, time = exchange.run?.time().orEmpty())
+                    if (exchange.drawn.isEmpty()) AnswerBody(if (before == null) exchange.reply else remember(exchange) { AddedWords.fresh(before, exchange.reply) }, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
                     if (original != exchange.id && exchange.drawn.isEmpty()) LinkRows(exchange.reply, { givenTexts() }, linkPreviews && !privateChat, mine = false) { openLink(it) }
                     if (!onward) Spacer(Modifier.height(4.dp))
                     val said = if (before == null) exchange.reply else history.whole(index)
@@ -172,10 +174,23 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
                     val waiting = shown.reply.isEmpty()
-                    if (running && (before == null || shelf.using != null || shelf.question != null)) ModelLine(if (ownNow) (answeredBy ?: askedModel)?.let { ServerModels.said(it) } ?: "Your server" else answeredBy?.substringAfter('/') ?: if (waiting) modeNow.label else "GoreeCloud AI",
-                        icon = if (ownNow) R.drawable.gcai_glyph_server else null, status = if (shelf.question != null) "Needs your answer" else (shelf.using?.let { "Using " + it.tool.title } ?: if (makingPicture()) "Making the picture" else if (waiting) (if (ownNow) "Thinking" else "Waiting") else "Writing") + if (elapsed > 1) (if (ownNow) ", " else "  ") + "$elapsed s" else "")
-                    UsedTools(shelf.used)
-                    if (running && waiting && shelf.question == null) { if (ownNow) ServerThinks(finishAway) else Waiting() }
+                    // Who is behind it is named only when the provider or the person's own server said so.
+                    val who = if (ownNow) (answeredBy ?: askedModel)?.let { ServerModels.said(it) } ?: "Your server" else answeredBy?.substringAfter('/')
+                    val seconds = if (elapsed > 1) "$elapsed s" else ""
+                    if (before == null || running && (shelf.using != null || shelf.question != null)) AnswerHead("GoreeCloud AI", if (!running) "" else if (shelf.question != null) "Needs your answer" else listOfNotNull(who, seconds.ifEmpty { null }).joinToString(", "))
+                    val doing = when {
+                        !running -> null
+                        shelf.question != null -> Step(R.drawable.gcai_glyph_shield, shelf.question!!.item.tool.title, shelf.question!!.item.serverLabel + ", waits for your answer", Step.State.NOW)
+                        shelf.using != null -> Step(R.drawable.gcai_glyph_tools, shelf.using!!.tool.title, shelf.using!!.serverLabel, Step.State.NOW)
+                        makingPicture() -> Step(R.drawable.gcai_glyph_image, "Making the picture", "", Step.State.NOW)
+                        waiting && (shelf.used.isNotEmpty() || sending > 0) -> Step(R.drawable.gcai_glyph_sparkle, if (ownNow) "Thinking" else "Working out the answer", "", Step.State.NOW)
+                        else -> null
+                    }
+                    // The line to OpenRouter was lost. The person's own server has words of its own for this, see [ServerTrouble].
+                    val lost = if (running || ownNow || shown.phase != LocalTurnController.Phase.FAILED || shown.failure != LocalTurnController.Failure.TRANSPORT) null else Step(R.drawable.gcai_glyph_info, "The connection was lost",
+                        (if (shelf.used.any { it.reached() }) "What stands above was done. " else "") + (if (waiting) "The answer did not arrive, so nothing is repeated without you" else "The answer is not complete. Nothing is repeated without you"), Step.State.LOST)
+                    Activity(shown.id, Step.of(if (running || waiting) sending else 0, shelf.used) + listOfNotNull(doing, lost.takeIf { waiting }), runs = running || lost != null && waiting)
+                    if (running && waiting && doing == null) { if (ownNow) ServerThinks(finishAway) else Waiting() }
                     if (!waiting) AnswerBody(if (before == null) shown.reply else AddedWords.fresh(before, shown.reply), tools(), when {
                         running -> AnswerPhase.WRITING
                         shown.phase == LocalTurnController.Phase.COMPLETE -> AnswerPhase.COMPLETE
@@ -183,7 +198,12 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     }, raw = false, modifier = Modifier.testTag("connected-reply"))
                     held?.let { UserMessage(it); AddedNote("Goes in when this step is done") }
                     if (running) shelf.question?.let { Box(Modifier.padding(top = if (waiting) 0.dp else 16.dp).onSizeChanged { size -> asked = size.height }) { AskBand(it) } }
+                    if (lost != null && !waiting) { Spacer(Modifier.height(10.dp)); Activity(shown.id, listOf(lost), runs = true) }
                     if (!running && ownNow && shown.phase == LocalTurnController.Phase.FAILED) ServerTrouble(explain(shown.failure, modeNow))
+                    else if (lost != null) Row(Modifier.padding(start = 38.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (automatic) Button({ askAgain() }, Modifier.heightIn(min = 48.dp).testTag("connected-retry"), enabled = !diskBusy && !catalogLoading && gone() != Gone.NET, colors = quietButton()) { Text("Ask again", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                        TextButton({ prompt = shown.prompt; composerFocus.requestFocus() }, Modifier.padding(start = 8.dp).heightIn(min = 48.dp).testTag("lost-edit"), enabled = prompt.isBlank() && !diskBusy) { Text("Edit", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                    }
                     else if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
                         if (shown.phase == LocalTurnController.Phase.CANCELLED) (if (before == null) "Stopped. This reply is not saved." else "Stopped. The part after your last message is not saved.") else explain(shown.failure, modeNow),
                         Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -202,14 +222,6 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
             Icon(painterResource(R.drawable.gcai_glyph_latest), contentDescription = "Go to the newest message", modifier = Modifier.size(20.dp))
         }
     }
-}
-
-/** What the model was given besides the conversation. */
-@Composable
-private fun Given(count: Int) = Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-    Glyph(R.drawable.gcai_glyph_file, palette.model, size = 20)
-    Text(if (count == 1) "Sent 1 project file" else "Sent $count project files", style = MaterialTheme.typography.bodyMedium, color = palette.soft,
-        modifier = Modifier.padding(start = 10.dp).testTag("connected-files-sent"))
 }
 
 /** A pulse while the model has not written anything. Still when system animations are off. */

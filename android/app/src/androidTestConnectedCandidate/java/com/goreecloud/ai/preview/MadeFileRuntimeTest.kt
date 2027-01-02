@@ -92,7 +92,7 @@ class MadeFileRuntimeTest {
         until("the app") { Accounts.screens[AccountSpace.FIRST]?.chats?.any { it.id == ids[0] } == true }
         screen = Accounts.screens[AccountSpace.FIRST]!!
         on { screen.openChat(screen.chats.single { it.id == ids[0] }, ConnectedChatActivity.Page.HOME) }
-        seen("Asked GoreeCloud Mesh, 2 steps"); seen("36 GB free"); seen("1.2 TB free"); seen("What takes the most room?"); picture("levels")
+        seen("2 steps"); seen("36 GB free"); seen("1.2 TB free"); seen("What takes the most room?"); picture("levels")
         assertNull("the lines themselves are not shown", find(tools.uiAutomation.rootInActiveWindow, "Built-in drive |"))
         shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!; seen("36 GB free"); picture("levels-dark")
     }

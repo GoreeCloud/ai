@@ -106,7 +106,7 @@ public class McpToolTest {
         assertEquals("openrouter/auto", body.get("model"));
         assertEquals(2, Json.list(body.get("tools")).size());
         assertEquals(2, Json.list(body.get("messages")).size());
-        assertEquals(ToolOffer.RULES + "\n\nBe kind", Json.text(Json.object(Json.list(body.get("messages")).get(0)), "content"));
+        assertTrue(offer.rules().startsWith(ToolOffer.RULES)); assertEquals(offer.rules() + "\n\nBe kind", Json.text(Json.object(Json.list(body.get("messages")).get(0)), "content"));
         assertNotNull(body.get("plugins"));
         OpenRouterRequest step = first;
         for (int i = 0; i < ToolOffer.MAX_ROUNDS; i++) step = step.after(new ToolCalls.Round("", "[{\"type\":\"reasoning.text\",\"text\":\"x\"}]",
@@ -123,7 +123,7 @@ public class McpToolTest {
         OpenRouterRequest last = step;
         bad(() -> last.after(new ToolCalls.Round("", "", Arrays.asList(new ToolCalls.Call("e", "x", "{}")), Arrays.asList("")), "vendor/some-model"));
         List<ToolOffer.Item> crowd = new ArrayList<>(); for (int i = 0; i < 65; i++) crowd.add(new ToolOffer.Item(1, 7, "A", tool("t" + i, "")));
-        bad(() -> new ToolOffer(crowd));
+        ToolOffer all = new ToolOffer(crowd); assertTrue("any number can be on", all.looks && all.items.size() == 65);
         // Without tools nothing about the message changes.
         assertArrayEquals(plain.body(), plain.offering(ToolOffer.NONE).body());
         assertFalse(new String(plain.body(), java.nio.charset.StandardCharsets.UTF_8).contains("tool"));

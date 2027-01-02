@@ -260,13 +260,15 @@ def clear_field(n):
     call("shell","input","keyevent","KEYCODE_DEL"); time.sleep(0.5)
     call("shell","input","keyevent","KEYCODE_MOVE_END",*["KEYCODE_DEL"]*left); time.sleep(0.5)
 prompt = lambda n: tagged(n,"connected-prompt")
+# This test phone has no network, so a message that is ready waits for one. The button says so and cannot be tapped.
+waits = lambda n: tagged(n,"connected-send") and n.get("enabled")=="false" and any(c.get("content-desc")=="Send when connected" for c in n.iter("node"))
 # Back leaves the app from Home. The key must survive that; nothing else needs setup.
 leave_app(); launch()
 wait(home, "launch opens home")
 wait(lambda n: tagged(n,"connected-talk"), "saved key reopened")
 tap(wait(prompt, "message box")); time.sleep(1)
 call("shell","input","text","tides"); time.sleep(1)
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "typing allows sending")
+wait(waits, "a typed message waits for a connection"); wait(lambda n: "Not connected. Your words stay here" in n.get("text",""), "and the box says why")
 clear_field(wait(prompt, "message box again")); hide_ime()
 wait(lambda n: tagged(n,"connected-talk"), "cleared, nothing sent")
 # Saved chats: open, rename, pin, delete, and survive leaving. Text is synthetic and nothing is sent.
@@ -347,8 +349,10 @@ for theme in ("light","dark"):
     for _ in range(3): scroll(True)
     shot(theme+"-router-learned")
     open_menu("private"); wait(lambda n: tagged(n,"private-blank"), "private chat"); shot(theme+"-private")
-    open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "new chat"); shot(theme+"-new-chat")
+    open_menu("new-chat"); wait(lambda n: tagged(n,"no-connection"), "new chat without a connection"); wait(lambda n: n.get("text")=="You are not connected", "says what is wrong"); time.sleep(1); shot(theme+"-no-connection")
     open_menu("prompts"); wait(lambda n: tagged(n,"prompts-page"), "prompts"); shot(theme+"-prompts")
+open_menu("new-chat"); tap(find_visible(lambda n: tagged(n,"still-again"), "look again")); find_visible(lambda n: n.get("text")=="Still nothing. Try again", "still no connection", down=False)
+tap(find_visible(lambda n: tagged(n,"still-prompts"), "prompts can be written")); wait(lambda n: tagged(n,"prompts-page"), "prompts"); open_menu("new-chat"); tap(find_visible(lambda n: tagged(n,"still-chats"), "chats can be read")); wait(lambda n: n.get("text")=="Compare battery types", "the saved chats")
 project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
 # How full a chat is: quiet with room, a warning before the end, and a clear word once older messages are left out.
 ring = lambda said: lambda n: tagged(n,"room-ring") and n.get("content-desc")=="Room in this chat: "+said
@@ -373,7 +377,7 @@ assert line[3]-line[1] <= 30*density//160, line; shot("light-room-full")
 call("shell","settings","put","system","font_scale","2.0"); time.sleep(3); assert all(inside(wait(p, "in reach")) for p in (ring("full"),lambda n: tagged(n,"connected-talk"),lambda n: tagged(n,"connected-add"))); shot("light-room-large"); call("shell","settings","put","system","font_scale","1.0"); time.sleep(3)
 # What was typed comes along to the new chat, and the full one stays.
 tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text","tides"); time.sleep(1); hide_ime()
-tap(wait(ring("full"), "the ring")); find_visible(lambda n: tagged(n,"room-left"), "what no longer fits"); tap(find_visible(lambda n: tagged(n,"room-new-chat"), "start a new chat")); wait(lambda n: tagged(n,"chat-blank"), "an empty chat"); wait(lambda n: prompt(n) and n.get("text")=="tides", "the words came along")
+tap(wait(ring("full"), "the ring")); find_visible(lambda n: tagged(n,"room-left"), "what no longer fits"); tap(find_visible(lambda n: tagged(n,"room-new-chat"), "start a new chat")); wait(lambda n: tagged(n,"no-connection"), "an empty chat"); wait(lambda n: prompt(n) and n.get("text")=="tides", "the words came along")
 assert not any(tagged(n,"room-ring") for n in nodes()); clear_field(wait(prompt, "message box")); hide_ime(); open_row("Greenhouse from the start"); wait(ring("full"), "still there")
 # In a project, its files and instructions are listed apart.
 open_row("What to buy this week"); tap(wait(lambda n: tagged(n,"room-ring"), "the ring")); find_visible(lambda n: tagged(n,"room-files"), "its files"); find_visible(lambda n: tagged(n,"room-instructions"), "its instructions"); shot("light-room-project"); back(); time.sleep(1)
@@ -536,7 +540,7 @@ open_menu("new-chat")
 for held in ("Reading-list.txt","Synthetic-photo.png"):
     tap(wait(lambda n: tagged(n,"connected-add") and n.get("enabled")=="true", "add")); tap(wait(lambda n: tagged(n,"add-files"), "files"))
     tap(anywhere(picker(lambda n: n.get("text")==held), held + " in system picker")); wait(described("Remove "+held), held + " attached")
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "a picture can be sent without words"); time.sleep(1); shot("light-attached")
+wait(waits, "a picture can be sent without words, once there is a connection"); time.sleep(1); shot("light-attached")
 for held in ("Reading-list.txt","Synthetic-photo.png"): tap(wait(described("Remove "+held), "remove " + held)); time.sleep(1)
 wait(lambda n: tagged(n,"connected-talk"), "nothing left to send")
 # Sound, video and the pages of a PDF. All of it is made here, read by the real decoders on the emulator, and nothing is sent.
@@ -584,7 +588,7 @@ tap(find_visible(lambda n: tagged(n,"connected-read"), "read aloud")); anywhere(
 settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="true", "frosted glass")); go_home(); shot("light-solid"); show_menu(); shot("light-solid-menu"); back()
 settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="false", "frosted glass again"))
 # Tools: every one has its own lasting choice. The server is made up, and nothing leaves the emulator.
-tool_row = lambda name, value: lambda n: tagged(n,"tool-row") and {name,value} <= {c.get("text") for c in n.iter("node")}
+tool_row = lambda name, value: lambda n: tagged(n,"tool-row") and {name,{"Ask every time":"Ask","Always allow":"Always","Never allow":"Never"}[value]} <= {c.get("text") for c in n.iter("node")}
 def choose(name, before, after, tag):
     tap(find_visible(tool_row(name,before), name + " " + before)); wait(lambda n: tagged(n,"permission-sheet"), "choices")
     tap(wait(lambda n: tagged(n,"permission-"+tag), after));
@@ -600,11 +604,16 @@ def on_page(predicate, label, page):
     failure(label + " as a whole")
 def server(): open_menu("plugins"); tap(on_page(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server", "plugins-page")); wait(lambda n: tagged(n,"server-page"), "server page")
 open_menu("plugins"); find_visible(lambda n: n.get("text")=="4 tools: 1 always, 2 ask, 1 never", "how the tools are set"); shot("light-plugins"); server(); shot("light-server")
-find_visible(tool_row("Look up events","Always allow"), "seeded choice"); find_visible(tool_row("Delete an event","Never allow"), "seeded refusal", down=False)
+# One choice for all tools. Looking things up is allowed, everything else asks, and what is set to Never stays so.
+tap(find_visible(lambda n: tagged(n,"risk-low"), "low risk")); find_visible(lambda n: tagged(n,"risk-low") and n.get("selected")=="true", "low risk is chosen"); shot("light-risk")
+def each_tool(): tap(find_visible(lambda n: tagged(n,"each-tool"), "each tool")); wait(lambda n: tagged(n,"tools-page"), "each tool page"); time.sleep(1)
+each_tool(); shot("light-risk-tools")
+find_visible(tool_row("Look up events","Always allow"), "what looks things up is allowed")
 choose("Add an event","Ask every time","Always allow","always"); choose("Change an event","Ask every time","Never allow","never")
+find_visible(tool_row("Delete an event","Never allow"), "the seeded refusal stayed")
 tap(find_visible(lambda n: tagged(n,"tool-start"), "new tools")); wait(lambda n: tagged(n,"permission-sheet"), "choices for new tools")
 assert not any(tagged(n,"permission-always") for n in nodes()), "new tools must not start as allowed"
-back(); time.sleep(1); go_home(); leave_app(); launch(); go_home(); server()
+back(); time.sleep(1); go_home(); leave_app(); launch(); go_home(); server(); each_tool()
 find_visible(tool_row("Add an event","Always allow"), "choice kept"); find_visible(tool_row("Change an event","Never allow"), "refusal kept")
 choose("Add an event","Always allow","Ask every time","ask")
 # Adding one: a plain address is refused, a secure one that cannot be reached says so and can be removed again.
@@ -644,7 +653,7 @@ document("Shopping"); tap(wait(lambda n: tagged(n,"doc-options"), "options")); t
 open_menu("new-chat"); tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text","Draw%sa%spicture%sof%sa%sbarn"); time.sleep(1); hide_ime()
 tap(wait(lambda n: tagged(n,"composer-picture-picked"), "the app picked a picture")); tap(wait(lambda n: tagged(n,"composer-picture-offer"), "words instead, picture offered")); wait(lambda n: tagged(n,"composer-picture-picked"), "picture again")
 tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"picture-middle"), "balanced")); tap(find_visible(lambda n: tagged(n,"picture-wide"), "wide")); find_visible(lambda n: "about 4 cents" in n.get("text",""), "what it costs"); shot("light-picture-tray"); back(); time.sleep(1)
-tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send")); tap(anywhere(lambda n: n.get("resource-id","").endswith(":id/permission_deny_button"), "Android asks about notifications on the first message")); time.sleep(1); find_visible(lambda n: "connection failed" in n.get("text",""), "nothing made without a connection"); shot("light-picture-offline")
+wait(waits, "nothing is asked for without a connection"); shot("light-picture-offline"); clear_field(wait(prompt, "message box")); hide_ime()
 go_home(); leave_app(); launch(); go_home(); open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"answer-picture"), "picture")); find_visible(lambda n: tagged(n,"picture-wide") and n.get("checked")=="true", "shape kept"); tap(find_visible(lambda n: tagged(n,"answer-automatic"), "words again", down=False))
 open_row("Tile pattern"); tap(find_visible(lambda n: tagged(n,"drawn-change"), "change it")); wait(lambda n: tagged(n,"attached-remove"), "picture is ready to be changed"); wait(lambda n: tagged(n,"composer-picture"), "as a picture"); shot("light-picture"); tap(wait(lambda n: tagged(n,"attached-remove"), "take it out"))
 tap(find_visible(lambda n: tagged(n,"drawn-picture"), "open it")); wait(lambda n: tagged(n,"viewer-save"), "can be saved"); shot("light-picture-large"); tap(wait(lambda n: tagged(n,"viewer-close"), "close")); time.sleep(1); tap(wait(lambda n: tagged(n,"composer-picture"), "words again"))
@@ -717,7 +726,7 @@ call("shell","input","text","Synthetic%sdraft%stext"); time.sleep(1); hide_ime()
 tap(find_visible(lambda n: tagged(n,"personal-save-draft") and n.get("enabled")=="true", "save draft"))
 tap(wait(button("Confirm"), "confirm draft"))
 use = find_visible(lambda n: tagged(n,"draft-use-in-chat"), "saved draft"); shot("light-drafts"); tap(use)
-wait(home, "draft returns to home"); wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "draft ready to send")
+wait(home, "draft returns to home"); wait(waits, "draft ready to send")
 wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").endswith("Synthetic draft text"), "draft in message box")
 clear_field(wait(prompt, "message box")); hide_ime()
 wait(lambda n: tagged(n,"connected-talk"), "cleared, nothing sent")
@@ -748,7 +757,6 @@ def answered(text, label):
 def ask(text):
     tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text",text.replace(" ","%s")); time.sleep(1); hide_ime()
     tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send to the server"))
-call("shell","pm","grant",package,"android.permission.POST_NOTIFICATIONS")
 go_home(); ai_page(); wait(says("This app uses OpenRouter."), "the moved key is in use"); shot("ai-openrouter")
 # An earlier step may have allowed captures of pages with keys. Turned off again, the page for the token is protected.
 settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1)
@@ -763,7 +771,7 @@ back(); wait(lambda n: tagged(n,"connected-ai"), "settings again"); wait(says("G
 open_menu("new-chat"); wait(lambda n: tagged(n,"connected-model-choice"), "whose answer it is"); shot("ai-server-home")
 tap(wait(lambda n: tagged(n,"connected-add"), "add")); wait(lambda n: tagged(n,"add-files"), "files can be added"); time.sleep(1); shot("ai-server-tray")
 seen = nodes(); assert all(n.get("enabled")=="false" for n in seen if tagged(n,"add-photos") or tagged(n,"add-camera")) and not any(tagged(n,"answer-picture") for n in seen), "only words are offered"; wait(lambda n: tagged(n,"server-words-only"), "and it says why"); back(); time.sleep(1)
-ask("What grows in the shade"); wait(lambda n: tagged(n,"server-thinks"), "says that it thinks"); shot("ai-server-thinking"); answered("Ferns and hostas", "the server's answer"); shot("ai-server-chat")
+ask("What grows in the shade"); tap(anywhere(lambda n: n.get("resource-id","").endswith(":id/permission_deny_button"), "Android asks about notifications on the first message")); wait(lambda n: tagged(n,"server-thinks"), "says that it thinks"); shot("ai-server-thinking"); answered("Ferns and hostas", "the server's answer"); shot("ai-server-chat"); call("shell","pm","grant",package,"android.permission.POST_NOTIFICATIONS")
 tap(wait(lambda n: tagged(n,"connected-model-choice"), "choose a model")); wait(lambda n: tagged(n,"mode-sheet"), "who answers"); time.sleep(1); shot("ai-server-models"); assert any(tagged(n,"mode-smart") for n in nodes()), "OpenRouter is on the same sheet"
 tap([n for n in nodes() if tagged(n,"server-model")][1]); time.sleep(1)
 ask("And in the sun"); answered("Lavender", "the second answer")
@@ -864,7 +872,7 @@ def write(tag, words):
 write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
 tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
 on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
-assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.33-dev, build 34" in seen, seen
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.37-dev, build 38" in seen, seen
 wait(lambda n: tagged(n,"report-covered"), "says that something was left out")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
@@ -910,73 +918,19 @@ call("shell","am","force-stop",package); launch(); step("Step 2 of 3"); on("guid
 tap(wait(lambda n: tagged(n,"guide-tell") and n.get("checked")=="true", "notifications")); wait(lambda n: tagged(n,"guide-tell") and n.get("checked")=="false", "not now"); on("guide-next", "continue"); wait(lambda n: tagged(n,"guide-ready"), "ready without an AI"); wait(says("AI is off until you connect your own. Everything else works."), "says that AI is off"); time.sleep(1.5); shot("guide-ready-off"); on("guide-done", "look around")
 wait(home, "home"); wait(lambda n: tagged(n,"tip-who"), "tips after setup"); on("tip-skip", "skip tips"); assert not any(tagged(n,"tip-who") for n in nodes()); leave_app(); launch(); wait(home, "the guide does not come back"); assert not any(tagged(n,"tip-who") or tagged(n,"guide-welcome") for n in nodes())
 ai_page(); wait(says("Connect one of these"), "both choices"); shot("ai-new"); back(); go_home()
-# Drafts and tool servers stay reachable without a key.
+# Drafts stay reachable without a key. Tool servers are only in Plugins: a second page for them led to servers that no chat could use.
 settings()
 tap(find_visible(lambda n: tagged(n,"connected-open-workspace"), "workspace entry"))
-wait(lambda n: tagged(n,"hub-screen"), "drafts and tool servers")
-# Exercise the real MCP definition -> review path using a reserved invalid domain.
-# Cancel the confirmation; do not dispatch any MCP or provider network request.
-tap(find_visible(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "tool servers"))
-wait(lambda n: n.get("text")=="Tool servers" and tagged(n,"open-connections")==False, "tool servers heading")
-wait(lambda n: tagged(n,"connections-screen"), "tool servers page")
-def enter_field(tag, encoded, expected):
-    edit = lambda n: tagged(n,tag) and n.get("class")=="android.widget.EditText"
-    tap(find_visible(edit, tag))
-    wait(lambda n: edit(n) and n.get("focused")=="true", tag + " focused")
-    call("shell","input","text",encoded)
-    wait(lambda n: edit(n) and n.get("text")==expected, tag + " exact entered value")
-    # Back may leave the screen when no IME is showing. Only dismiss a visible IME.
-    ime = call("shell","dumpsys","input_method").decode(errors="replace")
-    if re.search(r"\bmInputShown=true\b|\bmIsInputViewShown=true\b",ime):
-        call("shell","input","keyevent","KEYCODE_BACK")
-    wait(lambda n: tagged(n,"connections-screen"), tag + " still on connection settings")
-enter_field("mcp-name","QA%sInventory","QA Inventory")
-enter_field("mcp-endpoint","https://example.invalid/mcp","https://example.invalid/mcp")
-tap(find_visible(lambda n: tagged(n,"mcp-save") and n.get("enabled")=="true", "save definition"))
-wait(lambda n: n.get("text")=="Save this server?", "definition review")
-tap(wait(lambda n: dialog_action(n,"Confirm"), "confirm local definition"))
-# Another server is saved on this phone too, so take the entry that belongs to this exact definition.
-def its_entry():
-    top = lambda n: int(re.findall(r"\d+",n.get("bounds"))[1])
-    seen = nodes()
-    names = [top(n) for n in seen if n.get("text")=="QA Inventory" and n.get("class")!="android.widget.EditText"]
-    below = [n for n in seen if names and tagged(n,"mcp-open-discovery") and n.get("enabled")=="true" and top(n)>names[0]]
-    return min(below, key=top, default=None)
-for _ in range(8): scroll(False)
-for _ in range(10):
-    entry = its_entry()
-    if entry is not None: break
-    scroll(True); time.sleep(0.5)
-else: failure("discovery entry")
-tap(entry)
-wait(lambda n: n.get("text")=="MCP tool discovery", "inventory screen")
-wait(lambda n: n.get("text")=="QA Inventory", "exact saved definition")
-wait(lambda n: n.get("text")=="https://example.invalid/mcp", "exact reviewed endpoint")
-tap(find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true", "review discovery"))
-wait(lambda n: n.get("text")=="Request MCP tool inventory?", "explicit review")
-tap(wait(lambda n: dialog_action(n,"Cancel"), "cancel discovery"))
-wait(lambda n: tagged(n,"mcp-review-discovery"), "review dismissed")
-assert not any("Inventory received" in n.get("text","") or "Requesting tool names" in n.get("text","") for n in nodes())
-# No actual or synthetic token is entered through the UI. Verify an empty
-# credential cannot be reviewed and disabling bearer mode returns to anonymous.
-bearer=lambda n: tagged(n,"mcp-use-bearer") and n.get("clickable")=="true"
-tap(find_visible(bearer,"optional bearer mode",down=False))
-find_visible(lambda n: tagged(n,"mcp-access-token"), "secure token field")
-find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="false",
-             "empty bearer token denies review")
-tap(find_visible(bearer,"return to anonymous",down=False))
-find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true",
-             "anonymous review restored")
-call("shell","input","keyevent","KEYCODE_BACK")
-wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
+wait(lambda n: tagged(n,"hub-screen"), "drafts")
+assert not any(tagged(n,"open-connections") or "Tool servers" in n.get("text","") for n in nodes()), "tool servers only in Plugins"
 Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode, two accounts that never mix, change without loss, survive a restart and are removed alone; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
-  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest,com.goreecloud.ai.preview.ProjectOwnRuntimeTest,com.goreecloud.ai.preview.DataRuleRuntimeTest \
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest,com.goreecloud.ai.preview.ProjectOwnRuntimeTest,com.goreecloud.ai.preview.DataRuleRuntimeTest,com.goreecloud.ai.preview.StillRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (36 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (45 tests)' "$out/widget-taps.txt"
   # The app keeps an account on the real server program. Afterwards the server itself is asked what it holds.
   python3 -c 'import cryptography' || python3 -m pip install --user --break-system-packages --only-binary=:all: --require-hashes -r requirements-test.txt
   keep="$RUNNER_TEMP/gcai-account-server"
@@ -1003,7 +957,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='34' versionName='0.1.33-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='38' versionName='0.1.37-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -1120,7 +1074,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/i
 fi
 # Permissions, access keys, documents, scheduled tasks and the separation of accounts on real Android storage, and one message that takes several tool steps. No network.
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ToolStorageRuntimeTest,$pkg.ToolTurnRuntimeTest,$pkg.TaskStoreRuntimeTest,$pkg.AccountSpaceRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/tools-instrumentation.txt"
-grep -F 'OK (13 tests)' "$out/tools-instrumentation.txt"
+grep -F 'OK (14 tests)' "$out/tools-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/tools-instrumentation.txt"; then exit 1; fi
 # OpenRouter wire-format fixture only; no Internet permission, real key or provider request.
 # Read-only catalog fixtures; no credentials, HTTP requests or actual catalog data.
