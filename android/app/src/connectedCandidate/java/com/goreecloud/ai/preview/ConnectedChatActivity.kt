@@ -380,7 +380,8 @@ class ConnectedChatActivity : ComponentActivity() {
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addFiles(it) }
     // How many project files went with each reply made since this chat was opened.
     internal val filesSent = mutableStateMapOf<Long, Int>()
-    private var sending = 0
+    internal var sending by mutableIntStateOf(0)
+        private set
     internal var model by mutableStateOf("")
     internal var provider by mutableStateOf("")
     private var tokens by mutableStateOf("512")

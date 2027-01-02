@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.76. Last edited: 2027-01-02T07:41:24+00:00
+Internal document revision: rev.77. Last edited: 2027-01-02T12:17:19+00:00
 
 ## Unreleased
+- Chat and activity are one view. Under the name GoreeCloud AI every real step stands on a slim line while it happens: project files that were read, tools, a picture, a question to the person. Afterwards the steps fold into one line with their number and the time. What went wrong stays in view. A simple answer has no empty line.
 - Any number of tools can be on. With more than fit into a message, the model looks for the ones it needs, so "Too many tools are on" is gone. It is also told by name which services are connected.
 - Fixed: an account that was given to a project was ignored there when the project had chosen its tools before. Servers that were saved inside a project could not be used by any chat; they are in Plugins now, and on in that project.
 - Fixed: switches and permissions in Plugins waited for servers that did not answer, sometimes for minutes, and seemed frozen.

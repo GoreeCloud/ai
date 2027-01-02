@@ -257,6 +257,27 @@ class ToolServiceRuntimeTest {
         } finally { free.countDown(); ToolShelf.client = before }
     }
 
+    /** Chat and activity in one view: what was done folds into one line, opens in place, and what went wrong stays in view. */
+    @Test fun whatWasDoneStandsInTheChatItself() {
+        fun press(node: android.view.accessibility.AccessibilityNodeInfo?, words: String): Boolean = node != null && (holds(node, words) && node.isClickable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) || (0 until node.childCount).any { press(node.getChild(it), words) })
+        fun gone(words: String) { repeat(50) { if (!holds(tools.uiAutomation.rootInActiveWindow, words)) return; Thread.sleep(100) }; fail("Still on the page: $words") }
+        val good = ToolUse("Gmail Family", "Search mail", ToolUse.Outcome.ALWAYS, "Query: tiles", "Two messages", false, 1_000); val bad = ToolUse("GitHub Work", "Merge a pull request", ToolUse.Outcome.NOT_NOW, "Number: 7", "", false, 2_000)
+        fun chat(title: String, vararg used: ToolUse) = ChatLibrary.newId().also { id -> ChatLibrary(app).save(id, title, System.currentTimeMillis(), OpenRouterHistory.empty().append(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "What is new about the tiles?", "They arrive on **Tuesday**, says $title.", null),
+            OpenRouterRun("synthetic/example-model", 900, 60, 0.003, 12_400), emptyList(), used.toList())) }
+        val all = listOf(chat("Made-up steps", good, good), chat("Made-up trouble", good, bad), chat("Made-up words"))
+        try {
+            on { screen.refreshChats() }; until("the chats") { screen.chats.count { it.id in all } == 3 }
+            fun open(id: String) { on { screen.openChat(screen.chats.single { it.id == id }, ConnectedChatActivity.Page.HOME) }; seen("They arrive on Tuesday, says ${screen.chats.single { it.id == id }.title}.") }
+            open(all[0]); seen("GoreeCloud AI"); seen("2 steps in 12.4 s"); assertFalse("folded", holds(tools.uiAutomation.rootInActiveWindow, "Search mail")); picture("one-view")
+            assertTrue(press(tools.uiAutomation.rootInActiveWindow, "2 steps in 12.4 s")); seen("Gmail Family, always allowed"); picture("one-view-open")
+            assertTrue(press(tools.uiAutomation.rootInActiveWindow, "Search mail")); seen("Two messages")
+            assertTrue(press(tools.uiAutomation.rootInActiveWindow, "2 steps in 12.4 s")); gone("Search mail")
+            open(all[1]); seen("2 steps in 12.4 s"); seen("GitHub Work, you chose Not now"); assertFalse("only what went wrong", holds(tools.uiAutomation.rootInActiveWindow, "Search mail")); picture("one-view-trouble")
+            open(all[2]); gone("steps in 12.4 s"); gone("Not now"); picture("one-view-simple")
+            shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!; open(all[1]); picture("one-view-dark")
+        } finally { shell("cmd uimode night no"); all.forEach { try { ChatLibrary(app).remove(it) } catch (_: IOException) { } } }
+    }
+
     @Test fun aHundredToolsCanBeOnAndEachIsStillAsked() {
         signIn("Family", null)
         val one = family0()

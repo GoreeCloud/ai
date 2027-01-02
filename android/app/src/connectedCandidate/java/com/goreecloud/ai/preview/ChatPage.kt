@@ -146,9 +146,9 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     LinkRows(exchange.prompt, { givenTexts() }, linkPreviews && !privateChat, mine = true) { openLink(it) }
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
-                    filesSent[exchange.id]?.let { Given(it) }
-                    UsedTools(exchange.used)
-                    if (exchange.drawn.isEmpty()) AnswerBody(if (before == null) exchange.reply else remember(exchange.id) { AddedWords.fresh(before, exchange.reply) }, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
+                    if (before == null) AnswerHead("GoreeCloud AI")
+                    Activity(exchange, remember(exchange, filesSent[exchange.id]) { Step.of(filesSent[exchange.id] ?: 0, exchange.used) }, runs = false, time = exchange.run?.time().orEmpty())
+                    if (exchange.drawn.isEmpty()) AnswerBody(if (before == null) exchange.reply else remember(exchange) { AddedWords.fresh(before, exchange.reply) }, tools(), AnswerPhase.COMPLETE, raw = original == exchange.id) else Drawn(chatId, exchange.drawn)
                     if (original != exchange.id && exchange.drawn.isEmpty()) LinkRows(exchange.reply, { givenTexts() }, linkPreviews && !privateChat, mine = false) { openLink(it) }
                     if (!onward) Spacer(Modifier.height(4.dp))
                     val said = if (before == null) exchange.reply else history.whole(index)
@@ -172,10 +172,20 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     if (before != null) AddedNote("Added while it was writing")
                     Spacer(Modifier.height(22.dp))
                     val waiting = shown.reply.isEmpty()
-                    if (running && (before == null || shelf.using != null || shelf.question != null)) ModelLine(if (ownNow) (answeredBy ?: askedModel)?.let { ServerModels.said(it) } ?: "Your server" else answeredBy?.substringAfter('/') ?: if (waiting) modeNow.label else "GoreeCloud AI",
-                        icon = if (ownNow) R.drawable.gcai_glyph_server else null, status = if (shelf.question != null) "Needs your answer" else (shelf.using?.let { "Using " + it.tool.title } ?: if (makingPicture()) "Making the picture" else if (waiting) (if (ownNow) "Thinking" else "Waiting") else "Writing") + if (elapsed > 1) (if (ownNow) ", " else "  ") + "$elapsed s" else "")
-                    UsedTools(shelf.used)
-                    if (running && waiting && shelf.question == null) { if (ownNow) ServerThinks(finishAway) else Waiting() }
+                    // Who is behind it is named only when the provider or the person's own server said so.
+                    val who = if (ownNow) (answeredBy ?: askedModel)?.let { ServerModels.said(it) } ?: "Your server" else answeredBy?.substringAfter('/')
+                    val seconds = if (elapsed > 1) "$elapsed s" else ""
+                    if (before == null || running && (shelf.using != null || shelf.question != null)) AnswerHead("GoreeCloud AI", if (!running) "" else if (shelf.question != null) "Needs your answer" else listOfNotNull(who, seconds.ifEmpty { null }).joinToString(", "))
+                    val doing = when {
+                        !running -> null
+                        shelf.question != null -> Step(R.drawable.gcai_glyph_shield, shelf.question!!.item.tool.title, shelf.question!!.item.serverLabel + ", waits for your answer", Step.State.NOW)
+                        shelf.using != null -> Step(R.drawable.gcai_glyph_tools, shelf.using!!.tool.title, shelf.using!!.serverLabel, Step.State.NOW)
+                        makingPicture() -> Step(R.drawable.gcai_glyph_image, "Making the picture", "", Step.State.NOW)
+                        waiting && (shelf.used.isNotEmpty() || sending > 0) -> Step(R.drawable.gcai_glyph_sparkle, if (ownNow) "Thinking" else "Working out the answer", "", Step.State.NOW)
+                        else -> null
+                    }
+                    Activity(shown.id, Step.of(if (running || waiting) sending else 0, shelf.used) + listOfNotNull(doing), runs = running)
+                    if (running && waiting && doing == null) { if (ownNow) ServerThinks(finishAway) else Waiting() }
                     if (!waiting) AnswerBody(if (before == null) shown.reply else AddedWords.fresh(before, shown.reply), tools(), when {
                         running -> AnswerPhase.WRITING
                         shown.phase == LocalTurnController.Phase.COMPLETE -> AnswerPhase.COMPLETE
@@ -202,14 +212,6 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
             Icon(painterResource(R.drawable.gcai_glyph_latest), contentDescription = "Go to the newest message", modifier = Modifier.size(20.dp))
         }
     }
-}
-
-/** What the model was given besides the conversation. */
-@Composable
-private fun Given(count: Int) = Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-    Glyph(R.drawable.gcai_glyph_file, palette.model, size = 20)
-    Text(if (count == 1) "Sent 1 project file" else "Sent $count project files", style = MaterialTheme.typography.bodyMedium, color = palette.soft,
-        modifier = Modifier.padding(start = 10.dp).testTag("connected-files-sent"))
 }
 
 /** A pulse while the model has not written anything. Still when system animations are off. */

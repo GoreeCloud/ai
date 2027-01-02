@@ -216,8 +216,7 @@ chose the drawn palette before it was built.
 - A private chat is dark in both themes, joins no project, and is never saved, pinned, backed up or used for
   learning. It is still sent to OpenRouter under the same limits. Leaving it asks first, then forgets it.
   If the phone ends the app, the private chat is gone. Only its cost is added to the day's total.
-- Agents and Plugins are described as not working yet. The Plugins page opens the existing drafts and tool
-  servers. No agent, tool or local model runs in this build.
+- The Plugins page lists services and servers whose tools chats can use, see [Tools in chats](#tools-in-chats).
 
 ## Smart Router
 
@@ -448,7 +447,7 @@ icons, and the app must not look like a prototype. The founder approved the desi
 - In Chats, several can be chosen at once and moved, archived or deleted together. Moving and archiving can be undone for a moment. Deleting asks first and cannot be undone.
 - An archived chat keeps everything and stays out of the lists. Search finds it, and a new message brings it back. A backup made with this version does not say which chats were archived.
 - Deleting a project deletes its instructions, files and drafts. Its chats are kept and move to Home.
-- Tool servers are listed in Plugins, with a page for each. Drafts and tool servers of one project keep their own page, opened from there.
+- Tool servers are listed in Plugins, with a page for each. A server that was saved inside one project in an earlier build is moved there once, and stays on in that project only. Drafts are in a project's menu.
 
 - There are 30 colors, and two sliders mix any other one. Words and buttons adjust to every color.
 - Pinned projects come first in the sidebar, on the Projects page and on Home, in the order they were pinned. Six fit at
@@ -472,9 +471,21 @@ each use, from what is stored on the phone.
   stopped after a tool was reached, that record is kept too.
 - A tool is asked for once. A lost connection afterwards is reported as "may or may not have been done", and the
   Smart Router does not resend a message once a tool was used.
-- Up to 64 tools, 8 steps and 32 uses for one message. The price and privacy limits apply to every step, and the cost of
-  all steps is added up. Tool descriptions add to the cost of every message while a server is on.
+- **There is no limit to how many tools are on.** Up to 40 small tools are described to the model in full. With more, it gets
+  a list of the connected services and two helpers, one to look for a tool by words and one to use what it found. Looking
+  happens on the phone. Using one goes through the same checks and questions as any other tool.
+- The model is told which services are connected, so it does not claim that it cannot reach one of them.
+- The price and privacy limits apply to every step, and the cost of all steps is added up. Tool descriptions add to the
+  cost of every message while a server is on.
+- If a service that is on cannot be used right now, the chat says which one and why, and opens its page. The message can
+  still be sent without it.
 - Private chats and chats with one exact model use no tools.
+
+**Chat and activity are one view** (founder direction, 2027-01-01 and 2027-01-02). What GoreeCloud AI does for a reply stands in the chat, along a slim
+line under its name: each step as it happens, the question when a tool asks, then the answer. When the reply is done,
+the steps fold into one line with their number and time. Touching it opens them again, and each step shows what was sent
+and what came back. A reply without steps has no such line. A step that failed or was not allowed is not hidden by folding.
+`Activity.kt` draws it. Nothing in it is guessed: every line comes from a request the app made or refused.
 
 `McpClient` speaks protocol 2026-07-28 first, with its required headers, and falls back to the opening handshake of
 2025-11-25, 2025-06-18 or 2025-03-26. It accepts JSON and event-stream answers, does not follow redirects, uses no proxy,
@@ -493,7 +504,8 @@ Work has no running server.
 - **Several accounts** of one service can be connected, each with a name, its own sign-in and its own choices.
 - **Where an account may be used:** in every chat, or only in projects the person picks. A project uses the same tools as
   every chat, or only those that are on in it. This is checked when the message is prepared and again right before each
-  use. If it cannot be read, no tool is used. An account whose only project is deleted is used nowhere, not everywhere.
+  use. An account that the
+  person gave to a project counts there, also when the project had chosen its tools before. If it cannot be read, no tool is used. An account whose only project is deleted is used nowhere, not everywhere.
 - **Signing in** (`ToolSignIn`, `ToolSigning`) finds out whom a server believes, gives this app's name there and signs
   the person in with the phone's browser and PKCE. A server can only speak for itself, so it cannot get a pass that opens
   another one. What a sign-in leaves is sealed like an access key, for this server and address only. It is renewed when it
@@ -742,8 +754,8 @@ recovery, device acceptance and synchronized history remain outstanding.
 
 ## Scoped MCP inventory discovery (development subset)
 
-This describes the older page for tool servers of one project, which only lists names. Chats use the client described in
-[Tools in chats](#tools-in-chats).
+This describes the older page for tool servers of one project, which only lists names. The connected app no longer leads
+to it. Chats use the client described in [Tools in chats](#tools-in-chats).
 
 The connected package exposes Discover tools on saved Personal or project
 MCP definitions. The internal non-exported screen resolves the definition
