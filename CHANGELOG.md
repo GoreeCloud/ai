@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.74. Last edited: 2027-01-02T01:12:53+00:00
+Internal document revision: rev.75. Last edited: 2027-01-02T03:02:31+00:00
 
 ## Unreleased
+- A small tool in a saved chat keeps what was entered in it when the chat is opened again and after the app was ended. It is encrypted beside the chat and deleted with it. Private chats keep nothing, and it stays on this phone.
 - Fixed: on pages about an account, a project's memory, prompts, tools and services, the clock became unreadable and Back was gone once the page was scrolled. The strip that holds them stays now.
 - What projects remember, and their memory rules, are kept on the person's GoreeCloud AI server too. The server names the kinds it keeps, and the app sends memory only to one that keeps it.
 - Fixed: when a project was deleted on another device, this phone kept what the project had remembered. It goes too now.

@@ -500,6 +500,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
     override fun onStop() {
         foreground = false
+        keepEntered()
         clock.removeCallbacks(keeps)
         Keeping.later(applicationContext)
         Hey.screen(applicationContext, this, false)
@@ -956,6 +957,20 @@ class ConnectedChatActivity : ComponentActivity() {
         if (enabled) persistChat()
     }
 
+    /**
+     * What was entered in the tools of this chat is kept with it on this phone, sealed like the chat. A private chat and one
+     * that is not saved keep nothing. Runs when the chat or the app is left.
+     */
+    private fun keepEntered() {
+        val id = chatId ?: return
+        if (!saveChats || privateChat) return
+        val entered = answers.unsaved() ?: return
+        onDisk {
+            try { library.enter(id, entered) }
+            catch (_: Exception) { runOnUiThread { libraryStatus = "What you entered in a tool could not be saved." } }
+        }
+    }
+
     private fun onDisk(task: () -> Unit) {
         try { disk.execute(task) } catch (_: java.util.concurrent.RejectedExecutionException) { diskBusy = false }
     }
@@ -1057,6 +1072,7 @@ class ConnectedChatActivity : ComponentActivity() {
         diskBusy = true
         onDisk {
             val loaded = try { library.load(chat.id) } catch (_: Exception) { null }
+            val entered = if (loaded == null) emptyMap() else library.entered(chat.id)
             runOnUiThread {
                 diskBusy = false
                 if (loaded == null) libraryStatus = "That chat could not be opened. It was left unchanged."
@@ -1072,7 +1088,7 @@ class ConnectedChatActivity : ComponentActivity() {
                     knownChat = chat.id to loaded
                     libraryStatus = null
                     markRead(chat.id)
-                    openedChats++; answers.clear()
+                    openedChats++; answers.open(entered)
                     chatFrom = from
                     page = Page.CHAT
                 }
@@ -2033,6 +2049,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     private fun resetConversation() {
         if (session.snapshot().phase == LocalTurnController.Phase.RUNNING) return
+        keepEntered()
         clearReview()
         session.clear()
         shown = session.snapshot()
@@ -2668,7 +2685,7 @@ class ConnectedChatActivity : ComponentActivity() {
                 runOnUiThread {
                     if (current != null && chatId == open) {
                         history = current.second; historyFull = history.full(); savedCount = history.exchanges().size; knownChat = current.first.id to current.second
-                        chatProject = current.first.project; openedChats++; answers.clear()
+                        chatProject = current.first.project; openedChats++; answers.again()
                     }
                     refreshChats()
                     refreshPrompts()

@@ -17,7 +17,9 @@ import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -381,9 +383,54 @@ final class ChatLibrary {
         }
     }
 
+    // Beside the chat under the same key, so it is as well protected and goes when the chat goes. Listing chats never sees it.
+    private AtomicFile enteredFile(String id) { file(id); return new AtomicFile(new File(directory, id + ".tools")); }
+
+    /** What was entered in the tools of a chat. Nothing when it cannot be read, because the chat itself is not affected. */
+    Map<String, List<String>> entered(String id) {
+        AtomicFile file = enteredFile(id);
+        synchronized (LOCK) {
+            byte[] plain = null;
+            try {
+                if (!file.getBaseFile().exists() || file.getBaseFile().length() > ToolInput.MAX_BYTES + 1 + IV + TAG) return Collections.emptyMap();
+                byte[] all = file.readFully();
+                if (all.length <= 1 + IV + TAG || all[0] != VERSION) return Collections.emptyMap();
+                plain = open(key(false), id, 't', Arrays.copyOfRange(all, 1, 1 + IV), Arrays.copyOfRange(all, 1 + IV, all.length));
+                return ToolInput.read(plain);
+            } catch (Exception damaged) { return Collections.emptyMap(); }
+            finally { if (plain != null) Arrays.fill(plain, (byte) 0); }
+        }
+    }
+
+    /** Keeps what was entered in the tools of a saved chat. False when that chat is not here, such as after it was deleted. */
+    boolean enter(String id, Map<String, List<String>> entered) throws IOException {
+        AtomicFile file = enteredFile(id);
+        synchronized (LOCK) {
+            if (!ids().contains(id)) return false;
+            byte[] plain = ToolInput.write(entered);
+            if (plain.length == 0) { file.delete(); if (file.getBaseFile().exists()) throw unavailable(); return true; }
+            FileOutputStream out = null;
+            try {
+                Cipher sealer = sealer(key(false), id, 't');
+                byte[] sealed = sealer.doFinal(plain);
+                out = file.startWrite();
+                out.write(VERSION); out.write(sealer.getIV()); out.write(sealed);
+                file.finishWrite(out); out = null;
+                return true;
+            } catch (Exception rejected) {
+                if (out != null) file.failWrite(out);
+                throw unavailable();
+            } finally { Arrays.fill(plain, (byte) 0); }
+        }
+    }
+
     /** Removing the last chat also removes the storage key. Not a forensic erasure guarantee. */
     void remove(String id) throws IOException {
         synchronized (LOCK) {
+            // First, so that an interruption never leaves it behind without its chat.
+            AtomicFile entered = enteredFile(id);
+            entered.delete();
+            if (entered.getBaseFile().exists()) throw unavailable();
             file(id).delete();
             TreeSet<String> left = ids();
             if (left.contains(id)) throw unavailable();

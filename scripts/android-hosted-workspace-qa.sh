@@ -430,6 +430,12 @@ tap(clear_of_box(lambda n: n.get("checkable")=="true" and n.get("checked")=="fal
 find_visible(lambda n: "3.8" in n.get("text",""), "result follows the switch", down=False); shot("light-interactive-used")
 # On some days Home has more lines above it, and then this row ends under the message box.
 go_home(); tap(clear_of_box(lambda n: tagged(n,"home-made") and any(c.get("text")=="Paint for the hallway" for c in n.iter("node")), "made for you")); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept", down=False)
+# It also stays when another chat is opened and when the app is ended, and "Start over" is remembered as well.
+open_row("Alpha plan"); wait(lambda n: n.get("text")=="Alpha synthetic answer", "another chat"); open_row("Paint for the hallway"); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept after another chat", down=False)
+call("shell","input","keyevent","KEYCODE_HOME"); time.sleep(3); call("shell","am","force-stop",package); launch(); wait(home, "home after the app was ended")
+open_row("Paint for the hallway"); find_visible(lambda n: "3.8" in n.get("text",""), "setting kept after the app was ended", down=False); shot("light-interactive-kept")
+tap(clear_of_box(button("Start over"), "start over")); find_visible(lambda n: "2.7" in n.get("text",""), "started over", down=False)
+open_row("Alpha plan"); wait(lambda n: n.get("text")=="Alpha synthetic answer", "another chat again"); open_row("Paint for the hallway"); find_visible(lambda n: "2.7" in n.get("text",""), "start over kept", down=False)
 # From the sidebar: a picture opens large and leads back to its chat, a file and a page lead to theirs.
 show_panel("images"); tap(wait(lambda n: tagged(n,"image-cell"), "picture in the sidebar")); wait(lambda n: tagged(n,"picture-viewer"), "picture opened"); time.sleep(1); shot("light-viewer")
 tap(wait(lambda n: tagged(n,"viewer-open-chat"), "its chat")); wait(lambda n: tagged(n,"connected-chat-title") and n.get("text")=="Tile for the backsplash", "chat of the picture")
@@ -864,7 +870,7 @@ def write(tag, words):
 write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
 tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
 on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
-assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.33-dev, build 34" in seen, seen
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.34-dev, build 35" in seen, seen
 wait(lambda n: tagged(n,"report-covered"), "says that something was left out")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
@@ -1003,7 +1009,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='34' versionName='0.1.33-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='35' versionName='0.1.34-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"

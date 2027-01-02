@@ -93,6 +93,45 @@ public final class ChatLibraryRuntimeTest {
         for (String id : new String[]{a, b, c}) library.remove(id);
     }
 
+    @Test public void whatWasEnteredInToolsStaysWithItsChatOnly() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File directory = new File(context.getNoBackupFilesDir(), "gcai.connected.chats.v1");
+        ChatLibrary library = new ChatLibrary(context);
+        assertTrue("Fresh disposable library required", library.list().chats.isEmpty());
+        String a = ChatLibrary.newId(), b = ChatLibrary.newId();
+        java.util.Map<String, java.util.List<String>> entered = java.util.Collections.singletonMap(ToolInput.key("answer"), java.util.Collections.singletonList("synthetic wall of 9"));
+        // A chat that was never saved, or is gone, keeps nothing.
+        assertFalse(library.enter(a, entered));
+        assertThrows(IllegalArgumentException.class, () -> library.enter("../escape", entered));
+        library.save(a, "Alpha", 1000, history("q", "answer"));
+        library.save(b, "Beta", 2000, history("q", "answer"));
+        assertTrue(library.entered(a).isEmpty());
+        assertTrue(library.enter(a, entered));
+        assertEquals(entered, new ChatLibrary(context).entered(a));
+        assertTrue(library.entered(b).isEmpty());
+        File kept = new File(directory, a + ".tools"), other = new File(directory, b + ".tools");
+        assertFalse(new String(Files.readAllBytes(kept.toPath()), StandardCharsets.ISO_8859_1).contains("synthetic"));
+        // It is not a chat of its own, and a change to the chat leaves it alone.
+        assertEquals(2, library.list().chats.size());
+        assertEquals(0, library.list().unreadable);
+        library.rename(a, "Alpha two");
+        assertEquals(entered, library.entered(a));
+        // Moved to another chat or damaged, it is ignored, and the chat still opens.
+        Files.copy(kept.toPath(), other.toPath());
+        assertTrue(library.entered(b).isEmpty());
+        byte[] damaged = Files.readAllBytes(kept.toPath()); damaged[damaged.length - 1] ^= 1;
+        Files.write(kept.toPath(), damaged);
+        assertTrue(library.entered(a).isEmpty());
+        assertEquals("answer", library.load(a).exchanges().get(0).reply);
+        // Nothing entered any more, and then a deleted chat.
+        assertTrue(library.enter(a, java.util.Collections.emptyMap()));
+        assertFalse(kept.exists());
+        assertTrue(library.enter(a, entered));
+        library.remove(a); library.remove(b);
+        assertFalse(kept.exists() || other.exists());
+        assertFalse(library.enter(a, entered));
+    }
+
     @Test public void chatsStayEncryptedSeparateAndRecoverable() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File directory = new File(context.getNoBackupFilesDir(), "gcai.connected.chats.v1");

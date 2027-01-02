@@ -1,11 +1,11 @@
 # Native Android development preview
 
-Internal document revision: rev.26. Last edited: 2026-12-28T01:40:07+00:00.
+Internal document revision: rev.27. Last edited: 2027-01-02T03:02:31+00:00.
 
 Platform priority: Android, web, Linux. This is a clean-slate native Android
 Kotlin/Jetpack Compose implementation in `android/`, not an import of the retired client.
 Application ID `com.goreecloud.ai.preview` deliberately avoids the historical
-production package. Version 0.1.33-dev (code 34), min API 26, target API 36, compile SDK 37.1.
+production package. Version 0.1.34-dev (code 35), min API 26, target API 36, compile SDK 37.1.
 
 ## Current behavior
 

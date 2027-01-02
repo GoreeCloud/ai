@@ -138,7 +138,11 @@ works right in the chat. [InteractiveUI](https://github.com/GoreeCloud/interacti
 - A tool is data, not code. It cannot run scripts, reach the network, open links or read anything on the
   phone. No outside action is registered, so nothing it asks for can happen. Only its text can mislead.
 - A quiet band across the page shows where a tool begins and ends. Broken or unknown parts become readable text.
-- What a person enters is kept while the chat is open, and is not saved. The reply itself is saved as the
+- What a person enters is kept with a saved chat, so that it is still there when the chat is opened again or after
+  Android ended the app. It is saved when the chat or the app is left, in a file of its own beside the chat, with the
+  same encryption, and is deleted with the chat. InteractiveUI checks every value again when it comes back. A private
+  chat, and one that is not saved, keeps nothing. It never goes to a model, to the person's server or into a backup,
+  so another phone starts with the tool as the model wrote it. The reply itself is saved as the
   model wrote it. A saved tool is drawn whether the setting is on or off. The exact original text stays available.
 - InteractiveUI has a native part for 64-bit phones (Arm64 and x86-64), so the connected package cannot be installed
   on a 32-bit phone. The ordinary offline package is unchanged.

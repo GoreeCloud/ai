@@ -9,19 +9,26 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.goreecloud.interactiveui.InteractiveUi
+import com.goreecloud.interactiveui.InteractiveUiException
+import com.goreecloud.interactiveui.Interface
 import com.goreecloud.interactiveui.Reply
 import com.goreecloud.interactiveui.ReplyPart
+import com.goreecloud.interactiveui.Status
 import com.goreecloud.interactiveui.compose.InterfaceColors
 import com.goreecloud.interactiveui.compose.InterfaceView
 
 /**
  * Small tools inside replies, made with InteractiveUI. They run on this phone. No action outside
- * a tool is registered here, so a tool can never send, save or change anything.
+ * a tool is registered here, so a tool can never send, save or change anything. The app keeps what
+ * was entered with a saved chat; it never goes to a model.
  */
 internal class Answers {
     private val core by lazy { InteractiveUi() }
     private val kept = LinkedHashMap<String, Answer>()
     private var writing: Answer? = null
+    /** What was entered in replies that are not open now: on an earlier visit, or before one made room. */
+    private val earlier = LinkedHashMap<String, List<String>>()
+    private var saved: Map<String, List<String>> = emptyMap()
 
     /** Changes when everything was closed, so that nothing on screen uses a closed tool. */
     var round by mutableIntStateOf(0)
@@ -42,17 +49,37 @@ internal class Answers {
         val answer = writing?.takeIf { text.startsWith(it.source) } ?: Answer(core.readReply())
         if (answer === writing) writing = null
         answer.show(text, done = true)
+        if (earlier.isNotEmpty() && answer.hasTools()) earlier.remove(ToolInput.key(text))?.let(answer::restore)
         kept[text] = answer
-        if (kept.size > MOST) kept.remove(kept.keys.first())?.close()
+        if (kept.size > MOST) kept.keys.first().let { oldest ->
+            kept.remove(oldest)?.let { gone -> gone.entered()?.let { earlier[ToolInput.key(oldest)] = it }; gone.close() }
+        }
         return answer
     }
 
     /** Another chat was opened, so nothing entered here may stay. */
-    fun clear() {
+    fun clear() = open(emptyMap())
+
+    /** A saved chat was opened, with what was entered in it before. */
+    fun open(entered: Map<String, List<String>>) {
         writing?.close(); writing = null
         kept.values.forEach { it.close() }; kept.clear()
+        earlier.clear(); earlier.putAll(entered)
+        saved = entered
         round++
     }
+
+    /** The same chat is drawn anew. */
+    fun again() { val now = entered(); val before = saved; open(now); saved = before }
+
+    private fun entered(): Map<String, List<String>> {
+        val all = LinkedHashMap(earlier)
+        for ((text, answer) in kept) answer.entered()?.let { all[ToolInput.key(text)] = it }
+        return all
+    }
+
+    /** What was entered in this chat, if it is not what was saved last. */
+    fun unsaved(): Map<String, List<String>>? = entered().takeIf { it != saved }?.also { saved = it }
 
     companion object {
         /** More than fit on any screen, so one that is visible is never closed. */
@@ -71,12 +98,31 @@ internal class Answer(private val reply: Reply) {
     var parts by mutableStateOf<List<ReplyPart>>(emptyList())
         private set
 
+    private val tools: List<Interface> get() = parts.filterIsInstance<ReplyPart.Interactive>().map { it.ui }
+    fun hasTools() = parts.any { it is ReplyPart.Interactive }
+    /** How its tools were before anybody touched them. */
+    private var untouched = emptyList<String>()
+
+    private fun read(tool: Interface) = try { if (tool.status == Status.Ready) tool.saveInput() else "" } catch (_: InteractiveUiException) { "" }
+
+    /** One text for each tool, or null when everything is as it was at first. */
+    fun entered(): List<String>? = if (!done) null else tools.map(::read).takeIf { it != untouched }
+
+    /** InteractiveUI checks every value again. What does not fit is left out, and that tool starts fresh. */
+    fun restore(entered: List<String>) {
+        val here = tools
+        if (here.size == entered.size) here.zip(entered).forEach { (tool, text) ->
+            if (text.isNotEmpty()) try { tool.restoreInput(text) } catch (_: InteractiveUiException) { }
+        }
+    }
+
     fun show(text: String, done: Boolean) {
         if (this.done || !text.startsWith(source)) return
         if (text.length > source.length) reply.push(text.substring(source.length))
         source = text
         if (done) { this.done = true; reply.end() }
         parts = reply.parts
+        if (done) untouched = tools.map(::read)
     }
 
     fun close() = reply.close()
