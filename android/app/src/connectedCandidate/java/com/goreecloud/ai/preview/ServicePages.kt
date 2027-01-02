@@ -155,7 +155,7 @@ internal fun ConnectedChatActivity.ServicePage(service: ToolService, back: () ->
                     TextButton({ pickedAccount = one.place.id }, Modifier.heightIn(min = 48.dp).semantics { selected = one === shown }.testTag("service-pick")) { Text(one.account, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (one === shown) p.quiet else p.soft) }
                 }
             }
-            RiskChoice(shown)
+            if (shown.server.tools.isEmpty() && shown.place.id in shelf.checking) ListBones("Asking what it offers", Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp), 4) else RiskChoice(shown)
         }
         shelf.problem?.let { ToolWords(it, problem = true) }
     }

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -34,7 +35,9 @@ import androidx.compose.ui.unit.sp
  * answers, on a slim line, and folds into one line when it is over. Nothing in here is guessed or made up for looks.
  */
 internal class Step(val icon: Int, val title: String, val detail: String, val state: State, val use: ToolUse? = null) {
-    enum class State { DONE, NOW, TROUBLE }
+    enum class State { DONE, NOW, TROUBLE,
+        /** The line ended here. */
+        LOST }
 
     companion object {
         /** What is known of a reply. [files] of the project went to the model with the message. */
@@ -92,6 +95,7 @@ private fun Node(icon: Int, state: Step.State) {
     val context = LocalContext.current
     val moving = now && remember { motionAllowed(context) }
     val beat = if (moving) rememberInfiniteTransition(label = "step").animateFloat(0.35f, 1f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "step").value else 1f
+    if (state == Step.State.LOST) { Box(Modifier.size(NODE).background(p.canvas), contentAlignment = Alignment.Center) { Cut(NODE) }; return }
     Box(Modifier.size(NODE).background(p.canvas, CircleShape).then(if (now) Modifier.border(2.dp, p.quiet.copy(alpha = beat), CircleShape) else Modifier.background(p.tint, CircleShape)), contentAlignment = Alignment.Center) {
         Glyph(icon, if (state == Step.State.TROUBLE) p.danger else p.quiet, Modifier.alpha(if (now) 0.5f + beat / 2 else 1f), size = 15)
     }
@@ -109,15 +113,16 @@ private fun Steps(steps: List<Step>) {
             Column(Modifier.fillMaxWidth().drawBehind {
                 // From the middle of the one before to the middle of this one, and on when more follow.
                 val x = NODE.toPx() / 2; val middle = 24.dp.toPx()
-                if (index > 0) drawLine(line, Offset(x, 0f), Offset(x, middle), 2.dp.toPx())
-                if (index < steps.lastIndex) drawLine(line, Offset(x, middle), Offset(x, size.height), 2.dp.toPx())
+                val cut = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))
+                if (index > 0) drawLine(line, Offset(x, 0f), Offset(x, middle), 2.dp.toPx(), pathEffect = cut.takeIf { one.state == Step.State.LOST })
+                if (index < steps.lastIndex) drawLine(line, Offset(x, middle), Offset(x, size.height), 2.dp.toPx(), pathEffect = cut.takeIf { steps[index + 1].state == Step.State.LOST })
             }) {
                 Row(Modifier.fillMaxWidth().then(if (use == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide details" else "Show details") { open = !open })
                     .then(if (one.state == Step.State.NOW) Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite } else Modifier)
                     .testTag(if (one.state == Step.State.NOW) "step-now" else "tool-used").heightIn(min = 48.dp), verticalAlignment = Alignment.Top) {
                     Box(Modifier.padding(top = 11.dp)) { Node(one.icon, one.state) }
                     Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
-                        Text(one.title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (one.state == Step.State.NOW) FontWeight.Medium else FontWeight.Normal, color = p.text)
+                        Text(one.title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (one.state == Step.State.LOST) FontWeight.SemiBold else if (one.state == Step.State.NOW) FontWeight.Medium else FontWeight.Normal, color = p.text)
                         if (one.detail.isNotEmpty()) Text(one.detail, style = rowDetail, color = if (one.state == Step.State.TROUBLE) p.danger else p.soft)
                     }
                     if (use != null) Box(Modifier.padding(top = 17.dp)) { Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 14) }

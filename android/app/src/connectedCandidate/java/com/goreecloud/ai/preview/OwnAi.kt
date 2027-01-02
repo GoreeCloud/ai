@@ -12,6 +12,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,7 +173,9 @@ internal fun ConnectedChatActivity.WhoAnswers(close: () -> Unit) {
     }
     Party(if (both) "Only your server" else "Your server", "Stays there, no cost")
     Column(Modifier.selectableGroup()) {
-        if (serverModels.isEmpty()) Pick("Your server's first model", "Its list of models could not be read yet", own(), "server-model", R.drawable.gcai_glyph_server) { only(GoreeAiProvider.GoreeCloudAi); close() }
+        LaunchedEffect(Unit) { if (serverModels.isEmpty()) { askForModels() } }
+        if (serverModels.isEmpty() && askingModels) ListBones("Asking your server for its models", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), 3)
+        if (serverModels.isEmpty() && !askingModels) Pick("Your server's first model", "Its list of models could not be read yet", own(), "server-model", R.drawable.gcai_glyph_server) { only(GoreeAiProvider.GoreeCloudAi); close() }
         serverModels.forEach { one -> Pick(ServerModels.said(one.id), if (one.view > 0) "Keeps ${"%,d".format(one.view / 1_000 * 1_000)} tokens in view" else "Runs on your server", own() && one.id == used?.id, "server-model", R.drawable.gcai_glyph_server) {
             chooseServerModel(one.id); only(GoreeAiProvider.GoreeCloudAi); close() } }
     }

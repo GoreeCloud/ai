@@ -260,13 +260,15 @@ def clear_field(n):
     call("shell","input","keyevent","KEYCODE_DEL"); time.sleep(0.5)
     call("shell","input","keyevent","KEYCODE_MOVE_END",*["KEYCODE_DEL"]*left); time.sleep(0.5)
 prompt = lambda n: tagged(n,"connected-prompt")
+# This test phone has no network, so a message that is ready waits for one. The button says so and cannot be tapped.
+waits = lambda n: tagged(n,"connected-send") and n.get("enabled")=="false" and any(c.get("content-desc")=="Send when connected" for c in n.iter("node"))
 # Back leaves the app from Home. The key must survive that; nothing else needs setup.
 leave_app(); launch()
 wait(home, "launch opens home")
 wait(lambda n: tagged(n,"connected-talk"), "saved key reopened")
 tap(wait(prompt, "message box")); time.sleep(1)
 call("shell","input","text","tides"); time.sleep(1)
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "typing allows sending")
+wait(waits, "a typed message waits for a connection"); wait(lambda n: "Not connected. Your words stay here" in n.get("text",""), "and the box says why")
 clear_field(wait(prompt, "message box again")); hide_ime()
 wait(lambda n: tagged(n,"connected-talk"), "cleared, nothing sent")
 # Saved chats: open, rename, pin, delete, and survive leaving. Text is synthetic and nothing is sent.
@@ -347,8 +349,10 @@ for theme in ("light","dark"):
     for _ in range(3): scroll(True)
     shot(theme+"-router-learned")
     open_menu("private"); wait(lambda n: tagged(n,"private-blank"), "private chat"); shot(theme+"-private")
-    open_menu("new-chat"); wait(lambda n: tagged(n,"chat-blank"), "new chat"); shot(theme+"-new-chat")
+    open_menu("new-chat"); wait(lambda n: tagged(n,"no-connection"), "new chat without a connection"); wait(lambda n: n.get("text")=="You are not connected", "says what is wrong"); time.sleep(1); shot(theme+"-no-connection")
     open_menu("prompts"); wait(lambda n: tagged(n,"prompts-page"), "prompts"); shot(theme+"-prompts")
+open_menu("new-chat"); tap(find_visible(lambda n: tagged(n,"still-again"), "look again")); find_visible(lambda n: n.get("text")=="Still nothing. Try again", "still no connection", down=False)
+tap(find_visible(lambda n: tagged(n,"still-prompts"), "prompts can be written")); wait(lambda n: tagged(n,"prompts-page"), "prompts"); open_menu("new-chat"); tap(find_visible(lambda n: tagged(n,"still-chats"), "chats can be read")); wait(lambda n: n.get("text")=="Compare battery types", "the saved chats")
 project("Spring trip"); shot("dark-project-bright"); call("shell","cmd","uimode","night","no"); time.sleep(2); shot("light-project-bright")
 # How full a chat is: quiet with room, a warning before the end, and a clear word once older messages are left out.
 ring = lambda said: lambda n: tagged(n,"room-ring") and n.get("content-desc")=="Room in this chat: "+said
@@ -373,7 +377,7 @@ assert line[3]-line[1] <= 30*density//160, line; shot("light-room-full")
 call("shell","settings","put","system","font_scale","2.0"); time.sleep(3); assert all(inside(wait(p, "in reach")) for p in (ring("full"),lambda n: tagged(n,"connected-talk"),lambda n: tagged(n,"connected-add"))); shot("light-room-large"); call("shell","settings","put","system","font_scale","1.0"); time.sleep(3)
 # What was typed comes along to the new chat, and the full one stays.
 tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text","tides"); time.sleep(1); hide_ime()
-tap(wait(ring("full"), "the ring")); find_visible(lambda n: tagged(n,"room-left"), "what no longer fits"); tap(find_visible(lambda n: tagged(n,"room-new-chat"), "start a new chat")); wait(lambda n: tagged(n,"chat-blank"), "an empty chat"); wait(lambda n: prompt(n) and n.get("text")=="tides", "the words came along")
+tap(wait(ring("full"), "the ring")); find_visible(lambda n: tagged(n,"room-left"), "what no longer fits"); tap(find_visible(lambda n: tagged(n,"room-new-chat"), "start a new chat")); wait(lambda n: tagged(n,"no-connection"), "an empty chat"); wait(lambda n: prompt(n) and n.get("text")=="tides", "the words came along")
 assert not any(tagged(n,"room-ring") for n in nodes()); clear_field(wait(prompt, "message box")); hide_ime(); open_row("Greenhouse from the start"); wait(ring("full"), "still there")
 # In a project, its files and instructions are listed apart.
 open_row("What to buy this week"); tap(wait(lambda n: tagged(n,"room-ring"), "the ring")); find_visible(lambda n: tagged(n,"room-files"), "its files"); find_visible(lambda n: tagged(n,"room-instructions"), "its instructions"); shot("light-room-project"); back(); time.sleep(1)
@@ -536,7 +540,7 @@ open_menu("new-chat")
 for held in ("Reading-list.txt","Synthetic-photo.png"):
     tap(wait(lambda n: tagged(n,"connected-add") and n.get("enabled")=="true", "add")); tap(wait(lambda n: tagged(n,"add-files"), "files"))
     tap(anywhere(picker(lambda n: n.get("text")==held), held + " in system picker")); wait(described("Remove "+held), held + " attached")
-wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "a picture can be sent without words"); time.sleep(1); shot("light-attached")
+wait(waits, "a picture can be sent without words, once there is a connection"); time.sleep(1); shot("light-attached")
 for held in ("Reading-list.txt","Synthetic-photo.png"): tap(wait(described("Remove "+held), "remove " + held)); time.sleep(1)
 wait(lambda n: tagged(n,"connected-talk"), "nothing left to send")
 # Sound, video and the pages of a PDF. All of it is made here, read by the real decoders on the emulator, and nothing is sent.
@@ -650,7 +654,7 @@ document("Shopping"); tap(wait(lambda n: tagged(n,"doc-options"), "options")); t
 open_menu("new-chat"); tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text","Draw%sa%spicture%sof%sa%sbarn"); time.sleep(1); hide_ime()
 tap(wait(lambda n: tagged(n,"composer-picture-picked"), "the app picked a picture")); tap(wait(lambda n: tagged(n,"composer-picture-offer"), "words instead, picture offered")); wait(lambda n: tagged(n,"composer-picture-picked"), "picture again")
 tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"picture-middle"), "balanced")); tap(find_visible(lambda n: tagged(n,"picture-wide"), "wide")); find_visible(lambda n: "about 4 cents" in n.get("text",""), "what it costs"); shot("light-picture-tray"); back(); time.sleep(1)
-tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send")); tap(anywhere(lambda n: n.get("resource-id","").endswith(":id/permission_deny_button"), "Android asks about notifications on the first message")); time.sleep(1); find_visible(lambda n: "connection failed" in n.get("text",""), "nothing made without a connection"); shot("light-picture-offline")
+wait(waits, "nothing is asked for without a connection"); shot("light-picture-offline"); clear_field(wait(prompt, "message box")); hide_ime()
 go_home(); leave_app(); launch(); go_home(); open_menu("new-chat"); tap(wait(lambda n: tagged(n,"connected-add"), "add")); tap(find_visible(lambda n: tagged(n,"answer-picture"), "picture")); find_visible(lambda n: tagged(n,"picture-wide") and n.get("checked")=="true", "shape kept"); tap(find_visible(lambda n: tagged(n,"answer-automatic"), "words again", down=False))
 open_row("Tile pattern"); tap(find_visible(lambda n: tagged(n,"drawn-change"), "change it")); wait(lambda n: tagged(n,"attached-remove"), "picture is ready to be changed"); wait(lambda n: tagged(n,"composer-picture"), "as a picture"); shot("light-picture"); tap(wait(lambda n: tagged(n,"attached-remove"), "take it out"))
 tap(find_visible(lambda n: tagged(n,"drawn-picture"), "open it")); wait(lambda n: tagged(n,"viewer-save"), "can be saved"); shot("light-picture-large"); tap(wait(lambda n: tagged(n,"viewer-close"), "close")); time.sleep(1); tap(wait(lambda n: tagged(n,"composer-picture"), "words again"))
@@ -723,7 +727,7 @@ call("shell","input","text","Synthetic%sdraft%stext"); time.sleep(1); hide_ime()
 tap(find_visible(lambda n: tagged(n,"personal-save-draft") and n.get("enabled")=="true", "save draft"))
 tap(wait(button("Confirm"), "confirm draft"))
 use = find_visible(lambda n: tagged(n,"draft-use-in-chat"), "saved draft"); shot("light-drafts"); tap(use)
-wait(home, "draft returns to home"); wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "draft ready to send")
+wait(home, "draft returns to home"); wait(waits, "draft ready to send")
 wait(lambda n: n.get("class")=="android.widget.EditText" and n.get("text","").endswith("Synthetic draft text"), "draft in message box")
 clear_field(wait(prompt, "message box")); hide_ime()
 wait(lambda n: tagged(n,"connected-talk"), "cleared, nothing sent")
@@ -754,7 +758,6 @@ def answered(text, label):
 def ask(text):
     tap(wait(prompt, "message box")); time.sleep(1); call("shell","input","text",text.replace(" ","%s")); time.sleep(1); hide_ime()
     tap(wait(lambda n: tagged(n,"connected-send") and n.get("enabled")=="true", "send to the server"))
-call("shell","pm","grant",package,"android.permission.POST_NOTIFICATIONS")
 go_home(); ai_page(); wait(says("This app uses OpenRouter."), "the moved key is in use"); shot("ai-openrouter")
 # An earlier step may have allowed captures of pages with keys. Turned off again, the page for the token is protected.
 settings(); find_visible(lambda n: tagged(n,"settings-screens"), "screenshots"); time.sleep(1); tap(wait(lambda n: tagged(n,"settings-screens"), "screenshots")); time.sleep(1)
@@ -769,7 +772,7 @@ back(); wait(lambda n: tagged(n,"connected-ai"), "settings again"); wait(says("G
 open_menu("new-chat"); wait(lambda n: tagged(n,"connected-model-choice"), "whose answer it is"); shot("ai-server-home")
 tap(wait(lambda n: tagged(n,"connected-add"), "add")); wait(lambda n: tagged(n,"add-files"), "files can be added"); time.sleep(1); shot("ai-server-tray")
 seen = nodes(); assert all(n.get("enabled")=="false" for n in seen if tagged(n,"add-photos") or tagged(n,"add-camera")) and not any(tagged(n,"answer-picture") for n in seen), "only words are offered"; wait(lambda n: tagged(n,"server-words-only"), "and it says why"); back(); time.sleep(1)
-ask("What grows in the shade"); wait(lambda n: tagged(n,"server-thinks"), "says that it thinks"); shot("ai-server-thinking"); answered("Ferns and hostas", "the server's answer"); shot("ai-server-chat")
+ask("What grows in the shade"); tap(anywhere(lambda n: n.get("resource-id","").endswith(":id/permission_deny_button"), "Android asks about notifications on the first message")); wait(lambda n: tagged(n,"server-thinks"), "says that it thinks"); shot("ai-server-thinking"); answered("Ferns and hostas", "the server's answer"); shot("ai-server-chat"); call("shell","pm","grant",package,"android.permission.POST_NOTIFICATIONS")
 tap(wait(lambda n: tagged(n,"connected-model-choice"), "choose a model")); wait(lambda n: tagged(n,"mode-sheet"), "who answers"); time.sleep(1); shot("ai-server-models"); assert any(tagged(n,"mode-smart") for n in nodes()), "OpenRouter is on the same sheet"
 tap([n for n in nodes() if tagged(n,"server-model")][1]); time.sleep(1)
 ask("And in the sun"); answered("Lavender", "the second answer")
@@ -870,7 +873,7 @@ def write(tag, words):
 write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
 tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
 on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
-assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.36-dev, build 37" in seen, seen
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.37-dev, build 38" in seen, seen
 wait(lambda n: tagged(n,"report-covered"), "says that something was left out")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
@@ -926,9 +929,9 @@ print("PASS: connected candidate offline smoke")
 PY_CONNECTED
   if [[ "$part" == chats ]]; then exit 0; fi
   "$adb" -s "$serial" install "$seed_apk"
-  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest,com.goreecloud.ai.preview.ProjectOwnRuntimeTest,com.goreecloud.ai.preview.DataRuleRuntimeTest \
+  "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest,com.goreecloud.ai.preview.ProjectOwnRuntimeTest,com.goreecloud.ai.preview.DataRuleRuntimeTest,com.goreecloud.ai.preview.StillRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (41 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (45 tests)' "$out/widget-taps.txt"
   # The app keeps an account on the real server program. Afterwards the server itself is asked what it holds.
   python3 -c 'import cryptography' || python3 -m pip install --user --break-system-packages --only-binary=:all: --require-hashes -r requirements-test.txt
   keep="$RUNNER_TEMP/gcai-account-server"
@@ -955,7 +958,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='37' versionName='0.1.36-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='38' versionName='0.1.37-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"

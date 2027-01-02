@@ -99,6 +99,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
         .then(pageSides).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.fillMaxWidth().widthIn(max = 720.dp).padding(top = 14.dp, bottom = 8.dp)) {
             StatusLines(Modifier.padding(horizontal = 24.dp))
+            StillNote(inChat, Modifier.padding(horizontal = 24.dp))
             if (inChat) MemoryNotice(Modifier.padding(horizontal = 24.dp))
             if (inChat) RoomNotice(room, Modifier.padding(horizontal = 24.dp))
             AnimatedVisibility(tray != Tray.CLOSED, enter = if (moves) expandVertically(tween(190)) else EnterTransition.None,
@@ -154,7 +155,7 @@ internal fun ConnectedChatActivity.Composer(hint: String, target: Long?, backdro
                     if (!running && !(inChat && historyFull)) GlyphButton(R.drawable.gcai_glyph_mic, "Speak", "connected-speak", enabled = hasAi() && foreground && !diskBusy, tint = p.text, size = 25) { rest(); tray = Tray.CLOSED; speak() }
                     val talks = automatic && !running && prompt.isBlank() && attached.isEmpty() && (own() || routerMode != RouterMode.IMAGE) && !wantImage && !wantInteractive && !(inChat && historyFull)
                     if (talks) SendDiamond(R.drawable.gcai_glyph_wave, "Talk", "connected-talk", hasAi() && foreground && !diskBusy && !catalogLoading) { rest(); tray = Tray.CLOSED; startTalk(target) }
-                    else SendDiamond(R.drawable.gcai_glyph_send, if (automatic) "Send" else "Review before sending", "connected-send", ready) {
+                    else SendDiamond(R.drawable.gcai_glyph_send, if (ready && gone() == Gone.NET) "Send when connected" else if (automatic) "Send" else "Review before sending", "connected-send", ready && gone() != Gone.NET) {
                     rest(); tray = Tray.CLOSED; if (target == null) submit() else startIn(target) }
                 }
             }

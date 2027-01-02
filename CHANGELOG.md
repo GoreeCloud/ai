@@ -1,8 +1,9 @@
 # Changelog
 
-Internal document revision: rev.78. Last edited: 2027-01-02T13:01:15+00:00
+Internal document revision: rev.79. Last edited: 2027-01-02T13:16:52+00:00
 
 ## Unreleased
+- The app has its own pages for waiting and for no connection. A light runs down the line of the app while something loads. Without a connection a new chat says what is wrong and what still works, written words wait in their box, and a lost answer shows what was done before it. A server that does not answer is told apart from a missing connection.
 - One choice covers all tools of a plugin: ask every time, or allow up to low, medium, high or critical risk. Critical needs a second yes. Single tools can still be set, and Never always stays.
 - Every plugin account shows up in every project and is off there until it is turned on. Projects keep what was turned on for them by hand. What was on only because it was on everywhere is off in projects now; chats without a project stay as they were.
 - 160 more project icons, 1,654 in all, with new groups for computers, phones, notes, git and code, biology and anatomy.

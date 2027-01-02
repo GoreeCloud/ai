@@ -64,7 +64,9 @@ internal fun ConnectedChatActivity.ChatPage(back: () -> Unit, rest: () -> Unit) 
     }, dock = { Column { DataLine(); Composer(if (canAdd()) "Add something while it writes" else if (privateChat) "Ask privately" else if (history.exchanges().isEmpty()) "Ask anything" else if (remember(history) { MadeFile.`in`(history.exchanges().last().reply) }) "Say what to change" else "Reply", null, it, rest) } }) { room ->
         Box(Modifier.fillMaxSize().then(pageSides), contentAlignment = Alignment.TopCenter) {
             val wide = Modifier.fillMaxSize().widthIn(max = 720.dp)
-            if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) Blank(wide, room, rest) else Transcript(wide, room)
+            WatchServer()
+            val still = gone()
+            if (history.exchanges().isEmpty() && shown.phase == LocalTurnController.Phase.IDLE) { if (still != null && !privateChat) StillPage(still, wide, room, rest) else Blank(wide, room, rest) } else Transcript(wide, room)
         }
     }
 }
@@ -184,7 +186,10 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                         waiting && (shelf.used.isNotEmpty() || sending > 0) -> Step(R.drawable.gcai_glyph_sparkle, if (ownNow) "Thinking" else "Working out the answer", "", Step.State.NOW)
                         else -> null
                     }
-                    Activity(shown.id, Step.of(if (running || waiting) sending else 0, shelf.used) + listOfNotNull(doing), runs = running)
+                    // The line to OpenRouter was lost. The person's own server has words of its own for this, see [ServerTrouble].
+                    val lost = if (running || ownNow || shown.phase != LocalTurnController.Phase.FAILED || shown.failure != LocalTurnController.Failure.TRANSPORT) null else Step(R.drawable.gcai_glyph_info, "The connection was lost",
+                        (if (shelf.used.any { it.reached() }) "What stands above was done. " else "") + (if (waiting) "The answer did not arrive, so nothing is repeated without you" else "The answer is not complete. Nothing is repeated without you"), Step.State.LOST)
+                    Activity(shown.id, Step.of(if (running || waiting) sending else 0, shelf.used) + listOfNotNull(doing, lost.takeIf { waiting }), runs = running || lost != null && waiting)
                     if (running && waiting && doing == null) { if (ownNow) ServerThinks(finishAway) else Waiting() }
                     if (!waiting) AnswerBody(if (before == null) shown.reply else AddedWords.fresh(before, shown.reply), tools(), when {
                         running -> AnswerPhase.WRITING
@@ -193,7 +198,12 @@ private fun ConnectedChatActivity.Transcript(modifier: Modifier, room: PaddingVa
                     }, raw = false, modifier = Modifier.testTag("connected-reply"))
                     held?.let { UserMessage(it); AddedNote("Goes in when this step is done") }
                     if (running) shelf.question?.let { Box(Modifier.padding(top = if (waiting) 0.dp else 16.dp).onSizeChanged { size -> asked = size.height }) { AskBand(it) } }
+                    if (lost != null && !waiting) { Spacer(Modifier.height(10.dp)); Activity(shown.id, listOf(lost), runs = true) }
                     if (!running && ownNow && shown.phase == LocalTurnController.Phase.FAILED) ServerTrouble(explain(shown.failure, modeNow))
+                    else if (lost != null) Row(Modifier.padding(start = 38.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (automatic) Button({ askAgain() }, Modifier.heightIn(min = 48.dp).testTag("connected-retry"), enabled = !diskBusy && !catalogLoading && gone() != Gone.NET, colors = quietButton()) { Text("Ask again", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                        TextButton({ prompt = shown.prompt; composerFocus.requestFocus() }, Modifier.padding(start = 8.dp).heightIn(min = 48.dp).testTag("lost-edit"), enabled = prompt.isBlank() && !diskBusy) { Text("Edit", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                    }
                     else if (!running && shown.phase != LocalTurnController.Phase.COMPLETE) Notice(
                         if (shown.phase == LocalTurnController.Phase.CANCELLED) (if (before == null) "Stopped. This reply is not saved." else "Stopped. The part after your last message is not saved.") else explain(shown.failure, modeNow),
                         Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },

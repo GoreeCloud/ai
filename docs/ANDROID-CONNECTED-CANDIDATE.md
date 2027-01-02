@@ -487,6 +487,17 @@ each use, from what is stored on the phone.
   still be sent without it.
 - Private chats and chats with one exact model use no tools.
 
+**Loading and no connection** (founder direction, 2027-01-01 and 2027-01-02; drawings approved 2027-01-02) are in `Still.kt`.
+
+- While a chat, a list of models or the tools of a service are on their way, the page shows their outline on the line of the app, and a
+  light runs down it. It appears after 0.18 seconds, so a quick answer does not flash. It is still when movement is turned off.
+- `Signal` reads from Android whether there is a network. It asks nobody outside. Without one, a new chat says so, offers what still works,
+  and a message that is ready waits in its box. Nothing is sent by itself when the connection is back.
+- The person's own server is asked whether it is there, because it can be on the same phone or network. If it does not answer while
+  there is a network, the page says that instead. OpenRouter is used only after a question.
+- When the connection goes during an answer, the steps that were done stay, and the line ends where it was lost. Nothing is repeated
+  without a tap.
+
 **Chat and activity are one view** (founder direction, 2027-01-01 and 2027-01-02). What GoreeCloud AI does for a reply stands in the chat, along a slim
 line under its name: each step as it happens, the question when a tool asks, then the answer. When the reply is done,
 the steps fold into one line with their number and time. Touching it opens them again, and each step shows what was sent
