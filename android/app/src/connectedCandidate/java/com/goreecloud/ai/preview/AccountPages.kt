@@ -162,9 +162,12 @@ internal fun AccountFrame(title: String?, back: () -> Unit, tag: String, top: @C
     val p = palette
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().background(p.canvas).imePadding().testTag(tag)) {
+        // This strip stays when the page is scrolled. The clock is light and needs the field behind it, and Back is always there.
+        Row(Modifier.fillMaxWidth().background(p.field).statusBarsPadding().then(pageSides)) {
+            GlyphButton(R.drawable.gcai_glyph_back, "Back", "$tag-back", Modifier.padding(start = 12.dp, top = 4.dp), tint = p.onField, size = 24, onClick = back)
+        }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Column(Modifier.fillMaxWidth().background(p.field).statusBarsPadding().then(pageSides).padding(bottom = 22.dp)) {
-                GlyphButton(R.drawable.gcai_glyph_back, "Back", "$tag-back", Modifier.padding(start = 12.dp, top = 4.dp), tint = p.onField, size = 24, onClick = back)
+            Column(Modifier.fillMaxWidth().background(p.field).then(pageSides).padding(bottom = 22.dp)) {
                 if (title != null) Text(title, style = titleLine(30), color = p.onField, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp).semantics { heading() })
                 top()
             }
