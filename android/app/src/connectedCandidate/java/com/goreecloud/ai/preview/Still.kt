@@ -258,5 +258,9 @@ internal fun ChatBones(title: String) {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) { listOf(1f, 0.94f, 0.97f, 0.61f).forEachIndexed { i, share -> Bar(share, 15.dp, glow(light, 0.68f + i * 0.05f)) } }
             Spacer(Modifier.height(32.dp)); bubble(172.dp, 0.95f)
         }
+        // The message box is where it will be. It takes words as soon as the chat is here.
+        Column(Modifier.fillMaxWidth().background(p.glass.dock.copy(alpha = 1f), RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).navigationBarsPadding().heightIn(min = 132.dp)) {
+            Text("Reply", fontSize = 18.sp, lineHeight = 26.sp, color = p.glass.soft, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp))
+        }
     }
 }

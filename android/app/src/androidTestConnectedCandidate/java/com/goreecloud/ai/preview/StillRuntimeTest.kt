@@ -73,7 +73,7 @@ class StillRuntimeTest {
             on { screen.opening = one }; seen("Opening Made-up long chat"); seen("GoreeCloud AI"); picture("loading-chat")
             shell("cmd uimode night yes"); again(); on { screen.opening = one }; seen("Opening Made-up long chat"); picture("loading-chat-dark"); shell("cmd uimode night no"); again()
             on { screen.opening = null }; gone("Opening Made-up long chat")
-            on { screen.openChat(one, ConnectedChatActivity.Page.HOME) }; seen("It is here."); on { assertNull("it ends with the chat", screen.opening) }
+            on { screen.openChat(one, ConnectedChatActivity.Page.HOME) }; until("it ends with the chat") { screen.opening == null && screen.chatId == chat }; seen("It is here.")
         } finally { ChatLibrary(app).remove(chat) }
     }
 

@@ -588,8 +588,7 @@ tap(find_visible(lambda n: tagged(n,"connected-read"), "read aloud")); anywhere(
 settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="true", "frosted glass")); go_home(); shot("light-solid"); show_menu(); shot("light-solid-menu"); back()
 settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="false", "frosted glass again"))
 # Tools: every one has its own lasting choice. The server is made up, and nothing leaves the emulator.
-short = {"Ask every time":"Ask","Always allow":"Always","Never allow":"Never"}
-tool_row = lambda name, value: lambda n: tagged(n,"tool-row") and {name,short[value]} <= {c.get("text") for c in n.iter("node")}
+tool_row = lambda name, value: lambda n: tagged(n,"tool-row") and {name,{"Ask every time":"Ask","Always allow":"Always","Never allow":"Never"}[value]} <= {c.get("text") for c in n.iter("node")}
 def choose(name, before, after, tag):
     tap(find_visible(tool_row(name,before), name + " " + before)); wait(lambda n: tagged(n,"permission-sheet"), "choices")
     tap(wait(lambda n: tagged(n,"permission-"+tag), after));
