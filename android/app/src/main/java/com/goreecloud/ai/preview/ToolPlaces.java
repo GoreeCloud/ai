@@ -9,76 +9,72 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Where each tool account may be used. An account is for every chat, or only for projects that were chosen for it. A
- * project uses the same tools as every chat, or only those that were chosen in it. An account that was given to a project
- * is used there, also when the project chose for itself. When in doubt, a tool is not used.
+ * Where each tool account is on: in chats that belong to no project, and in each project that the person turned it on for.
+ * Every account is offered in every project and is off there at first. What is not known is off.
  */
 final class ToolPlaces {
-    static final ToolPlaces EVERYWHERE = new ToolPlaces(new TreeMap<>(), new TreeMap<>());
-    /** Accounts that are not for every chat, with their projects. */
-    private final Map<Long, Set<Long>> accounts;
-    /** Projects that chose for themselves, with their accounts. */
-    private final Map<Long, Set<Long>> projects;
+    /** Chats that belong to no project. */
+    static final long CHATS = 0;
+    static final ToolPlaces NOWHERE = new ToolPlaces(new TreeMap<>());
+    /** The places of each account. */
+    private final Map<Long, Set<Long>> on;
 
-    private ToolPlaces(Map<Long, Set<Long>> accounts, Map<Long, Set<Long>> projects) { this.accounts = accounts; this.projects = projects; }
+    private ToolPlaces(Map<Long, Set<Long>> on) { this.on = on; }
+    private Map<Long, Set<Long>> copy() { Map<Long, Set<Long>> to = new TreeMap<>(); on.forEach((id, all) -> to.put(id, new TreeSet<>(all))); return to; }
 
-    private static Map<Long, Set<Long>> copy(Map<Long, Set<Long>> from) { Map<Long, Set<Long>> to = new TreeMap<>(); from.forEach((id, all) -> to.put(id, new TreeSet<>(all))); return to; }
-    private static Map<Long, Set<Long>> with(Map<Long, Set<Long>> from, long id, Set<Long> now) { Map<Long, Set<Long>> to = copy(from); if (now == null) to.remove(id); else to.put(id, new TreeSet<>(now)); return to; }
+    /** [project] is [CHATS] for a chat outside of projects. */
+    boolean uses(long account, long project) { Set<Long> all = on.get(account); return all != null && all.contains(project); }
+    Set<Long> of(long account) { return new TreeSet<>(on.getOrDefault(account, new TreeSet<>())); }
 
-    /** [project] is 0 for a chat outside of projects. */
-    boolean uses(long account, long project) {
-        Set<Long> chosen = project == 0 ? null : projects.get(project);
-        Set<Long> only = accounts.get(account);
-        if (chosen != null && (only == null || !only.contains(project))) return chosen.contains(account);
-        return only == null || project != 0 && only.contains(project);
-    }
-    boolean everywhere(long account) { return !accounts.containsKey(account); }
-    boolean chooses(long project) { return projects.containsKey(project); }
-    Set<Long> projectsOf(long account) { return new TreeSet<>(accounts.getOrDefault(account, new TreeSet<>())); }
+    ToolPlaces turn(long account, long project, boolean now) { Set<Long> all = of(account); if (now) all.add(project); else all.remove(project); return only(account, all); }
+    /** Exactly these places. */
+    ToolPlaces only(long account, Set<Long> places) { Map<Long, Set<Long>> next = copy(); next.put(account, new TreeSet<>(places)); return new ToolPlaces(next); }
 
-    /** Null means every chat. */
-    ToolPlaces account(long account, Set<Long> onlyIn) {
-        Map<Long, Set<Long>> chose = copy(projects);
-        // The newest decision counts. A project that chose for itself does not go on using what was taken from it here.
-        if (onlyIn != null) for (Map.Entry<Long, Set<Long>> one : chose.entrySet()) if (onlyIn.contains(one.getKey())) one.getValue().add(account); else one.getValue().remove(account);
-        return new ToolPlaces(with(accounts, account, onlyIn), chose);
-    }
-    /** One more project for an account. One that is for every chat stays so. */
-    ToolPlaces give(long account, long project) {
-        ToolPlaces next = new ToolPlaces(copy(accounts), copy(projects));
-        if (next.accounts.containsKey(account)) next.accounts.get(account).add(project);
-        if (next.projects.containsKey(project)) next.projects.get(project).add(account);
-        return next;
-    }
-    /** Null means the same as in chats. */
-    ToolPlaces project(long project, Set<Long> only) {
-        Map<Long, Set<Long>> given = copy(accounts);
-        // Turned off here means off here, also for an account that was given to this project.
-        if (only != null) for (Map.Entry<Long, Set<Long>> one : given.entrySet()) if (!only.contains(one.getKey())) one.getValue().remove(project);
-        return new ToolPlaces(given, with(projects, project, only));
-    }
-
-    /** Without what is gone. A choice that becomes empty stays a choice: it does not turn into "everywhere". */
+    /** Without what is gone. An account whose last project is gone is used nowhere, not everywhere. */
     ToolPlaces keepOnly(Set<Long> accountsHere, Set<Long> projectsHere) {
-        ToolPlaces next = new ToolPlaces(copy(accounts), copy(projects));
-        next.accounts.keySet().retainAll(accountsHere); next.projects.keySet().retainAll(projectsHere);
-        next.accounts.values().forEach(all -> all.retainAll(projectsHere)); next.projects.values().forEach(all -> all.retainAll(accountsHere));
-        return next;
+        Map<Long, Set<Long>> next = copy(); Set<Long> places = new TreeSet<>(projectsHere); places.add(CHATS);
+        next.keySet().retainAll(accountsHere); next.values().forEach(all -> all.retainAll(places));
+        return new ToolPlaces(next);
     }
 
-    private static Map<String, Object> plain(Map<Long, Set<Long>> from) { Map<String, Object> to = new LinkedHashMap<>(); from.forEach((id, all) -> { List<Object> one = new ArrayList<>(); all.forEach(each -> one.add(String.valueOf(each))); to.put(String.valueOf(id), one); }); return to; }
-    private static Map<Long, Set<Long>> read(Object from) {
+    String write() {
+        Map<String, Object> plain = new LinkedHashMap<>(), all = new LinkedHashMap<>();
+        on.forEach((id, places) -> { List<Object> one = new ArrayList<>(); places.forEach(each -> one.add(String.valueOf(each))); plain.put(String.valueOf(id), one); });
+        all.put("on", plain); return Json.write(all);
+    }
+
+    private static Map<Long, Set<Long>> numbers(Object from) {
         Map<Long, Set<Long>> to = new TreeMap<>();
         for (Map.Entry<String, Object> one : Json.object(from).entrySet()) { Set<Long> all = new TreeSet<>(); for (Object each : (List<?>) one.getValue()) all.add(Long.parseLong((String) each)); to.put(Long.parseLong(one.getKey()), all); }
         return to;
     }
-    String write() { Map<String, Object> all = new LinkedHashMap<>(); all.put("accounts", plain(accounts)); all.put("projects", plain(projects)); return Json.write(all); }
-    /** Nothing kept means everywhere. Something unreadable is refused, because it may have held a limit. */
-    static ToolPlaces read(String kept) {
-        if (kept == null) return EVERYWHERE;
-        try { Map<String, Object> all = Json.object(kept); return new ToolPlaces(read(all.get("accounts")), read(all.get("projects"))); }
-        catch (RuntimeException odd) { throw new IllegalArgumentException("Where tools may be used could not be read"); }
+
+    /** Something unreadable is refused, because it may have held a limit. [here] are all accounts there are; only what builds up to 36 kept needs it. */
+    static ToolPlaces read(String kept, Set<Long> here) {
+        try {
+            Map<String, Object> all = kept == null ? new LinkedHashMap<>() : Json.object(kept);
+            if (all.containsKey("on")) return new ToolPlaces(numbers(all.get("on")));
+            if (kept != null && !(all.containsKey("accounts") && all.containsKey("projects"))) throw new IllegalArgumentException("Nothing known");
+            return before(kept == null ? new TreeMap<>() : numbers(all.get("accounts")), kept == null ? new TreeMap<>() : numbers(all.get("projects")), here);
+        } catch (RuntimeException odd) { throw new IllegalArgumentException("Where tools may be used could not be read"); }
     }
-    @Override public boolean equals(Object other) { return other instanceof ToolPlaces && ((ToolPlaces) other).accounts.equals(accounts) && ((ToolPlaces) other).projects.equals(projects); }
-    @Override public int hashCode() { return accounts.hashCode() * 31 + projects.hashCode(); }
+
+    /**
+     * Builds up to 36 had accounts that were on in every chat and so in every project, [limited] ones with their projects, and
+     * projects that [chose] their accounts. Chats stay as they were. A project keeps what was turned on for it by hand, and
+     * nothing that was only on because it was on everywhere.
+     */
+    private static ToolPlaces before(Map<Long, Set<Long>> limited, Map<Long, Set<Long>> chose, Set<Long> here) {
+        Map<Long, Set<Long>> to = new TreeMap<>();
+        for (long account : here) {
+            Set<Long> places = new TreeSet<>();
+            if (limited.containsKey(account)) places.addAll(limited.get(account)); else places.add(CHATS);
+            chose.forEach((project, all) -> { if (all.contains(account)) places.add(project); });
+            to.put(account, places);
+        }
+        return new ToolPlaces(to);
+    }
+
+    @Override public boolean equals(Object other) { return other instanceof ToolPlaces && ((ToolPlaces) other).on.equals(on); }
+    @Override public int hashCode() { return on.hashCode(); }
 }

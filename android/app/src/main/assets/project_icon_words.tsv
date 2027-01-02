@@ -1,7 +1,7 @@
 car cars auto automobile vehicle garage mechanic	car mcarrepair garage gaspump steeringwheel engine mtirerepair mlocalcarwash melectriccar wrench moilbarrel key tcarsuv carprofile carbattery headlights mcargear mcartag tparking van
 kitchen	oven mkitchen knife mfaucet toolbox lamppendant cookingpot chefhat mdishwasher mmicrowave mflatware mskillet
 remodel renovation renovate diy repair repairs fix	toolbox hammer mconstruction mhandyman mformatpaint mcarpenter blueprint mstraighten ladder mimagesearchroller melectricalservices mplumbing wrench
-house home household apartment rent mortgage	house houseline key couch door bed building mhomework msell mroofing lamp
+house home household apartment rent mortgage	house houseline key couch door bed building mhomework msell mroofing lamp tdevicelandlinephone
 moving move relocation	package mlocalshipping ttrolley key house van
 bathroom bath plumbing shower	bathtub shower mfaucet pipe toilet pipewrench tbath
 bedroom sleep	bed moonstars tpillow mkingbed msinglebed mtablelamp
@@ -19,18 +19,18 @@ meeting meetings schedule calendar plan planning planner agenda	calendar project
 startup hustle brand marketing campaign	rocketlaunch mcampaign megaphone trendup mlightbulb storefront target
 legal law lawyer contract court	scales gavel mcontractedit handshake tfileinvoice fireextinguisher
 school class classes student teacher homework college university course exam study studying	tschool book student mathoperations notepencil chalkboard exam mlocallibrary mbackpack clipboardtext flask mschool
-book books read reading novel story writing write author blog essay poem	book bookopen mlocallibrary pencil pennib notebook mautostories article mrequestquote bookmark
+book books read reading novel story writing write author blog essay poem	book bookopen mlocallibrary pencil pennib notebook mautostories article mrequestquote bookmark bookbookmark twriting pencilsimple
 language languages spanish english french german japanese translation	translate tvocabulary textaa mglobe mlanguage mdictionary
-math algebra geometry statistics	mathoperations calculator compasstool pi mfunctions mquerystats chartbar
-science physics chemistry biology lab experiment	flask atom dna testtube tflask2 microscope mexperiment magnet mgenetics
-history museum	scroll mmuseum castleturret mglobe mcastle
-code coding programming software developer development app apps website web bug bugs script	code terminalwindow browsers bug database gitbranch gitpullrequest desktop cpu codeblock mapi devicemobile
-server servers homelab network docker nas selfhosted cloud backup backups linux vps	harddrives network database mdns treestructure shippingcontainer cloudarrowup harddrive terminalwindow mharddisk pulse wifihigh mvpnlock
-computer pc laptop build hardware gaming	desktop computertower laptop cpu graphicscard memory keyboard monitor gamecontroller
-phone mobile android iphone smartphone	devicemobile msmartphone simcard tapps tdevicewatch
+math algebra geometry statistics	mathoperations calculator compasstool pi mfunctions mquerystats chartbar tmathintegral tmathfunction tmathsymbols
+science physics chemistry biology lab experiment	flask atom dna testtube tflask2 microscope mexperiment magnet mgenetics tatom tmicroscope ttelescope ttestpipe2 tflask magnetstraight tmagnetic tprism tdna tdna2 tvirus hbacteria hcellnuclei hantibody henzyme hbloodcells htissue hmicroscopewithspecimen htesttubes tcell tleaf2 tplant2 tfishbone ttrees hmosquito
+history museum	scroll mmuseum castleturret mglobe mcastle gitcommit tversions phonelist
+code coding programming software developer development app apps website web bug bugs script	code terminalwindow browsers bug database gitbranch gitpullrequest desktop cpu codeblock mapi devicemobile filecode bracketscurly bracketsangle bracketssquare codesimple tregex tsourcecode tworldwww
+server servers homelab network docker nas selfhosted cloud backup backups linux vps	harddrives network database mdns treestructure shippingcontainer cloudarrowup harddrive terminalwindow mharddisk pulse wifihigh mvpnlock tserver tserverbolt tservercog tcloudlock tcloudnetwork tclouddataconnection ttopologystar ttopologyfull ttopologystarring3 tnetwork ttopologyring ttopologybus tdatabaseexport tarchivebox tarchiverestore
+computer pc laptop build hardware gaming	desktop computertower laptop cpu graphicscard memory keyboard monitor gamecontroller tdeviceimac tdevicelaptop tdevicespc tdevices2 mousesimple floppydiskback tdevicedesktopanalytics
+phone mobile android iphone smartphone	devicemobile msmartphone simcard tapps tdevicewatch tdevices2 devicemobilecamera devicemobilespeaker tdevicemobilecharging tdevicemobilemessage tdevicemobilevibration tdevicemobilerotated tdevicelandlinephone phoneincoming phoneoutgoing phoneplus phonetransfer phonelist tpasswordmobilephone cellsignalhigh devicetabletcamera
 smart automation iot sensors	tsmarthome mmanufacturing lightbulb mthermostat mrobot2 msmartoutlet speakerhigh
-security password passwords privacy safe safety	shieldcheck lockkey password vault shieldcheckered fingerprint key securitycamera talarm
-ai agent agents assistant bot robot model models	robot headcircuit sparkle mrobot2 usersfour mnetworkintelligence tsparkles graph mmanufacturing treestructure
+security password passwords privacy safe safety	shieldcheck lockkey password vault shieldcheckered fingerprint key securitycamera talarm tshieldlock
+ai agent agents assistant bot robot model models	robot headcircuit sparkle mrobot2 usersfour mnetworkintelligence tsparkles graph mmanufacturing treestructure tschema
 3d print printing printer cad	cubetransparent cube printer pencilruler shapes m3drotation
 family kids children parents parenting	usersthree mfamilyrestroom mchildcare mfamilyhome tlego calendarheart mplayground mfamilyhistory
 baby newborn pregnancy pregnant	baby babycarriage mcrib mpregnantwoman mbedroombaby tlego
@@ -43,11 +43,11 @@ halloween	ghost tbat tspider mdominomask cookie
 easter	tegg mcrueltyfree egg
 friends friend club community volunteer	users mdiversity4 mdiversity3 mgroups2 mpersonraisedhand handheart
 church faith bible prayer god religion	church mfoldedhands cross mmenubook tcandle handsclapping
-health doctor medical medicine hospital appointment appointments	heartbeat stethoscope pill hospital firstaidkit prescription mclinicalnotes heart
+health doctor medical medicine hospital appointment appointments	heartbeat stethoscope pill hospital firstaidkit prescription mclinicalnotes heart hstethoscope
 fitness gym workout exercise training running run marathon weight	barbell personsimplerun mexercise personsimplebike personsimpletaichi heartbeat mtimer footprints tscaleoutline
 diet nutrition	tapple carrot tsalad avocado orange tscaleoutline
 mental meditation mindfulness therapy	mselfimprovement mmindfulness tmoodsmile msentimentcalm flowerlotus personsimpletaichi
-teeth dentist	tooth mdentistry tdental
+teeth dentist	tooth mdentistry tdental htooth
 recipe recipes cook cooking meal meals dinner lunch breakfast food	cookingpot chefhat forkknife bowlfood bowlsteam mdinnerdining hamburger pizza carrot mskillet tbowlchopsticks tsalad
 bake baking bread sourdough cake cakes	bread moven cake cookie oven mbakerydining mscale
 bbq grill grilling barbecue	moutdoorgrill fire hamburger campfire
@@ -58,7 +58,7 @@ road trip roadtrip rv	roadhorizon car maptrifold van tent mrvhookup
 camp camping hike hiking outdoors backpacking	tent campfire personsimplehike backpack mountains compass mcamping binoculars treeevergreen
 beach ocean sea summer pool swimming	umbrella island sun mpool mwater personsimpleswim treepalm sailboat
 ski skiing snowboard snow winter	personsimpleski snowflake personsimplesnowboard cablecar mountains beanie
-boat boating sailing fishing fish	boat sailboat anchor mphishing fish tspeedboat
+boat boating sailing fishing fish	boat sailboat anchor mphishing fish tspeedboat tfishbone
 bike biking bicycle cycling	bicycle personsimplebike mpedalbike mbikelane melectricbike
 motorcycle motorbike	motorcycle tmotorbike moped msportsmotorsports
 train trains railway	train tram subway mdirectionsrailway
@@ -70,13 +70,13 @@ horse horses	horse thorseshoe barn
 bird birds chicken chickens	bird egg tfeather mflutterdash mraven
 nature environment climate green	leaf tbinarytree recycle mglobeasia menergysavingsleaf mountains meco
 weather storm	cloud cloudlightning cloudrain sun tornado thermometer
-energy solar power electricity electric	solarpanel lightning batterycharging mpower solarroof lightninga chargingstation
-space astronomy stars telescope	planet rocket tstars mplanet tsatellite mmoonstars morbit
+energy solar power electricity electric	solarpanel lightning batterycharging mpower solarroof lightninga chargingstation tserverbolt tplugconnected
+space astronomy stars telescope	planet rocket tstars mplanet tsatellite mmoonstars morbit ttelescope tmeteor
 music song songs band guitar piano album playlist	musicnotes guitar pianokeys microphonestage headphones playlist vinylrecord microphone faders
 movie movies film films tv show shows series video videos youtube streaming	filmslate filmstrip television videocamera popcorn filmreel monitorplay msubscriptions
-podcast podcasts radio	mpodcasts usersound microphone radio headphones
-photo photos photography picture pictures camera	mphotocamera cameraplus aperture image tpolaroid mphotoalbum mphotoframe
-art draw drawing paint painting design illustration logo	palette paintbrush mdraw pencilruler pennib eyedropper swatches mbrush
+podcast podcasts radio	mpodcasts usersound microphone radio headphones tantenna
+photo photos photography picture pictures camera	mphotocamera cameraplus aperture image tpolaroid mphotoalbum mphotoframe devicemobilecamera
+art draw drawing paint painting design illustration logo	palette paintbrush mdraw pencilruler pennib eyedropper swatches mbrush pencilsimple
 craft crafts sew sewing knit knitting crochet quilt	needle yarn scissors mcontentcut swatches
 wood woodworking carpentry	mcarpenter hammer mstraighten log mhandyman axe
 game games gaming xbox playstation nintendo minecraft esports	gamecontroller mstadiacontroller joystick tpacman mgamepad mtrophy puzzlepiece sword
@@ -90,11 +90,204 @@ golf	golf mgolfcourse trophy
 sport sports team league coach	msports trophy mscoreboard football basketball soccerball medal
 goal goals habit habits challenge resolution resolutions	target trophy listchecks tmountain flagcheckered calendar
 idea ideas brainstorm brainstorming	mlightbulb lightbulb tsparkles headcircuit shuffle
-research notes knowledge	microscope magnifyingglass clipboardtext graph mlocallibrary newspaper bookopentext
+research notes knowledge	microscope magnifyingglass clipboardtext graph mlocallibrary newspaper bookopentext listbullets liststar tlistdetails tlisttree bookbookmark bookmarkssimple clipboard tclipboarddata twriting filearchive
 news politics election events	megaphone newspaper tworld broadcast radio
 insurance emergency disaster	mhousewithshield mumbrella firstaidkit siren mhealthandsafety mstorm
 fashion clothes clothing outfit outfits wardrobe style	coathanger tshirt dress mcheckroom sneaker cowboyhat diamond pants
-hair beauty makeup skincare nails	mcontentcut mhealthandbeauty mfaceretouchingnatural mselfcare mfragrance mlips
+hair beauty makeup skincare nails	mcontentcut mhealthandbeauty mfaceretouchingnatural mselfcare mfragrance mlips hhair
 estate property	mhomework msell mapartment mrealestateagent key house
-event events conference festival concert	mlocalactivity calendar mfestival projectorscreen musicnotes confetti
-family tree genealogy ancestry	mfamilyhistory usersthree scroll melderly melderlywoman
+event events conference festival concert	mlocalactivity calendar mfestival projectorscreen musicnotes confetti twebhook
+family tree genealogy ancestry	mfamilyhistory usersthree scroll melderly melderlywoman tlisttree
+git	gitcommit gitdiff gitfork tgitcompare tgitcherrypick tgitpullrequestdraft tgitpullrequestclosed tgitbranchdeleted
+commit	gitcommit tgitcherrypick
+save	gitcommit floppydiskback
+version	gitcommit tpackageexport
+diff compare	gitdiff tgitcompare
+changes review	gitdiff
+fork repository repo	gitfork
+copy	gitfork clipboard
+branches	tgitcompare
+cherry pick	tgitcherrypick
+pull request github	tgitpullrequestdraft tgitpullrequestclosed
+draft	tgitpullrequestdraft
+closed	tgitpullrequestclosed
+branch deleted cleanup	tgitbranchdeleted
+merge join combine	arrowsmerge
+file	filecode filearchive
+source	filecode codesimple tsourcecode
+program	filecode
+json	bracketscurly
+brackets	bracketscurly bracketsangle bracketssquare
+html xml	bracketsangle
+array	bracketssquare
+regex regular expression patterns	tregex
+webhook api	twebhook
+schema	tschema
+structure	tschema tlisttree tcell
+database	tschema tsql tdatabaseexport tdatabaseimport
+snippet	tsourcecode
+release publish package	tpackageexport
+versions releases	tversions
+sql query	tsql
+rack host	tserver
+setup	tservercog tdualscreen
+settings	tservercog
+export dump	tdatabaseexport
+import	tdatabaseimport
+restore	tdatabaseimport tarchiverestore
+private	tcloudlock tnetwork
+self hosted	tcloudlock
+storage	tclouddataconnection tarchivebox tdeviceusb
+topology	ttopologystar ttopologyring ttopologybus ttopologyfull
+star	ttopologystar liststar
+ring	ttopologyring
+bus	ttopologybus
+mesh	ttopologyfull
+cluster kubernetes	ttopologystarring3
+nodes	ttopologystarring3 hlymphnodes
+access point wifi wireless	taccesspoint
+antenna	tantenna
+signal	tantenna cellsignalhigh wavesawtooth
+modem router internet	trouter
+locked hardening secure	tshieldlock
+cold	tarchivebox
+archive	tarchivebox filearchive
+recovery	tarchiverestore
+plug	tplugconnected tusb
+connected ups	tplugconnected
+lan vpn	tnetwork
+domain www hosting	tworldwww
+desktop	tdeviceimac tdevicespc
+mac all in one	tdeviceimac
+notebook	tdevicelaptop
+monitor	tdevicespc monitorarrowup
+devices	tdevices2
+monitors screens desk	tdualscreen
+two	tdualscreen tpasswordmobilephone
+screen	monitorarrowup screencast tdeviceprojector
+share	monitorarrowup
+cast mirror	screencast
+keyboard key	keyreturn tkeyboardcommand
+enter return	keyreturn
+shortcuts command	tkeyboardcommand
+mouse	mousesimple
+usb	tusb tdeviceusb
+cable	tusb
+stick drive	tdeviceusb
+floppy retro	floppydiskback
+projector	tdeviceprojector
+screenshot capture	tscreenshot
+cpu processor chip	tcpu2
+monitoring performance	tdevicedesktopanalytics
+tablet ipad	devicetabletcamera tdeviceipad
+charging	tdevicemobilecharging
+battery	tdevicemobilecharging tcircuitbattery
+texts sms messages	tdevicemobilemessage
+ringing vibrate	tdevicemobilevibration
+landscape	tdevicemobilerotated
+slate	tdeviceipad
+landline	tdevicelandlinephone
+call	phoneincoming phoneoutgoing
+incoming	phoneincoming
+outgoing	phoneoutgoing
+contact add	phoneplus
+transfer forward	phonetransfer
+calls log	phonelist
+codes factor 2fa login	tpasswordmobilephone
+earbuds headphones airpods	tdeviceairpods
+reception coverage	cellsignalhigh
+note blank memo	noteblank
+pencil	pencilsimple
+list	listbullets liststar tlistdetails
+bullets	listbullets
+outline	listbullets tlisttree
+favorites	liststar
+details	tlistdetails
+bookmark	bookbookmark
+bookmarks saved links	bookmarkssimple
+clipboard	clipboard tclipboarddata
+data findings results	tclipboarddata
+journal diary	twriting
+zip	filearchive
+atom nuclear	tatom
+microscope	tmicroscope hmicroscopewithspecimen
+test	ttestpipe2 htesttubes
+tube	ttestpipe2
+beaker flask	tflask
+magnet	magnetstraight
+magnetic field	tmagnetic
+calculus integral	tmathintegral
+equation function	tmathfunction
+arithmetic numbers	tmathsymbols
+prism optics	tprism
+light	tprism tcircuitled
+wave sawtooth	wavesawtooth
+electronics	wavesawtooth tcircuitbattery tcircuitresistor tcircuitcapacitor tcircuitled tcircuitmotor tcircuitvoltmeter tlogicand
+circuit	tcircuitbattery tcircuitresistor tcircuitcapacitor tcircuitled tcircuitmotor tcircuitvoltmeter
+resistor	tcircuitresistor
+capacitor	tcircuitcapacitor
+led	tcircuitled
+motor	tcircuitmotor
+voltage meter	tcircuitvoltmeter
+logic gate digital	tlogicand
+comet meteor	tmeteor
+dna genetics	tdna tdna2
+strand	tdna2
+virus disease	tvirus
+germs	tvirus hbacteria
+bacteria microbes	hbacteria
+cells	hcellnuclei hbloodcells tcell
+nucleus	hcellnuclei
+antibody	hantibody
+immune	hantibody hlymphnodes
+enzyme protein	henzyme
+blood	hbloodcells hbloodvessel
+tissue histology	htissue
+skin	htissue hhair
+specimen	hmicroscopewithspecimen
+samples tubes	htesttubes
+leaf	tleaf2
+plant botany	tleaf2 tplant2
+bones	tfishbone hjoints hxray
+zoology	tfishbone
+ecosystem forest ecology	ttrees
+mosquito insect	hmosquito
+body human	hbody
+anatomy	hbody hhead hneurology hnerve hheartorgan hbloodvessel hlungs hstomach hliver hkidneys hintestine hcolon hpancreas hgallbladder hspleen hbladder hthyroid hlymphnodes hspine hbonelong hjoints harm hleg hfoot heye hear hnose hmouth htooth hhair hfingernail tmusclebicep hxray hstethoscope
+head face	hhead
+brain	hneurology hnerve
+nerves neurology	hneurology
+nerve neuron	hnerve
+heart cardiology	hheartorgan
+organ	hheartorgan hliver hkidneys hpancreas hgallbladder hspleen hbladder
+vessels artery vein	hbloodvessel
+lungs breathing	hlungs
+stomach	hstomach
+digestion	hstomach hintestine hcolon
+liver	hliver
+kidneys	hkidneys
+intestines	hintestine
+gut	hintestine hcolon
+colon	hcolon
+pancreas insulin	hpancreas
+gallbladder	hgallbladder
+spleen	hspleen
+bladder	hbladder
+thyroid gland hormones	hthyroid
+lymph	hlymphnodes
+spine back vertebrae	hspine
+bone femur	hbonelong
+joint knee	hjoints
+arm	harm
+muscle	harm hleg tmusclebicep
+leg	hleg
+foot ankle	hfoot
+eye vision	heye
+ear hearing	hear
+nose smell	hnose
+mouth lips tongue	hmouth
+tooth dental	htooth
+fingernail hand	hfingernail
+muscles strength	tmusclebicep
+xray radiology	hxray
+stethoscope checkup	hstethoscope

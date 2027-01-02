@@ -584,7 +584,8 @@ tap(find_visible(lambda n: tagged(n,"connected-read"), "read aloud")); anywhere(
 settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="true", "frosted glass")); go_home(); shot("light-solid"); show_menu(); shot("light-solid-menu"); back()
 settings(); tap(find_visible(lambda n: tagged(n,"connected-glass") and n.get("checked")=="false", "frosted glass again"))
 # Tools: every one has its own lasting choice. The server is made up, and nothing leaves the emulator.
-tool_row = lambda name, value: lambda n: tagged(n,"tool-row") and {name,value} <= {c.get("text") for c in n.iter("node")}
+short = {"Ask every time":"Ask","Always allow":"Always","Never allow":"Never"}
+tool_row = lambda name, value: lambda n: tagged(n,"tool-row") and {name,short[value]} <= {c.get("text") for c in n.iter("node")}
 def choose(name, before, after, tag):
     tap(find_visible(tool_row(name,before), name + " " + before)); wait(lambda n: tagged(n,"permission-sheet"), "choices")
     tap(wait(lambda n: tagged(n,"permission-"+tag), after));
@@ -600,11 +601,16 @@ def on_page(predicate, label, page):
     failure(label + " as a whole")
 def server(): open_menu("plugins"); tap(on_page(lambda n: tagged(n,"server-row") and any(c.get("text")=="Family calendar" for c in n.iter("node")), "tool server", "plugins-page")); wait(lambda n: tagged(n,"server-page"), "server page")
 open_menu("plugins"); find_visible(lambda n: n.get("text")=="4 tools: 1 always, 2 ask, 1 never", "how the tools are set"); shot("light-plugins"); server(); shot("light-server")
-find_visible(tool_row("Look up events","Always allow"), "seeded choice"); find_visible(tool_row("Delete an event","Never allow"), "seeded refusal", down=False)
+# One choice for all tools. Looking things up is allowed, everything else asks, and what is set to Never stays so.
+tap(find_visible(lambda n: tagged(n,"risk-low"), "low risk")); find_visible(lambda n: tagged(n,"risk-low") and n.get("selected")=="true", "low risk is chosen"); shot("light-risk")
+def each_tool(): tap(find_visible(lambda n: tagged(n,"each-tool"), "each tool")); wait(lambda n: tagged(n,"tools-page"), "each tool page"); time.sleep(1)
+each_tool(); shot("light-risk-tools")
+find_visible(tool_row("Look up events","Always allow"), "what looks things up is allowed")
 choose("Add an event","Ask every time","Always allow","always"); choose("Change an event","Ask every time","Never allow","never")
+find_visible(tool_row("Delete an event","Never allow"), "the seeded refusal stayed")
 tap(find_visible(lambda n: tagged(n,"tool-start"), "new tools")); wait(lambda n: tagged(n,"permission-sheet"), "choices for new tools")
 assert not any(tagged(n,"permission-always") for n in nodes()), "new tools must not start as allowed"
-back(); time.sleep(1); go_home(); leave_app(); launch(); go_home(); server()
+back(); time.sleep(1); go_home(); leave_app(); launch(); go_home(); server(); each_tool()
 find_visible(tool_row("Add an event","Always allow"), "choice kept"); find_visible(tool_row("Change an event","Never allow"), "refusal kept")
 choose("Add an event","Always allow","Ask every time","ask")
 # Adding one: a plain address is refused, a secure one that cannot be reached says so and can be removed again.
@@ -864,7 +870,7 @@ def write(tag, words):
 write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
 tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
 on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
-assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.35-dev, build 36" in seen, seen
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.36-dev, build 37" in seen, seen
 wait(lambda n: tagged(n,"report-covered"), "says that something was left out")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
@@ -922,7 +928,7 @@ PY_CONNECTED
   "$adb" -s "$serial" install "$seed_apk"
   "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest,com.goreecloud.ai.preview.ProjectOwnRuntimeTest,com.goreecloud.ai.preview.DataRuleRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (40 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (41 tests)' "$out/widget-taps.txt"
   # The app keeps an account on the real server program. Afterwards the server itself is asked what it holds.
   python3 -c 'import cryptography' || python3 -m pip install --user --break-system-packages --only-binary=:all: --require-hashes -r requirements-test.txt
   keep="$RUNNER_TEMP/gcai-account-server"
@@ -949,7 +955,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='36' versionName='0.1.35-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='37' versionName='0.1.36-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"
@@ -1066,7 +1072,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/i
 fi
 # Permissions, access keys, documents, scheduled tasks and the separation of accounts on real Android storage, and one message that takes several tool steps. No network.
 "$adb" -s "$serial" shell am instrument -w -r -e class "$pkg.ToolStorageRuntimeTest,$pkg.ToolTurnRuntimeTest,$pkg.TaskStoreRuntimeTest,$pkg.AccountSpaceRuntimeTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/tools-instrumentation.txt"
-grep -F 'OK (13 tests)' "$out/tools-instrumentation.txt"
+grep -F 'OK (14 tests)' "$out/tools-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$out/tools-instrumentation.txt"; then exit 1; fi
 # OpenRouter wire-format fixture only; no Internet permission, real key or provider request.
 # Read-only catalog fixtures; no credentials, HTTP requests or actual catalog data.

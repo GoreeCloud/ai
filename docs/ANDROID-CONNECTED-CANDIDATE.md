@@ -434,12 +434,12 @@ The library and the model are fetched by the build at fixed checksums (`android/
 Founder direction, 2026-12-23: projects must work more like ChatGPT and Claude projects, with many more
 icons, and the app must not look like a prototype. The founder approved the design before it was built.
 
-- A project has a name, a purpose line, one color and one of 1,494 icons in 32 categories, among them AI and agents, Homelab and Money. Its badge uses the rounded diamond
+- A project has a name, a purpose line, one color and one of 1,654 icons in 38 categories, among them AI and agents, Homelab, Git and code, Notes and Money. Its badge uses the rounded diamond
   of the GoreeCloud AI icon. Inside a project the app takes on that color.
 - `RoomColors` works out every shade from the one color and keeps text and controls at 4.5:1 or better in
   light and dark. A unit test checks the offered colors and 40,000 random ones.
-- Icons are stored as path data in `assets/project_icons.tsv`. No network or font. They come from Phosphor Icons, Tabler Icons
-  and Material Symbols, all solid; see `IMPORTS.md`. The 475 icons of earlier builds keep their names and shapes.
+- Icons are stored as path data in `assets/project_icons.tsv`. No network or font. They come from Phosphor Icons, Tabler Icons,
+  Material Symbols and Health Icons; see `IMPORTS.md`. The 475 icons of earlier builds keep their names and shapes.
 - The page for choosing one has a row of categories, and a search that also knows what people mean: "car" finds fuel and tires.
   Icons that suit a project's name are offered first. Both use a fixed list of words in `assets/project_icon_words.tsv` on the phone.
 - A project page has Chats, Files and Instructions, and its message box starts a new chat there.
@@ -458,6 +458,12 @@ icons, and the app must not look like a prototype. The founder approved the desi
 A chat can use the tools of MCP servers the person adds in Plugins. A model can only ask; the app decides, right before
 each use, from what is stored on the phone.
 
+- **One choice for all tools of an account** (founder direction, 2027-01-02; drawing approved the same day): *Ask every time*, *Low*, *Medium*, *High* or *Critical risk*. Tools up to
+  the chosen risk run without asking, the others ask. Critical needs a second yes on a page that says what can happen. It replaces
+  single choices, except *Never*. It sets the tools that are there: one that is new or that the service changed asks again.
+- **How the risk is found** (`ToolRisk`): on the phone, from the name, the title, the inputs and the description of the tool. All of that is written
+  by the service, so a doubt counts as more risk, a tool that says too little is high, and a claim to only read never outweighs a name
+  that says otherwise. Changes on a person's own computers are high. It is a help for choosing, not a proof of what a tool does.
 - **Lasting choices**, for every tool on its own: *Ask every time*, *Always allow* or *Never allow*. New tools ask, or
   start as never allowed if the person chose that for the server. They can never start as allowed.
 - **Allow once** is an answer, not a setting. When a tool asks, the chat shows the server, the tool and every value that
@@ -502,10 +508,10 @@ without it is recognized, and an account that lives only on the phone has none. 
 Work has no running server.
 
 - **Several accounts** of one service can be connected, each with a name, its own sign-in and its own choices.
-- **Where an account may be used:** in every chat, or only in projects the person picks. A project uses the same tools as
-  every chat, or only those that are on in it. This is checked when the message is prepared and again right before each
-  use. An account that the
-  person gave to a project counts there, also when the project had chosen its tools before. If it cannot be read, no tool is used. An account whose only project is deleted is used nowhere, not everywhere.
+- **Where an account is on** (founder direction, 2027-01-02): one switch for chats without a project and one for each project. Every account shows up in
+  every project and is off there until the person turns it on. This is checked when the message is prepared and again right before each
+  use. What is not known is off. If it cannot be read, no tool is used. An account whose only project is deleted is used nowhere, not everywhere.
+  From builds up to 36, chats stay as they were, and a project keeps what was turned on for it by hand, not what was only on everywhere.
 - **Signing in** (`ToolSignIn`, `ToolSigning`) finds out whom a server believes, gives this app's name there and signs
   the person in with the phone's browser and PKCE. A server can only speak for itself, so it cannot get a pass that opens
   another one. What a sign-in leaves is sealed like an access key, for this server and address only. It is renewed when it

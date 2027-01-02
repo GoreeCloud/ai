@@ -255,7 +255,7 @@ class ConnectedChatActivity : ComponentActivity() {
     private var askedAway = false
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { readNotify() }
     internal companion object { private const val FROM = "from"; private const val EMPTY = "empty"; const val NOTE = "note"; private const val REMOVE = "remove" }
-    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, ARCHIVE, PLUGINS, ACCOUNT, SERVER, ADD_SERVER, SERVICE, CONNECT, PROJECT_TOOLS, PROJECT_MEMORY, PROJECT_FACTS, PROJECT_PROMPTS, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, DATA, HELP, REPORT, REPORT_READ, HEY }
+    internal enum class Page { HOME, PROJECT, EDIT, CHAT, SEARCH, SETTINGS, AI, MODEL, PINNED, PROJECTS, AGENTS, RECENT, ARCHIVE, PLUGINS, ACCOUNT, SERVER, EACH_TOOL, ADD_SERVER, SERVICE, CONNECT, PROJECT_TOOLS, PROJECT_MEMORY, PROJECT_FACTS, PROJECT_PROMPTS, DOCUMENT, PROMPTS, PROMPT, SCHEDULED, TASK, DATA, HELP, REPORT, REPORT_READ, HEY }
     private val OWN_PAGES = setOf(Page.PROJECT_TOOLS, Page.PROJECT_MEMORY, Page.PROJECT_FACTS, Page.PROJECT_PROMPTS)
     internal var menuOpen by mutableStateOf(false)
     internal var panel by mutableStateOf(Panel.CHATS)
@@ -450,7 +450,7 @@ class ConnectedChatActivity : ComponentActivity() {
             LaunchedEffect(locked) { if (locked) { stopTurn(); menuOpen = false; accountStep = null } }
             val room = room().takeIf { page != Page.ACCOUNT && accountStep == null && !locked }
             // White clock and icons over a dark project color, dark ones over a light color or plain page.
-            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || page == Page.PLUGINS || page == Page.RECENT || page == Page.ARCHIVE || page == Page.SERVICE || page == Page.CONNECT || page == Page.DATA || page in OWN_PAGES || accountStep != null || welcoming())
+            val lightTop = if (menuOpen || talking != null || locked) true else if (page == Page.HOME || page == Page.PROJECT || page == Page.EDIT || page == Page.ACCOUNT || page == Page.PLUGINS || page == Page.RECENT || page == Page.ARCHIVE || page == Page.SERVICE || page == Page.SERVER || page == Page.EACH_TOOL || page == Page.CONNECT || page == Page.DATA || page in OWN_PAGES || accountStep != null || welcoming())
                 RoomColors(RoomColors.parse(room.takeIf { !welcoming() } ?: "#0E5C40"), dark).onField == RoomColors.WHITE else dark
             // The page for the AI key takes care of itself.
             val typing = page == Page.SERVER && shelf.find(openedServer)?.signedIn != true || page == Page.ADD_SERVER || page == Page.CONNECT && openedService.way == ToolService.Way.KEY || backupOpen || restoreReady || guide == GuideStep.SERVER || guide == GuideStep.ROUTER
@@ -2134,6 +2134,9 @@ class ConnectedChatActivity : ComponentActivity() {
         OwnAi.Line(line(), GoreeAiProvider.OpenRouter)
 
     internal fun openServer(id: Long) { openedServer = id; openPage(Page.SERVER) }
+    internal fun openTools(id: Long) { openedServer = id; openPage(Page.EACH_TOOL) }
+    /** Whose permissions the page of a service shows. */
+    internal var pickedAccount by mutableLongStateOf(0L)
     internal var openedService by mutableStateOf(ToolService.DESKTOP)
     internal fun openService(one: ToolService) { openedService = one; openPage(Page.SERVICE) }
     internal fun keepTool(got: ToolSigning.Got) {
@@ -2142,7 +2145,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val service = got.wish.service
         if (got.wish.again != 0L) shelf.again(got.wish.again, got, { ToolSigning.taken(got, true) }, failed)
         else if (service == null) failed()
-        else shelf.connect(service, got.wish.account, got.wish.projects, null, got, { ToolSigning.taken(got, true); if (page == Page.CONNECT) openConnected(service, it) }, failed)
+        else shelf.connect(service, got.wish.account, got.wish.on, null, got, { ToolSigning.taken(got, true); if (page == Page.CONNECT) openConnected(service, it) }, failed)
     }
     /** The page of what was just connected. Mesh has one account, so it opens that. */
     internal fun openConnected(service: ToolService, id: Long) = if (service == ToolService.MESH) openServer(id) else openService(service)
@@ -2840,6 +2843,7 @@ class ConnectedChatActivity : ComponentActivity() {
             Page.TASK -> if (taskEdit?.let { it.changed() && (it.old != null || it.words.isNotBlank() || it.title.isNotBlank()) } == true) leaveTask = true else { taskEdit = null; openPage(Page.SCHEDULED) }
             Page.SERVER -> { val service = shelf.find(openedServer)?.service; if (service == null || service == ToolService.MESH) openPage(Page.PLUGINS) else openService(service) }
             Page.CONNECT -> { ToolSigning.cancel(); if (openedService != ToolService.MESH && shelf.servers.orEmpty().any { it.service == openedService }) openPage(Page.SERVICE) else openPage(Page.PLUGINS) }
+            Page.EACH_TOOL -> { val service = shelf.find(openedServer)?.service; if (service == null || service == ToolService.MESH) openPage(Page.SERVER) else openService(service) }
             Page.ADD_SERVER, Page.SERVICE -> openPage(Page.PLUGINS)
             Page.PROJECT_FACTS -> openPage(Page.PROJECT_MEMORY)
             Page.PROJECT_TOOLS, Page.PROJECT_MEMORY, Page.PROJECT_PROMPTS -> openProject(viewed)
@@ -3006,7 +3010,7 @@ class ConnectedChatActivity : ComponentActivity() {
         if (accountStep != null) { AccountFlow(); return }
         // What is saved takes a moment to read the first time. Until then there is nothing to welcome anybody to.
         if (!welcomed) { Spacer(Modifier.fillMaxSize()); return }
-        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page !in OWN_PAGES && page != Page.DATA && page != Page.SERVICE && page != Page.CONNECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
+        WithMenu(page != Page.EDIT && page != Page.ACCOUNT && page != Page.PROMPT && page != Page.PROJECT && page !in OWN_PAGES && page != Page.DATA && page != Page.SERVICE && page != Page.SERVER && page != Page.EACH_TOOL && page != Page.CONNECT && page != Page.MODEL && page != Page.DOCUMENT && page != Page.TASK && page != Page.AI && page != Page.HELP && page != Page.HEY && page != Page.REPORT && page != Page.REPORT_READ, ::rest) { Arriving(page, motionAllowed(applicationContext)) {
             when (page) {
                 Page.HOME -> HomePage(::rest)
                 Page.PROJECT -> viewedProject()?.let { ProjectPage(it, { rest(); goBack() }, ::rest) } ?: Spacer(Modifier.fillMaxSize())
@@ -3028,7 +3032,8 @@ class ConnectedChatActivity : ComponentActivity() {
                 Page.ARCHIVE -> ChatsPage(true, ::rest)
                 Page.PLUGINS -> PluginsPage()
                 Page.DOCUMENT -> DocumentPage({ goBack() }, ::rest)
-                Page.SERVER -> shelf.find(openedServer)?.let { PlainPage(it.account, { rest(); goBack() }) { room -> ServerPage(it, room) } } ?: Spacer(Modifier.fillMaxSize())
+                Page.SERVER -> shelf.find(openedServer)?.let { ServerPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
+                Page.EACH_TOOL -> shelf.find(openedServer)?.let { EachToolPage(it) { rest(); goBack() } } ?: Spacer(Modifier.fillMaxSize())
                 Page.SERVICE -> ServicePage(openedService) { rest(); goBack() }
                 Page.CONNECT -> ConnectPage(openedService) { rest(); goBack() }
                 Page.DATA -> dataWanted?.let { DataWarning(it) { rest(); goBack() } } ?: DataPage { rest(); goBack() }

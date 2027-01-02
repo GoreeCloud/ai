@@ -99,6 +99,20 @@ final class McpToolStore extends SQLiteOpenHelper {
         return getWritableDatabase().update("tools", v, "server=? AND name=? AND print=?", args(id, tool.name, tool.print)) == 1;
     }
 
+    /** One choice for many tools, all or none. Each is changed only when it is still exactly as the person saw it, and Never stays. */
+    synchronized void allow(long id, java.util.Map<McpTool, McpTool.Permission> all) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (java.util.Map.Entry<McpTool, McpTool.Permission> one : all.entrySet()) {
+                if (one.getValue() == McpTool.Permission.NEVER) throw new IllegalArgumentException("Never is chosen for one tool at a time");
+                ContentValues v = new ContentValues(); v.put("permission", one.getValue().name()); v.put("changed", 0);
+                db.update("tools", v, "server=? AND name=? AND print=? AND permission<>'NEVER'", args(id, one.getKey().name, one.getKey().print));
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
     synchronized void remove(long id) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();

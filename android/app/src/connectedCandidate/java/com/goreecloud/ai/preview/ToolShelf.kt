@@ -26,11 +26,14 @@ internal class ToolShelf(context: Context) {
     private val passes = McpKeys.passes(this.context)
     private val placesFile = this.context.getSharedPreferences(PLACES, Context.MODE_PRIVATE)
 
-    class Shelved(val place: McpDefinitionStore.Definition, val project: Long, val projectName: String?, val server: McpToolStore.Server, val hasKey: Boolean, val signedIn: Boolean, home: String?) {
+    class Shelved(val place: McpDefinitionStore.Definition, val project: Long, val projectName: String?, val server: McpToolStore.Server, val hasKey: Boolean, val signedIn: Boolean, home: String?, /** What the person chose for all its tools. Null is asking every time. */ val level: ToolRisk?) {
         /** Null for a server that was added by its address. */
         val service = ToolService.of(place.endpoint, home)
         /** What the person calls it. */
         val account get() = service?.account(place.label) ?: place.label
+        /** Worked out once, because pages with many tools ask often. */
+        val risks: Map<String, ToolRisk> by lazy { server.tools.associate { it.tool.name to ToolRisk.of(it.tool, service) } }
+        val differ by lazy { ToolRisk.differ(server.tools, level, service) }
     }
     enum class Answer { ONCE, ALWAYS, NOT_NOW, NEVER }
     class Question(val item: ToolOffer.Item, val arguments: Map<String, Any?>, val changed: Boolean) { val answer = CompletableFuture<Answer>() }
@@ -49,7 +52,7 @@ internal class ToolShelf(context: Context) {
         private set
     var problem by mutableStateOf<String?>(null)
     /** Which account may be used where. */
-    var where by mutableStateOf(ToolPlaces.EVERYWHERE)
+    var where by mutableStateOf(ToolPlaces.NOWHERE)
         private set
 
     fun find(id: Long) = servers?.firstOrNull { it.place.id == id }
@@ -67,13 +70,13 @@ internal class ToolShelf(context: Context) {
         val lifted = places.lift(projects.projects().map { it.id }.toSet())
         if (lifted.isEmpty()) return@places
         val mine = places.list(McpDefinitionStore.PERSONAL).definitions
-        var now = ToolPlaces.read(placesFile.getString(PLACES, null))
+        var now = kept(mine.map { it.id }.toSet())
         for ((id, project) in lifted) {
             val address = mine.single { it.id == id }.endpoint
             // The same service may be connected in Plugins already, with its key. Then the project gets that one.
             val known = mine.filter { it.id !in lifted && it.endpoint == address }.singleOrNull()
-            if (known != null) { now = now.give(known.id, project); places.remove(McpDefinitionStore.PERSONAL, places.list(McpDefinitionStore.PERSONAL).revision, id); store.remove(id) }
-            else { now = now.account(id, setOf(project)); store.turn(id, true) }
+            if (known != null) { now = now.turn(known.id, project, true); places.remove(McpDefinitionStore.PERSONAL, places.list(McpDefinitionStore.PERSONAL).revision, id); store.remove(id) }
+            else { now = now.only(id, setOf(project)); store.turn(id, true) }
         }
         keep(now)
     }
@@ -81,22 +84,33 @@ internal class ToolShelf(context: Context) {
     private fun read(): List<Shelved> = places { projects, places ->
         val home = home()
         val scopes = listOf(McpDefinitionStore.PERSONAL to null) + projects.projects().map { it.id to it.name }
-        val all = scopes.flatMap { (scope, name) -> places.list(scope).definitions.map { Shelved(it, scope, name, store.read(it.id), keys.has(it.id), passes.has(it.id), home) } }
+        val all = scopes.flatMap { (scope, name) -> places.list(scope).definitions.map { Shelved(it, scope, name, store.read(it.id), keys.has(it.id), passes.has(it.id), home, placesFile.getString(LEVEL + it.id, null)?.let { kept -> ToolRisk.entries.firstOrNull { one -> one.name == kept } }) } }
         val here = all.map { it.place.id }.toSet()
         keys.keepOnly(here); passes.keepOnly(here)
-        val before = ToolPlaces.read(placesFile.getString(PLACES, null))
-        val now = before.keepOnly(here, scopes.map { it.first }.toSet())
-        if (now != before) keep(now)
+        val now = kept(here).keepOnly(here, scopes.map { it.first }.toSet())
+        if (now.write() != placesFile.getString(PLACES, null)) keep(now)
+        placesFile.all.keys.filter { it.startsWith(LEVEL) && it.removePrefix(LEVEL).toLongOrNull() !in here }.let { old -> if (old.isNotEmpty()) placesFile.edit().apply { old.forEach { remove(it) } }.commit() }
         main.post { where = now }
         all
     }
 
     private fun keep(now: ToolPlaces) { if (!placesFile.edit().putString(PLACES, now.write()).commit()) throw IOException("Not saved") }
-    private fun placed(change: (ToolPlaces) -> ToolPlaces) = change("That could not be changed.") { keep(change(ToolPlaces.read(placesFile.getString(PLACES, null)))) }
-    /** Null means every chat. */
-    fun use(id: Long, onlyIn: Set<Long>?) = placed { it.account(id, onlyIn) }
-    /** Null means the same as in chats. */
-    fun choose(project: Long, only: Set<Long>?) = placed { it.project(project, only) }
+    private fun kept(here: Set<Long>) = ToolPlaces.read(placesFile.getString(PLACES, null), here)
+    private fun kept() = kept(places { _, places -> places.list(McpDefinitionStore.PERSONAL).definitions.map { it.id }.toSet() })
+
+    /** Turns an account on or off in one place: a project, or [ToolPlaces.CHATS]. Nothing else changes. */
+    fun use(id: Long, project: Long, on: Boolean) = change("That could not be changed.", { if (on && find(id)?.server?.checkedAt == 0L) check(id) }) {
+        // One that was off as a whole, as earlier builds could, comes back only here.
+        if (on && !store.read(id).on) { keep(kept().only(id, setOf(project))); store.turn(id, true) } else keep(kept().turn(id, project, on))
+    }
+    /** Whether the switch for this place is on. */
+    fun on(one: Shelved, project: Long) = one.server.on && uses(one, project)
+
+    /** One choice for all tools of an account, as they were on the page. Tools set to Never stay so. */
+    fun level(one: Shelved, now: ToolRisk?) = change("That could not be changed.") {
+        store.allow(one.place.id, one.server.tools.filter { it.permission != McpTool.Permission.NEVER }.associate { it.tool to ToolRisk.under(now, one.risks.getValue(it.tool.name)) })
+        if (!placesFile.edit().apply { if (now == null) remove(LEVEL + one.place.id) else putString(LEVEL + one.place.id, now.name) }.commit()) throw IOException("Not saved")
+    }
     /** Whether a message in this project may use this account at all. */
     fun uses(one: Shelved, project: Long) = (one.project == McpDefinitionStore.PERSONAL || one.project == project) && where.uses(one.place.id, project)
 
@@ -115,7 +129,7 @@ internal class ToolShelf(context: Context) {
         one to why }
 
     /** Looks for changes at servers that are on and were not checked lately. */
-    fun freshen(olderThan: Long) = servers.orEmpty().filter { it.server.on && System.currentTimeMillis() - it.server.checkedAt > olderThan && it.place.id !in checking }.forEach { check(it.place.id) }
+    fun freshen(olderThan: Long) = servers.orEmpty().filter { it.server.on && where.of(it.place.id).isNotEmpty() && System.currentTimeMillis() - it.server.checkedAt > olderThan && it.place.id !in checking }.forEach { check(it.place.id) }
 
     fun check(id: Long) {
         val one = find(id) ?: return
@@ -163,6 +177,7 @@ internal class ToolShelf(context: Context) {
                     places.add(McpDefinitionStore.PERSONAL, places.list(McpDefinitionStore.PERSONAL).revision, name.trim(), endpoint, "general")
                     places.list(McpDefinitionStore.PERSONAL).definitions.single { it.label == name.trim() }.id
                 }
+                keep(kept().only(made, setOf(ToolPlaces.CHATS)))
                 if (key != null) keys.put(made, endpoint, key)
                 store.turn(made, true)
             } catch (failed: Exception) {
@@ -174,10 +189,10 @@ internal class ToolShelf(context: Context) {
     }
 
     /**
-     * An account of a known service, for every chat or only for [onlyIn]. Exactly one of [key] and [got] opens it. [key]
+     * An account of a known service, on in [on] and nowhere else. Exactly one of [key] and [got] opens it. [key]
      * belongs to this function and is cleared.
      */
-    fun connect(service: ToolService, account: String, onlyIn: Set<Long>?, key: CharArray?, got: ToolSigning.Got?, done: (Long) -> Unit, failed: () -> Unit = {}) {
+    fun connect(service: ToolService, account: String, on: Set<Long>, key: CharArray?, got: ToolSigning.Got?, done: (Long) -> Unit, failed: () -> Unit = {}) {
         var made = 0L
         val task = {
             try {
@@ -190,7 +205,7 @@ internal class ToolShelf(context: Context) {
                     places.list(McpDefinitionStore.PERSONAL).definitions.single { it.label == label }.id
                 }
                 // The limit is kept before anything can use it.
-                keep(ToolPlaces.read(placesFile.getString(PLACES, null)).account(made, onlyIn))
+                keep(kept().only(made, on))
                 if (key != null) keys.put(made, endpoint, key)
                 if (got != null) ToolDoor.keep(context, made, endpoint, got.place, got.pass)
                 store.turn(made, true)
@@ -238,7 +253,7 @@ internal class ToolShelf(context: Context) {
     /** What a task may use while nobody is there: tools that are always allowed, of the accounts [chosen] for it. Read from what is stored, off the main thread. */
     fun offerAlone(project: Long, chosen: Set<Long>): ToolOffer {
         if (chosen.isEmpty()) return ToolOffer.NONE
-        val all = read(); val places = ToolPlaces.read(placesFile.getString(PLACES, null))
+        val all = read(); val places = kept(all.map { it.place.id }.toSet())
         var number = 0
         return ToolOffer(all.filter { it.place.id in chosen && it.server.on && (it.project == McpDefinitionStore.PERSONAL || it.project == project) && places.uses(it.place.id, project) }.flatMap { one ->
             number++
@@ -302,7 +317,7 @@ internal class ToolShelf(context: Context) {
             // Read again now, because it may have been changed or turned off since the message was sent.
             val server = store.read(item.server)
             val saved = server.find(item.tool.name)
-            val here = try { ToolPlaces.read(placesFile.getString(PLACES, null)).uses(item.server, project) } catch (_: IllegalArgumentException) { false }
+            val here = try { kept(setOf(item.server)).uses(item.server, project) } catch (_: IllegalArgumentException) { false }
             if (!here || !server.on || saved == null || saved.tool.print != item.tool.print || saved.permission == McpTool.Permission.NEVER) {
                 note(item, ToolUse.Outcome.NEVER, sent, "")
                 return "The user does not allow this tool. Nothing was sent."
@@ -388,6 +403,7 @@ internal class ToolShelf(context: Context) {
 
     companion object {
         private const val PLACES = "gcai_tool_places"
+        private const val LEVEL = "level."
         /** Tests put a server in here that never answers. */
         internal var client: (String, CharArray?) -> McpClient = { address, key -> McpClient(address, key) }
         const val AGAIN = "Sign in again."

@@ -6,8 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
@@ -45,12 +45,13 @@ private val head = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = 
 
 internal fun ConnectedChatActivity.accountsOf(service: ToolService) = shelf.servers.orEmpty().filter { it.service == service }
 
-/** Where an account may be used, as a short sentence. */
+/** Where an account is on, as a short sentence. */
 internal fun ConnectedChatActivity.usedIn(one: ToolShelf.Shelved): String {
-    if (one.projectName != null) return "Only in the project " + one.projectName
-    if (shelf.where.everywhere(one.place.id)) return "In every chat"
-    val names = shelf.where.projectsOf(one.place.id).mapNotNull { id -> projects?.firstOrNull { it.id == id }?.name }
-    return when (names.size) { 0 -> "In no project yet"; 1 -> "Only in the project " + names[0]; else -> "Only in " + names.size + " projects" }
+    if (!one.server.on) return "Off"
+    val places = shelf.where.of(one.place.id); val chats = ToolPlaces.CHATS in places
+    val names = places.mapNotNull { id -> projects?.firstOrNull { it.id == id }?.name }
+    val where = when (names.size) { 0 -> if (chats) "chats without a project" else return "Not on anywhere"; 1 -> "the project " + names[0]; else -> "${names.size} projects" }
+    return if (chats && names.isNotEmpty()) "On in chats and $where" else "On in $where"
 }
 
 /** One line of a list. The colors come from what it stands on. */
@@ -113,7 +114,7 @@ internal fun ConnectedChatActivity.PluginsPage() {
             items(servers.filter { it.service == null }, key = { it.place.id }) { ServerRow(it) }
             item(key = "about") {
                 shelf.problem?.let { ToolWords(it, problem = true) }
-                ToolWords("Your chats use what you allow. Every project can choose for itself. The model sees the names and descriptions of tools that are not set to Never allow, which adds a little to the cost of each message. Private chats use no tools.")
+                ToolWords("What you connect here shows up in every project, and is off there until you turn it on. The model sees the names and descriptions of tools that are not set to Never allow, which adds a little to the cost of each message. Private chats use no tools.")
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace").then(pageSides).heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Drafts", style = rowTitle, color = p.text, modifier = Modifier.weight(1f))
                     Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 18)
@@ -131,9 +132,7 @@ internal fun ConnectedChatActivity.ServicePage(service: ToolService, back: () ->
     val mine = accountsOf(service)
     LaunchedEffect(service, mine.isEmpty(), shelf.servers == null) { if (mine.isEmpty() && shelf.servers != null) openPage(ConnectedChatActivity.Page.PLUGINS) }
     LaunchedEffect(service) { shelf.freshen(10 * 60_000L) }
-    var picked by remember(service) { mutableLongStateOf(0L) }
-    val shown = mine.firstOrNull { it.place.id == picked } ?: mine.firstOrNull()
-    var choosing by remember { mutableStateOf<McpTool.Saved?>(null) }
+    val shown = mine.firstOrNull { it.place.id == pickedAccount } ?: mine.firstOrNull()
     AccountFrame(service.label, back, "service-page") {
         Text("Accounts", style = head, color = p.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp).semantics { heading() })
         mine.forEach { one ->
@@ -143,66 +142,33 @@ internal fun ConnectedChatActivity.ServicePage(service: ToolService, back: () ->
                 Face(one.account.take(1).uppercase(), faceColor(one.account), 42.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
                     Text(one.account, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = p.text)
-                    Text(if (busy) "Checking" else if (!one.server.on) "Off" else if (wrong) one.server.problem!! else usedIn(one), fontSize = 15.sp, lineHeight = 21.sp, color = if (wrong) p.danger else p.soft, modifier = Modifier.testTag("service-account-state"))
+                    Text(if (busy) "Checking" else if (wrong) one.server.problem!! else usedIn(one), fontSize = 15.sp, lineHeight = 21.sp, color = if (wrong) p.danger else p.soft, modifier = Modifier.testTag("service-account-state"))
                 }
                 Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 18)
             }
             HorizontalDivider(color = p.line)
         }
         FactRow(Modifier.clickable(role = Role.Button) { startConnect(service) }.testTag("service-add"), R.drawable.gcai_glyph_plus, "Add an account", "")
-        if (shown != null && shown.server.tools.isNotEmpty()) {
-            if (mine.size > 1) Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp)) {
-                mine.filter { it.server.tools.isNotEmpty() }.forEach { one ->
-                    TextButton({ picked = one.place.id }, Modifier.heightIn(min = 48.dp).semantics { selected = one === shown }.testTag("service-pick")) { Text(one.account, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (one === shown) p.quiet else p.soft) }
+        if (shown != null) {
+            if (mine.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 14.dp)) {
+                mine.forEach { one ->
+                    TextButton({ pickedAccount = one.place.id }, Modifier.heightIn(min = 48.dp).semantics { selected = one === shown }.testTag("service-pick")) { Text(one.account, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (one === shown) p.quiet else p.soft) }
                 }
             }
-            Text(shown.account + " may", style = head, color = p.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = if (mine.size > 1) 4.dp else 22.dp, bottom = 4.dp).semantics { heading() })
-            shown.server.tools.sortedBy { !it.tool.saysReads }.forEach { saved ->
-                PermissionRow(saved.tool.title, if (saved.changed) "Changed by the service since you decided" else saved.tool.description, saved.permission, "tool-row") { choosing = saved }
-                HorizontalDivider(color = p.line)
-            }
+            RiskChoice(shown)
         }
         shelf.problem?.let { ToolWords(it, problem = true) }
     }
-    choosing?.let { saved -> PermissionSheet(saved.tool.title, saved.tool.description.ifEmpty { service.label }, saved.permission, McpTool.Permission.entries, { choosing = null }) { choosing = null; shown?.let { one -> shelf.allow(one.place.id, saved.tool, it) } } }
 }
 
 private val FACES = intArrayOf(0x3F4FA8, 0xB5541C, 0x0E5C40, 0x7A3E8E, 0x1F6F8B, 0x8A5A00)
 private fun faceColor(name: String) = FACES[(name.lowercase().hashCode() and Int.MAX_VALUE) % FACES.size]
 
-/** For every chat, or only for some projects. [onlyIn] is null for every chat. */
-@Composable
-private fun ConnectedChatActivity.WhereChoice(onlyIn: Set<Long>?, change: (Set<Long>?) -> Unit) {
-    val p = palette
-    Text("Where may it be used?", style = head, color = p.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp).semantics { heading() })
-    Column(Modifier.selectableGroup()) {
-        Pick("In every chat", "Also in projects, unless one chooses otherwise", onlyIn == null, "where-everywhere") { change(null) }
-        Pick("Only in projects I choose", "Other chats never see it", onlyIn != null, "where-projects") { if (onlyIn == null) change(emptySet()) }
-    }
-    if (onlyIn != null) {
-        val all = projects.orEmpty()
-        if (all.isEmpty()) ToolWords("You have no projects yet. You can choose one later.")
-        all.forEach { project ->
-            val on = project.id in onlyIn
-            Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { change(if (it) onlyIn + project.id else onlyIn - project.id) }.testTag("where-project").heightIn(min = 60.dp).padding(start = 68.dp, end = 24.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Emblem(project.glyph, project.color, 36.dp)
-                Text(project.name, style = rowTitle, color = p.text, modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
-                Checkbox(on, null)
-            }
-        }
-    }
-    HorizontalDivider(color = p.line)
-}
-
-@Composable
-internal fun ConnectedChatActivity.WhereUsed(one: ToolShelf.Shelved) =
-    WhereChoice(if (shelf.where.everywhere(one.place.id)) null else shelf.where.projectsOf(one.place.id)) { shelf.use(one.place.id, it) }
-
 internal fun ConnectedChatActivity.signInAgain(one: ToolShelf.Shelved) {
     openedService = one.service ?: return
     shelf.problem = null
     ToolSigning.cancel()
-    signIn(ToolWish(account, one.service, one.account, null, if (one.service.moved(one.place.endpoint)) one.service.endpoint!! else one.place.endpoint, one.place.id), another = false)
+    signIn(ToolWish(account, one.service, one.account, shelf.where.of(one.place.id), if (one.service.moved(one.place.endpoint)) one.service.endpoint!! else one.place.endpoint, one.place.id), another = false)
     openPage(ConnectedChatActivity.Page.CONNECT)
 }
 
@@ -217,7 +183,7 @@ internal fun ConnectedChatActivity.ConnectPage(service: ToolService, back: () ->
     val context = LocalContext.current
     val mine = accountsOf(service)
     var name by remember(service) { mutableStateOf(if (mine.isEmpty()) "Personal" else "") }
-    var onlyIn by remember(service) { mutableStateOf<Set<Long>?>(null) }
+    var on by remember(service) { mutableStateOf(setOf(ToolPlaces.CHATS)) }
     var app by remember(service) { mutableStateOf(googleApp().orEmpty()) }
     val key = remember(service) { TextFieldState() }
     var sent by remember(service) { mutableStateOf(false) }
@@ -247,10 +213,10 @@ internal fun ConnectedChatActivity.ConnectPage(service: ToolService, back: () ->
             try { service.kept(name) } catch (why: IllegalArgumentException) { odd = why.message; return@Button }
             if (mesh && mine.isNotEmpty()) { odd = "Mesh is already connected."; return@Button }
             if (!mesh && mine.any { it.account.equals(name.trim(), true) }) { odd = "You already have an account with that name."; return@Button }
-            if (keyed) { sent = true; shelf.connect(service, name, onlyIn, key.take(), null, { sent = false; if (page == ConnectedChatActivity.Page.CONNECT) openService(service) }, { sent = false }) }
+            if (keyed) { sent = true; shelf.connect(service, name, on, key.take(), null, { sent = false; if (page == ConnectedChatActivity.Page.CONNECT) openService(service) }, { sent = false }) }
             else {
                 if (named) applicationContext.getSharedPreferences(GOOGLE_APP, 0).edit().putString("id", app.trim()).apply()
-                signIn(ToolWish(account, service, name.trim(), onlyIn, (if (mesh) shelf.mesh() else service.endpoint) ?: return@Button), another = mine.isNotEmpty())
+                signIn(ToolWish(account, service, name.trim(), on, (if (mesh) shelf.mesh() else service.endpoint) ?: return@Button), another = mine.isNotEmpty())
             }
         }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("connect-go"), enabled = (ready || waits) && !works, colors = quietButton()) {
             Text(when { works -> "One moment"; waits -> "Open the browser again"; keyed -> "Connect"; else -> "Sign in with " + service.signer() }, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
@@ -261,7 +227,6 @@ internal fun ConnectedChatActivity.ConnectPage(service: ToolService, back: () ->
             Text("Call this account", fontSize = 15.sp, lineHeight = 20.sp, color = p.soft)
             Entry(name, "Personal, Family, Work", "connect-name") { if (it.length <= ToolService.MAX_ACCOUNT) name = it.replace("\n", "") }
         }
-        WhereChoice(onlyIn) { onlyIn = it }
         if (named) {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 14.dp)) {
                 Text("Client ID from Google", fontSize = 15.sp, lineHeight = 20.sp, color = p.soft)
@@ -283,7 +248,9 @@ internal fun ConnectedChatActivity.ConnectPage(service: ToolService, back: () ->
         if (mesh) {
             Fact(R.drawable.gcai_glyph_shield, "It only looks things up", "This entrance cannot change anything")
             Fact(R.drawable.gcai_glyph_sparkle, "What it finds goes to the AI that answers", "It asks you before each look, until you allow it")
-        } else Fact(R.drawable.gcai_glyph_shield, "It asks before it changes anything", "You can change that for each tool later")
+        } else Fact(R.drawable.gcai_glyph_shield, "It asks before it changes anything", "You can change that later, for all tools at once or for each one")
+        // Last, because it can be long: a field for a key must not hide behind a list of projects.
+        PlaceSwitches(service.label, { it in on }) { place, now -> on = if (now) on + place else on - place }
     }
 }
 
@@ -304,35 +271,3 @@ private fun fingerprint(packages: PackageManager, name: String): String = try {
         else @Suppress("DEPRECATION") packages.getPackageInfo(name, PackageManager.GET_SIGNATURES).signatures)!!.first()
     MessageDigest.getInstance("SHA-1").digest(signer.toByteArray()).joinToString(":") { "%02X".format(it) }
 } catch (_: Exception) { "" }
-
-/** A project uses the same tools as every chat, or only those that are on here. */
-@Composable
-internal fun ConnectedChatActivity.ProjectToolsPage(project: WorkspaceStore.Project, back: () -> Unit) {
-    val p = palette
-    val all = shelf.servers.orEmpty().filter { it.project == McpDefinitionStore.PERSONAL || it.project == project.id }
-    val chooses = shelf.where.chooses(project.id)
-    OwnFrame(project, "Tools", "project-tools", back) {
-        Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 6.dp).fillMaxWidth().clip(CircleShape).background(p.raised).padding(4.dp).selectableGroup()) {
-            listOf("Same as in chats" to false, "Only these" to true).forEach { (label, own) ->
-                val on = chooses == own
-                Box(Modifier.weight(1f).clip(CircleShape).background(if (on) p.action else Color.Transparent).clickable(role = Role.RadioButton) {
-                    if (own && !chooses) shelf.choose(project.id, all.filter { shelf.uses(it, project.id) }.map { it.place.id }.toSet()) else if (!own && chooses) shelf.choose(project.id, null)
-                }.semantics { selected = on }.testTag(if (own) "project-tools-only" else "project-tools-same").heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                    Text(label, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) p.onAction else p.text, textAlign = TextAlign.Center)
-                }
-            }
-        }
-        if (all.isEmpty()) ToolWords("Nothing is connected yet. Tools are added in Plugins.")
-        listOf("GoreeCloud" to all.filter { it.service?.own == true }, "Other services" to all.filter { it.service?.own != true }).forEach { (title, group) ->
-            if (group.isNotEmpty()) Text(title, style = head, color = p.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp).semantics { heading() })
-            group.forEach { one ->
-                val used = shelf.uses(one, project.id)
-                FactRow(Modifier.testTag("project-tool"), one.service?.icon ?: R.drawable.gcai_glyph_server, one.service?.label ?: one.place.label, if (!one.server.on) "Off in Plugins" else if (one.service != null) "Account: " + one.account else "") {
-                    Switch(used, { on -> shelf.choose(project.id, all.filter { if (it === one) on else shelf.uses(it, project.id) }.map { it.place.id }.toSet()) }, enabled = chooses,
-                        modifier = Modifier.testTag("project-tool-on").semantics { contentDescription = "Use " + one.place.label + " in " + project.name })
-                }
-            }
-        }
-        ToolWords(if (chooses) "A tool that is off here is never told to the model." else "This project uses what every chat uses, and accounts that you gave to it.")
-    }
-}

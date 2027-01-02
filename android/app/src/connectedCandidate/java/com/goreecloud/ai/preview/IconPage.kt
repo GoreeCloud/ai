@@ -40,7 +40,8 @@ private val MARKS = mapOf("AI and agents" to "robot", "Homelab" to "harddrives",
     "People" to "users", "Faith" to "church", "Holidays" to "gift", "Food" to "hamburger", "Drinks" to "coffee", "Animals" to "dog", "Nature" to "tree",
     "Weather" to "cloudrain", "Space" to "rocket", "Travel" to "airplanetilt", "Vehicles" to "car", "Places" to "city", "Health" to "heartbeat",
     "Sports" to "basketball", "Games" to "gamecontroller", "Music and film" to "musicnotes", "Art and craft" to "palette", "Learn" to "book",
-    "Science" to "flask", "Safety" to "shieldcheck", "Signs" to "star")
+    "Science" to "flask", "Safety" to "shieldcheck", "Signs" to "star",
+    "Computers" to "tdeviceimac", "Phones" to "devicemobilespeaker", "Notes" to "noteblank", "Git and code" to "gitfork", "Biology" to "tdna", "Anatomy" to "hlungs")
 
 private class Band(val title: String, val icons: List<ProjectIcon>, val count: Boolean = true)
 

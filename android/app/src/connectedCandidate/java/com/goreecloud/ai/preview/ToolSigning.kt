@@ -11,8 +11,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What a person wants to connect. [projects] is null for every chat. [again] is an account that has to sign in once more. */
-internal class ToolWish(val space: String, val service: ToolService?, val account: String, val projects: Set<Long>?, val endpoint: String, val again: Long = 0)
+/** What a person wants to connect. [on] are the places where it is on. [again] is an account that has to sign in once more. */
+internal class ToolWish(val space: String, val service: ToolService?, val account: String, val on: Set<Long>, val endpoint: String, val again: Long = 0)
 
 /**
  * One sign-in to a tool service at a time. Like [SigningIn] it belongs to the app and not to a screen, and nothing of it

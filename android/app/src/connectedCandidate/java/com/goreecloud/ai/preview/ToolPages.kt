@@ -33,6 +33,8 @@ internal val McpTool.Permission.label get() = when (this) {
     McpTool.Permission.NEVER -> "Never allow"
 }
 
+private val McpTool.Permission.short get() = when (this) { McpTool.Permission.ASK -> "Ask"; McpTool.Permission.ALWAYS -> "Always"; McpTool.Permission.NEVER -> "Never" }
+
 /** How a server's tools are set, in words. */
 private fun tally(server: McpToolStore.Server): String {
     if (server.tools.isEmpty()) return if (server.checkedAt == 0L) "Not checked yet" else "It offers no tools"
@@ -44,8 +46,8 @@ private fun tally(server: McpToolStore.Server): String {
 @Composable
 internal fun ToolHead(text: String) = Text(text, style = titleLine(21), color = palette.text, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 4.dp).semantics { heading() })
 @Composable
-internal fun ToolWords(text: String, problem: Boolean = false, tag: String = "tool-words") = Text(text, style = MaterialTheme.typography.bodyLarge, color = if (problem) palette.danger else palette.soft,
-    modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag(tag))
+internal fun ToolWords(text: String, problem: Boolean = false, tag: String = "tool-words", top: androidx.compose.ui.unit.Dp = 6.dp) = Text(text, style = MaterialTheme.typography.bodyLarge, color = if (problem) palette.danger else palette.soft,
+    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = top, bottom = 6.dp).testTag(tag))
 
 @Composable
 internal fun ConnectedChatActivity.ServerRow(one: ToolShelf.Shelved) {
@@ -58,9 +60,9 @@ internal fun ConnectedChatActivity.ServerRow(one: ToolShelf.Shelved) {
         Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
             Text(one.place.label, style = rowTitle.copy(fontWeight = FontWeight.SemiBold), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (busy) "Checking" else if (!one.server.on) "Off" else one.server.problem ?: tally(one.server), style = rowDetail, color = if (wrong) p.danger else p.soft, modifier = Modifier.testTag("server-state"))
-            one.projectName?.let { Text("Only in $it", style = rowDetail, color = p.soft) }
+            if (!busy && one.server.on) Text(usedIn(one), style = rowDetail, color = p.soft)
         }
-        Switch(checked = one.server.on, onCheckedChange = { shelf.turn(one.place.id, it) }, modifier = Modifier.testTag("server-on").semantics { contentDescription = "Use " + one.place.label + " in chats" })
+        Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 18)
     }
 }
 
@@ -72,63 +74,16 @@ internal fun PermissionRow(title: String, detail: String, value: McpTool.Permiss
             Text(title, style = rowTitle, color = p.text)
             if (detail.isNotEmpty()) Text(detail, style = rowDetail, color = p.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text(value.label, style = rowDetail.copy(fontWeight = FontWeight.SemiBold), color = when (value) { McpTool.Permission.ALWAYS -> p.quiet; McpTool.Permission.ASK -> p.text; else -> p.danger },
+        Text(value.short, style = rowDetail.copy(fontWeight = FontWeight.SemiBold), color = when (value) { McpTool.Permission.ALWAYS -> p.quiet; McpTool.Permission.ASK -> p.text; else -> p.danger },
             modifier = Modifier.padding(start = 14.dp, end = 6.dp).testTag("$tag-value"))
         Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 14)
     }
 }
 
-/** One server, with a choice for every tool. */
-@Composable
-internal fun ConnectedChatActivity.ServerPage(one: ToolShelf.Shelved, modifier: Modifier) {
-    var choosing by remember { mutableStateOf<McpTool.Saved?>(null) }
-    var starting by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf(false) }
-    var keying by remember { mutableStateOf(false) }
-    val busy = one.place.id in shelf.checking
-    val server = one.server
-    LaunchedEffect(one.place.id) { shelf.freshen(10 * 60_000L) }
-    Column(modifier.verticalScroll(rememberScrollState()).testTag("server-page")) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (server.on) usedIn(one) else "Off", style = MaterialTheme.typography.bodyLarge, color = palette.soft, modifier = Modifier.weight(1f))
-            Switch(checked = server.on, onCheckedChange = { shelf.turn(one.place.id, it) }, modifier = Modifier.testTag("server-page-on").semantics { contentDescription = "Use in chats" })
-        }
-        if (busy) ToolWords("Checking what it offers", tag = "server-checking") else server.problem?.let { ToolWords(it + if (server.tools.isEmpty()) "" else " What you see is from the last time it answered.", problem = true, tag = "server-problem") }
-        val (reads, acts) = server.tools.partition { it.tool.saysReads }
-        listOf("Can change or send things" to acts, "Says it only reads" to reads).forEach { (title, tools) ->
-            if (tools.isNotEmpty()) ToolHead(title)
-            tools.forEach { saved ->
-                PermissionRow(saved.tool.title, if (saved.changed) "Changed by the server since you decided" else saved.tool.description, saved.permission, "tool-row") { choosing = saved } }
-        }
-        if (server.checkedAt > 0 && server.tools.isEmpty() && server.problem == null && !busy) ToolWords("It answered, but offers no tools.")
-        if (server.left > 0) ToolWords(if (server.left == 1) "One tool was left out because this app cannot use its description safely." else "${server.left} tools were left out because this app cannot use their descriptions safely.")
-        if (one.service != null) WhereUsed(one)
-        ToolHead(if (one.service == null) "This server" else "This account")
-        PermissionRow("New tools start as", "For tools it adds later", server.start, "tool-start") { starting = true }
-        ToolWords("If the server changes a tool, that tool goes back to asking.")
-        shelf.problem?.let { ToolWords(it, problem = true) }
-        Text(one.place.endpoint, style = rowDetail, color = palette.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        TextButton(enabled = !busy, onClick = { shelf.check(one.place.id) }, modifier = Modifier.padding(horizontal = 12.dp).testTag("server-check")) { Text("Check for changes") }
-        if (one.signedIn) TextButton(enabled = !busy, onClick = { signInAgain(one) }, modifier = Modifier.padding(horizontal = 12.dp).testTag("server-sign-in")) { Text("Sign in again") }
-        else TextButton(enabled = !busy, onClick = { keying = true }, modifier = Modifier.padding(horizontal = 12.dp).testTag("server-key")) { Text(if (one.hasKey) "Change access key" else "Add an access key") }
-        TextButton(onClick = { removing = true }, modifier = Modifier.padding(horizontal = 12.dp).testTag("server-remove")) { Text(if (one.service == null) "Remove this server" else "Remove this account", color = palette.danger) }
-        Spacer(Modifier.height(16.dp))
-    }
-    choosing?.let { saved -> PermissionSheet(saved.tool.title, saved.tool.description.ifEmpty { one.place.label }, saved.permission, McpTool.Permission.entries, { choosing = null }) {
-        choosing = null; shelf.allow(one.place.id, saved.tool, it) } }
-    if (starting) PermissionSheet("New tools", "When " + one.place.label + " adds a tool, it starts like this.", server.start, listOf(McpTool.Permission.ASK, McpTool.Permission.NEVER), { starting = false }) {
-        starting = false; shelf.start(one.place.id, it) }
-    if (removing) AlertDialog(onDismissRequest = { removing = false }, title = { Text("Remove " + one.place.label + "?") },
-        text = { Text((if (one.signedIn) "It is signed out, and" else "Its access key and") + " your choices for its tools are deleted from this phone. Chats keep the record of what was used.") },
-        confirmButton = { TextButton(onClick = { removing = false; shelf.remove(one) { if (page == ConnectedChatActivity.Page.SERVER) { val service = one.service; if (service != null && accountsOf(service).any { it.place.id != one.place.id }) openService(service) else openPage(ConnectedChatActivity.Page.PLUGINS) } } }, modifier = Modifier.testTag("server-remove-yes")) { Text("Remove", color = palette.danger) } },
-        dismissButton = { TextButton(onClick = { removing = false }) { Text("Keep") } })
-    if (keying) KeyDialog(one) { keying = false }
-}
-
 internal fun TextFieldState.take(): CharArray? { val held = text; return if (held.isEmpty()) null else CharArray(held.length) { held[it] } }
 
 @Composable
-private fun ConnectedChatActivity.KeyDialog(one: ToolShelf.Shelved, close: () -> Unit) {
+internal fun ConnectedChatActivity.KeyDialog(one: ToolShelf.Shelved, close: () -> Unit) {
     val key = remember { TextFieldState() }
     DisposableEffect(Unit) { onDispose { key.clearText() } }
     AlertDialog(onDismissRequest = close, title = { Text("Access key") }, text = {

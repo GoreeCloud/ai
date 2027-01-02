@@ -82,7 +82,7 @@ class ToolServiceRuntimeTest {
 
     private fun signIn(name: String, onlyIn: Set<Long>?, another: Boolean = false, rest: String? = null) {
         browser = null
-        on { screen.startConnect(ToolService.CLOUDFLARE); ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.CLOUDFLARE, name, onlyIn, ToolService.CLOUDFLARE.endpoint), null, another) { browser = it; service.sees(it); true } }
+        on { screen.startConnect(ToolService.CLOUDFLARE); ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.CLOUDFLARE, name, onlyIn ?: setOf(ToolPlaces.CHATS), ToolService.CLOUDFLARE.endpoint), null, another) { browser = it; service.sees(it); true } }
         until("the browser is asked for") { ToolSigning.now == ToolSigning.Now.BROWSER }
         assertEquals("login.example.org", ToolSigning.host)
         rest?.let { comesBack(it); Thread.sleep(500); on { assertEquals("a stranger's answer changes nothing", ToolSigning.Now.BROWSER, ToolSigning.now) } }
@@ -112,11 +112,11 @@ class ToolServiceRuntimeTest {
         fun offered(id: Long) = screen.shelf.offer(id).items.map { it.serverLabel }.filter { it.startsWith("Cloudflare") }.toSet()
         on {
             assertEquals(setOf("Cloudflare Pages Family"), offered(0))
-            assertEquals(setOf("Cloudflare Pages Family", "Cloudflare Pages Work"), offered(project.id))
-            screen.shelf.choose(other.id, setOf(work.place.id))
+            assertEquals("on in chats is not on in a project", setOf("Cloudflare Pages Work"), offered(project.id)); assertTrue("off at first", offered(other.id).isEmpty())
+            screen.shelf.use(work.place.id, other.id, true)
         }
-        until("the project chose") { screen.shelf.where.chooses(other.id) }
-        on { assertEquals("only what the project chose", setOf("Cloudflare Pages Work"), offered(other.id)); screen.shelf.choose(other.id, null) }
+        until("turned on there") { screen.shelf.where.uses(work.place.id, other.id) }
+        on { assertEquals("and nowhere else", setOf("Cloudflare Pages Work"), offered(other.id)); assertEquals(setOf("Cloudflare Pages Family"), offered(0)); screen.shelf.use(work.place.id, other.id, false) }
 
         // Sealed, one file for each account, and nothing of it can be read.
         val files = File(app.noBackupFilesDir, McpKeys.PASSES).listFiles()!!
@@ -142,10 +142,10 @@ class ToolServiceRuntimeTest {
         on { val again = TaskEdit(task); screen.editTask(again); assertEquals(setOf(family.place.id), again.tools); assertFalse(again.changed()); screen.deleteTask(task) }
         until("it is gone") { screen.tasks.orEmpty().none { it.uid == task.uid } }; assertTrue(Tasks.accounts(app, task.uid).isEmpty())
         on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; seen("Other services"); picture("plugins")
-        on { screen.openService(ToolService.CLOUDFLARE) }; seen("Family may"); picture("service")
-        on { screen.openServer(work.place.id) }; seen("Where may it be used?"); seen("Only in the project"); picture("account")
+        on { screen.openService(ToolService.CLOUDFLARE) }; seen("What may it do without asking?"); picture("service")
+        on { screen.openServer(work.place.id) }; seen("Where may it be used?"); seen("Chats without a project"); picture("account")
         on { screen.startConnect(ToolService.GMAIL) }; Thread.sleep(500)
-        on { screen.openProject(project.id); screen.openPage(ConnectedChatActivity.Page.PROJECT_TOOLS); screen.shelf.choose(project.id, setOf(family.place.id)) }; seen("Only these"); picture("project")
+        on { screen.openProject(project.id); screen.openPage(ConnectedChatActivity.Page.PROJECT_TOOLS); screen.shelf.use(family.place.id, project.id, true) }; seen("Everything from Plugins is here."); until("both are on") { offered(project.id).size == 2 }; picture("project")
         shell("cmd uimode night yes"); Thread.sleep(1_500)
         screen = Accounts.screens[AccountSpace.FIRST]!!
         on { screen.openPage(ConnectedChatActivity.Page.PLUGINS) }; picture("plugins-dark")
@@ -156,6 +156,35 @@ class ToolServiceRuntimeTest {
         shell("settings put system font_scale 1.0"); Thread.sleep(1_500)
         screen = Accounts.screens[AccountSpace.FIRST]!!
     }
+    /** One tap sets every tool of an account. What could do more harm goes on asking, and Never stays. */
+    @Test fun oneChoiceCoversEveryToolUpToItsRisk() {
+        fun press(words: String) { fun find(node: android.view.accessibility.AccessibilityNodeInfo?): Boolean = node != null && (holds(node, words) && node.isClickable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) || (0 until node.childCount).any { find(node.getChild(it)) })
+            repeat(100) { if (find(tools.uiAutomation.rootInActiveWindow)) return; Thread.sleep(100) }; fail("Cannot be pressed: $words") }
+        fun set() = family0().server.tools.associate { it.tool.name to it.permission.name }
+        signIn("Family", null)
+        val one = family0()
+        offers(one, tool("list_sites", "List websites", "Shows your websites and their addresses", true), tool("add_note", "Add a note", "Writes a note to a website", false), tool("publish_site", "Publish a website", "Puts a new version online", false), tool("delete_site", "Delete a website", "It is gone for everyone", false))
+        on { assertNull(family0().level); assertEquals("nothing is allowed at first", setOf("ASK"), set().values.toSet()); screen.openService(ToolService.CLOUDFLARE) }
+        seen("What may it do without asking?"); press("Medium risk")
+        until("up to medium") { set() == mapOf("list_sites" to "ALWAYS", "add_note" to "ALWAYS", "publish_site" to "ASK", "delete_site" to "ASK") && family0().level == ToolRisk.MEDIUM }; picture("risk")
+        on { screen.openTools(one.place.id) }; seen("Each tool"); below("Critical risk"); picture("risk-tools")
+        on { screen.shelf.allow(one.place.id, family0().server.find("publish_site").tool, McpTool.Permission.NEVER); screen.shelf.allow(one.place.id, family0().server.find("list_sites").tool, McpTool.Permission.ASK) }
+        until("single changes") { set()["publish_site"] == "NEVER" && family0().differ == 1 }
+        on { screen.openService(ToolService.CLOUDFLARE) }; below("1 is set otherwise")
+        // The highest choice asks once more, and saying no changes nothing.
+        press("Critical risk"); seen("Nothing asks you first"); picture("risk-warning"); press("Keep asking"); Thread.sleep(800); on { assertEquals(ToolRisk.MEDIUM, family0().level) }
+        press("Critical risk"); seen("Nothing asks you first"); press("Allow everything")
+        until("everything but Never") { set() == mapOf("list_sites" to "ALWAYS", "add_note" to "ALWAYS", "publish_site" to "NEVER", "delete_site" to "ALWAYS") && family0().level == ToolRisk.CRITICAL }
+        // A tool that changed asks again, whatever was chosen, and so does a new one.
+        McpToolStore(app).use { it.offered(one.place.id, McpClient.Listing(family0().server.tools.map { it.tool }.filter { it.name != "add_note" } + tool("add_note", "Add a note", "Now it also mails it", false) + tool("get_visits", "Count visits", "", true), 0, false), System.currentTimeMillis()) }
+        on { screen.shelf.load() }; until("they ask") { set()["add_note"] == "ASK" && set()["get_visits"] == "ASK" && family0().differ == 2 }
+        press("Ask every time"); until("back to asking") { set().filterKeys { it != "publish_site" }.values.toSet() == setOf("ASK") && set()["publish_site"] == "NEVER" && family0().level == null }
+        // Another page of the app finds the same, and nothing of it stays when the account is gone.
+        on { screen.shelf.level(family0(), ToolRisk.LOW) }; until("kept") { family0().level == ToolRisk.LOW }
+        on { screen.shelf.remove(family0()) { } }; until("gone") { mine(ToolService.CLOUDFLARE).isEmpty() }
+        assertTrue(app.getSharedPreferences("gcai_tool_places", Context.MODE_PRIVATE).all.keys.none { it == "level." + one.place.id })
+    }
+
     private fun family0() = mine(ToolService.CLOUDFLARE).single { it.account == "Family" }
 
     @Test fun meshIsReachedThroughTheServerOfTheAccountAndOnlyThere() {
@@ -165,9 +194,9 @@ class ToolServiceRuntimeTest {
         SignInStore(app).save(SignInStore.Who(server, "https://id.example.home/realms/family", "person-1", "Alex"), "made-up-stay")
         try {
             on { assertEquals("$server/mesh/mcp", screen.shelf.mesh()); screen.shelf.load(); screen.startConnect(ToolService.MESH) }
-            seen("It only looks things up"); picture("connect-mesh")
+            picture("connect-mesh"); below("It only looks things up")
             // A server without the entrance says so, and nobody is signed in to anything else instead.
-            fun ask(net: Service) = on { ToolSigning.cancel(); ToolSigning.net = net; ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.MESH, "", null, "$server/mesh/mcp"), ToolService.MESH_APP, false) { browser = it; net.sees(it); true } }
+            fun ask(net: Service) = on { ToolSigning.cancel(); ToolSigning.net = net; ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.MESH, "", setOf(ToolPlaces.CHATS), "$server/mesh/mcp"), ToolService.MESH_APP, false) { browser = it; net.sees(it); true } }
             browser = null
             ask(Service("$server/mesh/mcp", ToolService.MESH_APP, entrance = false))
             until("it says so") { ToolSigning.now == ToolSigning.Now.TROUBLE && ToolSigning.why == SignIn.Why.NONE }
@@ -205,7 +234,7 @@ class ToolServiceRuntimeTest {
     @Test fun anAccountThatCannotBeKeptLeavesNothingBehind() {
         signIn("Family", null)
         // The same name again: refused, and the new sign-in is ended at the service.
-        on { ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.CLOUDFLARE, "family", null, ToolService.CLOUDFLARE.endpoint), null, true) { browser = it; service.sees(it); true } }
+        on { ToolSigning.begin(app, ToolWish(AccountSpace.FIRST, ToolService.CLOUDFLARE, "family", setOf(ToolPlaces.CHATS), ToolService.CLOUDFLARE.endpoint), null, true) { browser = it; service.sees(it); true } }
         until("the browser") { ToolSigning.now == ToolSigning.Now.BROWSER }
         comesBack("?state=" + Uri.parse(browser).getQueryParameter("state") + "&code=one-time")
         until("it is refused") { screen.shelf.problem == "You already have an account with that name" && ToolSigning.got == null }
@@ -243,13 +272,13 @@ class ToolServiceRuntimeTest {
         ToolShelf.client = { address, key -> McpClient(address, key) { free.await(); throw IOException("Nobody") } }
         try {
             var made = 0L
-            on { screen.shelf.connect(ToolService.GITHUB, "Slow", null, "made-up-key".toCharArray(), null, { made = it }) }
+            on { screen.shelf.connect(ToolService.GITHUB, "Slow", setOf(ToolPlaces.CHATS), "made-up-key".toCharArray(), null, { made = it }) }
             until("it is being asked") { made != 0L && made in screen.shelf.checking }
             for (now in listOf(false, true, false)) { on { screen.shelf.turn(made, now) }; until("the switch moves at once", 5) { screen.shelf.find(made)?.server?.on == now } }
-            on { screen.shelf.use(made, setOf(rooms[0])) }; until("so does where it is used", 5) { screen.shelf.where.projectsOf(made) == setOf(rooms[0]) }
+            on { screen.shelf.use(made, rooms[0], true) }; until("it was off as a whole, so it comes back only there", 5) { screen.shelf.where.of(made) == setOf(rooms[0]) && screen.shelf.find(made)?.server?.on == true }
             on { assertTrue("it is still being asked", made in screen.shelf.checking) }
             free.countDown()
-            until("then it says why, and the choices stay") { made !in screen.shelf.checking && screen.shelf.find(made)!!.let { it.server.problem == "It is not answering." && !it.server.on } }
+            until("then it says why, and the choices stay") { made !in screen.shelf.checking && screen.shelf.find(made)!!.let { it.server.problem == "It is not answering." && it.server.on } && screen.shelf.where.of(made) == setOf(rooms[0]) }
             // Removed while it is asked: nothing of it comes back afterwards.
             val again = java.util.concurrent.CountDownLatch(1); ToolShelf.client = { address, key -> McpClient(address, key) { again.await(); throw IOException("Nobody") } }
             on { screen.shelf.check(made); screen.shelf.remove(screen.shelf.find(made)!!) { } }; until("it is gone", 5) { screen.shelf.find(made) == null }
