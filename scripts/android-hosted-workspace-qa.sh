@@ -485,7 +485,7 @@ wait(starts("Saved as a text file."), "text file saved")
 exported = call("shell","cat","/sdcard/Download/Beta*notes*two.md").decode()
 assert "Beta synthetic question" in exported and "Beta synthetic answer" in exported
 sealed = call("exec-out","sh","-c","cat /sdcard/Download/GoreeCloud-AI-backup-*.gcai")
-assert sealed[:8]==b"GCAICHT5" and b"synthetic" not in sealed
+assert sealed[:8]==b"GCAICHT6" and b"synthetic" not in sealed
 # A project from nothing: name, color, a searched icon, instructions, a file, a moved chat, then deletion.
 projects(); tap(wait(lambda n: tagged(n,"home-new-project"), "new project"))
 wait(lambda n: tagged(n,"project-save") and n.get("enabled")=="false", "a project needs a name")
