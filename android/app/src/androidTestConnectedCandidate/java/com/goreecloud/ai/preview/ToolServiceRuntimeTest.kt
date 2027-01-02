@@ -259,7 +259,10 @@ class ToolServiceRuntimeTest {
         // It cannot be reached here, and the chat says so instead of seeming not to know it.
         on { screen.shelf.check(mine(ToolService.GITHUB).single().place.id) }
         until("the reason is known") { screen.shelf.missing(kitchen).singleOrNull()?.second == "It is not answering." && screen.shelf.missing(garden).isEmpty() }
-        on { screen.newChatIn(kitchen); screen.openPage(ConnectedChatActivity.Page.CHAT) }; seen("GitHub cannot be used now. It is not answering."); picture("missing")
+        on { screen.newChatIn(kitchen); screen.openPage(ConnectedChatActivity.Page.CHAT) }
+        // The person's own server answers without tools, so there is nothing to miss when it is the only one.
+        var own = false; on { own = screen.own() }
+        if (!own) { seen("GitHub cannot be used now. It is not answering."); picture("missing") }
         // The other project wanted the same service. It gets the account that is already there, once.
         save(garden, "My GitHub", ToolService.GITHUB.endpoint)
         on { screen.shelf.load() }
