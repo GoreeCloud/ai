@@ -864,7 +864,7 @@ def write(tag, words):
 write("report-happened", "The answer stopped in the middle of a recipe"); write("report-before", "Asked on 192.168.1.20 and left the app"); write("report-expected", "The whole answer")
 tap(find_visible(lambda n: tagged(n,"report-details"), "technical details")); wait(lambda n: tagged(n,"report-details") and n.get("checked")=="true", "details added"); shot("report")
 on("report-read", "read it first"); wait(says("This is the whole report"), "the whole report"); time.sleep(1); shot("report-read"); seen = " ".join(n.get("text","") for n in nodes())
-assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.33-dev, build 34" in seen, seen
+assert "192.168" not in seen and "Asked on [left out] and left the app" in seen and "GoreeCloud AI 0.1.35-dev, build 36" in seen, seen
 wait(lambda n: tagged(n,"report-covered"), "says that something was left out")
 call("shell","cmd","uimode","night","yes"); time.sleep(2); shot("dark-report-read"); call("shell","cmd","uimode","night","no"); time.sleep(2)
 on("report-send", "send with another app"); time.sleep(3); assert not any(tagged(n,"report-send") for n in nodes()), "no app was offered"; back(); time.sleep(1)
@@ -910,65 +910,11 @@ call("shell","am","force-stop",package); launch(); step("Step 2 of 3"); on("guid
 tap(wait(lambda n: tagged(n,"guide-tell") and n.get("checked")=="true", "notifications")); wait(lambda n: tagged(n,"guide-tell") and n.get("checked")=="false", "not now"); on("guide-next", "continue"); wait(lambda n: tagged(n,"guide-ready"), "ready without an AI"); wait(says("AI is off until you connect your own. Everything else works."), "says that AI is off"); time.sleep(1.5); shot("guide-ready-off"); on("guide-done", "look around")
 wait(home, "home"); wait(lambda n: tagged(n,"tip-who"), "tips after setup"); on("tip-skip", "skip tips"); assert not any(tagged(n,"tip-who") for n in nodes()); leave_app(); launch(); wait(home, "the guide does not come back"); assert not any(tagged(n,"tip-who") or tagged(n,"guide-welcome") for n in nodes())
 ai_page(); wait(says("Connect one of these"), "both choices"); shot("ai-new"); back(); go_home()
-# Drafts and tool servers stay reachable without a key.
+# Drafts stay reachable without a key. Tool servers are only in Plugins: a second page for them led to servers that no chat could use.
 settings()
 tap(find_visible(lambda n: tagged(n,"connected-open-workspace"), "workspace entry"))
-wait(lambda n: tagged(n,"hub-screen"), "drafts and tool servers")
-# Exercise the real MCP definition -> review path using a reserved invalid domain.
-# Cancel the confirmation; do not dispatch any MCP or provider network request.
-tap(find_visible(lambda n: tagged(n,"open-connections") and n.get("clickable")=="true", "tool servers"))
-wait(lambda n: n.get("text")=="Tool servers" and tagged(n,"open-connections")==False, "tool servers heading")
-wait(lambda n: tagged(n,"connections-screen"), "tool servers page")
-def enter_field(tag, encoded, expected):
-    edit = lambda n: tagged(n,tag) and n.get("class")=="android.widget.EditText"
-    tap(find_visible(edit, tag))
-    wait(lambda n: edit(n) and n.get("focused")=="true", tag + " focused")
-    call("shell","input","text",encoded)
-    wait(lambda n: edit(n) and n.get("text")==expected, tag + " exact entered value")
-    # Back may leave the screen when no IME is showing. Only dismiss a visible IME.
-    ime = call("shell","dumpsys","input_method").decode(errors="replace")
-    if re.search(r"\bmInputShown=true\b|\bmIsInputViewShown=true\b",ime):
-        call("shell","input","keyevent","KEYCODE_BACK")
-    wait(lambda n: tagged(n,"connections-screen"), tag + " still on connection settings")
-enter_field("mcp-name","QA%sInventory","QA Inventory")
-enter_field("mcp-endpoint","https://example.invalid/mcp","https://example.invalid/mcp")
-tap(find_visible(lambda n: tagged(n,"mcp-save") and n.get("enabled")=="true", "save definition"))
-wait(lambda n: n.get("text")=="Save this server?", "definition review")
-tap(wait(lambda n: dialog_action(n,"Confirm"), "confirm local definition"))
-# Another server is saved on this phone too, so take the entry that belongs to this exact definition.
-def its_entry():
-    top = lambda n: int(re.findall(r"\d+",n.get("bounds"))[1])
-    seen = nodes()
-    names = [top(n) for n in seen if n.get("text")=="QA Inventory" and n.get("class")!="android.widget.EditText"]
-    below = [n for n in seen if names and tagged(n,"mcp-open-discovery") and n.get("enabled")=="true" and top(n)>names[0]]
-    return min(below, key=top, default=None)
-for _ in range(8): scroll(False)
-for _ in range(10):
-    entry = its_entry()
-    if entry is not None: break
-    scroll(True); time.sleep(0.5)
-else: failure("discovery entry")
-tap(entry)
-wait(lambda n: n.get("text")=="MCP tool discovery", "inventory screen")
-wait(lambda n: n.get("text")=="QA Inventory", "exact saved definition")
-wait(lambda n: n.get("text")=="https://example.invalid/mcp", "exact reviewed endpoint")
-tap(find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true", "review discovery"))
-wait(lambda n: n.get("text")=="Request MCP tool inventory?", "explicit review")
-tap(wait(lambda n: dialog_action(n,"Cancel"), "cancel discovery"))
-wait(lambda n: tagged(n,"mcp-review-discovery"), "review dismissed")
-assert not any("Inventory received" in n.get("text","") or "Requesting tool names" in n.get("text","") for n in nodes())
-# No actual or synthetic token is entered through the UI. Verify an empty
-# credential cannot be reviewed and disabling bearer mode returns to anonymous.
-bearer=lambda n: tagged(n,"mcp-use-bearer") and n.get("clickable")=="true"
-tap(find_visible(bearer,"optional bearer mode",down=False))
-find_visible(lambda n: tagged(n,"mcp-access-token"), "secure token field")
-find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="false",
-             "empty bearer token denies review")
-tap(find_visible(bearer,"return to anonymous",down=False))
-find_visible(lambda n: tagged(n,"mcp-review-discovery") and n.get("enabled")=="true",
-             "anonymous review restored")
-call("shell","input","keyevent","KEYCODE_BACK")
-wait(lambda n: tagged(n,"connections-screen"), "return to definitions")
+wait(lambda n: tagged(n,"hub-screen"), "drafts")
+assert not any(tagged(n,"open-connections") or "Tool servers" in n.get("text","") for n in nodes()), "tool servers only in Plugins"
 Path(os.environ["QA_OUT"],"connected-smoke.txt").write_text("PASS: key-only setup, back leaves the app, screenshots in both themes, reply details, original text, encrypted backup, wrong passphrase refusal, restore, text export, sidebar, dashboard, private chat, prompt library, tool permissions that survive a restart, refused and unreachable tool servers, tool uses, pictures chosen, offered, refused offline and kept with their chat, documents written, saved, undone, made from a reply and deleted, scheduled tasks made, kept, set again after an update, run without a connection and deleted, Smart Router limits, project creation, color, icon search, instructions, files added, shown and switched, chat pinned and moved, project deletion keeping its chats, search, draft into the message box, saved chat import, open, rename, delete and persistence, wrong-format refusal, saved key reopen, optional manual fields, key removal, empty-send denial, saved MCP definition, scoped discovery screen, cancelled approval, empty bearer denial and restored anonymous mode, two accounts that never mix, change without loss, survive a restart and are removed alone; no network request attempted.\n")
 print("PASS: connected candidate offline smoke")
 PY_CONNECTED
@@ -976,7 +922,7 @@ PY_CONNECTED
   "$adb" -s "$serial" install "$seed_apk"
   "$adb" -s "$serial" shell am instrument -w -r -e class com.goreecloud.ai.preview.WidgetTapTest,com.goreecloud.ai.preview.AccountsTest,com.goreecloud.ai.preview.HeyRuntimeTest,com.goreecloud.ai.preview.SignInRuntimeTest,com.goreecloud.ai.preview.KeepingTest,com.goreecloud.ai.preview.ToolServiceRuntimeTest,com.goreecloud.ai.preview.ChatListTest,com.goreecloud.ai.preview.MadeFileRuntimeTest,com.goreecloud.ai.preview.ProjectOwnRuntimeTest,com.goreecloud.ai.preview.DataRuleRuntimeTest \
     -e gcConnectedFixture disposable-connected-chats "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/widget-taps.txt"
-  grep -F 'OK (36 tests)' "$out/widget-taps.txt"
+  grep -F 'OK (40 tests)' "$out/widget-taps.txt"
   # The app keeps an account on the real server program. Afterwards the server itself is asked what it holds.
   python3 -c 'import cryptography' || python3 -m pip install --user --break-system-packages --only-binary=:all: --require-hashes -r requirements-test.txt
   keep="$RUNNER_TEMP/gcai-account-server"
@@ -1003,7 +949,7 @@ if [[ "$mode" == upgrade ]]; then
   "$tools/aapt" dump badging "$baseline" > "$out/baseline-badging.txt"
   "$tools/aapt" dump badging "$apk" > "$out/candidate-badging.txt"
   grep -F "package: name='com.goreecloud.ai.preview' versionCode='5' versionName='0.1.4-dev'" "$out/baseline-badging.txt"
-  grep -F "package: name='com.goreecloud.ai.preview' versionCode='34' versionName='0.1.33-dev'" "$out/candidate-badging.txt"
+  grep -F "package: name='com.goreecloud.ai.preview' versionCode='36' versionName='0.1.35-dev'" "$out/candidate-badging.txt"
   for f in "$baseline" "$apk" "$test_apk"; do
     "$tools/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest:'
   done > "$out/signers.txt"

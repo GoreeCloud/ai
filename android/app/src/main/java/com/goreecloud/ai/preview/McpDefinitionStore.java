@@ -14,7 +14,7 @@ import java.util.List;
 /** Offline definitions only: never a network address admission, token or executable grant. */
 final class McpDefinitionStore extends SQLiteOpenHelper {
     static final String DATABASE = "mcp-definitions.db";
-    static final int MAX = 32;
+    static final int MAX = 500;
     static final long PERSONAL = 0;
     private final WorkspaceStore projects;
 
@@ -95,7 +95,7 @@ final class McpDefinitionStore extends SQLiteOpenHelper {
         try {
             long revision = revision(db, scope);
             List<Definition> values = new ArrayList<>();
-            try (Cursor c = db.rawQuery("SELECT id,label,endpoint,purpose FROM definitions WHERE scope=? ORDER BY label,id LIMIT 33", args(scope))) {
+            try (Cursor c = db.rawQuery("SELECT id,label,endpoint,purpose FROM definitions WHERE scope=? ORDER BY label,id LIMIT " + (MAX + 1), args(scope))) {
                 while (c.moveToNext()) values.add(new Definition(c.getLong(0), c.getString(1), c.getString(2), c.getString(3)));
             }
             if (values.size() > MAX) throw new IllegalStateException("Connection inventory exceeds capacity");
@@ -118,6 +118,38 @@ final class McpDefinitionStore extends SQLiteOpenHelper {
             ContentValues v = new ContentValues();
             v.put("scope", scope); v.put("label", label); v.put("endpoint", endpoint); v.put("purpose", purpose);
             db.insertOrThrow("definitions", null, v);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+    private static void more(SQLiteDatabase db, long scope) { advance(db, scope, revision(db, scope)); }
+    /** Servers that were saved inside a project become servers of the person. They keep their number. Returns the project of each. Only for projects that are still there. */
+    java.util.Map<Long, Long> lift(java.util.Set<Long> known) {
+        SQLiteDatabase db = getWritableDatabase();
+        java.util.Map<Long, Long> lifted = new java.util.LinkedHashMap<>();
+        db.beginTransaction();
+        try {
+            List<String> labels = new ArrayList<>();
+            try (Cursor c = db.rawQuery("SELECT id,scope,label FROM definitions WHERE scope<>0 ORDER BY id", null)) { while (c.moveToNext()) if (known.contains(c.getLong(1))) { lifted.put(c.getLong(0), c.getLong(1)); labels.add(c.getString(2)); } }
+            int at = 0;
+            for (long id : lifted.keySet()) {
+                String label = labels.get(at++), free = label;
+                for (int n = 2; DatabaseUtils.longForQuery(db, "SELECT count(*) FROM definitions WHERE scope=0 AND label=? COLLATE NOCASE", new String[]{free}) != 0; n++) { String end = " " + n; free = label.substring(0, Math.min(label.length(), 64 - end.length())).trim() + end; }
+                ContentValues v = new ContentValues(); v.put("scope", PERSONAL); v.put("label", label(free));
+                db.update("definitions", v, "id=?", args(id));
+            }
+            if (!lifted.isEmpty()) { more(db, PERSONAL); for (long scope : new java.util.TreeSet<>(lifted.values())) more(db, scope); }
+            db.setTransactionSuccessful();
+            return lifted;
+        } finally { db.endTransaction(); }
+    }
+    /** The same server at a new address. Nothing that opened the old one goes along. */
+    void move(long id, String endpoint) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues v = new ContentValues(); v.put("endpoint", endpoint(endpoint));
+            if (db.update("definitions", v, "scope=0 AND id=?", args(id)) != 1) throw new IllegalArgumentException("Connection not available in this workspace");
+            more(db, PERSONAL);
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
     }

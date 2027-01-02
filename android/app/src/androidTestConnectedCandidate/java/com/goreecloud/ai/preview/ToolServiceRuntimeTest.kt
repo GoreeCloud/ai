@@ -219,6 +219,86 @@ class ToolServiceRuntimeTest {
         on { val hub = mine(ToolService.GITHUB).single(); assertTrue(hub.hasKey && !hub.signedIn); assertFalse(screen.shelf.uses(hub, 0)); assertTrue(screen.shelf.uses(hub, project.id)) }
     }
 
+    /** Builds up to 34 had a second page for servers of a project. What was saved there could not be used by any chat. */
+    @Test fun aServerThatWasSavedInsideAProjectIsUsedThere() {
+        val (kitchen, garden) = rooms
+        fun save(project: Long, name: String, address: String) = WorkspaceStore(app).use { all -> McpDefinitionStore(app, all).use { it.add(project, it.list(project).revision, name, address, "general") } }
+        save(kitchen, "GitHub", ToolService.GITHUB.endpoint)
+        on { screen.shelf.load() }
+        until("it is in Plugins") { mine(ToolService.GITHUB).singleOrNull()?.server?.on == true }
+        on { val hub = mine(ToolService.GITHUB).single(); assertTrue(screen.shelf.uses(hub, kitchen)); assertFalse(screen.shelf.uses(hub, garden)); assertFalse(screen.shelf.uses(hub, 0)) }
+        // It cannot be reached here, and the chat says so instead of seeming not to know it.
+        on { screen.shelf.check(mine(ToolService.GITHUB).single().place.id) }
+        until("the reason is known") { screen.shelf.missing(kitchen).singleOrNull()?.second == "It is not answering." && screen.shelf.missing(garden).isEmpty() }
+        on { screen.newChatIn(kitchen); screen.openPage(ConnectedChatActivity.Page.CHAT) }
+        // The person's own server answers without tools, so there is nothing to miss when it is the only one.
+        var own = false; on { own = screen.own() }
+        if (!own) { seen("GitHub cannot be used now. It is not answering."); picture("missing") }
+        // The other project wanted the same service. It gets the account that is already there, once.
+        save(garden, "My GitHub", ToolService.GITHUB.endpoint)
+        on { screen.shelf.load() }
+        until("the garden too") { mine(ToolService.GITHUB).singleOrNull()?.let { screen.shelf.uses(it, garden) && screen.shelf.uses(it, kitchen) && !screen.shelf.uses(it, 0) } == true }
+    }
+
+    /** One server that never answers used to hold up every switch on the page. */
+    @Test fun aServerThatDoesNotAnswerHoldsNothingUp() {
+        val before = ToolShelf.client; val free = java.util.concurrent.CountDownLatch(1)
+        ToolShelf.client = { address, key -> McpClient(address, key) { free.await(); throw IOException("Nobody") } }
+        try {
+            var made = 0L
+            on { screen.shelf.connect(ToolService.GITHUB, "Slow", null, "made-up-key".toCharArray(), null, { made = it }) }
+            until("it is being asked") { made != 0L && made in screen.shelf.checking }
+            for (now in listOf(false, true, false)) { on { screen.shelf.turn(made, now) }; until("the switch moves at once", 5) { screen.shelf.find(made)?.server?.on == now } }
+            on { screen.shelf.use(made, setOf(rooms[0])) }; until("so does where it is used", 5) { screen.shelf.where.projectsOf(made) == setOf(rooms[0]) }
+            on { assertTrue("it is still being asked", made in screen.shelf.checking) }
+            free.countDown()
+            until("then it says why, and the choices stay") { made !in screen.shelf.checking && screen.shelf.find(made)!!.let { it.server.problem == "It is not answering." && !it.server.on } }
+            // Removed while it is asked: nothing of it comes back afterwards.
+            val again = java.util.concurrent.CountDownLatch(1); ToolShelf.client = { address, key -> McpClient(address, key) { again.await(); throw IOException("Nobody") } }
+            on { screen.shelf.check(made); screen.shelf.remove(screen.shelf.find(made)!!) { } }; until("it is gone", 5) { screen.shelf.find(made) == null }
+            again.countDown(); until("the question ended") { made !in screen.shelf.checking }; assertNull(screen.shelf.find(made)); assertEquals(0L, McpToolStore(app).use { it.read(made).checkedAt })
+        } finally { free.countDown(); ToolShelf.client = before }
+    }
+
+    /** Chat and activity in one view: what was done folds into one line, opens in place, and what went wrong stays in view. */
+    @Test fun whatWasDoneStandsInTheChatItself() {
+        fun press(node: android.view.accessibility.AccessibilityNodeInfo?, words: String): Boolean = node != null && (holds(node, words) && node.isClickable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) || (0 until node.childCount).any { press(node.getChild(it), words) })
+        fun gone(words: String) { repeat(50) { if (!holds(tools.uiAutomation.rootInActiveWindow, words)) return; Thread.sleep(100) }; fail("Still on the page: $words") }
+        val good = ToolUse("Gmail Family", "Search mail", ToolUse.Outcome.ALWAYS, "Query: tiles", "Two messages", false, 1_000); val bad = ToolUse("GitHub Work", "Merge a pull request", ToolUse.Outcome.NOT_NOW, "Number: 7", "", false, 2_000)
+        fun chat(title: String, vararg used: ToolUse) = ChatLibrary.newId().also { id -> ChatLibrary(app).save(id, title, System.currentTimeMillis(), OpenRouterHistory.empty().append(LocalTurnController.Snapshot(1, LocalTurnController.Phase.COMPLETE, "What is new about the tiles?", "They arrive on **Tuesday**, says $title.", null),
+            OpenRouterRun("synthetic/example-model", 900, 60, 0.003, 12_400), emptyList(), used.toList())) }
+        val all = listOf(chat("Made-up steps", good, good), chat("Made-up trouble", good, bad), chat("Made-up words"))
+        try {
+            on { screen.refreshChats() }; until("the chats") { screen.chats.count { it.id in all } == 3 }
+            fun open(id: String) { on { screen.openChat(screen.chats.single { it.id == id }, ConnectedChatActivity.Page.HOME) }; seen("They arrive on Tuesday, says ${screen.chats.single { it.id == id }.title}.") }
+            open(all[0]); seen("GoreeCloud AI"); seen("2 steps in 12.4 s"); assertFalse("folded", holds(tools.uiAutomation.rootInActiveWindow, "Search mail")); picture("one-view")
+            assertTrue(press(tools.uiAutomation.rootInActiveWindow, "2 steps in 12.4 s")); seen("Gmail Family, always allowed"); picture("one-view-open")
+            assertTrue(press(tools.uiAutomation.rootInActiveWindow, "Search mail")); seen("Two messages")
+            assertTrue(press(tools.uiAutomation.rootInActiveWindow, "2 steps in 12.4 s")); gone("Search mail")
+            open(all[1]); seen("2 steps in 12.4 s"); seen("GitHub Work, you chose Not now"); assertFalse("only what went wrong", holds(tools.uiAutomation.rootInActiveWindow, "Search mail")); picture("one-view-trouble")
+            open(all[2]); gone("steps in 12.4 s"); gone("Not now"); picture("one-view-simple")
+            shell("cmd uimode night yes"); Thread.sleep(1_500); screen = Accounts.screens[AccountSpace.FIRST]!!; open(all[1]); picture("one-view-dark")
+        } finally { shell("cmd uimode night no"); all.forEach { try { ChatLibrary(app).remove(it) } catch (_: IOException) { } } }
+    }
+
+    @Test fun aHundredToolsCanBeOnAndEachIsStillAsked() {
+        signIn("Family", null)
+        val one = family0()
+        offers(one, tool("list_sites", "List websites", "Shows your websites and their addresses", true), *Array(120) { tool("other_$it", "Other $it", "Something else", false) })
+        on { screen.shelf.allow(one.place.id, family0().server.find("other_7").tool, McpTool.Permission.NEVER) }; until("one is never allowed") { family0().server.find("other_7").permission == McpTool.Permission.NEVER }
+        var offer = ToolOffer.NONE; on { offer = screen.shelf.offer(0) }
+        assertTrue(offer.looks); assertTrue(offer.items.size >= 120); assertTrue("the model does not hear of it", offer.items.none { it.tool.name == "other_7" })
+        val shelf = ToolShelf(app); val turn = shelf.Turn(offer, 0, alone = true)
+        fun ask(name: String, input: Map<String, Any?>) = turn.run(listOf(ToolCalls.Call("c", name, Json.write(input))))[0]
+        val found = ask(ToolOffer.FIND, mapOf("query" to "list my websites")); val alias = Json.`object`(found.lines()[0])["tool"] as String
+        assertEquals("List websites", offer.find(alias).tool.title); assertTrue("looking is not using", turn.uses.isEmpty())
+        // Found or not, the person's permission decides. Nobody is there, and it asks, so nothing is sent.
+        assertTrue(ask(ToolOffer.USE, mapOf("tool" to alias, "input" to emptyMap<String, Any?>())).contains("Nobody is there to allow this tool"))
+        assertTrue(turn.uses.single().let { it.tool == "List websites" && !it.reached() })
+        assertTrue(ask(ToolOffer.USE, mapOf("tool" to "s1_other_7", "input" to emptyMap<String, Any?>())).contains("no tool with that name")); assertTrue(ask(ToolOffer.USE, mapOf("input" to "{}")).contains("Say which tool"))
+        shelf.close()
+    }
+
     /** Only the page with a field for a key is protected from being captured. */
     @Test fun thePageForConnectingSaysWhatWillHappen() {
         on { screen.startConnect(ToolService.DESKTOP) }

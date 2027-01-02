@@ -25,7 +25,7 @@ import javax.net.ssl.HttpsURLConnection;
 final class McpClient implements AutoCloseable {
     static final String NEW = "2026-07-28", OLD = "2025-11-25";
     private static final List<String> OLD_ONES = Arrays.asList("2025-11-25", "2025-06-18", "2025-03-26");
-    static final int MAX_LIST = 2_097_152, MAX_ANSWER = 1_048_576, MAX_TEXT = 24_000, MAX_TOOLS = 128, MAX_PAGES = 8;
+    static final int MAX_LIST = 8_388_608, MAX_ANSWER = 1_048_576, MAX_TEXT = 24_000, MAX_TOOLS = 2_000, MAX_PAGES = 40;
     static final long LIST_SECONDS = 25, CALL_SECONDS = 90;
 
     enum Why { KEY, UNREACHABLE, NOT_MCP, STOPPED, NO_ANSWER, SAID_NO }

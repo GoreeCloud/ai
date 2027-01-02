@@ -10,7 +10,8 @@ import java.util.TreeSet;
 
 /**
  * Where each tool account may be used. An account is for every chat, or only for projects that were chosen for it. A
- * project uses the same tools as every chat, or only those that were chosen in it. When in doubt, a tool is not used.
+ * project uses the same tools as every chat, or only those that were chosen in it. An account that was given to a project
+ * is used there, also when the project chose for itself. When in doubt, a tool is not used.
  */
 final class ToolPlaces {
     static final ToolPlaces EVERYWHERE = new ToolPlaces(new TreeMap<>(), new TreeMap<>());
@@ -27,8 +28,8 @@ final class ToolPlaces {
     /** [project] is 0 for a chat outside of projects. */
     boolean uses(long account, long project) {
         Set<Long> chosen = project == 0 ? null : projects.get(project);
-        if (chosen != null) return chosen.contains(account);
         Set<Long> only = accounts.get(account);
+        if (chosen != null && (only == null || !only.contains(project))) return chosen.contains(account);
         return only == null || project != 0 && only.contains(project);
     }
     boolean everywhere(long account) { return !accounts.containsKey(account); }
@@ -36,9 +37,26 @@ final class ToolPlaces {
     Set<Long> projectsOf(long account) { return new TreeSet<>(accounts.getOrDefault(account, new TreeSet<>())); }
 
     /** Null means every chat. */
-    ToolPlaces account(long account, Set<Long> onlyIn) { return new ToolPlaces(with(accounts, account, onlyIn), projects); }
+    ToolPlaces account(long account, Set<Long> onlyIn) {
+        Map<Long, Set<Long>> chose = copy(projects);
+        // The newest decision counts. A project that chose for itself does not go on using what was taken from it here.
+        if (onlyIn != null) for (Map.Entry<Long, Set<Long>> one : chose.entrySet()) if (onlyIn.contains(one.getKey())) one.getValue().add(account); else one.getValue().remove(account);
+        return new ToolPlaces(with(accounts, account, onlyIn), chose);
+    }
+    /** One more project for an account. One that is for every chat stays so. */
+    ToolPlaces give(long account, long project) {
+        ToolPlaces next = new ToolPlaces(copy(accounts), copy(projects));
+        if (next.accounts.containsKey(account)) next.accounts.get(account).add(project);
+        if (next.projects.containsKey(project)) next.projects.get(project).add(account);
+        return next;
+    }
     /** Null means the same as in chats. */
-    ToolPlaces project(long project, Set<Long> only) { return new ToolPlaces(accounts, with(projects, project, only)); }
+    ToolPlaces project(long project, Set<Long> only) {
+        Map<Long, Set<Long>> given = copy(accounts);
+        // Turned off here means off here, also for an account that was given to this project.
+        if (only != null) for (Map.Entry<Long, Set<Long>> one : given.entrySet()) if (!only.contains(one.getKey())) one.getValue().remove(project);
+        return new ToolPlaces(given, with(projects, project, only));
+    }
 
     /** Without what is gone. A choice that becomes empty stays a choice: it does not turn into "everywhere". */
     ToolPlaces keepOnly(Set<Long> accountsHere, Set<Long> projectsHere) {

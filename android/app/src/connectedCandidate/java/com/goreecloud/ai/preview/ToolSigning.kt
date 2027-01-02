@@ -95,13 +95,14 @@ internal object ToolSigning {
 
 /** Opens the door of a tool server: with an access key, or with a sign-in that is renewed when it has to be. Not for the main thread. */
 internal object ToolDoor {
-    private val lock = Any()
+    private val locks = java.util.concurrent.ConcurrentHashMap<Long, Any>()
+    private fun lock(id: Long) = locks.getOrPut(id) { Any() }
 
     fun signedIn(context: Context, id: Long) = McpKeys.passes(context).has(id)
 
     /** Null when the server wants nothing. [refused] is a token that the server did not take. */
     @Throws(IOException::class, SignIn.Failed::class)
-    fun key(context: Context, id: Long, endpoint: String, refused: CharArray? = null): CharArray? = synchronized(lock) {
+    fun key(context: Context, id: Long, endpoint: String, refused: CharArray? = null): CharArray? = synchronized(lock(id)) {
         val keys = McpKeys(context)
         val passes = McpKeys.passes(context)
         if (!passes.has(id)) return if (keys.has(id)) keys.get(id, endpoint) else null
@@ -115,10 +116,10 @@ internal object ToolDoor {
         next.access.toCharArray()
     }
 
-    fun keep(context: Context, id: Long, endpoint: String, place: ToolSignIn.Place, pass: ToolSignIn.Pass) = synchronized(lock) { McpKeys.passes(context).put(id, endpoint, ToolSignIn.keep(place, pass).toCharArray()) }
+    fun keep(context: Context, id: Long, endpoint: String, place: ToolSignIn.Place, pass: ToolSignIn.Pass) = synchronized(lock(id)) { McpKeys.passes(context).put(id, endpoint, ToolSignIn.keep(place, pass).toCharArray()) }
 
     /** Forgets it on this phone at once, and tells the service. */
-    fun leave(context: Context, id: Long, endpoint: String) = synchronized(lock) {
+    fun leave(context: Context, id: Long, endpoint: String) = synchronized(lock(id)) {
         val passes = McpKeys.passes(context)
         if (!passes.has(id)) return@synchronized
         val kept = try { ToolSignIn.kept(read(passes, id, endpoint)) } catch (_: Exception) { null }
