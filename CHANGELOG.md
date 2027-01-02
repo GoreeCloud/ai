@@ -1,8 +1,14 @@
 # Changelog
 
-Internal document revision: rev.74. Last edited: 2027-01-02T01:12:53+00:00
+Internal document revision: rev.76. Last edited: 2027-01-02T07:41:24+00:00
 
 ## Unreleased
+- Any number of tools can be on. With more than fit into a message, the model looks for the ones it needs, so "Too many tools are on" is gone. It is also told by name which services are connected.
+- Fixed: an account that was given to a project was ignored there when the project had chosen its tools before. Servers that were saved inside a project could not be used by any chat; they are in Plugins now, and on in that project.
+- Fixed: switches and permissions in Plugins waited for servers that did not answer, sometimes for minutes, and seemed frozen.
+- Fixed: Remote Desktop Commander was asked at an address that does not exist. An account connected before has to sign in once more.
+- Fixed: Cloudflare Pages asked only for the right to see who somebody is. It asks for websites and their addresses now.
+- A chat says when a service that is on cannot be used, and why. Something that has to wait says so instead of doing nothing.
 - Fixed: on pages about an account, a project's memory, prompts, tools and services, the clock became unreadable and Back was gone once the page was scrolled. The strip that holds them stays now.
 - What projects remember, and their memory rules, are kept on the person's GoreeCloud AI server too. The server names the kinds it keeps, and the app sends memory only to one that keeps it.
 - Fixed: when a project was deleted on another device, this phone kept what the project had remembered. It goes too now.

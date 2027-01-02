@@ -1081,7 +1081,9 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun sayBusy() {
-        if (shown.phase == LocalTurnController.Phase.RUNNING) libraryStatus = "A reply is still being written. Open it to wait or stop it."
+        if (shelf.question != null) libraryStatus = "A tool is waiting for your answer. Open your chat to answer or stop it."
+        else if (diskBusy) libraryStatus = "Something is still being saved. Try again in a moment."
+        else if (shown.phase == LocalTurnController.Phase.RUNNING) libraryStatus = "A reply is still being written. Open it to wait or stop it."
     }
 
     private fun renameChat(chat: ChatLibrary.Summary, title: String) {
@@ -1277,7 +1279,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun promptTask(problem: String, task: (PromptStore) -> Unit) {
-        if (diskBusy) return
+        if (diskBusy) { sayBusy(); return }
         diskBusy = true
         onDisk {
             var full = false
@@ -1450,10 +1452,7 @@ class ConnectedChatActivity : ComponentActivity() {
         val media = given.any { it.isMedia }
         if (media && !own && routerMode == RouterMode.FREE) { failure = "Free Router reads words and pictures only. Choose another Router Mode to send sound or video."; return }
         // A private chat leaves no trace, and a tool server would keep one.
-        val tools = try { if (privateChat || own) ToolOffer.NONE else shelf.offer(chatProject) } catch (_: IllegalArgumentException) {
-            failure = "Too many tools are on for one message. Turn off a server or set some tools to Never allow in Plugins."
-            return
-        }
+        val tools = if (privateChat || own) ToolOffer.NONE else shelf.offer(chatProject)
         withProject(given, base) { added ->
             try {
                 val size = added.sources.sumOf { it.text.toByteArray().size } + given.filter { it.isWords }.sumOf { it.bytes }
@@ -1769,7 +1768,7 @@ class ConnectedChatActivity : ComponentActivity() {
 
     /** Everything about projects runs on the disk thread and is read back before it is shown. */
     private fun projectTask(problem: String, task: (WorkspaceStore) -> Unit, done: () -> Unit) {
-        if (diskBusy) return
+        if (diskBusy) { sayBusy(); return }
         diskBusy = true
         onDisk {
             var refused: String? = null
@@ -1860,7 +1859,7 @@ class ConnectedChatActivity : ComponentActivity() {
     }
 
     private fun filesTask(problem: String, task: () -> Unit) {
-        if (diskBusy) return
+        if (diskBusy) { sayBusy(); return }
         diskBusy = true
         onDisk {
             val worked = try { task(); true } catch (_: Exception) { false }
@@ -3067,6 +3066,8 @@ class ConnectedChatActivity : ComponentActivity() {
             if (page == Page.CHAT && historyFull && !running) Notice("This chat cannot get any longer. Start a new one to continue.")
             if (page == Page.CHAT && !replyKept) Notice("The newest reply is too long to keep in this chat. Copy it if you need it.")
             failure?.let { Notice(it, live) }
+            if (page == Page.CHAT && !privateChat && !own()) shelf.missing(chatProject).forEach { (one, why) -> Notice(one.place.label + " cannot be used now. " + why, live.testTag("tool-missing"), problem = false) {
+                TextButton(onClick = { openServer(one.place.id) }, modifier = Modifier.testTag("tool-missing-open")) { Text("Look") } } }
             if (ai != null && !hasAi() && failure != AI_OFF) Notice("AI is off, so nothing can be sent.", problem = false) {
                 TextButton(onClick = { openPage(Page.AI) }, modifier = Modifier.testTag("connect-ai")) { Text("Connect") } }
             if (shelf.question != null && page != Page.CHAT) Notice("A tool is waiting for your answer.", live, problem = false) {

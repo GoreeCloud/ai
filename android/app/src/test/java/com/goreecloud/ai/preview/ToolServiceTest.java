@@ -33,7 +33,15 @@ public class ToolServiceTest {
 
     @Test public void googleIsNotAskedForAWordItRefuses() {
         assertEquals(Arrays.asList("mail"), ToolService.GMAIL.rights(Arrays.asList("mail", "offline_access")));
-        assertEquals(Arrays.asList("user:read", "offline_access"), ToolService.CLOUDFLARE.rights(Arrays.asList("user:read", "offline_access")));
+        // Without these Cloudflare only says who somebody is. It offers over 400 rights, and nothing beyond websites is asked for.
+        assertEquals(Arrays.asList("user:read", "offline_access", "page.read", "page.write", "zone.read", "dns.read"), ToolService.CLOUDFLARE.rights(Arrays.asList("user:read", "offline_access")));
+        assertEquals(Arrays.asList("mcp:tools"), ToolService.DESKTOP.rights(Arrays.asList("mcp:tools")));
+    }
+
+    @Test public void aServiceThatMovedIsKnownAndNeedsANewSignIn() {
+        // The root of this host answers "not found". Builds up to 34 connected to it.
+        assertEquals(ToolService.DESKTOP, ToolService.of("https://mcp.desktopcommander.app")); assertTrue(ToolService.DESKTOP.moved("https://mcp.desktopcommander.app")); assertFalse(ToolService.DESKTOP.moved(ToolService.DESKTOP.endpoint));
+        assertFalse(ToolService.GITHUB.moved("https://api.githubcopilot.com/mcp/readonly")); assertFalse(ToolService.MESH.moved("https://ai.example.home/mesh/mcp"));
     }
 
     @Test public void onlyWhatWorksCanBeConnected() {

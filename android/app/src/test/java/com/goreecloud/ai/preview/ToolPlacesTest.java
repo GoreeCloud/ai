@@ -30,11 +30,20 @@ public class ToolPlacesTest {
     @Test public void aProjectChoosesForItselfAndForNobodyElse() {
         ToolPlaces one = ToolPlaces.EVERYWHERE.project(7, of(2));
         assertFalse(one.uses(1, 7)); assertTrue(one.uses(2, 7)); assertTrue(one.uses(1, 8)); assertTrue(one.uses(1, 0)); assertTrue(one.chooses(7));
-        // The choice of the project is the last word, both ways.
+        // The newest decision is the last word, wherever it was made.
         ToolPlaces both = one.account(1, of(7)).account(2, of(8));
-        assertFalse(both.uses(1, 7)); assertTrue(both.uses(2, 7)); assertFalse(both.uses(2, 0));
+        assertTrue("an account given to a project that had chosen before", both.uses(1, 7)); assertFalse(both.uses(2, 7)); assertFalse(both.uses(2, 0));
         assertTrue(both.project(7, null).uses(1, 7));
+        ToolPlaces off = both.project(7, of(2)); assertFalse("turned off in the project", off.uses(1, 7)); assertTrue(off.uses(2, 7)); assertTrue(off.projectsOf(1).isEmpty());
         assertFalse(ToolPlaces.EVERYWHERE.project(7, Collections.emptySet()).uses(1, 7));
+    }
+
+    @Test public void whatAnEarlierVersionKeptCountsForTheProjectToo() {
+        // Kept by build 31: the project had chosen before GitHub, number 3, was given to it. GitHub was ignored there.
+        ToolPlaces old = ToolPlaces.read("{\"accounts\":{\"3\":[\"7\"]},\"projects\":{\"7\":[\"2\"]}}");
+        assertTrue(old.uses(3, 7)); assertTrue(old.uses(2, 7)); assertFalse(old.uses(1, 7)); assertFalse(old.uses(3, 0)); assertFalse(old.uses(3, 8));
+        ToolPlaces given = ToolPlaces.EVERYWHERE.project(7, of(2)).account(4, of(8)).give(1, 7).give(4, 7);
+        assertTrue(given.uses(1, 7)); assertTrue(given.everywhere(1)); assertTrue(given.uses(4, 7)); assertTrue(given.uses(4, 8)); assertFalse(given.uses(4, 0));
     }
 
     @Test public void whatIsGoneLeavesNoOpenDoor() {

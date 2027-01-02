@@ -115,7 +115,7 @@ internal fun ConnectedChatActivity.PluginsPage() {
                 shelf.problem?.let { ToolWords(it, problem = true) }
                 ToolWords("Your chats use what you allow. Every project can choose for itself. The model sees the names and descriptions of tools that are not set to Never allow, which adds a little to the cost of each message. Private chats use no tools.")
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { openWorkspace() }.testTag("connected-open-workspace").then(pageSides).heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Drafts and project connections", style = rowTitle, color = p.text, modifier = Modifier.weight(1f))
+                    Text("Drafts", style = rowTitle, color = p.text, modifier = Modifier.weight(1f))
                     Glyph(R.drawable.gcai_glyph_chevron, p.soft, size = 18)
                 }
             }
@@ -202,7 +202,7 @@ internal fun ConnectedChatActivity.signInAgain(one: ToolShelf.Shelved) {
     openedService = one.service ?: return
     shelf.problem = null
     ToolSigning.cancel()
-    signIn(ToolWish(account, one.service, one.account, null, one.place.endpoint, one.place.id), another = false)
+    signIn(ToolWish(account, one.service, one.account, null, if (one.service.moved(one.place.endpoint)) one.service.endpoint!! else one.place.endpoint, one.place.id), another = false)
     openPage(ConnectedChatActivity.Page.CONNECT)
 }
 
