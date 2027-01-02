@@ -41,6 +41,12 @@ internal class AccountPhone(private val context: Context, private val store: Syn
         WorkspaceStore(context).use { rooms ->
             for (room in rooms.projects()) { names[room.id] = room.uid; all.add(Thing(AccountThings.PROJECT, room.uid, Json.write(AccountThings.project(rooms.archive(room))))) }
         }
+        try {
+            val (facts, rules) = MemoryStore(context).use { it.facts() to it.rules() }
+            // What belongs to a project that is gone goes nowhere.
+            for (one in facts) (if (one.project == ProjectMemory.SHARED) "" else names[one.project])?.let { uid -> all.add(Thing(AccountThings.MEMORY, one.id, Json.write(AccountThings.Note(one, uid).value()))) }
+            for ((id, one) in rules) names[id]?.let { uid -> AccountThings.Note(uid, one).let { all.add(Thing(AccountThings.MEMORY, it.id, Json.write(it.value()))) } }
+        } catch (_: IOException) { unsure(AccountThings.MEMORY) }
         var damaged = false
         for ((id, uid) in names) {
             val listing = projectFiles.list(id)
@@ -189,6 +195,20 @@ internal class AccountPhone(private val context: Context, private val store: Syn
                 changedOther = true
                 thing(job.value())
             }
+            AccountThings.MEMORY -> {
+                val note = AccountThings.memory(id, value)
+                val room = if (note.project.isEmpty()) ProjectMemory.SHARED else WorkspaceStore(context).use { it.find(note.project) }
+                if (room == 0L && note.project.isNotEmpty()) store.waits("$kind/$id", "\n" + Json.write(note.value()))
+                else {
+                    MemoryStore(context).use { all ->
+                        if (note.fact == null) all.rules(room, note.rules)
+                        else if (!all.keep(ProjectMemory.Fact(note.fact.id, room, note.fact.words, note.fact.at))) throw Odd("No room for another fact")
+                    }
+                    store.waits("$kind/$id", null)
+                }
+                changedOther = true
+                thing(note.value())
+            }
             AccountThings.TOOL -> {
                 val tool = AccountThings.tool(id, value)
                 if (tools().none { it.first.id() == id }) try { places { it.add(McpDefinitionStore.PERSONAL, it.list(McpDefinitionStore.PERSONAL).revision, tool.label, tool.endpoint, tool.purpose) } }
@@ -225,6 +245,8 @@ internal class AccountPhone(private val context: Context, private val store: Syn
             when (key.substringBefore('/')) {
                 AccountThings.FILE -> { val length = text.substringBefore('.').toInt(); val from = text.indexOf('.') + 1; put(AccountThings.file(id, value), text.substring(from, from + length)) }
                 AccountThings.TASK -> take(AccountThings.TASK, id, value)
+                // Without room it goes on waiting. The project itself is fine.
+                AccountThings.MEMORY -> try { take(AccountThings.MEMORY, id, value) } catch (_: Odd) { }
             }
         }
     }
@@ -247,6 +269,7 @@ internal class AccountPhone(private val context: Context, private val store: Syn
                     library.list().chats.filter { it.project == here }.forEach { library.move(it.id, 0); changedChats += it.id }
                     projectFiles.removeAll(here)
                     TaskStore(context).use { it.leave(here) }
+                    MemoryStore(context).use { it.leave(here) }
                     rooms.remove(here)
                 }
             }
@@ -254,6 +277,9 @@ internal class AccountPhone(private val context: Context, private val store: Syn
             AccountThings.PROMPT -> PromptStore(context).use { it.remove(id) }
             AccountThings.DOCUMENT -> docs.remove(id)
             AccountThings.TASK -> TaskStore(context).use { it.remove(id) }
+            AccountThings.MEMORY -> MemoryStore(context).use { all ->
+                if (id.startsWith("rules-")) WorkspaceStore(context).use { it.find(id.removePrefix("rules-")) }.let { if (it != 0L) all.undecided(it) } else all.remove(id)
+            }
             AccountThings.TOOL -> tools().firstOrNull { it.first.id() == id }?.second?.let { here ->
                 McpKeys(context).remove(here)
                 McpToolStore(context).use { it.remove(here) }
@@ -316,7 +342,7 @@ internal class AccountPhone(private val context: Context, private val store: Syn
     override fun join(kind: String, id: String, here: Map<String, Any?>, there: Map<String, Any?>): Map<String, Any?> {
         // Two versions of a text cannot be made one. The server's stays, and this phone's is kept beside it.
         if (AccountThings.worthACopy(kind, here, there)) copy(kind, here)
-        return when (kind) { AccountThings.CHAT -> AccountThings.joinChat(here, there); AccountThings.PROJECT -> AccountThings.joinProject(here, there); else -> there }
+        return when (kind) { AccountThings.CHAT -> AccountThings.joinChat(here, there); AccountThings.PROJECT -> AccountThings.joinProject(here, there); AccountThings.MEMORY -> AccountThings.joinMemory(here, there); else -> there }
     }
 
     private fun copy(kind: String, here: Map<String, Any?>) {
@@ -325,6 +351,10 @@ internal class AccountPhone(private val context: Context, private val store: Syn
         when (kind) {
             AccountThings.DOCUMENT -> docs.put(AccountThings.document(id, named))
             AccountThings.PROMPT -> PromptStore(context).use { it.save(AccountThings.prompt(id, named)) }
+            AccountThings.MEMORY -> AccountThings.memory(id, here).let { note ->
+                val room = if (note.project.isEmpty()) ProjectMemory.SHARED else WorkspaceStore(context).use { it.find(note.project) }
+                if (room != 0L || note.project.isEmpty()) MemoryStore(context).use { it.keep(ProjectMemory.Fact(id, room, note.fact.words, note.fact.at)) }
+            }
             AccountThings.TASK -> AccountThings.task(id, named).let { job -> TaskStore(context).use { it.keep(id, job, if (job.project.isEmpty()) 0L else WorkspaceStore(context).use { rooms -> rooms.find(job.project) }, System.currentTimeMillis()) } }
         }
         changedOther = true

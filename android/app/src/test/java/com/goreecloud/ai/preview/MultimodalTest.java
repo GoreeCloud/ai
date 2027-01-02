@@ -92,7 +92,7 @@ public class MultimodalTest {
         ChatBackup.write(file, pass, Arrays.asList(ChatBackup.chat(new ChatLibrary.Summary(id, "Garden", 5), "", x -> history),
                 ChatBackup.given(id, sound, (c, w) -> wav.clone()), ChatBackup.given(id, film, (c, w) -> mp4.clone())));
         byte[] sealed = file.toByteArray();
-        assertEquals('5', sealed[7]);
+        assertEquals('6', sealed[7]);
         assertEquals(3, ChatBackup.read(new java.io.ByteArrayInputStream(sealed), pass, sink));
         assertEquals(Arrays.asList(true, true, true), same);
     }

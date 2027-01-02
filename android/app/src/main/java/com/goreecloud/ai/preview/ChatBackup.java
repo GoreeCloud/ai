@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec;
  * A portable backup of chats and projects sealed by a passphrase, using only platform PBKDF2-HMAC-SHA256
  * and AES-256-GCM. Every record is bound to the file header, the total count and its own position, so records
  * cannot be dropped, reordered or mixed between files. The OpenRouter key is never part of a backup.
- * Version 1 files hold chats only, version 2 adds projects and prompts, version 3 what was given in chats, version 4 documents, version 5 sounds and videos. All still open. Projects carry a lasting ID, never this phone's own number.
+ * Version 1 files hold chats only, version 2 adds projects and prompts, version 3 what was given in chats, version 4 documents, version 5 sounds and videos, version 6 what projects remember and scheduled tasks. All still open. Projects carry a lasting ID, never this phone's own number.
  */
 final class ChatBackup {
     static final int MIN_PASSPHRASE = 12, MAX_PASSPHRASE = 256;
@@ -40,15 +40,16 @@ final class ChatBackup {
     private static final byte[] WORDS = "GCAICHT2".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] GAVE = "GCAICHT3".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] WROTE = "GCAICHT4".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] MAGIC = "GCAICHT5".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] HEARD = "GCAICHT5".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC = "GCAICHT6".getBytes(StandardCharsets.US_ASCII);
     private static final int SALT = 16, IV = 12, TAG = 16, HEADER = 8 + 4 + SALT + 4;
-    private static final byte ROOM = 1, PAPER = 2, CHAT = 3, PROMPT = 4, GIVEN = 5, DOCUMENT = 6;
+    private static final byte ROOM = 1, PAPER = 2, CHAT = 3, PROMPT = 4, GIVEN = 5, DOCUMENT = 6, FACT = 7, RULES = 8, TASK = 9;
     private static final int MAX_DRAFT = 32_768;
     private static final int MAX_CHAT = 32 + 8 + 2 + ChatLibrary.MAX_TITLE_BYTES + OpenRouterArchiveCodec.MAX_BYTES + TAG;
     private static final int MAX_RECORD = 65_536 + TAG + Math.max(MAX_CHAT, Math.max(Math.max(FileText.MAX_TEXT, Attachment.MAX_BYTES), WorkspaceRules.MAX_DRAFTS * (4 + MAX_DRAFT)));
     /** The most attachments one backup holds. */
     static final int MAX_GIVEN = 4_096;
-    static final int MAX_RECORDS = PromptStore.MAX + DocStore.MAX + ChatLibrary.MAX_CHATS + WorkspaceRules.MAX_PROJECTS * (1 + ProjectFiles.MAX_FILES) + MAX_GIVEN;
+    static final int MAX_RECORDS = PromptStore.MAX + DocStore.MAX + TaskStore.MAX + ProjectMemory.MOST + WorkspaceRules.MAX_PROJECTS * (ProjectMemory.MOST + 1) + ChatLibrary.MAX_CHATS + WorkspaceRules.MAX_PROJECTS * (1 + ProjectFiles.MAX_FILES) + MAX_GIVEN;
     /** Room for every chat at its largest and two gigabytes of projects, files and pictures. */
     static final long MAX_FILE = HEADER + (long) ChatLibrary.MAX_CHATS * (4 + IV + MAX_CHAT + 64) + 2_048L * 1024 * 1024;
 
@@ -90,6 +91,11 @@ final class ChatBackup {
         default void paper(Paper paper) throws IOException {}
         default void prompt(PromptStore.Prompt prompt) throws IOException {}
         default void document(DocStore.Saved document) throws IOException {}
+        /** The room is empty for a fact that every chat may know. The project in the fact itself means nothing here. */
+        default void fact(ProjectMemory.Fact fact, String room) throws IOException {}
+        default void rules(String room, ProjectMemory.Rules rules) throws IOException {}
+        /** Names its project by the lasting ID. Whether it was turned on is not told. */
+        default void task(String id, AccountThings.Job job) throws IOException {}
         /** Always follows its chat. */
         default void given(String chat, Attachment what, byte[] content) throws IOException {}
         /** The room is empty when the chat belongs to no project. It was always handed over earlier. */
@@ -143,6 +149,13 @@ final class ChatBackup {
             put(out, one.id); put(out, one.title); out.writeLong(one.updatedAt); put(out, one.body);
         });
     }
+
+    /** [room] is empty for a fact that every chat may know. */
+    static Entry fact(ProjectMemory.Fact one, String room) {
+        return () -> bytes(out -> { out.writeByte(FACT); put(out, one.id); put(out, room.isEmpty() ? room : id(room)); put(out, one.words); out.writeLong(one.at); });
+    }
+    static Entry rules(String room, ProjectMemory.Rules rules) { return () -> bytes(out -> { out.writeByte(RULES); put(out, id(room)); put(out, rules.write()); }); }
+    static Entry task(String id, AccountThings.Job job) { return () -> bytes(out -> { out.writeByte(TASK); put(out, id(id)); put(out, Json.write(job.value())); }); }
 
     static Entry given(String chat, Attachment what, Contents contents) {
         return () -> {
@@ -208,7 +221,7 @@ final class ChatBackup {
         fields.get(salt);
         int count = fields.getInt();
         boolean chatsOnly = Arrays.equals(magic, CHATS_ONLY);
-        if (!(chatsOnly || Arrays.equals(magic, WORDS) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, WROTE) || Arrays.equals(magic, MAGIC)) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS
+        if (!(chatsOnly || Arrays.equals(magic, WORDS) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, WROTE) || Arrays.equals(magic, HEARD) || Arrays.equals(magic, MAGIC)) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS
                 || count < 1 || count > (chatsOnly ? ChatLibrary.MAX_CHATS : MAX_RECORDS)) throw new IOException("Not a backup");
         try {
             SecretKey key = key(passphrase, salt, iterations);
@@ -233,7 +246,7 @@ final class ChatBackup {
     static boolean looksLikeBackup(byte[] start) {
         if (start.length < MAGIC.length) return false;
         byte[] magic = Arrays.copyOf(start, MAGIC.length);
-        return Arrays.equals(magic, MAGIC) || Arrays.equals(magic, WROTE) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, WORDS) || Arrays.equals(magic, CHATS_ONLY);
+        return Arrays.equals(magic, MAGIC) || Arrays.equals(magic, HEARD) || Arrays.equals(magic, WROTE) || Arrays.equals(magic, GAVE) || Arrays.equals(magic, WORDS) || Arrays.equals(magic, CHATS_ONLY);
     }
 
     /** True when the longer chat only adds to the shorter one, so replacing it loses nothing. */
@@ -299,6 +312,7 @@ final class ChatBackup {
     private static void deliver(byte[] plain, Set<String> rooms, Set<String> chats, Sink sink) throws IOException {
         Room room = null; Paper paper = null; PromptStore.Prompt prompt = null; ChatLibrary.Summary chat = null; String inside = ""; OpenRouterHistory history = null;
         Attachment given = null; byte[] content = null; DocStore.Saved document = null;
+        ProjectMemory.Fact fact = null; ProjectMemory.Rules rules = null; String taskId = null; AccountThings.Job task = null;
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(plain))) {
             byte what = in.readByte();
             if (what == ROOM) {
@@ -322,6 +336,20 @@ final class ChatBackup {
                 String id = take(in), title = take(in);
                 long updatedAt = in.readLong();
                 document = new DocStore.Saved(id, title, take(in), updatedAt);
+            } else if (what == FACT) {
+                String id = take(in);
+                inside = take(in);
+                String words = take(in);
+                fact = new ProjectMemory.Fact(id, ProjectMemory.SHARED, words, in.readLong());
+                if (!inside.isEmpty() && !rooms.contains(inside)) throw new IOException("Damaged backup");
+            } else if (what == RULES) {
+                inside = take(in);
+                rules = ProjectMemory.Rules.read(take(in));
+                if (!rooms.contains(inside)) throw new IOException("Damaged backup");
+            } else if (what == TASK) {
+                taskId = take(in);
+                try { task = AccountThings.task(taskId, Json.object(take(in))); } catch (AccountSync.Odd strange) { throw new IOException("Damaged backup"); }
+                if (!task.project.isEmpty() && !rooms.contains(task.project)) throw new IOException("Damaged backup");
             } else if (what == CHAT) {
                 String id = id(take(in));
                 inside = take(in);
@@ -351,6 +379,9 @@ final class ChatBackup {
         else if (paper != null) sink.paper(paper);
         else if (prompt != null) sink.prompt(prompt);
         else if (document != null) sink.document(document);
+        else if (fact != null) sink.fact(fact, inside);
+        else if (rules != null) sink.rules(inside, rules);
+        else if (task != null) sink.task(taskId, task);
         else if (given != null) sink.given(inside, given, content);
         else sink.chat(chat, inside, history);
     }

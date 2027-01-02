@@ -22,7 +22,7 @@ import time
 from .accounts import AccountError, AccountStore
 
 FILE = "accounts.sqlite3"
-KINDS = frozenset(("chat", "message", "project", "prompt", "document", "agent", "task", "tool", "setting", "file", "secret"))
+KINDS = frozenset(("chat", "message", "project", "prompt", "document", "agent", "task", "tool", "setting", "file", "secret", "memory"))
 MAX_PEOPLE = 64
 MAX_RECORDS = 200_000
 MAX_VALUE = 1024 * 1024
@@ -294,7 +294,8 @@ class AccountData:
         with self._db() as db:
             seq, used = self._state(db, person)
             counts = dict(db.execute("SELECT kind, COUNT(*) FROM records WHERE person=? AND value IS NOT NULL GROUP BY kind", (person.id,)))
-            return {"epoch": self._about(db, "epoch"), "newest": seq, "used": used, "room": self.room, "counts": counts}
+            return {"epoch": self._about(db, "epoch"), "newest": seq, "used": used, "room": self.room, "counts": counts,
+                    "kinds": sorted(KINDS)}  # An app asks this before it sends a kind that older servers refuse.
 
     @staticmethod
     def _state(db, person):

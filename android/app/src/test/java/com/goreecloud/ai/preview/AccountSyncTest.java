@@ -15,13 +15,15 @@ public class AccountSyncTest {
         final Map<String, Row> rows = new LinkedHashMap<>();
         final Map<String, byte[]> files = new HashMap<>();
         long newest; String epoch = "e1"; int code, page = 500, posts; boolean loseAnswer; Runnable before = () -> { };
+        /** Null is an older server, which refuses a whole request with a kind it does not know. */ List<Object> kinds; int asked;
         @Override public byte[] ask(String method, String path, byte[] body) throws IOException {
             if (code != 0) throw new Refused(code, "");
             if (method.equals("POST") && body.length > 4 * 1024 * 1024) throw new Refused(413, "");
             if (method.equals("GET") && path.startsWith("/files/")) { byte[] it = files.get(path.substring(7)); if (it == null) throw new Refused(404, "missing"); return it; }
             if (method.equals("PUT")) { files.put(path.substring(7), body); return "{\"data\":{\"saved\":true}}".getBytes(StandardCharsets.UTF_8); }
             Map<String, Object> data = new LinkedHashMap<>();
-            if (method.equals("GET")) {
+            if (method.equals("GET") && path.isEmpty()) { asked++; data.put("epoch", epoch); if (kinds != null) data.put("kinds", kinds); }
+            else if (method.equals("GET")) {
                 Map<String, String> q = new HashMap<>(); for (String one : path.substring(path.indexOf('?') + 1).split("&")) q.put(one.split("=")[0], one.split("=")[1]);
                 long after = Long.parseLong(q.get("after"));
                 if (after != 0 && !epoch.equals(q.get("epoch")) || after > newest) throw new Refused(410, "start_again");
@@ -43,6 +45,7 @@ public class AccountSyncTest {
                     List<Object> saved = new ArrayList<>();
                     for (Object one : Json.list(sent.get("changes"))) {
                         Map<String, Object> change = Json.object(one); Row row = rows.get(change.get("kind") + "/" + change.get("id"));
+                        if (change.get("kind").equals("memory") && (kinds == null || !kinds.contains("memory"))) throw new Refused(400, "");
                         if (Long.parseLong(change.get("base").toString()) != (row == null ? 0 : row.revision)) throw new Refused(409, "conflict");
                         if (change.get("files") != null) for (Object sha : Json.list(change.get("files"))) if (!files.containsKey(sha)) throw new Refused(404, "missing");
                     }
@@ -117,6 +120,19 @@ public class AccountSyncTest {
         one.set("chat/a", "Plan"); assertEquals(Result.DONE, one.run());
         one.set("chat/a", "Plan A"); assertEquals(Result.DONE, one.run());
         assertEquals("Plan A", one.title("chat/a")); assertEquals(0, one.puts); assertEquals("Plan A", Json.text(Json.object(server.rows.get("chat/a").value), "title"));
+    }
+
+    @Test public void memoryIsOnlySentToAServerThatKeepsIt() throws Exception {
+        one.set("chat/a", "Plan"); both(); assertEquals("nobody asks without a reason", 0, server.asked);
+        one.set("memory/m1", "Uses metric").set("chat/b", "Other");
+        assertEquals(Result.DONE, one.run()); assertEquals(Result.DONE, two.run());
+        assertEquals("the rest is not held up", "Other", two.title("chat/b")); assertNull(two.title("memory/m1")); assertEquals("and it stays here", "Uses metric", one.title("memory/m1"));
+        assertTrue("it is not called different", one.sync.differs().isEmpty());
+        // The server was updated. What waited goes there by itself.
+        server.kinds = Arrays.asList("chat", "memory");
+        Device later = new Device(server); later.things.putAll(one.things); later.memory.known.putAll(one.memory.known); later.memory.after = one.memory.after; later.memory.epoch = one.memory.epoch;
+        assertEquals(Result.DONE, later.run()); assertEquals(Result.DONE, two.run()); assertEquals("Uses metric", two.title("memory/m1")); assertTrue(later.sync.differs().isEmpty());
+        two.things.remove("memory/m1"); assertEquals(Result.DONE, new AccountSync(two, server, two.memory).run(false)); assertEquals(Result.DONE, later.run()); assertNull(later.title("memory/m1"));
     }
 
     @Test public void manyLargeThingsAreSentInPieces() throws Exception {

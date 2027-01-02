@@ -1,8 +1,12 @@
 # Changelog
 
-Internal document revision: rev.71. Last edited: 2027-01-01T23:20:12+00:00
+Internal document revision: rev.74. Last edited: 2027-01-02T01:12:53+00:00
 
 ## Unreleased
+- Fixed: on pages about an account, a project's memory, prompts, tools and services, the clock became unreadable and Back was gone once the page was scrolled. The strip that holds them stays now.
+- What projects remember, and their memory rules, are kept on the person's GoreeCloud AI server too. The server names the kinds it keeps, and the app sends memory only to one that keeps it.
+- Fixed: when a project was deleted on another device, this phone kept what the project had remembered. It goes too now.
+- The encrypted backup of the connected Android app also holds what projects remember, their memory rules and scheduled tasks. Restored tasks are off until the person turns them on. Older backups still open.
 - Fixed: the name of an account is no longer cut in the middle of a word in the sidebar of the connected Android app.
 - A scheduled task can use tools: the accounts that are chosen for it, and of those only tools that are always allowed.
 - A person can allow providers that collect data: never, only with free models, or with every model. It starts at never and needs a full-page warning and a check mark. Private chats never use such providers. A line above the message box and the foot of each reply say so while it is on. It replaces the switch "Free models that keep data", which does not carry over.

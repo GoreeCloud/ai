@@ -62,6 +62,21 @@ final class MemoryStore extends SQLiteOpenHelper {
         } catch (Exception failed) { throw new IOException("Memory cannot be written", failed); }
         finally { db.endTransaction(); }
     }
+    /** Puts a fact of a backup back. [here] is everything that is known so far, and learns it too. */
+    ProjectMemory.Back restore(List<ProjectMemory.Fact> here, ProjectMemory.Fact one) throws IOException {
+        ProjectMemory.Back back = ProjectMemory.back(here, one);
+        if (back == ProjectMemory.Back.ADD) { add(java.util.Collections.singletonList(one)); here.add(one); }
+        return back;
+    }
+    /** False when its project is full and this one is new. Nothing is pushed out for it. */
+    boolean keep(ProjectMemory.Fact one) throws IOException {
+        SQLiteDatabase db = getWritableDatabase();
+        if (android.database.DatabaseUtils.longForQuery(db, "SELECT count(*) FROM facts WHERE project=? AND id<>?", new String[]{Long.toString(one.project), one.id}) >= ProjectMemory.MOST) return false;
+        add(java.util.Collections.singletonList(one));
+        return true;
+    }
+    /** The project is again as one for which nothing was decided. */
+    void undecided(long project) { getWritableDatabase().delete("rules", "project=?", new String[]{Long.toString(project)}); }
     void remove(String id) { getWritableDatabase().delete("facts", "id=?", new String[]{id}); }
     void clear(long project) { getWritableDatabase().delete("facts", "project=?", new String[]{Long.toString(project)}); }
 

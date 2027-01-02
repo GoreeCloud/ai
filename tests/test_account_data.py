@@ -471,3 +471,11 @@ def test_the_commands(tmp_path, capsys):
     assert main([*folder, "remove-account", "--data-key", str(key), "--yes", me.id]) == 0
     assert data.people() == []
     assert main([*folder, "accounts", "--data-key", str(tmp_path / "none")]) == 1
+
+
+def test_it_names_the_kinds_it_keeps_and_takes_what_projects_remember(data, me):
+    assert "memory" in data.about(me)["kinds"] and set(data.about(me)["kinds"]) == module.KINDS
+    note = {**change("0" * 32), "kind": "memory", "value": {"words": "Uses metric", "at": 5}}
+    assert data.save(me, [note])[0]["revision"] == 1
+    assert data.about(me)["counts"] == {"memory": 1}
+    assert data.changes(me)["records"][0]["value"] == {"words": "Uses metric", "at": 5}

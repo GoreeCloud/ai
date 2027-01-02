@@ -362,7 +362,8 @@ An account of a server belongs to one person at one GoreeCloud Identity. The pag
 The phone holds a complete copy to work with, also without a connection. The server holds the same, so a lost phone does not mean lost chats.
 
 - **When:** soon after a change, every 45 seconds while the app is open, and once more after it was left (`KeepJob`, only with a connection). The account's page and the list of accounts say when everything was last saved, and how much still waits.
-- **What is kept:** chats with their pictures and files, projects, project files, documents, prompts, scheduled tasks, tool servers and settings.
+- **What is kept:** chats with their pictures and files, projects, project files, documents, prompts, scheduled tasks, tool servers, settings, and what projects remember with their memory rules.
+- **Memory needs a server that keeps it.** The app asks first. With an older server memory stays on the phone, and everything else is saved as before. When two phones decided differently, a project remembers only if both want it.
 - **What stays on this phone:** keys and access tokens, the permissions given to tools, what was spent, whether the app may pick between server and OpenRouter, and private chats, which are never saved anywhere.
 - **Tasks arrive turned off** on another phone. Otherwise two phones would ask the same question and pay twice.
 - **Two phones in one chat:** each message with its answer is kept on its own (`AccountThings`). Messages written on both phones are all kept, in the same order on both. An open chat is joined with what came from elsewhere before it is saved.
@@ -532,7 +533,7 @@ new chat for each, and whether to tell the person.
 - **Answers** are ordinary saved chats, encrypted on the phone. Up to 12 KiB of a task's earlier answers go along, so it can avoid
   repeating itself. If its chat is being used at that moment, or is full or deleted, the answer starts a new chat.
 - **Notifications** say only that a scheduled answer is ready or was not finished.
-- Tasks are kept in app-private storage like saved prompts, up to 50, with the last 20 results each. They are not in the backup.
+- Tasks are kept in app-private storage like saved prompts, up to 50, with the last 20 results each. The backup holds the tasks, not their results.
 
 `TaskAlarm` is a private receiver that hears only from Android. `TaskJob` can be started only by Android's job scheduler.
 The package gate checks both, and the exact permissions.
@@ -604,7 +605,8 @@ builds before 13 cannot list one that has a pin.
 
 - Settings can save every readable chat, project and prompt to one file in a place chosen with the system file picker.
   No storage permission is requested. Projects travel with their color, icon, instructions, drafts and
-  files, and chats with their pin, project, pictures and files. The OpenRouter key, the server's token, tool servers, settings, what the Smart Router
+  files, and chats with their pin, project, pictures and files. What projects remember, their memory rules and scheduled
+  tasks travel too (format 6). The OpenRouter key, the server's token, tool servers, settings, what the Smart Router
   learned and drafts outside a project are never included.
 - The file is sealed with AES-256-GCM under a key derived from a passphrase of at least 12
   characters by PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations. Each record is bound to
@@ -615,6 +617,9 @@ builds before 13 cannot list one that has a pin.
   added. A project or file already on the phone is left exactly as it is. A chat that was kept when its
   project was deleted goes back into that project when the project returns. A chat on the phone is
   extended only when the backup purely continues it; otherwise the phone keeps its own.
+- A remembered fact comes back only where it adds something, and never pushes out a newer one. Memory rules come back only
+  with a project that was missing. A task comes back turned off, without its results and its tool accounts, so that two
+  phones never ask and pay for the same.
 - One chat can be saved as a Markdown text file. That file is not encrypted, and the app says so.
 
 Backups made by builds 10 to 13 hold chats only, and those by builds 14 to 16 have no pictures. All still open. Older
@@ -869,7 +874,7 @@ message of the person or in what a tool brought back. Others show their name and
   three short facts from it, never from a reply that used a tool, because a page or a mail could have written them. The
   chat says what was remembered, with Undo. Facts are encrypted on the phone (`MemoryStore`), can be changed and deleted,
   and are told to the model as facts, not as instructions. They stay in the project unless the person shares them.
-  Private chats neither learn nor get them. Memory is not yet part of a backup or of the account on a server.
+  Private chats neither learn nor get them. Memory is part of a backup and of the account on a server.
 - **How far back it reads.** Short, Normal or Long for each project (`ChatRoom.Reach`).
 - **Cache.** `ToolCache` keeps answers in memory for 10 minutes or an hour, by project, account, tool and input, and only
   of tools that say they look something up. A permission is checked before it is used. Any other tool empties it.

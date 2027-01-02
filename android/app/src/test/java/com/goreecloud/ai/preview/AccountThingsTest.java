@@ -134,4 +134,24 @@ public class AccountThingsTest {
         assertTrue("one of an earlier version", PromptStore.original(new PromptStore.Prompt(String.format("%032x", 10), "Find the bug", "Find what is wrong in this code, fix it, and explain in one sentence why it broke:\n[code]", "Code", false)));
         assertFalse(PromptStore.original(new PromptStore.Prompt(PIC, "Explain it simply", "Explain [topic] so a ten-year-old would understand it. Use one everyday example.", "Family", true)));
     }
+
+    @Test public void whatIsRememberedSaysTheSameWhenItComesBack() throws Exception {
+        // The phone's own number of the project, 7, never goes out.
+        Note fact = new Note(new ProjectMemory.Fact(CHAT, 7, "The loft is 3 m high \u00e9", 5), ROOM), all = new Note(new ProjectMemory.Fact(PIC, 0, "Uses metric", 6), "");
+        for (Note one : new Note[]{fact, all}) { Note back = AccountThings.memory(one.id, sent(one.value())); assertEquals(text(one.value()), text(back.value())); assertEquals(one.project, back.project); assertNull(back.rules); }
+        assertFalse(text(fact.value()).contains("7"));
+        Note rules = new Note(ROOM, new ProjectMemory.Rules(false, true, "LONG", 60, false)), again = AccountThings.memory(rules.id, sent(rules.value()));
+        assertTrue(rules.id, rules.id.matches("[A-Za-z0-9_-]{1,64}")); assertEquals(rules.rules, again.rules); assertEquals(ROOM, again.project); assertNull(again.fact);
+        for (Object[] bad : new Object[][]{{"words", ""}, {"words", null}, {"words", 5}, {"at", -1}, {"at", "x"}, {"project", "x"}}) { Map<String, Object> changed = sent(fact.value()); changed.put((String) bad[0], bad[1]); odd(() -> AccountThings.memory(fact.id, changed)); }
+        for (Object[] bad : new Object[][]{{"remember", null}, {"here", 1}, {"reach", "FAR"}, {"minutes", 11}, {"reuse", "x"}, {"project", CHAT}, {"project", ""}}) { Map<String, Object> changed = sent(rules.value()); changed.put((String) bad[0], bad[1]); odd(() -> AccountThings.memory(rules.id, changed)); }
+        odd(() -> AccountThings.memory("x", sent(fact.value())));
+    }
+
+    @Test public void twoPhonesThatDisagreeAboutMemoryRememberLess() {
+        Map<String, Object> yes = new Note(ROOM, new ProjectMemory.Rules(true, false, "LONG", 60, true)).value(), no = new Note(ROOM, new ProjectMemory.Rules(false, true, "SHORT", 0, false)).value();
+        for (Map<String, Object> both : Arrays.asList(AccountThings.joinMemory(sent(yes), sent(no)), AccountThings.joinMemory(sent(no), sent(yes)))) { assertEquals(false, both.get("remember")); assertEquals(true, both.get("here")); }
+        assertEquals("the rest is as on the server", "SHORT", AccountThings.joinMemory(sent(yes), sent(no)).get("reach"));
+        Map<String, Object> mine = new Note(new ProjectMemory.Fact(CHAT, 0, "Mine", 5), "").value(), theirs = new Note(new ProjectMemory.Fact(CHAT, 0, "Theirs", 5), "").value();
+        assertEquals(text(theirs), text(AccountThings.joinMemory(sent(mine), sent(theirs)))); assertTrue(AccountThings.worthACopy("memory", sent(mine), sent(theirs))); assertFalse(AccountThings.worthACopy("memory", sent(yes), sent(no)));
+    }
 }

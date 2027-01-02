@@ -43,12 +43,13 @@ class ProjectOwnRuntimeTest {
         }
         seen(words)
     }
+    private fun back(node: AccessibilityNodeInfo?): Boolean = node != null && (node.contentDescription?.toString() == "Back" && node.isVisibleToUser || (0 until node.childCount).any { back(node.getChild(it)) })
     private fun stored() = MemoryStore(app).use { it.facts() to it.rules() }
 
     @Before fun open() {
         shell("settings put global hide_error_dialogs 1")
         rooms = WorkspaceStore(app).use { all -> listOf("Home lab", "Garden").map { name -> all.create(name).also { all.update(it, 0, name, "Servers, backups and the network at home", "Explain it simply, name the way back", "", "folder", "#1F7A55", "system") } } }
-        app.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE).edit().putBoolean("welcomed", true).commit()
+        app.getSharedPreferences("gcai.connected.settings", Context.MODE_PRIVATE).edit().putBoolean("welcomed", true).remove("chat_reach").commit()
         Accounts.change(app) { it.open(AccountSpace.FIRST) }
         app.startActivity(Intent(app, ConnectedChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Accounts.ACCOUNT, AccountSpace.FIRST))
         until("the app") { Accounts.screens[AccountSpace.FIRST]?.let { one -> one.projects.orEmpty().count { it.id in rooms } == 2 && one.memory.ready } == true }
@@ -59,6 +60,30 @@ class ProjectOwnRuntimeTest {
         MemoryStore(app).use { all -> rooms.forEach { all.leave(it) }; all.clear(ProjectMemory.SHARED) }
         WorkspaceStore(app).use { all -> rooms.forEach { all.remove(it) } }
         shell("cmd uimode night no")
+    }
+
+    @Test fun aLostProjectComesBackWithWhatItRemembersAndItsTasks() {
+        val uid = ChatLibrary.newId(); val task = ChatLibrary.newId(); val pass = "synthetic passphrase".toCharArray()
+        val rules = ProjectMemory.Rules(false, true, "LONG", 60, false)
+        val file = java.io.ByteArrayOutputStream().also { out -> ChatBackup.write(out, pass, listOf(
+            ChatBackup.room(ChatBackup.Room(uid, "Synthetic loft", "", "", "", "folder", "#0B5C7A", "system", emptyList())), ChatBackup.rules(uid, rules),
+            ChatBackup.fact(ProjectMemory.Fact(ChatLibrary.newId(), 77, "The loft is 3 m high", 5), uid), ChatBackup.fact(ProjectMemory.Fact(ChatLibrary.newId(), ProjectMemory.SHARED, "Uses metric", 6), ""),
+            ChatBackup.task(task, AccountThings.Job("Loft ideas", "One idea", Schedule(Schedule.Repeat.DAILY, 0, 0, null, java.time.LocalTime.of(8, 0)), uid, true, false, "")))) }.toByteArray()
+        fun restore(): String { val back = screen.Restoring(null); WorkspaceStore(app).use { back.store = it; ChatBackup.read(java.io.ByteArrayInputStream(file), pass, back) }; assertFalse(back.needsLook()); return back.said(null) }
+        var loft = 0L
+        try {
+            assertEquals("1 project, 1 scheduled task and 2 remembered things restored. Scheduled tasks are off until you turn them on.", restore())
+            loft = WorkspaceStore(app).use { it.find(uid) }; assertTrue(loft != 0L && loft != 77L)
+            val now = stored(); assertEquals(setOf("The loft is 3 m high" to loft, "Uses metric" to ProjectMemory.SHARED), now.first.map { it.words to it.project }.toSet()); assertEquals(rules, now.second[loft])
+            val back = TaskStore(app).use { it.find(task) }!!; assertFalse(back.on); assertEquals(loft, back.project)
+            // What was decided here since then stays, and nothing comes twice.
+            MemoryStore(app).use { it.rules(loft, ProjectMemory.Rules.FIRST) }
+            assertEquals("Nothing new to restore. 1 project, 1 scheduled task and 2 remembered things already here.", restore())
+            assertEquals(ProjectMemory.Rules.FIRST, stored().second[loft]); assertEquals(2, stored().first.size)
+        } finally {
+            TaskStore(app).use { it.remove(task) }
+            if (loft != 0L) { MemoryStore(app).use { it.leave(loft) }; WorkspaceStore(app).use { it.remove(loft) } }
+        }
     }
 
     @Test fun aProjectRemembersForItselfAndForgetsWhenAsked() {
@@ -95,6 +120,8 @@ class ProjectOwnRuntimeTest {
         for (line in listOf("Explain it simply", "Files", "Tools", "Prompts", "2 prompts, one tap away", "Memory and cache", "Remembers 14 things, only here", "New chat in Home lab")) pageSeen(line)
         on { screen.openPage(ConnectedChatActivity.Page.PROJECT_MEMORY) }; seen("Remember things from here"); picture("own-memory")
         for (line in listOf("Keep them in this project", "14 things", "How far back it reads", "Up to 65,000 tokens. Longer costs more.", "Reuse what was just read")) pageSeen(line)
+        repeat(4) { scrollForward(tools.uiAutomation.rootInActiveWindow); Thread.sleep(400) }
+        assertTrue("Back stays on a scrolled page", back(tools.uiAutomation.rootInActiveWindow)); picture("own-memory-scrolled")
         on { screen.openPage(ConnectedChatActivity.Page.PROJECT_FACTS) }; pageSeen("Fact number 14"); picture("own-facts")
         on { screen.openPage(ConnectedChatActivity.Page.PROJECT_PROMPTS) }; seen(screen.prompts.first().title); picture("own-prompts")
         on { screen.openProject(lab, ConnectedChatActivity.Tab.INSTRUCTIONS) }; pageSeen("Every chat in this project follows these."); picture("own-instructions")
